@@ -57,7 +57,8 @@ struct MeetingsPage: View {
     }
 
     private func subtitle(_ meeting: Meeting) -> String {
-        [meeting.mode.title, Languages.name(meeting.language), library.folder(meeting.folderID)?.name ?? ""]
+        let language = settings.languages.contains(meeting.language) ? meeting.language : settings.languages.first ?? meeting.language
+        return [meeting.mode.title, Languages.name(language), library.folder(meeting.folderID)?.name ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
@@ -137,22 +138,18 @@ struct MeetingEditor: View {
                 }
 
                 section("Defaults", note: "Picking this meeting in the popover sets these. You can still change them for one recording.") {
-                    HStack(spacing: 8) {
-                        Picker("Mode", selection: $meeting.mode) {
-                            ForEach(MeetingMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        Picker("Language", selection: $meeting.language) {
-                            ForEach(settings.languages, id: \.self) { Text(Languages.name($0)).tag($0) }
-                        }
-                        Picker("Save to", selection: $meeting.folderID) {
-                            ForEach(library.folders) { Text($0.name).tag(Optional($0.id)) }
-                        }
+                    // One row when there's room, stacked in a narrow window.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { defaults }
+                        VStack(alignment: .leading, spacing: 8) { defaults }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .onChange(of: meeting) { save() }
                 }
 
                 section("File name") {
-                    Text("Saves as \(library.folder(meeting.folderID)?.name ?? "")/\(FileNaming.fileName(title: meeting.name, date: Date()))")
+                    let file = FileNaming.fileName(title: meeting.name, date: Date())
+                    Text("Saves as \(library.folder(meeting.folderID).map { "\($0.name)/" } ?? "")\(file)")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                 }
@@ -160,6 +157,26 @@ struct MeetingEditor: View {
             .padding(24)
         }
         .onDisappear(perform: save)
+    }
+
+    @ViewBuilder
+    private var defaults: some View {
+        Picker("Mode", selection: $meeting.mode) {
+            ForEach(MeetingMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .fixedSize()
+        // A removed language or folder shows the one the popover will use instead, not a blank.
+        Picker("Language", selection: Binding(
+            get: { settings.languages.contains(meeting.language) ? meeting.language : settings.languages.first ?? meeting.language },
+            set: { meeting.language = $0 }
+        )) {
+            ForEach(settings.languages, id: \.self) { Text(Languages.name($0)).tag($0) }
+        }
+        .fixedSize()
+        Picker("Save to", selection: Binding(get: { library.folder(meeting.folderID)?.id }, set: { meeting.folderID = $0 })) {
+            ForEach(library.folders) { Text($0.name).tag(Optional($0.id)) }
+        }
+        .fixedSize()
     }
 
     private func add(_ ids: [UUID]) {

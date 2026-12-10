@@ -99,6 +99,10 @@ private struct FolderRow: View {
         .background(hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
+        // The buttons are invisible until hover, which also hides them from VoiceOver.
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+        .accessibilityAction(named: "Remove") { remove() }
     }
 
     private var subtitle: String {
