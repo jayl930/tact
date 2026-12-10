@@ -131,6 +131,15 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         #expect(md.contains("**Speaker 2**: 안녕하세요."))
     }
 
+    /// File names are capped at 255 bytes; a long Korean title is shortened, leaving room for " 2".
+    @Test func longTitlesStillGiveAValidFileName() {
+        let title = String(repeating: "회의록", count: 40)
+        let name = FileNaming.fileName(title: title, date: Date(timeIntervalSince1970: 0))
+        #expect(name.utf8.count <= 240)
+        #expect(name.hasSuffix(".md"))
+        #expect(name.contains("회의록회의록"))
+    }
+
     @Test func fileNamesAreSafeAndUnique() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current

@@ -20,3 +20,17 @@ open Tact.xcodeproj
 ```
 
 Unit tests: `swift test --package-path Packages/TactKit`.
+
+## QA
+
+`scripts/qa` runs a separate copy of the app (bundle id `Kryptic.Tact.QA`) against a scratch home folder, so it never touches your library:
+
+```sh
+scripts/qa/qa.sh app /tmp/tactqa                                    # build TactQA.app
+scripts/qa/qa.sh home /tmp/tactqa "$HOME/Library/Application Support/Tact"   # link installed models
+scripts/qa/manifest.py /tmp/tactqa/out /tmp/tactqa/set.json clips/*.wav
+scripts/qa/qa.sh run /tmp/tactqa /tmp/tactqa/set.json /tmp/tactqa/result.json
+scripts/qa/score.py cer /tmp/tactqa/result.json refs.json           # or: speakers … truth.json
+```
+
+`make_joined.py` builds files with known speaker turns from a public set such as Zeroth-Korean.

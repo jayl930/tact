@@ -25,6 +25,11 @@ let package = Package(
         .target(name: "TactAudio"),
         // Colors, avatars, tiles shared by popover and window.
         .target(name: "DesignSystem"),
+        // QA harness (scripts/qa): queue files into a scratch library and dump the results.
+        .executableTarget(
+            name: "tact-qa",
+            dependencies: ["TactCore", .product(name: "GRDB", package: "GRDB.swift")]
+        ),
         .testTarget(name: "TactEngineKitTests", dependencies: ["TactEngineKit"]),
         .testTarget(name: "TactCoreTests", dependencies: ["TactCore"]),
         .testTarget(name: "TactAudioTests", dependencies: ["TactAudio"]),

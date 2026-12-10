@@ -5,7 +5,9 @@ public struct AudioFileLoader: AudioLoading {
     public init() {}
 
     public func load(path: String) throws -> AudioSamples {
-        let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+        guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else {
+            throw EngineError.unreadableAudio
+        }
         guard let target = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: AudioSamples.sampleRate,

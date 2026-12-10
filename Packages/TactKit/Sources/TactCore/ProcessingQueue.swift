@@ -249,7 +249,8 @@ public final class ProcessingQueue {
         } catch {
             logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
             if let latest = library.recording(id) {
-                try? library.save(QueuePolicy.afterFailure(latest, error: error.localizedDescription, now: now()))
+                let final = (error as? EngineError) == .unreadableAudio
+                try? library.save(QueuePolicy.afterFailure(latest, error: error.localizedDescription, final: final, now: now()))
             }
         }
     }

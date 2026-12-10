@@ -205,12 +205,19 @@ public struct EngineProgress: Sendable, Equatable {
 public enum EngineError: Error, Sendable, Equatable, LocalizedError {
     case crashed
     case cancelled
+    /// The audio can't be decoded. Retrying won't help.
+    case unreadableAudio
     case failed(String)
+
+    /// What the helper replies instead of a result for errors the app handles specially.
+    public static let cancelledReply = "cancelled"
+    public static let unreadableReply = "unreadable"
 
     public var errorDescription: String? {
         switch self {
         case .crashed: "The transcription engine stopped unexpectedly."
         case .cancelled: "Cancelled."
+        case .unreadableAudio: "Tact can't read audio from this file."
         case .failed(let message): message
         }
     }

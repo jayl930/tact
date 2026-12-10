@@ -75,7 +75,9 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
                 }
                 reply(try EngineCoding.encode(result), nil)
             } catch is CancellationError {
-                reply(nil, "cancelled")
+                reply(nil, EngineError.cancelledReply)
+            } catch EngineError.unreadableAudio {
+                reply(nil, EngineError.unreadableReply)
             } catch {
                 logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
                 reply(nil, error.localizedDescription)

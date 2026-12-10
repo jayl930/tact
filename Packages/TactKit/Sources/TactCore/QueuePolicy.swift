@@ -36,10 +36,11 @@ public enum QueuePolicy {
     }
 
     /// After a failed attempt: retry with backoff, or give up and wait for the user.
-    public static func afterFailure(_ recording: Recording, error: String, now: Date) -> Recording {
+    /// `final` errors (audio that can't be read) fail at once: another try would fail the same way.
+    public static func afterFailure(_ recording: Recording, error: String, final: Bool = false, now: Date) -> Recording {
         var copy = recording
         copy.lastError = error
-        if recording.attempts >= maxAttempts {
+        if final || recording.attempts >= maxAttempts {
             copy.status = .failed
             copy.nextAttemptAt = nil
         } else {

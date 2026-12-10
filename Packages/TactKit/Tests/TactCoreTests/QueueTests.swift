@@ -5,12 +5,16 @@ import TactEngineKit
 
 private struct FakeEngine: Engine {
     var fail = false
+    var unreadable = false
     var text = "hello"
     /// Seconds to "transcribe" for, so a test can stop it midway.
     var delay: Double = 0
     func run(_ job: EngineJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
         if fail {
             throw EngineError.crashed
+        }
+        if unreadable {
+            throw EngineError.unreadableAudio
         }
         progress(EngineProgress(stage: .transcribing, fraction: 0.5))
         if delay > 0 {
@@ -81,6 +85,21 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(failed.status == .queued)
         #expect(failed.attempts == 1)
         #expect(failed.nextAttemptAt != nil)
+    }
+
+    /// A file Tact can't read fails once, with a plain reason, instead of retrying.
+    @Test func unreadableAudioFailsAtOnce() async throws {
+        let (library, _) = try makeLibrary()
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine(unreadable: true)) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        let failed = try #require(library.recording(r.id))
+        #expect(failed.status == .failed)
+        #expect(failed.attempts == 1)
+        #expect(failed.lastError == "Tact can't read audio from this file.")
     }
 
     func queuedRecording(in library: Library, title: String = "Standup") throws -> Recording {

@@ -153,7 +153,8 @@ struct ImportPage: View {
             Spacer(minLength: 0)
 
             Button(action: importFiles) {
-                Text(files.count > 1 ? "Import \(files.count) files" : "Import")
+                let count = files.filter(\.readable).count
+                Text(count > 1 ? "Import \(count) files" : "Import")
                     .font(.system(size: 13, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
@@ -206,7 +207,7 @@ struct ImportPage: View {
     }
 
     private var canImport: Bool {
-        !files.isEmpty && library.folder(folderID) != nil
+        files.contains(where: \.readable) && library.folder(folderID) != nil
     }
 
     private func heading(_ title: String) -> some View {
@@ -253,7 +254,7 @@ struct ImportPage: View {
     private func importFiles() {
         let meeting = library.meetings.first { $0.id == meetingID }
         let name = newName.trimmingCharacters(in: .whitespaces)
-        for file in files {
+        for file in files where file.readable {
             let draft = LaunchDraft(
                 meetingID: meeting?.id,
                 title: meeting?.name ?? (name.isEmpty ? file.url.deletingPathExtension().lastPathComponent : name),
@@ -274,12 +275,20 @@ struct ImportPage: View {
 struct ImportFile: Identifiable, Equatable {
     let url: URL
     let meta: String
+    /// Has audio Tact can decode. Files without it are listed with a note and skipped.
+    let readable: Bool
     var id: URL { url }
 
     init(url: URL) {
         self.url = url
         var parts: [String] = []
-        if let file = try? AVAudioFile(forReading: url), file.processingFormat.sampleRate > 0 {
+        let file = try? AVAudioFile(forReading: url)
+        readable = (file?.length ?? 0) > 0 && (file?.processingFormat.sampleRate ?? 0) > 0
+        if !readable {
+            meta = "Tact can't read audio from this file. It will be skipped."
+            return
+        }
+        if let file {
             let seconds = Int(Double(file.length) / file.processingFormat.sampleRate)
             parts.append(seconds >= 3600
                 ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
