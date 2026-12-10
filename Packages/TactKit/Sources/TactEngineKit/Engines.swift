@@ -1,0 +1,83 @@
+import Foundation
+
+/// 16 kHz mono float samples.
+public struct AudioSamples: Sendable {
+    public static let sampleRate: Double = 16_000
+
+    public var samples: [Float]
+
+    public init(samples: [Float]) {
+        self.samples = samples
+    }
+
+    public var duration: Double { Double(samples.count) / Self.sampleRate }
+}
+
+public struct Utterance: Sendable, Equatable {
+    public var start: Double
+    public var end: Double
+    public var text: String
+
+    public init(start: Double, end: Double, text: String) {
+        self.start = start
+        self.end = end
+        self.text = text
+    }
+}
+
+public struct SpeakerTurn: Sendable, Equatable {
+    public var start: Double
+    public var end: Double
+    /// Local speaker index within one diarization run.
+    public var speaker: Int
+
+    public init(start: Double, end: Double, speaker: Int) {
+        self.start = start
+        self.end = end
+        self.speaker = speaker
+    }
+}
+
+public struct Diarization: Sendable, Equatable {
+    public var turns: [SpeakerTurn]
+    /// One embedding per local speaker index.
+    public var embeddings: [Int: [Float]]
+
+    public init(turns: [SpeakerTurn], embeddings: [Int: [Float]]) {
+        self.turns = turns
+        self.embeddings = embeddings
+    }
+}
+
+/// Speech to text. The real implementation (transcribe2kr.cpp + Cohere Transcribe 2, VAD, loop guard)
+/// is plugged in by the engine helper.
+public protocol Transcriber: Sendable {
+    var modelID: String { get }
+    /// `turns`: speaker turns to cut the audio at, so no line mixes two speakers. Empty: the
+    /// transcriber finds the speech itself. `hotwords`: names and terms to favour.
+    func transcribe(
+        _ audio: AudioSamples,
+        language: String,
+        turns: [SpeakerTurn],
+        hotwords: [String],
+        progress: @Sendable (Double) -> Void
+    ) async throws -> [Utterance]
+}
+
+/// Who spoke when, plus one voice embedding per speaker.
+public protocol Diarizer: Sendable {
+    var embeddingModelID: String { get }
+    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization
+    /// Downloads and loads the models, so the first meeting needs no network.
+    func install(progress: @escaping @Sendable (Double) -> Void) async throws
+}
+
+extension Diarizer {
+    public func install(progress: @escaping @Sendable (Double) -> Void) async throws {
+        progress(1)
+    }
+}
+
+public protocol AudioLoading: Sendable {
+    func load(path: String) throws -> AudioSamples
+}

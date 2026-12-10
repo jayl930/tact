@@ -1,0 +1,93 @@
+import AppKit
+import os
+import Sparkle
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel?
+    private var statusItem: StatusItemController?
+    private var window: MainWindowController?
+    private var hotkey: Hotkey?
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let model: AppModel
+        do {
+            model = try AppModel()
+        } catch {
+            logger.fault("Could not open the library: \(error.localizedDescription, privacy: .public)")
+            let alert = NSAlert(error: error)
+            alert.messageText = "Tact couldn't open its library."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        self.model = model
+        model.settings.applyAppearance()
+        model.launch()
+        Notifier.requestPermission()
+
+        let popover = PopoverModel(app: model)
+        let actions = AppActions(
+            openWindow: { [weak self] in self?.showWindow() },
+            addFolder: { [weak self] in
+                self?.statusItem?.closePopover()
+                FolderChooser.choose(into: model.library)
+            },
+            checkForUpdates: { [weak self] in self?.updater.checkForUpdates(nil) },
+            quit: { NSApp.terminate(nil) }
+        )
+        statusItem = StatusItemController(model: model, popover: popover, actions: actions)
+        window = MainWindowController(model: model, actions: actions)
+        hotkey = Hotkey { [weak popover] in popover?.toggleRecording() }
+        if !model.models.isReady(modelID: model.settings.modelID) {
+            showWindow()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model, model.recorder.isRecording else {
+            return .terminateNow
+        }
+        let alert = NSAlert()
+        alert.messageText = "Stop recording and quit?"
+        alert.informativeText = "The recording so far will be saved."
+        alert.addButton(withTitle: "Stop and Quit")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            return .terminateCancel
+        }
+        model.recorder.stop()
+        Task {
+            while model.recorder.isRecording {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    private func showWindow(page: Page? = nil) {
+        statusItem?.closePopover()
+        window?.show(page: page)
+    }
+}
+
+/// App-level actions views can trigger without knowing about AppKit controllers.
+struct AppActions: Sendable {
+    var openWindow: @MainActor @Sendable () -> Void
+    var addFolder: @MainActor @Sendable () -> Void
+    var checkForUpdates: @MainActor @Sendable () -> Void
+    var quit: @MainActor @Sendable () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var appActions = AppActions(openWindow: {}, addFolder: {}, checkForUpdates: {}, quit: {})
+}

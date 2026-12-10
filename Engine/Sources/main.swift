@@ -1,0 +1,141 @@
+import Foundation
+import os
+import TactEngineKit
+
+/// The XPC helper. Heavy ML runs here so a crash or a big model never takes the app down.
+/// It is stateless and quits shortly after its last job so idle memory goes back to zero.
+final class ServiceDelegate: NSObject, NSXPCListenerDelegate {
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: (any EngineServiceProtocol).self)
+        connection.remoteObjectInterface = NSXPCInterface(with: (any EngineProgressReceiver).self)
+        connection.exportedObject = EngineServiceImpl(connection: connection)
+        connection.resume()
+        return true
+    }
+}
+
+final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private weak var connection: NSXPCConnection?
+    private let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Service")
+
+    init(connection: NSXPCConnection) {
+        self.connection = connection
+    }
+
+    /// Cohere Transcribe 2 (transcribe2kr.cpp) cut at FluidAudio's speaker turns; Silero VAD when
+    /// there are no turns. Voice clips and the model install only need the diarizer.
+    private static func makePipeline(for job: EngineJob) -> EnginePipeline {
+        var transcriber: (any Transcriber)?
+        if case .transcribeMeeting(let meeting) = job {
+            transcriber = T2Transcriber(
+                modelID: meeting.modelID,
+                modelPath: URL(fileURLWithPath: meeting.modelDirectory).appendingPathComponent("model.bin").path,
+                vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")
+            )
+        }
+        let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Diarizer")
+        return EnginePipeline(
+            transcriber: transcriber,
+            diarizer: FluidDiarizer(),
+            loader: AudioFileLoader(),
+            onDiarizerError: { error in
+                logger.error("Speaker finding failed, one speaker: \(error.localizedDescription, privacy: .public)")
+            }
+        )
+    }
+
+    func run(_ jobData: Data, reply: @escaping @Sendable (Data?, String?) -> Void) {
+        let job: EngineJob
+        do {
+            job = try EngineCoding.decode(EngineJob.self, from: jobData)
+        } catch {
+            reply(nil, "The engine could not read the job: \(error.localizedDescription)")
+            return
+        }
+        IdleExit.shared.jobStarted()
+        let receiver = connection?.remoteObjectProxy as? any EngineProgressReceiver
+        let jobID = job.id.uuidString
+        // Hold the lock until the task is registered, so its own cleanup can't run first.
+        lock.lock()
+        defer { lock.unlock() }
+        tasks[jobID] = Task.detached(priority: .utility) { [logger, weak self] in
+            defer {
+                self?.lock.withLock { _ = self?.tasks.removeValue(forKey: jobID) }
+                IdleExit.shared.jobEnded()
+            }
+            do {
+                let pipeline = Self.makePipeline(for: job)
+                let throttle = ProgressThrottle()
+                let result = try await pipeline.run(job) { progress in
+                    if throttle.shouldSend(progress) {
+                        receiver?.progress(jobID: jobID, stage: progress.stage.rawValue, fraction: progress.fraction)
+                    }
+                }
+                reply(try EngineCoding.encode(result), nil)
+            } catch is CancellationError {
+                reply(nil, "cancelled")
+            } catch {
+                logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
+                reply(nil, error.localizedDescription)
+            }
+        }
+    }
+
+    func cancel(jobID: String) {
+        lock.withLock { tasks[jobID] }?.cancel()
+    }
+}
+
+/// At most ~4 progress messages per second.
+final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date.distantPast
+
+    func shouldSend(_ progress: EngineProgress) -> Bool {
+        lock.withLock {
+            let now = Date()
+            guard progress.fraction >= 1 || now.timeIntervalSince(last) >= 0.25 else {
+                return false
+            }
+            last = now
+            return true
+        }
+    }
+}
+
+/// Exits the helper 30 s after the last job; launchd starts it again on the next message.
+final class IdleExit: @unchecked Sendable {
+    static let shared = IdleExit()
+    private let lock = NSLock()
+    private var running = 0
+    private var generation = 0
+
+    func jobStarted() {
+        lock.withLock {
+            running += 1
+            generation += 1
+        }
+    }
+
+    func jobEnded() {
+        let current: Int = lock.withLock {
+            running -= 1
+            generation += 1
+            return generation
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { [self] in
+            let idle = lock.withLock { running == 0 && generation == current }
+            if idle {
+                T2Runtime.shared.unload()
+                exit(0)
+            }
+        }
+    }
+}
+
+let delegate = ServiceDelegate()
+let listener = NSXPCListener.service()
+listener.delegate = delegate
+listener.resume()

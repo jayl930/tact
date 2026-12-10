@@ -1,0 +1,49 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+
+struct PopoverRoot: View {
+    var body: some View {
+        LauncherView()
+            .padding(16)
+            .frame(width: 300)
+            .foregroundStyle(Palette.text)
+            .background(Palette.background)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct PeopleAvatars: View {
+    @Environment(Library.self) private var library
+    let ids: [UUID]
+    var size: CGFloat = 20
+
+    var body: some View {
+        AvatarStack(
+            ids.compactMap { library.person($0) }.map { .init(id: $0.id, initial: $0.initial, colorIndex: $0.colorIndex) },
+            size: size
+        )
+    }
+}
+
+struct IconButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 24, height: 24)
+                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}

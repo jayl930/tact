@@ -1,0 +1,217 @@
+import Foundation
+
+/// Work sent to the engine helper. The helper is stateless: everything it needs is in the job.
+public enum EngineJob: Codable, Sendable, Equatable {
+    case transcribeMeeting(MeetingJob)
+    /// Voice learning: split an imported clip by speaker and return embeddings.
+    case diarizeClip(ClipJob)
+    /// Download and compile the speaker models (first launch). The job is its id.
+    case installSpeakerModels(UUID)
+
+    public var id: UUID {
+        switch self {
+        case .transcribeMeeting(let job): job.id
+        case .diarizeClip(let job): job.id
+        case .installSpeakerModels(let id): id
+        }
+    }
+}
+
+public enum EngineResult: Codable, Sendable, Equatable {
+    case meeting(MeetingResult)
+    case clip(ClipResult)
+    case installed
+}
+
+public enum TrackKind: String, Codable, Sendable, CaseIterable {
+    /// The Mac's microphone: the room, or the user on a call.
+    case mic
+    /// Everything the Mac plays: remote people on a call.
+    case system
+}
+
+/// One recorded track. All tracks of a meeting start at the same instant (the writer pads with silence),
+/// so no offsets are needed.
+public struct Track: Codable, Sendable, Equatable {
+    public var kind: TrackKind
+    public var path: String
+
+    public init(kind: TrackKind, path: String) {
+        self.kind = kind
+        self.path = path
+    }
+}
+
+public struct Voiceprint: Codable, Sendable, Equatable {
+    public var personID: UUID
+    public var embedding: [Float]
+    /// Embeddings from different diarizer models are not comparable.
+    public var embeddingModelID: String
+
+    public init(personID: UUID, embedding: [Float], embeddingModelID: String) {
+        self.personID = personID
+        self.embedding = embedding
+        self.embeddingModelID = embeddingModelID
+    }
+}
+
+public struct MeetingJob: Codable, Sendable, Equatable {
+    public var id: UUID
+    public var tracks: [Track]
+    /// BCP-47 code, e.g. "ko", "en". One language per meeting.
+    public var language: String
+    public var modelID: String
+    public var modelDirectory: String
+    public var voiceprints: [Voiceprint]
+    /// People expected in the meeting. Empty means match against everyone in `voiceprints`.
+    public var expectedPeople: [UUID]
+    /// Names and terms the transcriber should favour (the attendees' names). Only the 2B model uses them.
+    public var hotwords: [String]
+
+    public init(
+        id: UUID = UUID(),
+        tracks: [Track],
+        language: String,
+        modelID: String,
+        modelDirectory: String,
+        voiceprints: [Voiceprint] = [],
+        expectedPeople: [UUID] = [],
+        hotwords: [String] = []
+    ) {
+        self.id = id
+        self.tracks = tracks
+        self.language = language
+        self.modelID = modelID
+        self.modelDirectory = modelDirectory
+        self.voiceprints = voiceprints
+        self.expectedPeople = expectedPeople
+        self.hotwords = hotwords
+    }
+}
+
+public struct Segment: Codable, Sendable, Hashable {
+    public var start: Double
+    public var end: Double
+    public var text: String
+    /// Index into `MeetingResult.speakers`.
+    public var speaker: Int
+    public var track: TrackKind
+
+    public init(start: Double, end: Double, text: String, speaker: Int, track: TrackKind) {
+        self.start = start
+        self.end = end
+        self.text = text
+        self.speaker = speaker
+        self.track = track
+    }
+}
+
+public struct Speaker: Codable, Sendable, Hashable {
+    public var index: Int
+    /// Set when the voice matched a known person.
+    public var personID: UUID?
+    /// "Speaker N" number for unknown voices, fixed at transcription time so relabeling never renumbers.
+    public var unknownNumber: Int?
+    public var embedding: [Float]
+    public var talkTime: Double
+
+    public init(index: Int, personID: UUID?, unknownNumber: Int?, embedding: [Float], talkTime: Double) {
+        self.index = index
+        self.personID = personID
+        self.unknownNumber = unknownNumber
+        self.embedding = embedding
+        self.talkTime = talkTime
+    }
+}
+
+public struct MeetingResult: Codable, Sendable, Hashable {
+    public var segments: [Segment]
+    public var speakers: [Speaker]
+    public var modelID: String
+    public var embeddingModelID: String
+
+    public init(segments: [Segment], speakers: [Speaker], modelID: String, embeddingModelID: String) {
+        self.segments = segments
+        self.speakers = speakers
+        self.modelID = modelID
+        self.embeddingModelID = embeddingModelID
+    }
+}
+
+public struct ClipJob: Codable, Sendable, Equatable {
+    public var id: UUID
+    public var path: String
+
+    public init(id: UUID = UUID(), path: String) {
+        self.id = id
+        self.path = path
+    }
+}
+
+public struct TimeRange: Codable, Sendable, Equatable {
+    public var start: Double
+    public var end: Double
+
+    public init(start: Double, end: Double) {
+        self.start = start
+        self.end = end
+    }
+
+    public var duration: Double { max(0, end - start) }
+}
+
+public struct ClipSpeaker: Codable, Sendable, Equatable {
+    public var index: Int
+    public var turns: [TimeRange]
+    public var embedding: [Float]
+
+    public init(index: Int, turns: [TimeRange], embedding: [Float]) {
+        self.index = index
+        self.turns = turns
+        self.embedding = embedding
+    }
+
+    public var talkTime: Double { turns.reduce(0) { $0 + $1.duration } }
+}
+
+public struct ClipResult: Codable, Sendable, Equatable {
+    public var speakers: [ClipSpeaker]
+    public var embeddingModelID: String
+
+    public init(speakers: [ClipSpeaker], embeddingModelID: String) {
+        self.speakers = speakers
+        self.embeddingModelID = embeddingModelID
+    }
+}
+
+public struct EngineProgress: Sendable, Equatable {
+    public enum Stage: String, Sendable, Codable {
+        case loading
+        case transcribing
+        case findingSpeakers
+        case downloading
+    }
+
+    public var stage: Stage
+    /// 0...1 across the whole job.
+    public var fraction: Double
+
+    public init(stage: Stage, fraction: Double) {
+        self.stage = stage
+        self.fraction = fraction
+    }
+}
+
+public enum EngineError: Error, Sendable, Equatable, LocalizedError {
+    case crashed
+    case cancelled
+    case failed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .crashed: "The transcription engine stopped unexpectedly."
+        case .cancelled: "Cancelled."
+        case .failed(let message): message
+        }
+    }
+}

@@ -1,0 +1,221 @@
+import Foundation
+import Testing
+@testable import TactEngineKit
+
+struct FakeLoader: AudioLoading {
+    var seconds: Double
+    func load(path: String) throws -> AudioSamples {
+        AudioSamples(samples: [Float](repeating: 0, count: Int(seconds * AudioSamples.sampleRate)))
+    }
+}
+
+struct FakeTranscriber: Transcriber {
+    let modelID = "fake"
+    var lines: [Utterance]
+    var seenTurns: Box<[SpeakerTurn]>? = nil
+    var seenHotwords: Box<[String]>? = nil
+    func transcribe(
+        _ audio: AudioSamples,
+        language: String,
+        turns: [SpeakerTurn],
+        hotwords: [String],
+        progress: @Sendable (Double) -> Void
+    ) async throws -> [Utterance] {
+        seenTurns?.set(turns)
+        seenHotwords?.set(hotwords)
+        return lines
+    }
+}
+
+final class Box<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value?
+    func set(_ value: Value) { lock.withLock { stored = value } }
+    var value: Value? { lock.withLock { stored } }
+}
+
+struct FailingDiarizer: Diarizer {
+    let embeddingModelID = "fail"
+    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
+        throw EngineError.failed("no models")
+    }
+}
+
+@Suite struct DiarizeFirstTests {
+    @Test func transcriberGetsTheSpeakerTurns() async throws {
+        let box = Box<[SpeakerTurn]>()
+        let turns = [SpeakerTurn(start: 0, end: 2, speaker: 0), SpeakerTurn(start: 2, end: 4, speaker: 1)]
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: "a")], seenTurns: box),
+            diarizer: FakeDiarizer(result: Diarization(turns: turns, embeddings: [0: [1], 1: [2]])),
+            loader: FakeLoader(seconds: 4)
+        )
+        _ = try await pipeline.run(.transcribeMeeting(MeetingJob(
+            id: UUID(), tracks: [Track(kind: .mic, path: "x")], language: "ko",
+            modelID: "m", modelDirectory: "/tmp"
+        ))) { _ in }
+        #expect(box.value == turns)
+    }
+
+    @Test func transcriberGetsTheHotwords() async throws {
+        let box = Box<[String]>()
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [], seenHotwords: box),
+            diarizer: FailingDiarizer(),
+            loader: FakeLoader(seconds: 4)
+        )
+        _ = try await pipeline.run(.transcribeMeeting(MeetingJob(
+            id: UUID(), tracks: [Track(kind: .mic, path: "x")], language: "ko",
+            modelID: "m", modelDirectory: "/tmp", hotwords: ["김민수"]
+        ))) { _ in }
+        #expect(box.value == ["김민수"])
+    }
+
+    @Test func failedDiarizerStillTranscribes() async throws {
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: "a")]),
+            diarizer: FailingDiarizer(),
+            loader: FakeLoader(seconds: 4)
+        )
+        let result = try await pipeline.run(.transcribeMeeting(MeetingJob(
+            id: UUID(), tracks: [Track(kind: .mic, path: "x")], language: "ko",
+            modelID: "m", modelDirectory: "/tmp"
+        ))) { _ in }
+        guard case .meeting(let meeting) = result else {
+            Issue.record("not a meeting")
+            return
+        }
+        #expect(meeting.segments.map(\.text) == ["a"])
+        #expect(meeting.speakers.count == 1)
+    }
+}
+
+@Suite struct TurnChunkingTests {
+    @Test func changePointsSitBetweenSpeakers() {
+        let turns = [
+            SpeakerTurn(start: 0, end: 3, speaker: 0),
+            SpeakerTurn(start: 3.2, end: 4, speaker: 0),
+            SpeakerTurn(start: 5, end: 8, speaker: 1),
+            SpeakerTurn(start: 7, end: 9, speaker: 0),
+        ]
+        #expect(TurnChunking.changePoints(turns) == [4.5, 7.5])
+    }
+
+    @Test func snapsCutsToTheQuietestMoment() {
+        var samples = [Float](repeating: 0.5, count: 16_000 * 4)
+        for i in 36_000..<37_000 {
+            samples[i] = 0
+        }
+        let snapped = TurnChunking.snapToQuiet([2.0], samples: samples)
+        #expect(abs(snapped[0] - 2.28) < 0.03)
+    }
+
+    @Test func splitsSpeechAtChangesButKeepsShortPiecesWhole() {
+        let chunks: [ClosedRange<Double>] = [0...10, 12...14]
+        let split = TurnChunking.split(chunks, at: [4, 9.5, 13])
+        #expect(split == [0...4, 4...10, 12...14])
+    }
+}
+
+struct FakeDiarizer: Diarizer {
+    let embeddingModelID = "fake-emb"
+    var result: Diarization
+    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
+        result
+    }
+}
+
+@Suite struct SpeakerAssignmentTests {
+    @Test func picksLargestOverlap() {
+        let turns = [SpeakerTurn(start: 0, end: 3, speaker: 0), SpeakerTurn(start: 3, end: 10, speaker: 1)]
+        #expect(SpeakerAssignment.speaker(for: Utterance(start: 2, end: 6, text: ""), in: turns) == 1)
+    }
+
+    @Test func fallsBackToNearestTurn() {
+        let turns = [SpeakerTurn(start: 0, end: 1, speaker: 0), SpeakerTurn(start: 8, end: 9, speaker: 1)]
+        #expect(SpeakerAssignment.speaker(for: Utterance(start: 6, end: 7, text: ""), in: turns) == 1)
+    }
+}
+
+@Suite struct VoiceMatchingTests {
+    let ana = UUID()
+    let ben = UUID()
+
+    @Test func matchesOneToOneBestFirst() {
+        let prints = [
+            Voiceprint(personID: ana, embedding: [1, 0], embeddingModelID: "m"),
+            Voiceprint(personID: ben, embedding: [0, 1], embeddingModelID: "m"),
+        ]
+        let result = VoiceMatching.match(speakers: [0: [0.9, 0.1], 1: [0.95, 0.05], 2: [0.1, 0.9]], voiceprints: prints)
+        #expect(result[1] == ana)
+        #expect(result[0] == nil)
+        #expect(result[2] == ben)
+    }
+
+    @Test func zeroVectorNeverMatches() {
+        #expect(VoiceMatching.cosine([0, 0], [1, 0]) == 0)
+    }
+}
+
+@Suite struct EchoFilterTests {
+    @Test func dropsMicLineThatRepeatsRemoteLine() {
+        let system = [Utterance(start: 10, end: 12, text: "시안 링크 다시 공유해 주세요")]
+        let mic = [
+            Utterance(start: 10.4, end: 12.3, text: "시안 링크 다시 공유해주세요"),
+            Utterance(start: 13, end: 14, text: "네 올릴게요"),
+        ]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system).map(\.text) == ["네 올릴게요"])
+    }
+}
+
+@Suite struct PipelineTests {
+    @Test func numbersUnknownSpeakersByFirstAppearanceAndMatchesKnown() async throws {
+        let ana = UUID()
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [
+                Utterance(start: 0, end: 2, text: "a"),
+                Utterance(start: 2, end: 4, text: "b"),
+                Utterance(start: 4, end: 6, text: "c"),
+            ]),
+            diarizer: FakeDiarizer(result: Diarization(
+                turns: [
+                    SpeakerTurn(start: 0, end: 2, speaker: 5),
+                    SpeakerTurn(start: 2, end: 4, speaker: 7),
+                    SpeakerTurn(start: 4, end: 6, speaker: 9),
+                ],
+                embeddings: [5: [0, 1], 7: [1, 0], 9: [0.5, -0.5]]
+            )),
+            loader: FakeLoader(seconds: 6)
+        )
+        let job = MeetingJob(
+            tracks: [Track(kind: .mic, path: "/x")],
+            language: "ko",
+            modelID: "fake",
+            modelDirectory: "/m",
+            voiceprints: [Voiceprint(personID: ana, embedding: [1, 0], embeddingModelID: "fake-emb")]
+        )
+        let result = try await pipeline.run(job) { _ in }
+        #expect(result.speakers.count == 3)
+        let bySegment = result.segments.map { result.speakers[$0.speaker] }
+        #expect(bySegment[0].unknownNumber == 1)
+        #expect(bySegment[1].personID == ana)
+        #expect(bySegment[2].unknownNumber == 2)
+    }
+
+    @Test func voiceprintsFromAnotherEmbeddingModelAreIgnored() async throws {
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: "a")]),
+            diarizer: FakeDiarizer(result: Diarization(turns: [SpeakerTurn(start: 0, end: 2, speaker: 0)], embeddings: [0: [1, 0]])),
+            loader: FakeLoader(seconds: 2)
+        )
+        let job = MeetingJob(
+            tracks: [Track(kind: .mic, path: "/x")],
+            language: "en",
+            modelID: "fake",
+            modelDirectory: "/m",
+            voiceprints: [Voiceprint(personID: UUID(), embedding: [1, 0], embeddingModelID: "old-model")]
+        )
+        let result = try await pipeline.run(job) { _ in }
+        #expect(result.speakers.first?.personID == nil)
+    }
+}

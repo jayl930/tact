@@ -1,0 +1,90 @@
+name: Tact
+options:
+  bundleIdPrefix: Kryptic
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: NO
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEAD_CODE_STRIPPING: YES
+packages:
+  TactKit:
+    path: Packages/TactKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.6.0"
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio
+    exactVersion: "0.18.6"
+targets:
+  Tact:
+    type: application
+    platform: macOS
+    sources:
+      - App/Sources
+      - App/Resources
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Tact
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        NSMicrophoneUsageDescription: Tact records meetings with your microphone. Audio stays on this Mac.
+        NSScreenCaptureUsageDescription: Tact records what your Mac plays during online and hybrid meetings. Nothing is uploaded.
+        SUFeedURL: https://raw.githubusercontent.com/jayl930/tact-releases/main/appcast.xml
+        SUPublicEDKey: F5/lg/CzW6aQs7m46bBwchhNTqJk2JWWC8eQSoW4QWc=
+        SUEnableAutomaticChecks: true
+    entitlements:
+      path: App/Tact.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: Kryptic.Tact
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: TactKit
+        product: TactCore
+      - package: TactKit
+        product: TactAudio
+      - package: TactKit
+        product: TactEngineKit
+      - package: TactKit
+        product: DesignSystem
+      - package: Sparkle
+      - target: TactEngine
+  TactEngine:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - Engine/Sources
+      - path: Engine/Resources
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: Kryptic.Tact.Engine
+        PRODUCT_NAME: TactEngine
+        INFOPLIST_FILE: Engine/Info.plist
+    dependencies:
+      - package: TactKit
+        product: TactEngineKit
+      # Speaker diarization (Apache 2.0), engine only.
+      - package: FluidAudio
+        product: FluidAudio
+      # transcribe2kr.cpp + ggml (Metal), static. Built by scripts/build-engine.sh.
+      - framework: Vendor/transcribe2.xcframework
+        embed: false
+schemes:
+  Tact:
+    build:
+      targets:
+        Tact: all
+        TactEngine: all
+    run:
+      config: Debug

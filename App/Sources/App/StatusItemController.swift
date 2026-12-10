@@ -1,0 +1,158 @@
+import AppKit
+import SwiftUI
+
+/// The menu bar icon and its panel. The icon is the Tact mark in every state: recording stays discreet.
+/// A borderless panel instead of NSPopover, so there is no anchor arrow.
+@MainActor
+final class StatusItemController: NSObject, NSWindowDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let panel = MenuBarPanel()
+    private let model: AppModel
+    private let popoverModel: PopoverModel
+    private var localMonitor: Any?
+    private var globalMonitor: Any?
+    /// Top centre of the panel, just under the icon.
+    private var anchor = NSPoint.zero
+    /// Clicking the icon while open first takes key focus away; this stops that click reopening it.
+    private var closedAt = Date.distantPast
+
+    init(model: AppModel, popover popoverModel: PopoverModel, actions: AppActions) {
+        self.model = model
+        self.popoverModel = popoverModel
+        super.init()
+        if let button = item.button {
+            let image = NSImage(named: "MenuBarIcon")
+            image?.isTemplate = true
+            image?.size = NSSize(width: 18, height: 18)
+            button.image = image
+            button.setAccessibilityLabel("Tact")
+            button.target = self
+            button.action = #selector(toggle)
+        }
+        let root = PopoverRoot()
+            .environment(model)
+            .environment(model.settings)
+            .environment(model.library)
+            .environment(model.recorder)
+            .environment(model.queue)
+            .environment(popoverModel)
+            .environment(\.appActions, actions)
+        panel.contentViewController = NSHostingController(rootView: root)
+        panel.delegate = self
+    }
+
+    @objc private func toggle() {
+        if panel.isVisible {
+            closePopover()
+        } else if Date().timeIntervalSince(closedAt) > 0.25 {
+            show()
+        }
+    }
+
+    private func show() {
+        guard let button = item.button, let buttonWindow = button.window else {
+            return
+        }
+        popoverModel.prepare()
+        let iconFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        anchor = NSPoint(x: iconFrame.midX, y: iconFrame.minY - 4)
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        pin(size: panel.contentViewController?.view.fittingSize ?? panel.frame.size, screen: buttonWindow.screen)
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        startMonitors()
+    }
+
+    func closePopover() {
+        guard panel.isVisible else {
+            return
+        }
+        stopMonitors()
+        panel.orderOut(nil)
+        closedAt = Date()
+    }
+
+    /// Keeps the panel hanging from the icon, inside the screen, whatever its height.
+    private func pin(size: NSSize, screen: NSScreen?) {
+        var x = anchor.x - size.width / 2
+        if let visible = (screen ?? NSScreen.main)?.visibleFrame {
+            x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+        }
+        panel.setFrame(NSRect(x: x, y: anchor.y - size.height, width: size.width, height: size.height), display: true)
+    }
+
+    // The panel grows and shrinks with its SwiftUI content; keep the top edge fixed.
+    func windowDidResize(_ notification: Notification) {
+        guard panel.isVisible, abs(panel.frame.maxY - anchor.y) > 0.5 else {
+            return
+        }
+        panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: anchor.y))
+        panel.invalidateShadow()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        closePopover()
+    }
+
+    /// Arrow keys and trackpad swipes switch meetings; Esc closes.
+    private func startMonitors() {
+        stopMonitors()
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+            // Only a Bool crosses the isolation boundary; NSEvent isn't Sendable.
+            let consumed = MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible, event.window === self.panel else {
+                    return false
+                }
+                if event.type == .keyDown, event.keyCode == 53 {
+                    self.closePopover()
+                    return true
+                }
+                return self.popoverModel.handle(event)
+            }
+            return consumed ? nil : event
+        }
+        // Clicks on other status items don't take key focus away, so watch for them too.
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closePopover() }
+        }
+    }
+
+    private func stopMonitors() {
+        if let localMonitor {
+            NSEvent.removeMonitor(localMonitor)
+        }
+        if let globalMonitor {
+            NSEvent.removeMonitor(globalMonitor)
+        }
+        localMonitor = nil
+        globalMonitor = nil
+    }
+}
+
+/// Borderless, shadowed panel that can take keyboard focus (for arrow keys and the search field).
+final class MenuBarPanel: NSPanel {
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .statusBar
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+    }
+
+    override var canBecomeKey: Bool { true }
+}
+
+extension AppSettings.Appearance {
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}

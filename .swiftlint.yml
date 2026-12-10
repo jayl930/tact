@@ -1,0 +1,16 @@
+included:
+  - App
+  - Engine
+  - Packages/TactKit/Sources
+  - Packages/TactKit/Tests
+disabled_rules:
+  - todo
+  - trailing_comma
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+line_length:
+  warning: 140
+  ignores_comments: true
+identifier_name:
+  excluded: [id, db, at, to, i, x, y]

@@ -1,0 +1,170 @@
+import Foundation
+import GRDB
+import Observation
+import os
+import TactEngineKit
+
+/// The app's single store. Every write goes through here on the main actor, then the table it touched
+/// reloads. Data is small (people, presets, a few hundred recordings), so reload-after-write keeps it
+/// simple; only recordings carry transcripts, so the other tables never reload them.
+@MainActor
+@Observable
+public final class Library {
+    public private(set) var folders: [Folder] = []
+    public private(set) var people: [Person] = []
+    public private(set) var groups: [PersonGroup] = []
+    public private(set) var meetings: [Meeting] = []
+    public private(set) var voiceClips: [VoiceClip] = []
+    /// Newest first.
+    public private(set) var recordings: [Recording] = []
+
+    @ObservationIgnored private let db: DatabaseQueue
+    @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")
+
+    public init(db: DatabaseQueue) {
+        self.db = db
+        reload()
+    }
+
+    public func reload() {
+        for table in [Folder.databaseTableName, Person.databaseTableName, PersonGroup.databaseTableName,
+                      Meeting.databaseTableName, VoiceClip.databaseTableName, Recording.databaseTableName] {
+            reload(table)
+        }
+    }
+
+    private func reload(_ table: String) {
+        do {
+            try db.read { db in
+                switch table {
+                case Folder.databaseTableName:
+                    folders = try Folder.order(Column("position")).fetchAll(db)
+                case Person.databaseTableName:
+                    people = try Person.order(Column("isMe").desc, Column("name")).fetchAll(db)
+                case PersonGroup.databaseTableName:
+                    groups = try PersonGroup.order(Column("name")).fetchAll(db)
+                case Meeting.databaseTableName:
+                    meetings = try Meeting.order(Column("position")).fetchAll(db)
+                case VoiceClip.databaseTableName:
+                    voiceClips = try VoiceClip.order(Column("createdAt").desc).fetchAll(db)
+                case Recording.databaseTableName:
+                    recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
+                default:
+                    break
+                }
+            }
+        } catch {
+            logger.error("Reload of \(table, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// First launch: "Me". There is no default folder; the user picks where transcripts go.
+    public func seedIfEmpty() throws {
+        try db.write { db in
+            if try Person.fetchCount(db) == 0 {
+                try Person(name: Person.defaultMeName, colorIndex: 7, isMe: true).insert(db)
+            }
+        }
+        reload(Person.databaseTableName)
+    }
+
+    // MARK: Writes
+
+    public func save<Record: PersistableRecord>(_ record: Record) throws {
+        try db.write { try record.save($0) }
+        reload(Record.databaseTableName)
+    }
+
+    /// Saves changes to a record that still exists; does nothing once it was deleted. Editors use
+    /// this, so closing one after Delete doesn't bring the record back.
+    public func update<Record: PersistableRecord>(_ record: Record) throws {
+        let found = try db.write { db -> Bool in
+            do {
+                try record.update(db)
+                return true
+            } catch RecordError.recordNotFound {
+                return false
+            }
+        }
+        if found {
+            reload(Record.databaseTableName)
+        }
+    }
+
+    /// Deleting a folder or meeting clears it from recordings and meetings (ON DELETE SET NULL), and
+    /// deleting a person removes their voice clips, so those tables reload too.
+    public func delete<Record: PersistableRecord>(_ record: Record) throws {
+        _ = try db.write { try record.delete($0) }
+        reload(Record.databaseTableName)
+        switch Record.databaseTableName {
+        case Folder.databaseTableName:
+            reload(Meeting.databaseTableName)
+            reload(Recording.databaseTableName)
+        case Meeting.databaseTableName:
+            reload(Recording.databaseTableName)
+        case Person.databaseTableName:
+            reload(VoiceClip.databaseTableName)
+        default:
+            break
+        }
+    }
+
+    public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
+        try db.write { db in
+            guard var recording = try Recording.fetchOne(db, key: id) else {
+                return
+            }
+            change(&recording)
+            try recording.update(db)
+        }
+        reload(Recording.databaseTableName)
+    }
+
+    /// Order matters: it is the order in the popover.
+    public func reorderMeetings(_ ids: [Meeting.ID]) throws {
+        try db.write { db in
+            for (position, id) in ids.enumerated() {
+                guard var meeting = try Meeting.fetchOne(db, key: id) else {
+                    continue
+                }
+                meeting.position = position
+                try meeting.update(db)
+            }
+        }
+        reload(Meeting.databaseTableName)
+    }
+
+    // MARK: Lookups
+
+    public func recording(_ id: Recording.ID) -> Recording? {
+        recordings.first { $0.id == id }
+    }
+
+    public func person(_ id: Person.ID) -> Person? {
+        people.first { $0.id == id }
+    }
+
+    public func folder(_ id: Folder.ID?) -> Folder? {
+        folders.first { $0.id == id } ?? folders.first
+    }
+
+    public var names: [UUID: String] {
+        Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
+    }
+
+    public func clips(of person: Person.ID) -> [VoiceClip] {
+        voiceClips.filter { $0.personID == person }
+    }
+
+    /// One voiceprint per person and embedding model: the mean of their clips.
+    public var voiceprints: [Voiceprint] {
+        let grouped = Dictionary(grouping: voiceClips) { "\($0.personID)|\($0.embeddingModelID)" }
+        return grouped.values.compactMap { clips in
+            guard let first = clips.first,
+                  let centroid = VoiceMatching.centroid(clips.map(\.embedding)) else {
+                return nil
+            }
+            return Voiceprint(personID: first.personID, embedding: centroid, embeddingModelID: first.embeddingModelID)
+        }
+    }
+}

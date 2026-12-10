@@ -1,0 +1,357 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// The popover (final design): one meeting at a time, three centred tiles and the Record button.
+/// On Record the tiles fold away and the same box grows into the recorder.
+struct LauncherView: View {
+    @Environment(PopoverModel.self) private var model
+    @Environment(RecorderController.self) private var recorder
+    @Environment(Library.self) private var library
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.appActions) private var actions
+    @State private var hoveringRecord = false
+    @State private var hoveringTiming = false
+
+    private var recording: Bool { recorder.isRecording }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            meetingSlide
+                .allowsHitTesting(!recording)
+            if model.pickerShown && model.isNew && !recording {
+                PeoplePicker()
+            }
+            if !recording {
+                tiles
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: -10))))
+            }
+            if model.isSetUp || recording {
+                control
+            } else {
+                setupPrompt
+            }
+            if model.isSetUp && !model.hasFolder && !recording {
+                Text("Add a folder first. Click Save to.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, -6)
+            }
+            bottomRow
+        }
+        .animation(.timingCurve(0.65, 0, 0.35, 1, duration: 0.5), value: recording)
+    }
+
+    private var header: some View {
+        HStack {
+            Group {
+                if recording {
+                    Text(recorder.state == .paused ? "Paused" : "Recording")
+                        .fontWeight(.medium)
+                        .foregroundStyle(Palette.text)
+                } else {
+                    Text("\(model.index + 1) of \(model.count)")
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.secondary)
+                }
+            }
+            .font(.system(size: 11))
+            .transition(.opacity)
+            Spacer()
+            HStack(spacing: 4) {
+                IconButton(systemImage: "chevron.left", label: "Previous meeting") { withAnimation(.smooth(duration: 0.35)) { model.move(by: -1) } }
+                IconButton(systemImage: "chevron.right", label: "Next meeting") { withAnimation(.smooth(duration: 0.35)) { model.move(by: 1) } }
+                    .padding(.trailing, 6)
+                IconButton(systemImage: "plus", label: "New meeting") { withAnimation(.smooth(duration: 0.35)) { model.goToNew() } }
+            }
+            .opacity(recording ? 0 : 1)
+            .allowsHitTesting(!recording)
+        }
+        .padding(.bottom, -6)
+    }
+
+    private var meetingSlide: some View {
+        let draft = model.draft
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(model.meeting?.name ?? "New meeting")
+                .font(.system(size: 19, weight: .semibold))
+                .kerning(-0.3)
+                .lineLimit(1)
+            if model.isNew {
+                Button { model.pickerShown.toggle() } label: {
+                    peopleRow(draft.attendeeIDs, empty: "Add people")
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Choose who is in this meeting")
+            } else {
+                peopleRow(draft.attendeeIDs, empty: "Anyone")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(model.index)
+        .transition(.push(from: model.direction > 0 ? .trailing : .leading))
+        .clipped()
+    }
+
+    /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line
+    /// that starts flush with the title.
+    private func peopleRow(_ ids: [UUID], empty: String) -> some View {
+        HStack(spacing: 8) {
+            if ids.isEmpty {
+                if model.isNew {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 20, height: 20)
+                        .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+                }
+            } else {
+                PeopleAvatars(ids: ids)
+            }
+            Text(peopleLabel(ids.count, empty: empty))
+                .font(.system(size: 12))
+        }
+        .foregroundStyle(Palette.secondary)
+        .frame(height: 24)
+        .contentShape(Rectangle())
+    }
+
+    private func peopleLabel(_ count: Int, empty: String) -> String {
+        switch count {
+        case 0: empty
+        case 1: "1 person"
+        default: "\(count) people"
+        }
+    }
+
+    private var tiles: some View {
+        let draft = model.draft
+        return HStack(spacing: 6) {
+            Tile(kind: .mode, label: "Mode", value: draft.mode.title,
+                 position: model.modes.firstIndex(of: draft.mode) ?? 0, count: model.modes.count)
+            Tile(kind: .language, label: "Language", value: Languages.name(draft.language),
+                 position: model.languages.firstIndex(of: draft.language) ?? 0, count: model.languages.count)
+            if let folder = library.folder(draft.folderID) {
+                Tile(kind: .folder, label: "Save to", value: folder.name,
+                     position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
+            } else {
+                TileFace(label: "Save to", value: "Add folder", position: 0, count: 0, muted: true) { actions.addFolder() }
+                    .help("Choose a folder in Finder")
+            }
+        }
+    }
+
+    /// "Outline D" Record button that becomes the recorder: same box, filled, taller.
+    private var setupPrompt: some View {
+        VStack(spacing: 8) {
+            PlainButton("Set up Tact") { actions.openWindow() }
+            Text("Download the models before your first recording.")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+    }
+
+    private var control: some View {
+        let shape = RoundedRectangle(cornerRadius: recording ? 12 : 20, style: .continuous)
+        return ZStack {
+            shape
+                .fill(recording ? Palette.tile : Palette.faint)
+                .overlay {
+                    shape.strokeBorder(recording ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
+                }
+            Button { model.toggleRecording() } label: {
+                HStack(spacing: 8) {
+                    MiniWave()
+                    Text("Record").font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.return, modifiers: [])
+            .disabled(!model.hasFolder || recording)
+            .help("Start recording  ⌥⇧R")
+            .accessibilityLabel("Start recording")
+            .onHover { hoveringRecord = $0 }
+            .opacity(recording ? 0 : 1)
+            .offset(y: recording ? -10 : 0)
+            RecorderRow()
+                .padding(.horizontal, 14)
+                .opacity(recording ? 1 : 0)
+                .offset(y: recording ? 0 : 10)
+                .allowsHitTesting(recording)
+        }
+        .frame(height: recording ? 60 : 40)
+        .opacity(model.hasFolder || recording ? 1 : 0.4)
+    }
+
+    /// Open Tact on the left, when transcription starts in the middle (click for the next option),
+    /// Quit on the right.
+    private var bottomRow: some View {
+        let all = TranscriptionTiming.allCases
+        let position = all.firstIndex(of: settings.timing) ?? 0
+        return HStack {
+            HoverIconButton(systemImage: "square.grid.2x2", size: 15, label: "Open Tact") { actions.openWindow() }
+            Spacer()
+            Button {
+                withAnimation(.smooth(duration: 0.35)) {
+                    settings.timing = all[(position + 1) % all.count]
+                }
+            } label: {
+                SlidingText(settings.timing.title, alignment: .center)
+                    .frame(width: 110)
+                    .font(.system(size: 12))
+                    .foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringTiming = $0 }
+            .help("When transcription starts. Click to change.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Transcribe: \(settings.timing.title)")
+            .accessibilityHint("Click for the next option")
+            Spacer()
+            HoverIconButton(systemImage: "power", size: 14, label: "Quit Tact") { actions.quit() }
+        }
+        .frame(height: 30)
+        .padding(.top, -2)
+    }
+}
+
+/// Small borderless icon button, slightly faded until hovered.
+struct HoverIconButton: View {
+    let systemImage: String
+    let size: CGFloat
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size, weight: .regular))
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(hovering ? 1 : 0.75)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The tiles' little dots: which of N options is picked.
+struct PositionDots: View {
+    let position: Int
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if count > 1 {
+                ForEach(0..<count, id: \.self) { i in
+                    Circle()
+                        .fill(i == position ? Palette.on : Palette.off)
+                        .frame(width: 4, height: 4)
+                }
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
+/// A tile that steps to the next value in a short list on click, wrapping around.
+struct Tile: View {
+    @Environment(PopoverModel.self) private var model
+    let kind: PopoverModel.TileKind
+    let label: String
+    let value: String
+    let position: Int
+    let count: Int
+
+    var body: some View {
+        TileFace(label: label, value: value, position: position, count: count) {
+            guard count > 1 else {
+                return
+            }
+            withAnimation(.smooth(duration: 0.35)) { model.cycle(kind, by: 1) }
+        }
+        .accessibilityHint(count > 1 ? "Click for the next option" : "")
+        .accessibilityAdjustableAction { direction in
+            model.cycle(kind, by: direction == .increment ? 1 : -1)
+        }
+    }
+}
+
+/// The look of a tile, centred: label, a value that slides in from the right when it changes, position dots.
+struct TileFace: View {
+    let label: String
+    let value: String
+    let position: Int
+    let count: Int
+    var muted = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Text(label)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.secondary)
+                SlidingText(value, alignment: .center)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(muted ? Palette.secondary : Palette.text)
+                PositionDots(position: position, count: count)
+                    .padding(.top, 3)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help(count > 1 ? "Click for the next \(label.lowercased())" : "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(value)")
+    }
+}
+
+/// One line of text that pushes in from the right when it changes, like the meeting slide.
+/// It slides across the whole width it is given (not just the width of the text), and fades out
+/// over a few points past each edge instead of being cut off, so it reads as one moving piece.
+struct SlidingText: View {
+    let text: String
+    let alignment: Alignment
+    private let fade: CGFloat = 8
+
+    init(_ text: String, alignment: Alignment = .leading) {
+        self.text = text
+        self.alignment = alignment
+    }
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Text(text)
+                .lineLimit(1)
+                .id(text)
+                .transition(.push(from: .trailing))
+        }
+        .frame(maxWidth: .infinity, alignment: alignment)
+        .padding(.horizontal, fade)
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: fade)
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: fade)
+            }
+        }
+        .padding(.horizontal, -fade)
+    }
+}

@@ -1,0 +1,132 @@
+import AVFoundation
+import os
+
+/// The Mac's microphone via AVAudioEngine.
+///
+/// Lessons this follows: build a fresh engine on every (re)start, never reuse one; with voice processing the
+/// input is a multichannel layout, so take channel 0 only; route-change notifications come in bursts, so debounce.
+public final class MicCapture: @unchecked Sendable {
+    public var onChunk: (@Sendable (AudioChunk) -> Void)?
+
+    private let queue = DispatchQueue(label: "Kryptic.Tact.mic", qos: .userInitiated)
+    private let logger = Logger(subsystem: "Kryptic.Tact", category: "Mic")
+    private var engine: AVAudioEngine?
+    private var voiceProcessing = false
+    private var generation = 0
+    private var observer: (any NSObjectProtocol)?
+    private var pendingRestart: DispatchWorkItem?
+
+    public init() {}
+
+    public func start(voiceProcessing: Bool) throws {
+        try queue.sync {
+            self.voiceProcessing = voiceProcessing
+            try build()
+        }
+    }
+
+    public func stop() {
+        queue.sync { teardown() }
+    }
+
+    /// Rebuilds the engine (used by the watchdog when callbacks stop).
+    public func restart() throws {
+        try queue.sync { try build() }
+    }
+
+    private func build() throws {
+        teardown()
+        generation += 1
+        let current = generation
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        if voiceProcessing {
+            try input.setVoiceProcessingEnabled(true)
+            input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+                enableAdvancedDucking: false,
+                duckingLevel: .min
+            )
+        }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw CaptureError.noMicrophone
+        }
+        logger.info("Mic \(format.sampleRate) Hz, \(format.channelCount) ch, voice processing \(self.voiceProcessing)")
+        input.installTap(onBus: 0, bufferSize: 4_096, format: nil) { [weak self] buffer, time in
+            guard let self, current == self.generationSnapshot else {
+                return
+            }
+            let host = time.isHostTimeValid ? HostClock.seconds(time.hostTime) : HostClock.now
+            if let chunk = AudioChunk(copying: buffer, hostSeconds: host, mixdown: false) {
+                self.onChunk?(chunk)
+            }
+        }
+        engine.prepare()
+        try engine.start()
+        self.engine = engine
+        generationLock.withLock { generationValue = current }
+
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.scheduleRestart()
+        }
+    }
+
+    private func teardown() {
+        pendingRestart?.cancel()
+        pendingRestart = nil
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observer = nil
+        guard let engine else {
+            return
+        }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        if engine.inputNode.isVoiceProcessingEnabled {
+            try? engine.inputNode.setVoiceProcessingEnabled(false)
+        }
+        self.engine = nil
+        generationLock.withLock { generationValue = -1 }
+    }
+
+    /// Device changed (AirPods in or out, default input switched). Rebuild once the burst settles.
+    private func scheduleRestart() {
+        queue.async { [weak self] in
+            guard let self else {
+                return
+            }
+            pendingRestart?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else {
+                    return
+                }
+                logger.info("Audio route changed; rebuilding mic engine")
+                do {
+                    try build()
+                } catch {
+                    logger.error("Mic rebuild failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            pendingRestart = work
+            queue.asyncAfter(deadline: .now() + 0.5, execute: work)
+        }
+    }
+
+    // The tap runs on a real-time thread: read the generation without touching `queue`.
+    private let generationLock = OSAllocatedUnfairLock()
+    private var generationValue = -1
+    private var generationSnapshot: Int { generationLock.withLock { generationValue } }
+
+    public static func requestAccess() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: true
+        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
+        default: false
+        }
+    }
+}

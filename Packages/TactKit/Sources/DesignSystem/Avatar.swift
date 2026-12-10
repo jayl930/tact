@@ -1,0 +1,59 @@
+import SwiftUI
+
+/// Round initial avatar, optionally overlapping a neighbour with a ring in the background color.
+public struct Avatar: View {
+    let initial: String
+    let color: Color
+    let size: CGFloat
+    let ring: Color
+
+    public init(initial: String, color: Color, size: CGFloat = 20, ring: Color = Palette.background) {
+        self.initial = initial
+        self.color = color
+        self.size = size
+        self.ring = ring
+    }
+
+    public var body: some View {
+        Text(initial)
+            .font(.system(size: size * 0.45, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(color, in: Circle())
+            .overlay(Circle().stroke(ring, lineWidth: 2))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A row of overlapping avatars.
+public struct AvatarStack: View {
+    public struct Item: Identifiable, Hashable {
+        public var id: UUID
+        public var initial: String
+        public var colorIndex: Int
+
+        public init(id: UUID, initial: String, colorIndex: Int) {
+            self.id = id
+            self.initial = initial
+            self.colorIndex = colorIndex
+        }
+    }
+
+    let items: [Item]
+    let limit: Int
+    let size: CGFloat
+
+    public init(_ items: [Item], limit: Int = 5, size: CGFloat = 20) {
+        self.items = items
+        self.limit = limit
+        self.size = size
+    }
+
+    public var body: some View {
+        HStack(spacing: -size * 0.3) {
+            ForEach(items.prefix(limit)) { item in
+                Avatar(initial: item.initial, color: Palette.person(item.colorIndex), size: size)
+            }
+        }
+    }
+}

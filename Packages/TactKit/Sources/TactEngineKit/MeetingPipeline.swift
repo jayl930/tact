@@ -1,0 +1,177 @@
+import Foundation
+
+/// Runs a job against pluggable engines. Lives in the helper process; pure apart from the injected engines.
+public struct EnginePipeline: Sendable {
+    /// Only meeting jobs need one; voice clips and the model install don't transcribe.
+    public var transcriber: (any Transcriber)?
+    public var diarizer: any Diarizer
+    public var loader: any AudioLoading
+    public var matchThreshold: Float
+    /// Called when speaker finding fails; the meeting is then transcribed as one speaker.
+    public var onDiarizerError: @Sendable (any Error) -> Void
+
+    public init(
+        transcriber: (any Transcriber)?,
+        diarizer: any Diarizer,
+        loader: any AudioLoading,
+        matchThreshold: Float = VoiceMatching.defaultThreshold,
+        onDiarizerError: @escaping @Sendable (any Error) -> Void = { _ in }
+    ) {
+        self.transcriber = transcriber
+        self.diarizer = diarizer
+        self.loader = loader
+        self.matchThreshold = matchThreshold
+        self.onDiarizerError = onDiarizerError
+    }
+
+    public func run(_ job: EngineJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
+        switch job {
+        case .transcribeMeeting(let meeting):
+            .meeting(try await run(meeting, progress: progress))
+        case .diarizeClip(let clip):
+            .clip(try await run(clip, progress: progress))
+        case .installSpeakerModels:
+            try await installSpeakerModels(progress: progress)
+        }
+    }
+
+    func run(_ job: MeetingJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> MeetingResult {
+        guard let transcriber else {
+            throw EngineError.failed("No transcriber for this job.")
+        }
+        struct TrackOutput {
+            var kind: TrackKind
+            var utterances: [Utterance]
+            var diarization: Diarization
+        }
+
+        var outputs: [TrackOutput] = []
+        let share = 1.0 / Double(max(job.tracks.count, 1))
+        for (n, track) in job.tracks.enumerated() {
+            let base = Double(n) * share
+            progress(EngineProgress(stage: .loading, fraction: base))
+            let audio = try loader.load(path: track.path)
+            try Task.checkCancellation()
+            // Speakers first: their turns become the transcription chunks.
+            let diarization: Diarization
+            do {
+                diarization = try await diarizer.diarize(audio) { fraction in
+                    progress(EngineProgress(stage: .findingSpeakers, fraction: base + share * 0.15 * fraction))
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // No speakers is better than no transcript.
+                onDiarizerError(error)
+                diarization = Diarization(turns: [], embeddings: [:])
+            }
+            try Task.checkCancellation()
+            let utterances = try await transcriber.transcribe(
+                audio,
+                language: job.language,
+                turns: diarization.turns,
+                hotwords: job.hotwords
+            ) { fraction in
+                progress(EngineProgress(stage: .transcribing, fraction: base + share * (0.15 + 0.85 * fraction)))
+            }
+            outputs.append(TrackOutput(kind: track.kind, utterances: utterances, diarization: diarization))
+        }
+
+        if let system = outputs.firstIndex(where: { $0.kind == .system }),
+           let mic = outputs.firstIndex(where: { $0.kind == .mic }) {
+            outputs[mic].utterances = EchoFilter.dropEchoes(
+                mic: outputs[mic].utterances,
+                system: outputs[system].utterances
+            )
+        }
+
+        // Give every (track, local speaker) a global index.
+        var segments: [Segment] = []
+        var embeddings: [Int: [Float]] = [:]
+        var talkTime: [Int: Double] = [:]
+        var nextIndex = 0
+        for output in outputs {
+            var globalIndex: [Int: Int] = [:]
+            func index(for local: Int) -> Int {
+                if let existing = globalIndex[local] {
+                    return existing
+                }
+                let new = nextIndex
+                nextIndex += 1
+                globalIndex[local] = new
+                embeddings[new] = output.diarization.embeddings[local] ?? []
+                return new
+            }
+            for utterance in output.utterances {
+                let local = SpeakerAssignment.speaker(for: utterance, in: output.diarization.turns) ?? 0
+                let speaker = index(for: local)
+                talkTime[speaker, default: 0] += max(0, utterance.end - utterance.start)
+                segments.append(Segment(
+                    start: utterance.start,
+                    end: utterance.end,
+                    text: utterance.text,
+                    speaker: speaker,
+                    track: output.kind
+                ))
+            }
+        }
+        segments.sort { $0.start < $1.start }
+
+        let eligible = job.voiceprints.filter { print in
+            print.embeddingModelID == diarizer.embeddingModelID
+                && (job.expectedPeople.isEmpty || job.expectedPeople.contains(print.personID))
+        }
+        let matches = VoiceMatching.match(speakers: embeddings, voiceprints: eligible, threshold: matchThreshold)
+
+        // Number unknown voices by first appearance.
+        var unknownNumbers: [Int: Int] = [:]
+        for segment in segments where matches[segment.speaker] == nil && unknownNumbers[segment.speaker] == nil {
+            unknownNumbers[segment.speaker] = unknownNumbers.count + 1
+        }
+
+        let speakers = (0..<nextIndex).compactMap { index -> Speaker? in
+            guard let time = talkTime[index] else {
+                return nil
+            }
+            return Speaker(
+                index: index,
+                personID: matches[index],
+                unknownNumber: unknownNumbers[index],
+                embedding: embeddings[index] ?? [],
+                talkTime: time
+            )
+        }
+        progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
+        return MeetingResult(
+            segments: segments,
+            speakers: speakers,
+            modelID: transcriber.modelID,
+            embeddingModelID: diarizer.embeddingModelID
+        )
+    }
+
+    func installSpeakerModels(progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
+        try await diarizer.install { fraction in
+            progress(EngineProgress(stage: .downloading, fraction: fraction))
+        }
+        return .installed
+    }
+
+    func run(_ job: ClipJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> ClipResult {
+        progress(EngineProgress(stage: .loading, fraction: 0))
+        let audio = try loader.load(path: job.path)
+        let diarization = try await diarizer.diarize(audio) { fraction in
+            progress(EngineProgress(stage: .findingSpeakers, fraction: fraction))
+        }
+        let bySpeaker = Dictionary(grouping: diarization.turns, by: \.speaker)
+        let speakers = bySpeaker.keys.sorted().map { index in
+            ClipSpeaker(
+                index: index,
+                turns: (bySpeaker[index] ?? []).map { TimeRange(start: $0.start, end: $0.end) },
+                embedding: diarization.embeddings[index] ?? []
+            )
+        }
+        .sorted { $0.talkTime > $1.talkTime }
+        return ClipResult(speakers: speakers, embeddingModelID: diarizer.embeddingModelID)
+    }
+}

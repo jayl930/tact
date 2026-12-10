@@ -1,0 +1,119 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// Inside the grown Record box: level bars and the timer on the left, round pause/stop on the right.
+/// Paused: the bars stop, the timer dims and slowly blinks, pause becomes play. Nothing red.
+struct RecorderRow: View {
+    @Environment(RecorderController.self) private var recorder
+
+    var body: some View {
+        let paused = recorder.state == .paused
+        let busy = recorder.state == .starting || recorder.state == .stopping
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !recorder.isRecording)) { context in
+            HStack {
+                HStack(spacing: 12) {
+                    LevelBars(date: context.date, running: !paused && recorder.isRecording)
+                    Text(Self.format(recorder.elapsed(at: context.date)))
+                        .font(.system(size: 26, weight: .light))
+                        .kerning(-0.5)
+                        .monospacedDigit()
+                        .foregroundStyle(paused ? Palette.dim : Palette.text)
+                        .opacity(paused ? Self.blink(context.date) : 1)
+                }
+                Spacer()
+                HStack(spacing: 8) {
+                    RoundControl(systemImage: paused ? "play.fill" : "pause.fill", size: 10,
+                                 label: paused ? "Resume" : "Pause", fill: paused ? Palette.off : Palette.control) {
+                        recorder.togglePause()
+                    }
+                    .disabled(busy)
+                    RoundControl(systemImage: "stop.fill", size: 9, label: "Stop and save", fill: Palette.control) {
+                        recorder.stop()
+                    }
+                    .disabled(recorder.state == .stopping)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: paused)
+    }
+
+    /// 1 → 0.35 → 1 every 1.6 s.
+    private static func blink(_ date: Date) -> Double {
+        let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+        return 0.675 + 0.325 * cos(phase * 2 * .pi)
+    }
+
+    static func format(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds)
+        let h = total / 3_600
+        let m = (total % 3_600) / 60
+        let s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+}
+
+/// Five bars that rise and fall while recording; flat when paused.
+struct LevelBars: View {
+    let date: Date
+    let running: Bool
+    private let delays: [Double] = [0, 0.15, 0.3, 0.1, 0.25]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(delays.indices, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Palette.text)
+                    .frame(width: 3, height: 18)
+                    .scaleEffect(x: 1, y: scale(delays[i]), anchor: .center)
+            }
+        }
+        .frame(height: 18)
+        .accessibilityHidden(true)
+    }
+
+    private func scale(_ delay: Double) -> CGFloat {
+        guard running else {
+            return 0.3
+        }
+        let phase = (date.timeIntervalSinceReferenceDate - delay).truncatingRemainder(dividingBy: 0.9) / 0.9
+        return 0.3 + 0.7 * (0.5 - 0.5 * cos(phase * 2 * .pi))
+    }
+}
+
+/// The small five-bar wave glyph on the Record button.
+struct MiniWave: View {
+    private let heights: [CGFloat] = [5, 10, 7, 12, 6]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(heights.indices, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .frame(width: 2, height: heights[i])
+            }
+        }
+        .frame(height: 12)
+        .accessibilityHidden(true)
+    }
+}
+
+struct RoundControl: View {
+    let systemImage: String
+    let size: CGFloat
+    let label: String
+    let fill: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size))
+                .foregroundStyle(Palette.text)
+                .frame(width: 32, height: 32)
+                .background(fill, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}

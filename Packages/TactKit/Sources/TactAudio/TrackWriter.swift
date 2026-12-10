@@ -1,0 +1,198 @@
+import AVFoundation
+import os
+
+/// Writes one track as 48 kHz mono AAC, placing every chunk on the shared timeline.
+/// All work happens on its own serial queue; `append` is safe to call from any thread.
+public final class TrackWriter: @unchecked Sendable {
+    public static let sampleRate: Double = 48_000
+
+    public struct Stats: Sendable, Equatable {
+        public var secondsWritten: Double
+        public var silencePadded: Double
+        public var lastChunkHostSeconds: Double?
+        public var lastLoudHostSeconds: Double?
+    }
+
+    private let queue: DispatchQueue
+    private let file: AVAudioFile
+    private let outputFormat: AVAudioFormat
+    private var timeline = TrackTimeline(sampleRate: TrackWriter.sampleRate)
+    private var converter: AVAudioConverter?
+    private var converterInputRate: Double = 0
+    private var stats = Stats(secondsWritten: 0, silencePadded: 0)
+    private var failed = false
+    private let logger: Logger
+
+    public init(url: URL, name: String) throws {
+        guard let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: Self.sampleRate,
+            channels: 1,
+            interleaved: false
+        ) else {
+            throw CaptureError.unsupportedFormat
+        }
+        outputFormat = format
+        file = try AVAudioFile(
+            forWriting: url,
+            settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: Self.sampleRate,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 96_000,
+            ],
+            commonFormat: .pcmFormatFloat32,
+            interleaved: false
+        )
+        queue = DispatchQueue(label: "Kryptic.Tact.writer.\(name)", qos: .userInitiated)
+        logger = Logger(subsystem: "Kryptic.Tact", category: "Writer.\(name)")
+    }
+
+    public func start(atHostSeconds time: Double) {
+        queue.sync { timeline.start(atHostSeconds: time) }
+    }
+
+    public func pause(atHostSeconds time: Double) {
+        queue.async { self.timeline.pause(atHostSeconds: time) }
+    }
+
+    public func resume(atHostSeconds time: Double) {
+        queue.async { self.timeline.resume(atHostSeconds: time) }
+    }
+
+    public func append(_ chunk: AudioChunk) {
+        queue.async { self.write(chunk) }
+    }
+
+    public var currentStats: Stats {
+        queue.sync { stats }
+    }
+
+    /// Pads the end to the shared length and closes the file.
+    public func finish(atHostSeconds time: Double) -> Stats {
+        queue.sync {
+            let missing = timeline.finalPadding(atHostSeconds: time)
+            writeSilence(missing)
+            stats.silencePadded += Double(missing) / Self.sampleRate
+            stats.secondsWritten = timeline.secondsWritten
+            file.close()
+            return stats
+        }
+    }
+
+    private func write(_ chunk: AudioChunk) {
+        guard !failed, let converted = convert(chunk.buffer) else {
+            return
+        }
+        stats.lastChunkHostSeconds = chunk.hostSeconds
+        if chunk.peak > 0.0005 {
+            stats.lastLoudHostSeconds = chunk.hostSeconds
+        }
+        let frames = Int(converted.frameLength)
+        switch timeline.place(frames: frames, atHostSeconds: chunk.hostSeconds) {
+        case .drop:
+            return
+        case .write(let silence):
+            if silence > 0 {
+                stats.silencePadded += Double(silence) / Self.sampleRate
+                logger.info("Gap of \(Double(silence) / Self.sampleRate, format: .fixed(precision: 2)) s filled")
+            }
+            writeSilence(silence)
+            writeBuffer(converted)
+        case .trim(let overlap):
+            guard let trimmed = Self.dropFirst(overlap, of: converted) else {
+                return
+            }
+            writeBuffer(trimmed)
+        }
+        stats.secondsWritten = timeline.secondsWritten
+    }
+
+    private func convert(_ input: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let rate = input.format.sampleRate
+        if rate == Self.sampleRate {
+            return input
+        }
+        if converter == nil || converterInputRate != rate {
+            converter = AVAudioConverter(from: input.format, to: outputFormat)
+            converterInputRate = rate
+        }
+        guard let converter else {
+            return nil
+        }
+        let capacity = AVAudioFrameCount((Double(input.frameLength) * Self.sampleRate / rate).rounded(.up)) + 64
+        guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else {
+            return nil
+        }
+        var consumed = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, status in
+            if consumed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            status.pointee = .haveData
+            return input
+        }
+        if let error {
+            logger.error("Convert failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        return output.frameLength > 0 ? output : nil
+    }
+
+    private func writeBuffer(_ buffer: AVAudioPCMBuffer) {
+        do {
+            try file.write(from: buffer)
+        } catch {
+            failed = true
+            logger.error("Write failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func writeSilence(_ frames: Int) {
+        var remaining = frames
+        while remaining > 0 {
+            let count = min(remaining, Int(Self.sampleRate))
+            guard let silence = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: AVAudioFrameCount(count)) else {
+                return
+            }
+            silence.frameLength = AVAudioFrameCount(count) // zero-filled on allocation
+            writeBuffer(silence)
+            remaining -= count
+        }
+    }
+
+    private static func dropFirst(_ frames: Int, of buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let remaining = Int(buffer.frameLength) - frames
+        guard remaining > 0,
+              let out = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(remaining)),
+              let src = buffer.floatChannelData?[0],
+              let dst = out.floatChannelData?[0] else {
+            return nil
+        }
+        dst.update(from: src + frames, count: remaining)
+        out.frameLength = AVAudioFrameCount(remaining)
+        return out
+    }
+}
+
+public enum CaptureError: LocalizedError, Sendable {
+    case unsupportedFormat
+    case noMicrophone
+    case microphoneDenied
+    case screenRecordingDenied
+    case noDisplay
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedFormat: "This audio format isn't supported."
+        case .noMicrophone: "No microphone is available."
+        case .microphoneDenied: "Tact needs microphone access. Allow it in System Settings › Privacy & Security › Microphone."
+        case .screenRecordingDenied:
+            "Online and hybrid meetings need Screen & System Audio Recording. Allow Tact in System Settings › Privacy & Security."
+        case .noDisplay: "No display found for system audio capture."
+        }
+    }
+}

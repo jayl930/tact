@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: TactKit tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test --package-path Packages/TactKit
+
+  build:
+    name: Build app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install xcodegen
+      - name: Cache engine
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: |
+            Vendor
+            Engine/Resources/silero-vad-v6.gguf
+          key: engine-${{ hashFiles('scripts/build-engine.sh') }}
+      - name: Build engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: scripts/build-engine.sh
+      - name: Build
+        run: |
+          xcodegen generate
+          xcodebuild -scheme Tact -configuration Debug -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO build

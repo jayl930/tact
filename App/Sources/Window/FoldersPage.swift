@@ -1,0 +1,145 @@
+import AppKit
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// Where transcripts are saved. These are exactly the choices under Save to; nothing else.
+struct FoldersPage: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Folders").font(.system(size: 20, weight: .semibold)).kerning(-0.3)
+                    Text("Where Tact saves transcripts. These are the choices under Save to.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.secondary)
+                }
+                Spacer()
+                Button { FolderChooser.choose(into: library) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus").font(.system(size: 9, weight: .bold))
+                        Text("Add folder").font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .foregroundStyle(Palette.buttonForeground)
+                    .background(Palette.buttonBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.bottom, 16)
+
+            if library.folders.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(Palette.secondary)
+                    Text("No folders yet").font(.system(size: 15, weight: .semibold))
+                    Text("Add a folder to start recording. Transcripts are saved there as Markdown files.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
+                }
+                .padding(.bottom, 60)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(library.folders) { folder in
+                            FolderRow(folder: folder, transcripts: library.recordings.filter { $0.folderID == folder.id }.count) {
+                                try? library.delete(folder)
+                            }
+                        }
+                        Text("Removing a folder only takes it off this list. Files stay where they are.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 14)
+                            .padding(.horizontal, 14)
+                    }
+                }
+                .padding(.horizontal, -14)
+            }
+        }
+        .padding(EdgeInsets(top: 22, leading: 28, bottom: 22, trailing: 28))
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+private struct FolderRow: View {
+    let folder: Folder
+    let transcripts: Int
+    let remove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "folder")
+                .font(.system(size: 16, weight: .light))
+                .foregroundStyle(Palette.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(folder.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+            }
+            Spacer()
+            HStack(spacing: 18) {
+                TextAction(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                TextAction(title: "Remove", action: remove)
+                    .accessibilityLabel("Remove \(folder.name)")
+            }
+            .opacity(hovering ? 1 : 0)
+        }
+        // The highlight has real inset; the list sits 14 pt wider so icon and text line up with the header.
+        .padding(.horizontal, 14)
+        .frame(height: 54)
+        .background(hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+
+    private var subtitle: String {
+        let parent = folder.url.deletingLastPathComponent().lastPathComponent
+        let count = transcripts == 0 ? "Empty" : (transcripts == 1 ? "1 transcript" : "\(transcripts) transcripts")
+        return "In \(parent) · \(count)"
+    }
+}
+
+/// Plain secondary-grey text button that turns primary on hover.
+private struct TextAction: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(hovering ? Palette.text : Palette.secondary)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Picks a folder in Finder and adds it as a Save to choice.
+@MainActor
+enum FolderChooser {
+    static func choose(into library: Library) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Add Folder"
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        guard !library.folders.contains(where: { $0.path == url.path }) else {
+            return
+        }
+        try? library.save(Folder(name: url.lastPathComponent, path: url.path, position: library.folders.count))
+    }
+}

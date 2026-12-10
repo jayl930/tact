@@ -1,0 +1,222 @@
+import Foundation
+import GRDB
+import TactEngineKit
+
+public enum MeetingMode: String, Codable, Sendable, CaseIterable, DatabaseValueConvertible {
+    case inPerson
+    case online
+    case hybrid
+
+    public var title: String {
+        switch self {
+        case .inPerson: "In person"
+        case .online: "Online"
+        case .hybrid: "Hybrid"
+        }
+    }
+
+    /// Online and Hybrid also record what the Mac plays.
+    public var capturesSystemAudio: Bool { self != .inPerson }
+
+    /// Voice cleanup (echo/noise removal) is offered for In person and Hybrid. Online stays raw so
+    /// remote people hear an unprocessed mic.
+    public var allowsVoiceCleanup: Bool { self != .online }
+}
+
+public struct Folder: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    public var id: UUID
+    public var name: String
+    public var path: String
+    public var position: Int
+
+    public init(id: UUID = UUID(), name: String, path: String, position: Int) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.position = position
+    }
+
+    public var url: URL { URL(fileURLWithPath: path, isDirectory: true) }
+}
+
+public struct Person: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    /// The name of the person seeded at first launch.
+    public static let defaultMeName = "Me"
+
+    public var id: UUID
+    public var name: String
+    public var colorIndex: Int
+    public var isMe: Bool
+
+    public init(id: UUID = UUID(), name: String, colorIndex: Int, isMe: Bool = false) {
+        self.id = id
+        self.name = name
+        self.colorIndex = colorIndex
+        self.isMe = isMe
+    }
+
+    /// One character for avatars: first letter of the name.
+    public var initial: String { name.first.map { String($0) } ?? "?" }
+}
+
+public struct PersonGroup: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "personGroup"
+    public var id: UUID
+    public var name: String
+    public var memberIDs: [UUID]
+
+    public init(id: UUID = UUID(), name: String, memberIDs: [UUID] = []) {
+        self.id = id
+        self.name = name
+        self.memberIDs = memberIDs
+    }
+}
+
+/// A saved recurring meeting: shows up in the popover with its defaults.
+public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    public var id: UUID
+    public var name: String
+    public var colorIndex: Int
+    public var mode: MeetingMode
+    public var language: String
+    public var folderID: UUID?
+    public var attendeeIDs: [UUID]
+    public var position: Int
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        colorIndex: Int,
+        mode: MeetingMode,
+        language: String,
+        folderID: UUID?,
+        attendeeIDs: [UUID] = [],
+        position: Int
+    ) {
+        self.id = id
+        self.name = name
+        self.colorIndex = colorIndex
+        self.mode = mode
+        self.language = language
+        self.folderID = folderID
+        self.attendeeIDs = attendeeIDs
+        self.position = position
+    }
+}
+
+/// A saved voice sample of one person, learned in People > Teach voices.
+public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    public var id: UUID
+    public var personID: UUID
+    public var source: String
+    public var audioPath: String
+    public var duration: Double
+    public var embedding: [Float]
+    public var embeddingModelID: String
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        personID: UUID,
+        source: String,
+        audioPath: String,
+        duration: Double,
+        embedding: [Float],
+        embeddingModelID: String,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.personID = personID
+        self.source = source
+        self.audioPath = audioPath
+        self.duration = duration
+        self.embedding = embedding
+        self.embeddingModelID = embeddingModelID
+        self.createdAt = createdAt
+    }
+}
+
+/// One recorded or imported meeting, its processing state and (once done) its transcript.
+public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
+    public enum Status: String, Codable, Sendable, DatabaseValueConvertible {
+        case recording
+        /// Waiting for the Mac to wake (On return) or for the user (Manual).
+        case waiting
+        case queued
+        case processing
+        case done
+        case failed
+    }
+
+    public enum WaitReason: String, Codable, Sendable, DatabaseValueConvertible {
+        case onReturn
+        case manual
+    }
+
+    public var id: UUID
+    public var title: String
+    public var meetingID: UUID?
+    public var startedAt: Date
+    public var duration: Double
+    public var mode: MeetingMode
+    public var language: String
+    public var folderID: UUID?
+    public var attendeeIDs: [UUID]
+    /// Directory under Application Support holding mic.m4a and, for Online/Hybrid, system.m4a.
+    public var audioDirectory: String
+    /// File name of the mic (or imported) track inside `audioDirectory`.
+    public var micFileName: String
+    public var hasSystemTrack: Bool
+    public var audioDeleted: Bool
+    public var status: Status
+    public var waitReason: WaitReason?
+    public var attempts: Int
+    public var lastError: String?
+    public var nextAttemptAt: Date?
+    public var modelUsed: String?
+    public var result: MeetingResult?
+    /// Where the Markdown export was written, and a hash of what was written, to detect user edits.
+    public var exportPath: String?
+    public var exportHash: String?
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        meetingID: UUID?,
+        startedAt: Date,
+        mode: MeetingMode,
+        language: String,
+        folderID: UUID?,
+        attendeeIDs: [UUID],
+        audioDirectory: String,
+        micFileName: String = "mic.m4a",
+        hasSystemTrack: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.meetingID = meetingID
+        self.startedAt = startedAt
+        self.duration = 0
+        self.mode = mode
+        self.language = language
+        self.folderID = folderID
+        self.attendeeIDs = attendeeIDs
+        self.audioDirectory = audioDirectory
+        self.micFileName = micFileName
+        self.hasSystemTrack = hasSystemTrack
+        self.audioDeleted = false
+        self.status = .recording
+        self.attempts = 0
+    }
+
+    public var micURL: URL { URL(fileURLWithPath: audioDirectory).appendingPathComponent(micFileName) }
+    public var systemURL: URL { URL(fileURLWithPath: audioDirectory).appendingPathComponent("system.m4a") }
+
+    public var tracks: [Track] {
+        var tracks = [Track(kind: .mic, path: micURL.path)]
+        if hasSystemTrack {
+            tracks.append(Track(kind: .system, path: systemURL.path))
+        }
+        return tracks
+    }
+}

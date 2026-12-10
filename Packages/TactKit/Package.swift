@@ -1,0 +1,32 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "TactKit",
+    platforms: [.macOS(.v15)],
+    products: [
+        .library(name: "TactCore", targets: ["TactCore"]),
+        .library(name: "TactAudio", targets: ["TactAudio"]),
+        .library(name: "TactEngineKit", targets: ["TactEngineKit"]),
+        .library(name: "DesignSystem", targets: ["DesignSystem"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
+    ],
+    targets: [
+        // Shared with the XPC helper: job/result types, engine protocols, stubs, pure pipeline.
+        .target(name: "TactEngineKit"),
+        // Library, queue policy, recording flow, transcript rendering. No audio, no UI.
+        .target(
+            name: "TactCore",
+            dependencies: ["TactEngineKit", .product(name: "GRDB", package: "GRDB.swift")]
+        ),
+        // Mic + system audio capture and track writing. Does not know about TactCore.
+        .target(name: "TactAudio"),
+        // Colors, avatars, tiles shared by popover and window.
+        .target(name: "DesignSystem"),
+        .testTarget(name: "TactEngineKitTests", dependencies: ["TactEngineKit"]),
+        .testTarget(name: "TactCoreTests", dependencies: ["TactCore"]),
+        .testTarget(name: "TactAudioTests", dependencies: ["TactAudio"]),
+    ]
+)
