@@ -145,7 +145,11 @@ public final class ProcessingQueue {
         return try export(id, languageName: languageName, force: false)
     }
 
-    private static func markStopped(_ recording: inout Recording) {
+    /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
+    private static func markStopped(_ recording: inout Recording, uncount: Bool = false) {
+        if uncount {
+            recording.attempts = max(0, recording.attempts - 1)
+        }
         let finished = recording.result != nil
         recording.status = finished ? .done : .waiting
         recording.waitReason = finished ? nil : .manual
@@ -243,9 +247,9 @@ public final class ProcessingQueue {
             }
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
         } catch is CancellationError {
-            try? library.update(id) { Self.markStopped(&$0) }
+            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch EngineError.cancelled {
-            try? library.update(id) { Self.markStopped(&$0) }
+            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch {
             logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
             if let latest = library.recording(id) {

@@ -23,12 +23,16 @@ final class VoiceTeacher {
     private(set) var duration: Double = 0
     /// Speaker index -> person. Unassigned speakers are skipped.
     var assignments: [Int: UUID] = [:]
+    /// The speaker whose sample is playing, if any.
+    private(set) var playing: Int?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let clipsDirectory: URL
     @ObservationIgnored private var sourceURL: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var playStop: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "VoiceTeacher")
 
     init(library: Library, engine: any Engine, clipsDirectory: URL) {
@@ -101,8 +105,41 @@ final class VoiceTeacher {
         reset()
     }
 
+    /// Plays a few seconds of the speaker's longest part, so they can be told apart before naming.
+    /// Pressing it again, or another speaker's, stops it.
+    func togglePlay(_ speaker: ClipSpeaker) {
+        let wasPlaying = playing
+        stopPlaying()
+        guard wasPlaying != speaker.index, let sourceURL,
+              let turn = speaker.turns.max(by: { $0.duration < $1.duration }),
+              let player = try? AVAudioPlayer(contentsOf: sourceURL) else {
+            return
+        }
+        player.currentTime = turn.start
+        player.play()
+        self.player = player
+        playing = speaker.index
+        let seconds = min(turn.duration, 8)
+        playStop = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.stopPlaying()
+        }
+    }
+
+    private func stopPlaying() {
+        playStop?.cancel()
+        playStop = nil
+        player?.stop()
+        player = nil
+        playing = nil
+    }
+
     /// Clears the screen and removes the working copy of the source file.
     func reset() {
+        stopPlaying()
         task?.cancel()
         task = nil
         if let sourceURL {

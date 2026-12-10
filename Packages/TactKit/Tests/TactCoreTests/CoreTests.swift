@@ -46,6 +46,13 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         #expect(QueuePolicy.recoverAfterLaunch(recording(status: .done)) == nil)
     }
 
+    /// Quitting Tact mid-transcription isn't a failure, so it doesn't use up a retry.
+    @Test func interruptedAttemptDoesNotCount() {
+        var r = recording(status: .processing)
+        r.attempts = QueuePolicy.maxAttempts
+        #expect(QueuePolicy.recoverAfterLaunch(r)?.attempts == QueuePolicy.maxAttempts - 1)
+    }
+
     @Test func retentionKeepsUntranscribedAudio() {
         let now = Date(timeIntervalSince1970: 40 * 86_400)
         let oldDone = recording(status: .done, startedAt: Date(timeIntervalSince1970: 0))

@@ -23,6 +23,8 @@ struct Manifest: Decodable {
         var mode: MeetingMode?
         /// "recording" leaves it as if Tact crashed mid-recording; default "queued".
         var status: Recording.Status?
+        /// Dates the recording this many days back, for the Keep recordings checks.
+        var daysAgo: Double?
     }
 
     var folder: String
@@ -46,6 +48,7 @@ struct Dump: Encodable {
         var lastError: String?
         var modelUsed: String?
         var exportPath: String?
+        var audioDeleted: Bool
         var speakers: [String]
         var lines: [Line]
     }
@@ -104,7 +107,7 @@ func seed(home: String, manifestPath: String) throws {
             title: item.title,
             meetingID: nil,
             // One second apart, so the queue (oldest first) follows the manifest order.
-            startedAt: Date().addingTimeInterval(Double(offset - manifest.items.count)),
+            startedAt: Date().addingTimeInterval(Double(offset - manifest.items.count) - (item.daysAgo ?? 0) * 86_400),
             mode: item.mode ?? .inPerson,
             language: item.language ?? "ko",
             folderID: folder.id,
@@ -162,6 +165,7 @@ func dump(home: String, out: String) throws {
             lastError: recording.lastError,
             modelUsed: recording.modelUsed,
             exportPath: recording.exportPath,
+            audioDeleted: recording.audioDeleted,
             speakers: (result?.speakers ?? []).map { labels[$0.index] ?? "" },
             lines: (result?.segments ?? []).map {
                 Dump.Line(start: $0.start, end: $0.end, speaker: labels[$0.speaker] ?? "Speaker", text: $0.text)

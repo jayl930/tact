@@ -55,7 +55,9 @@ public enum QueuePolicy {
         var copy = recording
         switch recording.status {
         case .processing:
+            // Tact quit mid-job. That attempt didn't fail, so it doesn't count.
             copy.status = .queued
+            copy.attempts = max(0, recording.attempts - 1)
             return copy
         case .recording:
             // The app quit while recording. Keep whatever audio exists, but let the user decide.

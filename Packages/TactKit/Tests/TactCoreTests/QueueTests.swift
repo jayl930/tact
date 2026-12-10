@@ -189,6 +189,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(stopped.status == .waiting)
         #expect(stopped.waitReason == .manual)
         #expect(stopped.result == nil)
+        #expect(stopped.attempts == 0)
     }
 
     @Test func stopKeepsAQueuedRecordingForLater() throws {

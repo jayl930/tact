@@ -195,6 +195,7 @@ struct TranscriptDetail: View {
     @State private var editedFile: String?
     @State private var confirmingDelete = false
     @State private var title: String
+    @State private var renaming = false
     @FocusState private var editingTitle: Bool
 
     init(recording: Recording) {
@@ -204,47 +205,16 @@ struct TranscriptDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TextField("Meeting", text: $title)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 18, weight: .semibold))
-                        .focused($editingTitle)
-                        .onSubmit(rename)
-                        .onChange(of: editingTitle) { _, editing in
-                            if !editing {
-                                rename()
-                            }
-                        }
-                        .onChange(of: recording.title) { _, new in
-                            if !editingTitle {
-                                title = new
-                            }
-                        }
-                        .accessibilityLabel("Title")
-                    Text(meta).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+            // Title and buttons side by side when there's room; buttons under the title when not.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top) {
+                    heading.frame(minWidth: 180, alignment: .leading)
+                    Spacer()
+                    actions
                 }
-                Spacer()
-                HStack(spacing: 8) {
-                    if let path = recording.exportPath {
-                        PlainButton("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                        }
-                    }
-                    if recording.status == .processing || recording.status == .queued {
-                        PlainButton("Stop") {
-                            queue.stop(recording.id)
-                        }
-                    } else if recording.status != .recording && !recording.audioDeleted {
-                        PlainButton(recording.status == .done ? "Transcribe again" : "Transcribe") {
-                            queue.transcribeNow(recording.id)
-                        }
-                    }
-                    if recording.status != .recording {
-                        PlainButton("Delete") {
-                            confirmingDelete = true
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    heading
+                    actions
                 }
             }
             .padding(20)
@@ -285,13 +255,74 @@ struct TranscriptDetail: View {
     }
 
     private func rename() {
+        renaming = false
         let ok = (try? queue.rename(recording.id, to: title, languageName: Languages.name(recording.language))) ?? true
-        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            title = recording.title
-        }
         if !ok {
             editedFile = recording.exportPath
         }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // A plain title until clicked, so the window never opens with the cursor in it.
+            if renaming {
+                TextField("Meeting", text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18, weight: .semibold))
+                    .focused($editingTitle)
+                    .onSubmit { editingTitle = false }
+                    .onChange(of: editingTitle) { _, editing in
+                        if !editing {
+                            rename()
+                        }
+                    }
+                    .onAppear { editingTitle = true }
+                    .onExitCommand {
+                        title = recording.title
+                        editingTitle = false
+                    }
+                    .accessibilityLabel("Title")
+            } else {
+                Button {
+                    title = recording.title
+                    renaming = true
+                } label: {
+                    Text(recording.title)
+                        .font(.system(size: 18, weight: .semibold))
+                        .lineLimit(1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Click to rename")
+                .accessibilityHint("Rename")
+            }
+            Text(meta).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if let path = recording.exportPath {
+                PlainButton("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                }
+            }
+            if recording.status == .processing || recording.status == .queued {
+                PlainButton("Stop") {
+                    queue.stop(recording.id)
+                }
+            } else if recording.status != .recording && !recording.audioDeleted {
+                PlainButton(recording.status == .done ? "Transcribe again" : "Transcribe") {
+                    queue.transcribeNow(recording.id)
+                }
+            }
+            if recording.status != .recording {
+                PlainButton("Delete") {
+                    confirmingDelete = true
+                }
+            }
+        }
+        .fixedSize()
     }
 
     private var meta: String {

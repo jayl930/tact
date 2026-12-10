@@ -315,7 +315,16 @@ struct TeachVoicesView: View {
             timeline
             ForEach(Array(teacher.speakers.enumerated()), id: \.element.index) { position, speaker in
                 HStack(spacing: 12) {
-                    Circle().fill(color(position)).frame(width: 9, height: 9)
+                    Button { teacher.togglePlay(speaker) } label: {
+                        Image(systemName: teacher.playing == speaker.index ? "stop.fill" : "play.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(color(position), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Play a few seconds of Speaker \(letter(position))")
+                    .accessibilityLabel(teacher.playing == speaker.index ? "Stop" : "Play Speaker \(letter(position))")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Speaker \(letter(position))").font(.system(size: 13, weight: .medium))
                         Text("\(Int(speaker.talkTime / 60)) min · \(speaker.turns.count) parts")
