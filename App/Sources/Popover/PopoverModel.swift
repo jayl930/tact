@@ -23,6 +23,8 @@ final class PopoverModel {
     var pickerShown = false
     var search = ""
     var newAttendees: [UUID] = []
+    /// What the new meeting is called; "Meeting" when left empty.
+    var newTitle = ""
     private var overrides: [UUID?: Override] = [:]
     @ObservationIgnored private var lastSwipe = Date.distantPast
 
@@ -70,12 +72,17 @@ final class PopoverModel {
             ?? folderIDs.first
         return LaunchDraft(
             meetingID: meeting?.id,
-            title: meeting?.name ?? "Meeting",
+            title: meeting?.name ?? newTitleOrDefault,
             mode: mode,
             language: languages.contains(language) ? language : languages[0],
             folderID: folderID,
             attendeeIDs: meeting?.attendeeIDs ?? newAttendees
         )
+    }
+
+    private var newTitleOrDefault: String {
+        let typed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? "Meeting" : typed
     }
 
     var hasFolder: Bool { draft.folderID != nil }
@@ -117,6 +124,9 @@ final class PopoverModel {
         } else if hasFolder && isSetUp {
             recorder.start(draft)
             overrides[meeting?.id] = nil
+            if isNew {
+                newTitle = ""
+            }
         }
     }
 
@@ -124,6 +134,10 @@ final class PopoverModel {
 
     /// Returns true when the event was used.
     func handle(_ event: NSEvent) -> Bool {
+        // Arrows belong to a text field that is being typed in (the title, the people search).
+        if let editor = event.window?.firstResponder as? NSTextView, editor.isFieldEditor {
+            return false
+        }
         guard !app.recorder.isRecording else {
             return false
         }

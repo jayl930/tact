@@ -51,8 +51,10 @@ public final class RecordingSession: @unchecked Sendable {
     /// Set by `stop()`, so a late system-audio restart can't reopen the stream.
     private let stopped = OSAllocatedUnfairLock(initialState: false)
 
-    public static func micURL(in directory: URL) -> URL { directory.appendingPathComponent("mic.m4a") }
-    public static func systemURL(in directory: URL) -> URL { directory.appendingPathComponent("system.m4a") }
+    /// AAC in ADTS (.aac) rather than .m4a: an .m4a is unreadable until it is closed, so a crash or
+    /// power loss would lose the whole meeting. ADTS stays readable up to the last frame written.
+    public static func micURL(in directory: URL) -> URL { directory.appendingPathComponent("mic.aac") }
+    public static func systemURL(in directory: URL) -> URL { directory.appendingPathComponent("system.aac") }
 
     public init(options: Options) throws {
         self.options = options

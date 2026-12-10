@@ -111,6 +111,26 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         #expect(md.contains("[00:00:12] **Speaker 1**: 네."))
     }
 
+    /// A matched person who was later deleted becomes a new "Speaker N", never a number already used.
+    @Test func deletedPersonGetsAFreshSpeakerNumber() {
+        let gone = UUID()
+        let result = MeetingResult(
+            segments: [
+                Segment(start: 0, end: 2, text: "안녕하세요.", speaker: 0, track: .mic),
+                Segment(start: 3, end: 4, text: "네.", speaker: 1, track: .mic),
+            ],
+            speakers: [
+                Speaker(index: 0, personID: gone, unknownNumber: nil, embedding: [], talkTime: 2),
+                Speaker(index: 1, personID: nil, unknownNumber: 1, embedding: [], talkTime: 1),
+            ],
+            modelID: "m",
+            embeddingModelID: "e"
+        )
+        let md = TranscriptRenderer.markdown(for: recording(status: .done), result: result, names: [:], languageName: "한국어")
+        #expect(md.contains("People: Speaker 2, Speaker 1"))
+        #expect(md.contains("**Speaker 2**: 안녕하세요."))
+    }
+
     @Test func fileNamesAreSafeAndUnique() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current

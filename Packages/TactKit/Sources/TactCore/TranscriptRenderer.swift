@@ -3,11 +3,21 @@ import TactEngineKit
 
 /// Renders a finished recording as Markdown. The database stays the source of truth; this is the export.
 public enum TranscriptRenderer {
-    public static func label(for speaker: Speaker, names: [UUID: String]) -> String {
+    /// The person's name, or "Speaker N". A speaker without a number (its person was deleted, or it
+    /// was set back to unknown) gets the next number no other speaker in this transcript uses.
+    public static func label(for speaker: Speaker, in result: MeetingResult, names: [UUID: String]) -> String {
         if let id = speaker.personID, let name = names[id] {
             return name
         }
-        return "Speaker \(speaker.unknownNumber ?? speaker.index + 1)"
+        if let number = speaker.unknownNumber {
+            return "Speaker \(number)"
+        }
+        let used = result.speakers.compactMap(\.unknownNumber).max() ?? 0
+        let unnumbered = result.speakers
+            .filter { $0.unknownNumber == nil && $0.personID.flatMap { names[$0] } == nil }
+            .map(\.index)
+            .sorted()
+        return "Speaker \(used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0))"
     }
 
     public static func markdown(
@@ -28,7 +38,7 @@ public enum TranscriptRenderer {
             languageName,
         ].joined(separator: " · "))
 
-        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { ($0.index, label(for: $0, names: names)) })
+        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { ($0.index, label(for: $0, in: result, names: names)) })
         let speakingOrder = result.segments.reduce(into: [String]()) { order, segment in
             if let name = labels[segment.speaker], !order.contains(name) {
                 order.append(name)

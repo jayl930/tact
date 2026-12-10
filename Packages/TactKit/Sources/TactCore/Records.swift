@@ -162,7 +162,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var language: String
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
-    /// Directory under Application Support holding mic.m4a and, for Online/Hybrid, system.m4a.
+    /// Directory under Application Support holding mic.aac and, for Online/Hybrid, system.aac
+    /// (.m4a in recordings made before the switch to crash-safe files).
     public var audioDirectory: String
     /// File name of the mic (or imported) track inside `audioDirectory`.
     public var micFileName: String
@@ -189,7 +190,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         folderID: UUID?,
         attendeeIDs: [UUID],
         audioDirectory: String,
-        micFileName: String = "mic.m4a",
+        micFileName: String = "mic.aac",
         hasSystemTrack: Bool
     ) {
         self.id = id
@@ -210,7 +211,10 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     }
 
     public var micURL: URL { URL(fileURLWithPath: audioDirectory).appendingPathComponent(micFileName) }
-    public var systemURL: URL { URL(fileURLWithPath: audioDirectory).appendingPathComponent("system.m4a") }
+    /// The system track uses the mic track's file type.
+    public var systemURL: URL {
+        URL(fileURLWithPath: audioDirectory).appendingPathComponent("system." + (micFileName as NSString).pathExtension)
+    }
 
     public var tracks: [Track] {
         var tracks = [Track(kind: .mic, path: micURL.path)]

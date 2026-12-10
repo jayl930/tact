@@ -67,6 +67,7 @@ final class AppModel {
 
     func launch() {
         try? queue.start()
+        measureRecoveredAudio()
         deleteExpiredAudio()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -74,6 +75,23 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.queue.macDidWake()
                 self?.deleteExpiredAudio()
+            }
+        }
+    }
+
+    /// A recording cut short by a crash or power loss never got its length. Read it from the audio,
+    /// which stays readable up to the crash, so the list shows it and it can be transcribed.
+    private func measureRecoveredAudio() {
+        for recording in library.recordings where recording.duration == 0 && recording.result == nil && recording.status == .waiting {
+            let url = recording.micURL
+            Task {
+                let seconds = await Task.detached(priority: .utility) {
+                    (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
+                }.value
+                guard seconds > 0 else {
+                    return
+                }
+                try? library.update(recording.id) { $0.duration = seconds }
             }
         }
     }

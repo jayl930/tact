@@ -43,7 +43,10 @@ public final class ProcessingQueue {
     @ObservationIgnored private let exporter: TranscriptExporter
     @ObservationIgnored private let context: @MainActor () -> Context
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let removeFile: @Sendable (URL) -> Void
     @ObservationIgnored private var worker: Task<Void, Never>?
+    /// The recording the worker is on, set as soon as it starts (before `current`).
+    @ObservationIgnored private var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
@@ -52,12 +55,14 @@ public final class ProcessingQueue {
         engine: any Engine,
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
+        removeFile: @escaping @Sendable (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
         context: @escaping @MainActor () -> Context
     ) {
         self.library = library
         self.engine = engine
         self.exporter = exporter
         self.now = now
+        self.removeFile = removeFile
         self.context = context
     }
 
@@ -80,12 +85,72 @@ public final class ProcessingQueue {
         try? promote { $0.status == .waiting && $0.waitReason == .onReturn }
     }
 
+    /// Transcribe (or transcribe again) one recording now, if its audio is still there.
     public func transcribeNow(_ id: Recording.ID) {
-        try? promote { $0.id == id && ($0.status == .waiting || $0.status == .failed) }
+        try? promote { $0.id == id && !$0.audioDeleted && [.waiting, .failed, .done].contains($0.status) }
     }
 
-    public func cancelCurrent() {
-        worker?.cancel()
+    /// Stops a running or queued transcription. The recording then waits for Transcribe; one that
+    /// already had a transcript keeps it.
+    public func stop(_ id: Recording.ID) {
+        if working == id {
+            worker?.cancel()
+            return
+        }
+        try? library.update(id) {
+            guard $0.status == .queued else {
+                return
+            }
+            Self.markStopped(&$0)
+        }
+    }
+
+    /// Removes a recording from the library, stopping it first if it is transcribing. Its audio and
+    /// its Markdown file go to the Trash.
+    public func delete(_ id: Recording.ID) throws {
+        guard let recording = library.recording(id) else {
+            return
+        }
+        if working == id {
+            worker?.cancel()
+        }
+        try library.delete(recording)
+        removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
+        if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+            removeFile(URL(fileURLWithPath: path))
+        }
+    }
+
+    /// Renames a recording. Its Markdown file is renamed to match, and rewritten unless the user
+    /// edited it. Returns false if they did, so the caller can ask before overwriting.
+    @discardableResult
+    public func rename(_ id: Recording.ID, to title: String, languageName: String) throws -> Bool {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let recording = library.recording(id), recording.title != title else {
+            return true
+        }
+        try library.update(id) { $0.title = title }
+        if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+            let old = URL(fileURLWithPath: path)
+            let name = FileNaming.fileName(title: title, date: recording.startedAt)
+            if name != old.lastPathComponent {
+                let folder = old.deletingLastPathComponent()
+                let target = name.lowercased() == old.lastPathComponent.lowercased()
+                    ? folder.appendingPathComponent(name)
+                    : FileNaming.unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) }
+                try FileManager.default.moveItem(at: old, to: target)
+                try library.update(id) { $0.exportPath = target.path }
+            }
+        }
+        return try export(id, languageName: languageName, force: false)
+    }
+
+    private static func markStopped(_ recording: inout Recording) {
+        let finished = recording.result != nil
+        recording.status = finished ? .done : .waiting
+        recording.waitReason = finished ? nil : .manual
+        recording.nextAttemptAt = nil
+        recording.lastError = nil
     }
 
     private func promote(_ matches: (Recording) -> Bool) throws {
@@ -111,9 +176,11 @@ public final class ProcessingQueue {
             scheduleRetryWake()
             return
         }
+        working = next.id
         worker = Task { [weak self] in
             await self?.process(next.id)
             self?.worker = nil
+            self?.working = nil
             self?.kick()
         }
     }
@@ -176,9 +243,9 @@ public final class ProcessingQueue {
             }
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
         } catch is CancellationError {
-            try? library.update(id) { $0.status = .waiting; $0.waitReason = .manual; $0.lastError = "Cancelled" }
+            try? library.update(id) { Self.markStopped(&$0) }
         } catch EngineError.cancelled {
-            try? library.update(id) { $0.status = .waiting; $0.waitReason = .manual; $0.lastError = "Cancelled" }
+            try? library.update(id) { Self.markStopped(&$0) }
         } catch {
             logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
             if let latest = library.recording(id) {
@@ -198,14 +265,29 @@ public final class ProcessingQueue {
         }
     }
 
+    /// Saves the transcript, then its file. A file that can't be written doesn't undo the transcript:
+    /// it is noted on the recording and written again on the next rename or relabel.
     private func finish(_ id: Recording.ID, with result: MeetingResult, languageName: String) throws {
         try library.update(id) {
             $0.result = result
             $0.modelUsed = result.modelID
             $0.status = .done
             $0.nextAttemptAt = nil
+            $0.lastError = nil
         }
-        try export(id, languageName: languageName, force: false)
+        do {
+            if try !export(id, languageName: languageName, force: false) {
+                // Transcribed again over a file the user edited: keep theirs, give the new one its own file.
+                try library.update(id) {
+                    $0.exportPath = nil
+                    $0.exportHash = nil
+                }
+                try export(id, languageName: languageName, force: false)
+            }
+        } catch {
+            logger.error("Could not write the transcript file: \(error.localizedDescription, privacy: .public)")
+            try? library.update(id) { $0.lastError = "Couldn't save the file: \(error.localizedDescription)" }
+        }
     }
 
     /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the user edited the file.
@@ -226,6 +308,7 @@ public final class ProcessingQueue {
             try library.update(id) {
                 $0.exportPath = path
                 $0.exportHash = hash
+                $0.lastError = nil
             }
             return true
         case .editedByUser:

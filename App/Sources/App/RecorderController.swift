@@ -143,6 +143,7 @@ final class RecorderController {
                 folderID: draft.folderID,
                 attendeeIDs: draft.attendeeIDs,
                 audioDirectory: directory.path,
+                micFileName: RecordingSession.micURL(in: directory).lastPathComponent,
                 hasSystemTrack: draft.mode.capturesSystemAudio
             ))
         } catch {

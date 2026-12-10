@@ -42,6 +42,7 @@ struct TranscriptsPage: View {
             Rectangle().fill(Palette.hairline).frame(width: 1)
             if let recording = selectedID.flatMap(library.recording) {
                 TranscriptDetail(recording: recording)
+                    .id(recording.id)
             } else if library.recordings.isEmpty {
                 emptyState
             } else {
@@ -82,7 +83,11 @@ struct TranscriptsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var selectedID: UUID? { selection ?? filtered.first?.id }
+    /// The picked transcript, or the first one when nothing (or something since deleted) is picked.
+    private var selectedID: UUID? {
+        let shown = filtered
+        return selection.flatMap { id in shown.contains { $0.id == id } ? id : nil } ?? shown.first?.id
+    }
 
     private var filtered: [Recording] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -123,6 +128,7 @@ struct TranscriptsPage: View {
 
 struct TranscriptRow: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Library.self) private var library
     let recording: Recording
     let selected: Bool
 
@@ -161,14 +167,21 @@ struct TranscriptRow: View {
         switch recording.status {
         case .recording: return "Recording"
         case .queued: return recording.nextAttemptAt == nil ? "Waiting to transcribe" : "Retrying soon"
-        case .waiting: return recording.waitReason == .onReturn ? "Transcribes when you return" : "Not transcribed yet"
+        case .waiting:
+            if recording.waitReason == .onReturn {
+                return "Transcribes when you return"
+            }
+            return recording.lastError.map { "\($0) Not transcribed yet" } ?? "Not transcribed yet"
         case .processing:
             let percent = Int((queue.current?.progress.fraction ?? 0) * 100)
             return "Transcribing · \(percent)%"
         case .failed: return "Failed: \(recording.lastError ?? "unknown error")"
         case .done:
+            if recording.lastError != nil {
+                return "Transcribed · the file couldn't be saved"
+            }
             let speakers = recording.result?.speakers ?? []
-            let named = speakers.filter { $0.personID != nil }.count
+            let named = speakers.filter { $0.personID.flatMap(library.person) != nil }.count
             return "Saved · \(named) of \(speakers.count) speakers named"
         }
     }
@@ -180,12 +193,35 @@ struct TranscriptDetail: View {
     let recording: Recording
     @State private var relabeling: Int?
     @State private var editedFile: String?
+    @State private var confirmingDelete = false
+    @State private var title: String
+    @FocusState private var editingTitle: Bool
+
+    init(recording: Recording) {
+        self.recording = recording
+        _title = State(initialValue: recording.title)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(recording.title).font(.system(size: 18, weight: .semibold))
+                    TextField("Meeting", text: $title)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 18, weight: .semibold))
+                        .focused($editingTitle)
+                        .onSubmit(rename)
+                        .onChange(of: editingTitle) { _, editing in
+                            if !editing {
+                                rename()
+                            }
+                        }
+                        .onChange(of: recording.title) { _, new in
+                            if !editingTitle {
+                                title = new
+                            }
+                        }
+                        .accessibilityLabel("Title")
                     Text(meta).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
@@ -195,9 +231,18 @@ struct TranscriptDetail: View {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                         }
                     }
-                    if recording.status != .processing && recording.status != .recording && !recording.audioDeleted {
+                    if recording.status == .processing || recording.status == .queued {
+                        PlainButton("Stop") {
+                            queue.stop(recording.id)
+                        }
+                    } else if recording.status != .recording && !recording.audioDeleted {
                         PlainButton(recording.status == .done ? "Transcribe again" : "Transcribe") {
                             queue.transcribeNow(recording.id)
+                        }
+                    }
+                    if recording.status != .recording {
+                        PlainButton("Delete") {
+                            confirmingDelete = true
                         }
                     }
                 }
@@ -228,7 +273,24 @@ struct TranscriptDetail: View {
             }
             Button("Keep my edits", role: .cancel) {}
         } message: {
-            Text("The new speaker names are saved in Tact. Overwrite the file with them? Your edits in the file will be lost.")
+            Text("The change is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.")
+        }
+        .confirmationDialog("Delete \"\(recording.title)\"?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) {
+                try? queue.delete(recording.id)
+            }
+        } message: {
+            Text("The transcript is removed from Tact. Its audio and Markdown file move to the Trash.")
+        }
+    }
+
+    private func rename() {
+        let ok = (try? queue.rename(recording.id, to: title, languageName: Languages.name(recording.language))) ?? true
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            title = recording.title
+        }
+        if !ok {
+            editedFile = recording.exportPath
         }
     }
 
@@ -246,7 +308,10 @@ struct TranscriptDetail: View {
     }
 
     private func label(_ speaker: Speaker) -> String {
-        TranscriptRenderer.label(for: speaker, names: library.names)
+        guard let result = recording.result else {
+            return "Speaker \(speaker.index + 1)"
+        }
+        return TranscriptRenderer.label(for: speaker, in: result, names: library.names)
     }
 
     private func speakerChips(_ result: MeetingResult) -> some View {

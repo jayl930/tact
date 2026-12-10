@@ -1,7 +1,8 @@
 import AVFoundation
 import os
 
-/// Writes one track as 48 kHz mono AAC, placing every chunk on the shared timeline.
+/// Writes one track as 48 kHz mono AAC, placing every chunk on the shared timeline. The file type
+/// follows the URL's extension; recordings use .aac (ADTS) so a crash leaves a readable file.
 /// All work happens on its own serial queue; `append` is safe to call from any thread.
 public final class TrackWriter: @unchecked Sendable {
     public static let sampleRate: Double = 48_000

@@ -74,11 +74,22 @@ struct LauncherView: View {
 
     private var meetingSlide: some View {
         let draft = model.draft
+        @Bindable var model = model
         return VStack(alignment: .leading, spacing: 6) {
-            Text(model.meeting?.name ?? "New meeting")
-                .font(.system(size: 19, weight: .semibold))
-                .kerning(-0.3)
-                .lineLimit(1)
+            if model.isNew && !recording {
+                TextField("New meeting", text: $model.newTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 19, weight: .semibold))
+                    .kerning(-0.3)
+                    .lineLimit(1)
+                    .help("Name this meeting. Leave it empty for \"Meeting\".")
+                    .accessibilityLabel("Meeting name")
+            } else {
+                Text(recording ? (recorder.active?.title ?? "Meeting") : (model.meeting?.name ?? "New meeting"))
+                    .font(.system(size: 19, weight: .semibold))
+                    .kerning(-0.3)
+                    .lineLimit(1)
+            }
             if model.isNew {
                 Button { model.pickerShown.toggle() } label: {
                     peopleRow(draft.attendeeIDs, empty: "Add people")
