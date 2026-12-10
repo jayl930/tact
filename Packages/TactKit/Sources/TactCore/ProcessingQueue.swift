@@ -41,7 +41,8 @@ public final class ProcessingQueue {
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
-    @ObservationIgnored private let context: @MainActor () -> Context
+    /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
+    @ObservationIgnored private let context: @MainActor () -> Context?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let removeFile: @Sendable (URL) -> Void
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -56,7 +57,7 @@ public final class ProcessingQueue {
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
         removeFile: @escaping @Sendable (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
-        context: @escaping @MainActor () -> Context
+        context: @escaping @MainActor () -> Context?
     ) {
         self.library = library
         self.engine = engine
@@ -173,7 +174,7 @@ public final class ProcessingQueue {
 
     /// Starts the worker if it is idle and something is due.
     public func kick() {
-        guard worker == nil else {
+        guard worker == nil, let context = context() else {
             return
         }
         guard let next = QueuePolicy.next(in: library.recordings, now: now()) else {
@@ -182,7 +183,7 @@ public final class ProcessingQueue {
         }
         working = next.id
         worker = Task { [weak self] in
-            await self?.process(next.id)
+            await self?.process(next.id, context: context)
             self?.worker = nil
             self?.working = nil
             self?.kick()
@@ -202,11 +203,10 @@ public final class ProcessingQueue {
         }
     }
 
-    private func process(_ id: Recording.ID) async {
+    private func process(_ id: Recording.ID, context: Context) async {
         guard let recording = library.recording(id) else {
             return
         }
-        let context = context()
         do {
             try library.update(id) {
                 $0.status = .processing

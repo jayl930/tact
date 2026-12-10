@@ -192,6 +192,24 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(stopped.attempts == 0)
     }
 
+    /// With no model on disk, recordings wait in the queue instead of failing, and run once one is back.
+    @Test func noModelKeepsRecordingsQueued() async throws {
+        let (library, _) = try makeLibrary()
+        let r = try queuedRecording(in: library)
+        let ready = Box(false)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            ready.value ? .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 }) : nil
+        }
+        queue.kick()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(library.recording(r.id)?.status == .queued)
+        #expect(library.recording(r.id)?.attempts == 0)
+        ready.value = true
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(library.recording(r.id)?.status == .done)
+    }
+
     @Test func stopKeepsAQueuedRecordingForLater() throws {
         let (library, _) = try makeLibrary()
         let r = try queuedRecording(in: library)

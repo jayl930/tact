@@ -39,7 +39,11 @@ final class AppModel {
             engine: engine
         )
         let queue = ProcessingQueue(library: library, engine: engine) { [settings, models] in
-            .init(
+            // A model removed from disk makes recordings wait rather than fail.
+            guard models.isReady(modelID: settings.modelID) else {
+                return nil
+            }
+            return .init(
                 modelID: settings.modelID,
                 modelDirectory: models.folder(for: settings.modelID).path,
                 languageName: { Languages.name($0) },
@@ -52,6 +56,12 @@ final class AppModel {
         self.models = models
         self.engine = engine
         self.queue = queue
+        models.onChange = { [weak queue] in
+            queue?.kick()
+        }
+        settings.onModelChange = { [weak queue] in
+            queue?.kick()
+        }
         self.recorder = RecorderController(
             library: library,
             queue: queue,

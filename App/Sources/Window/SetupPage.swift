@@ -59,10 +59,7 @@ struct SetupPage: View {
             } else if let progress = models.downloading[model.id] {
                 progressView(progress)
             } else {
-                PlainButton("Download") {
-                    settings.modelID = model.id
-                    models.download(model)
-                }
+                PlainButton("Download") { pick(model) }
             }
         }
         .padding(12)
@@ -71,6 +68,15 @@ struct SetupPage: View {
         .onTapGesture { settings.modelID = model.id }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction { pick(model) }
+    }
+
+    /// Makes the model the one in use, downloading it first if needed.
+    private func pick(_ model: ModelInfo) {
+        settings.modelID = model.id
+        if !models.isInstalled(model.id) {
+            models.download(model)
+        }
     }
 
     private func step(_ number: Int, title: String, note: String, @ViewBuilder trailing: () -> some View) -> some View {

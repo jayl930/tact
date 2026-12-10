@@ -39,6 +39,7 @@ final class PopoverModel {
     var meeting: Meeting? { isNew ? nil : meetings[index] }
 
     func prepare() {
+        app.models.refresh()
         index = min(index, count - 1)
         pickerShown = false
         search = ""

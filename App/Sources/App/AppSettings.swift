@@ -55,7 +55,14 @@ final class AppSettings {
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
     var languages: [String] { didSet { defaults.set(languages, forKey: "languages") } }
-    var modelID: String { didSet { defaults.set(modelID, forKey: "modelID") } }
+    var modelID: String {
+        didSet {
+            defaults.set(modelID, forKey: "modelID")
+            onModelChange?()
+        }
+    }
+    /// Lets recordings that waited for a model start once one is picked.
+    @ObservationIgnored var onModelChange: (() -> Void)?
     /// One rule per line, `엘엘엠 → LLM`. See `TermReplacements`.
     var termReplacements: String { didSet { defaults.set(termReplacements, forKey: "termReplacements") } }
 

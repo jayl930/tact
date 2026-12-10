@@ -58,6 +58,8 @@ final class ModelStore {
     let directory: URL
     let speakerDirectory: URL
     @ObservationIgnored private let engine: EngineClient
+    /// Called whenever the installed models may have changed, so waiting recordings can start.
+    @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Models")
 
     /// `speakerDirectory` must match the engine's `FluidDiarizer.modelsDirectory`.
@@ -111,6 +113,7 @@ final class ModelStore {
             }
             speakerProgress = nil
             changes += 1
+            onChange?()
         }
     }
 
@@ -144,7 +147,14 @@ final class ModelStore {
             }
             downloading[model.id] = nil
             changes += 1
+            onChange?()
         }
+    }
+
+    /// Looks at the disk again, in case a model was removed outside Tact.
+    func refresh() {
+        changes += 1
+        onChange?()
     }
 
     func delete(_ id: String) {
