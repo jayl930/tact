@@ -7,12 +7,15 @@ public enum EngineJob: Codable, Sendable, Equatable {
     case diarizeClip(ClipJob)
     /// Download and compile the speaker models (first launch). The job is its id.
     case installSpeakerModels(UUID)
+    /// Voice learning: one voice embedding from the parts of a file the user kept.
+    case embedParts(PartsJob)
 
     public var id: UUID {
         switch self {
         case .transcribeMeeting(let job): job.id
         case .diarizeClip(let job): job.id
         case .installSpeakerModels(let id): id
+        case .embedParts(let job): job.id
         }
     }
 }
@@ -21,6 +24,7 @@ public enum EngineResult: Codable, Sendable, Equatable {
     case meeting(MeetingResult)
     case clip(ClipResult)
     case installed
+    case voice(VoiceEmbedding)
 }
 
 public enum TrackKind: String, Codable, Sendable, CaseIterable {
@@ -96,13 +100,16 @@ public struct Segment: Codable, Sendable, Hashable {
     /// Index into `MeetingResult.speakers`.
     public var speaker: Int
     public var track: TrackKind
+    /// The diarizer's confidence in this line's turn (0...1). Nil in transcripts made before it was kept.
+    public var quality: Float?
 
-    public init(start: Double, end: Double, text: String, speaker: Int, track: TrackKind) {
+    public init(start: Double, end: Double, text: String, speaker: Int, track: TrackKind, quality: Float? = nil) {
         self.start = start
         self.end = end
         self.text = text
         self.speaker = speaker
         self.track = track
+        self.quality = quality
     }
 }
 
@@ -148,13 +155,16 @@ public struct ClipJob: Codable, Sendable, Equatable {
     }
 }
 
-public struct TimeRange: Codable, Sendable, Equatable {
+public struct TimeRange: Codable, Sendable, Equatable, Hashable {
     public var start: Double
     public var end: Double
+    /// The diarizer's confidence that this is one clear voice (0...1), when known.
+    public var quality: Float?
 
-    public init(start: Double, end: Double) {
+    public init(start: Double, end: Double, quality: Float? = nil) {
         self.start = start
         self.end = end
+        self.quality = quality
     }
 
     public var duration: Double { max(0, end - start) }
@@ -172,6 +182,32 @@ public struct ClipSpeaker: Codable, Sendable, Equatable {
     }
 
     public var talkTime: Double { turns.reduce(0) { $0 + $1.duration } }
+}
+
+/// The parts of one audio file to learn a voice from.
+public struct PartsJob: Codable, Sendable, Equatable {
+    public var id: UUID
+    public var path: String
+    public var parts: [TimeRange]
+
+    public init(id: UUID = UUID(), path: String, parts: [TimeRange]) {
+        self.id = id
+        self.path = path
+        self.parts = parts
+    }
+}
+
+public struct VoiceEmbedding: Codable, Sendable, Equatable {
+    public var embedding: [Float]
+    public var embeddingModelID: String
+    /// Seconds of speech it was made from.
+    public var seconds: Double
+
+    public init(embedding: [Float], embeddingModelID: String, seconds: Double) {
+        self.embedding = embedding
+        self.embeddingModelID = embeddingModelID
+        self.seconds = seconds
+    }
 }
 
 public struct ClipResult: Codable, Sendable, Equatable {

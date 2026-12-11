@@ -175,3 +175,35 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         #expect(try exporter.export(markdown: "three", recording: r, folder: folder) == .editedByUser(path: path))
     }
 }
+
+@Suite struct VoicePartsTests {
+    private func line(_ start: Double, _ end: Double, speaker: Int, quality: Float? = 0.9) -> Segment {
+        Segment(start: start, end: end, text: "t", speaker: speaker, track: .mic, quality: quality)
+    }
+
+    @Test func flagsShortNoisyAndOverlappingParts() {
+        let result = MeetingResult(
+            segments: [
+                line(0, 10, speaker: 0),
+                line(10, 12, speaker: 0),
+                line(12, 22, speaker: 0, quality: 0.2),
+                line(30, 40, speaker: 0),
+                line(35, 38, speaker: 1),
+                line(50, 60, speaker: 0, quality: nil),
+            ],
+            speakers: [],
+            modelID: "m",
+            embeddingModelID: "e"
+        )
+        let parts = VoiceParts.parts(of: 0, in: result) { $0 == 1 ? "Ana" : "?" }
+        #expect(parts.map(\.problem) == [nil, .tooShort, .noisy, .overlapping("Ana"), nil])
+        #expect(VoiceParts.seconds(parts.filter(\.isClear)) == 20)
+    }
+
+    @Test func strengthGrowsWithSeconds() {
+        #expect(VoiceStrength(seconds: 0) == .none)
+        #expect(VoiceStrength(seconds: 12) == .learning)
+        #expect(VoiceStrength(seconds: 45) == .good)
+        #expect(VoiceStrength(seconds: 200) == .strong)
+    }
+}

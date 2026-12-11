@@ -156,6 +156,16 @@ public final class Library {
         voiceClips.filter { $0.personID == person }
     }
 
+    /// How well Tact knows this person's voice, from the seconds of speech it learned.
+    public func voiceStrength(of person: Person.ID) -> VoiceStrength {
+        VoiceStrength(seconds: clips(of: person).reduce(0) { $0 + $1.duration })
+    }
+
+    /// True once this person's voice was learned from this transcript.
+    public func learnedVoice(of person: Person.ID, from recording: Recording.ID) -> Bool {
+        voiceClips.contains { $0.personID == person && $0.recordingID == recording }
+    }
+
     /// One voiceprint per person and embedding model: the mean of their clips.
     public var voiceprints: [Voiceprint] {
         let grouped = Dictionary(grouping: voiceClips) { "\($0.personID)|\($0.embeddingModelID)" }

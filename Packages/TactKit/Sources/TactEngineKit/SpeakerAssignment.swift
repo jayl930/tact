@@ -22,6 +22,16 @@ public enum SpeakerAssignment {
         return nearest?.speaker
     }
 
+    /// The quality of the speaker's turn that overlaps the utterance most.
+    public static func quality(of utterance: Utterance, speaker: Int, in turns: [SpeakerTurn]) -> Float? {
+        let best = turns
+            .filter { $0.speaker == speaker }
+            .map { (turn: $0, overlap: min(utterance.end, $0.end) - max(utterance.start, $0.start)) }
+            .filter { $0.overlap > 0 }
+            .max { $0.overlap < $1.overlap }
+        return best?.turn.quality
+    }
+
     private static func distance(_ time: Double, _ turn: SpeakerTurn) -> Double {
         if time < turn.start {
             return turn.start - time
@@ -52,6 +62,30 @@ public enum VoiceMatching {
             return 0
         }
         return dot / (normA.squareRoot() * normB.squareRoot())
+    }
+
+    /// Mean of unit-length embeddings, each weighted (by seconds of speech, say). Nil when empty.
+    public static func weightedMean(_ embeddings: [[Float]], weights: [Double]) -> [Float]? {
+        guard let first = embeddings.first, !first.isEmpty, embeddings.count == weights.count else {
+            return nil
+        }
+        var sum = [Float](repeating: 0, count: first.count)
+        var total: Float = 0
+        for (embedding, weight) in zip(embeddings, weights) where embedding.count == first.count && weight > 0 {
+            let norm = embedding.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            guard norm > 0 else {
+                continue
+            }
+            let w = Float(weight)
+            for i in sum.indices {
+                sum[i] += embedding[i] / norm * w
+            }
+            total += w
+        }
+        guard total > 0 else {
+            return nil
+        }
+        return sum.map { $0 / total }
     }
 
     /// Mean of several embeddings of one person.

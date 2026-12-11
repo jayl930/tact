@@ -114,6 +114,10 @@ public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var embedding: [Float]
     public var embeddingModelID: String
     public var createdAt: Date
+    /// How many parts of the source it was learned from.
+    public var parts: Int
+    /// The transcript it was learned from; nil for an audio file.
+    public var recordingID: UUID?
 
     public init(
         id: UUID = UUID(),
@@ -123,7 +127,9 @@ public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRec
         duration: Double,
         embedding: [Float],
         embeddingModelID: String,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        parts: Int = 1,
+        recordingID: UUID? = nil
     ) {
         self.id = id
         self.personID = personID
@@ -133,6 +139,8 @@ public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.embedding = embedding
         self.embeddingModelID = embeddingModelID
         self.createdAt = createdAt
+        self.parts = parts
+        self.recordingID = recordingID
     }
 }
 

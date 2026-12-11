@@ -38,7 +38,8 @@ struct FluidDiarizer: TactEngineKit.Diarizer {
             turns.append(SpeakerTurn(
                 start: Double(segment.startTimeSeconds),
                 end: Double(segment.endTimeSeconds),
-                speaker: speaker
+                speaker: speaker,
+                quality: segment.qualityScore
             ))
         }
         var embeddings: [Int: [Float]] = [:]
@@ -48,6 +49,10 @@ struct FluidDiarizer: TactEngineKit.Diarizer {
                 ?? []
         }
         return Diarization(turns: turns, embeddings: embeddings)
+    }
+
+    func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
+        try await FluidRuntime.shared.embed(audio.samples, spans: spans.map { $0.start..<$0.end }, models: Self.modelsDirectory)
     }
 }
 
@@ -62,6 +67,13 @@ final class FluidRuntime: @unchecked Sendable {
 
     func diarize(_ samples: [Float], models: URL) async throws -> DiarizationResult {
         try await serially { try await self.run(samples, models: models) }
+    }
+
+    func embed(_ samples: [Float], spans: [Range<TimeInterval>], models: URL) async throws -> [[Float]] {
+        try await serially {
+            try await self.loaded(models, progress: nil)
+                .embedSpans(audioSource: ArrayAudioSampleSource(samples: samples), spans: spans)
+        }
     }
 
     /// Runs `work` after every earlier call has finished.

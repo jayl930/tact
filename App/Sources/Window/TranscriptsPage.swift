@@ -367,11 +367,13 @@ struct TranscriptDetail: View {
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: Binding(get: { relabeling == speaker.index }, set: { if !$0 { relabeling = nil } })) {
-                    RelabelPopover(title: "Who is \(label(speaker)) in this transcript?") { person in
-                        relabeling = nil
+                    RelabelPopover(title: speaker.personID == nil ? "Who is \(label(speaker))?" : "Who is this?", recording: recording, speaker: speaker.index) { person in
                         let ok = (try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: Languages.name(recording.language))) ?? true
                         if !ok {
                             editedFile = recording.exportPath
+                        }
+                        if person == nil {
+                            relabeling = nil
                         }
                     }
                 }
@@ -396,11 +398,20 @@ struct TranscriptDetail: View {
     }
 }
 
-/// Pick a person for an unknown speaker. Renames in this file only; voices are taught in People.
+/// Name a speaker in this transcript, then optionally learn their voice from its clear parts.
 struct RelabelPopover: View {
     @Environment(Library.self) private var library
+    @Environment(VoiceTeacher.self) private var teacher
     let title: String
+    let recording: Recording
+    let speaker: Int
     let pick: (UUID?) -> Void
+    @State private var learning = false
+    @State private var failed = false
+
+    /// The live recording, so a pick shows at once.
+    private var current: Recording { library.recordings.first { $0.id == recording.id } ?? recording }
+    private var chosen: UUID? { current.result?.speakers.first { $0.index == speaker }?.personID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -411,10 +422,17 @@ struct RelabelPopover: View {
                         Button { pick(person.id) } label: {
                             HStack(spacing: 8) {
                                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 20, ring: .clear)
-                                Text(person.name).font(.system(size: 13))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(person.name).font(.system(size: 13))
+                                    Text(library.voiceStrength(of: person.id) == .none ? "No voice yet" : "Voice known")
+                                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
+                                }
                                 Spacer()
+                                if chosen == person.id {
+                                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                                }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 3)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -427,12 +445,42 @@ struct RelabelPopover: View {
                 }
             }
             .frame(maxHeight: 260)
-            Text("Renames it in this file only. Teach the voice in People.")
-                .font(.system(size: 11))
-                .foregroundStyle(Palette.secondary)
+            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 2)
+            learnButton
         }
         .padding(14)
-        .frame(width: 240)
+        .frame(width: 220)
+    }
+
+    @ViewBuilder private var learnButton: some View {
+        let person = chosen
+        let learned = person.map { library.learnedVoice(of: $0, from: recording.id) } ?? false
+        let unclear = failed || !teacher.canLearn(from: current, speaker: speaker)
+        Button {
+            guard let person else {
+                return
+            }
+            learning = true
+            Task {
+                let outcome = try? await teacher.learnAll(from: current, speaker: speaker, person: person)
+                failed = outcome != .learned
+                learning = false
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: learned ? "checkmark" : "waveform").font(.system(size: 11, weight: .semibold))
+                Text(learned ? "Voice learned" : learning ? "Learning…" : unclear ? "Too unclear to learn" : "Learn voice")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
+            .foregroundStyle(learned || unclear || person == nil ? Palette.secondary : Palette.buttonForeground)
+            .background(learned || unclear || person == nil ? Palette.tile : Palette.buttonBackground, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(person == nil || learned || unclear || learning)
+        .opacity(learned ? 0.6 : 1)
+        .help(person == nil ? "Pick who this is first." : "Adds this speaker's clear parts to their voice.")
     }
 }
 

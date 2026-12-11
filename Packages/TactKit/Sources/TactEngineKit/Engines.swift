@@ -30,11 +30,14 @@ public struct SpeakerTurn: Sendable, Equatable {
     public var end: Double
     /// Local speaker index within one diarization run.
     public var speaker: Int
+    /// 0...1: how sure the diarizer is that this stretch is one clear voice. Low means noise or overlap.
+    public var quality: Float
 
-    public init(start: Double, end: Double, speaker: Int) {
+    public init(start: Double, end: Double, speaker: Int, quality: Float = 1) {
         self.start = start
         self.end = end
         self.speaker = speaker
+        self.quality = quality
     }
 }
 
@@ -68,6 +71,8 @@ public protocol Transcriber: Sendable {
 public protocol Diarizer: Sendable {
     var embeddingModelID: String { get }
     func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization
+    /// One voice embedding per span (seconds), in order: the same kind as `Diarization.embeddings`.
+    func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]]
     /// Downloads and loads the models, so the first meeting needs no network.
     func install(progress: @escaping @Sendable (Double) -> Void) async throws
 }

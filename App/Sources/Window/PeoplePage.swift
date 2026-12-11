@@ -17,6 +17,17 @@ struct PeoplePage: View {
     @State private var teaching = false
 
     var body: some View {
+        if teaching {
+            TeachVoicesView(done: {
+                teacher.reset()
+                teaching = false
+            })
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -77,10 +88,8 @@ struct PeoplePage: View {
             .frame(width: 330)
             Rectangle().fill(Palette.hairline).frame(width: 1)
             Group {
-                if teaching {
-                    TeachVoicesView(done: { teaching = false })
-                } else if tab == .people, let person = library.people.first(where: { $0.id == selection }) ?? library.people.first {
-                    PersonDetail(person: person).id(person.id)
+                if tab == .people, let person = library.people.first(where: { $0.id == selection }) ?? library.people.first {
+                    PersonDetail(person: person, teach: { teaching = true }).id(person.id)
                 } else if tab == .groups, let group = library.groups.first(where: { $0.id == selection }) ?? library.groups.first {
                     GroupDetail(group: group).id(group.id)
                 } else {
@@ -92,18 +101,18 @@ struct PeoplePage: View {
     }
 
     private func personRow(_ person: Person) -> some View {
-        let clips = library.clips(of: person.id).count
-        let status = clips == 0 ? "No voice yet" : (clips < 2 ? "Learning · 1 clip" : "Voice learned · \(clips) clips")
+        let strength = library.voiceStrength(of: person.id)
+        let status = strength == .none ? "No voice yet" : "Voice · \(strength.title)"
         return HStack(spacing: 10) {
             Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 28, ring: .clear)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name).font(.system(size: 13, weight: .medium))
-                Text(status).font(.system(size: 11)).foregroundStyle(clips == 0 ? Palette.warning : Palette.secondary)
+                Text(status).font(.system(size: 11)).foregroundStyle(strength == .none ? Palette.warning : Palette.secondary)
             }
             Spacer()
         }
         .padding(8)
-        .background(selection == person.id && !teaching ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(selection == person.id ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture {
             selection = person.id
@@ -121,7 +130,7 @@ struct PeoplePage: View {
             Spacer()
         }
         .padding(8)
-        .background(selection == group.id && !teaching ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .background(selection == group.id ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture {
             selection = group.id
@@ -146,7 +155,7 @@ struct PeoplePage: View {
 struct PersonDetail: View {
     @Environment(Library.self) private var library
     @State var person: Person
-    @State private var player: AVAudioPlayer?
+    let teach: () -> Void
 
     var body: some View {
         ScrollView {
@@ -178,42 +187,7 @@ struct PersonDetail: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Voice").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
-                        Spacer()
-                        Text(clips.isEmpty ? "Not learned yet" : "\(clips.count) clips")
-                            .font(.system(size: 12)).foregroundStyle(Palette.secondary)
-                    }
-                    ForEach(clips) { clip in
-                        HStack(spacing: 12) {
-                            Button { play(clip) } label: {
-                                Image(systemName: "play.fill").font(.system(size: 10))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Play clip")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(clip.source).font(.system(size: 12))
-                                Text(String(format: "0:%02d", Int(clip.duration))).font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                            }
-                            Spacer()
-                            Button {
-                                try? FileManager.default.removeItem(atPath: clip.audioPath)
-                                try? library.delete(clip)
-                            } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Palette.secondary)
-                            .accessibilityLabel("Remove clip")
-                        }
-                        .padding(.vertical, 8)
-                        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-                    }
-                    Text("Clips stay on this Mac. More clips from different meetings make matching better.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.secondary)
-                }
+                VoiceSection(person: person, teach: teach)
             }
             .padding(24)
         }
@@ -221,10 +195,118 @@ struct PersonDetail: View {
     }
 
     private var clips: [VoiceClip] { library.clips(of: person.id) }
+}
+
+/// How well Tact knows a voice, and the samples it learned from. Removing one rebuilds the voice.
+struct VoiceSection: View {
+    @Environment(Library.self) private var library
+    let person: Person
+    let teach: () -> Void
+    @State private var removed: [VoiceClip] = []
+    @State private var player: AVAudioPlayer?
+    @State private var playing: UUID?
+
+    var body: some View {
+        let clips = library.clips(of: person.id)
+        let seconds = clips.reduce(0) { $0 + $1.duration }
+        let strength = VoiceStrength(seconds: seconds)
+        let meetings = Set(clips.map { $0.recordingID?.uuidString ?? $0.source }).count
+        let rows = (clips + removed).sorted { $0.createdAt > $1.createdAt }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Voice").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
+                Spacer()
+                PlainButton("Teach more…", action: teach)
+            }
+            HStack(spacing: 12) {
+                HStack(spacing: 3) {
+                    ForEach(0..<4) { bar in
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(bar < Self.bars(seconds) ? Palette.on : Palette.control)
+                            .frame(width: 14, height: 6)
+                    }
+                }
+                Text(strength == .none ? strength.title : "\(strength.title) · \(TeachTime.length(seconds)) from \(meetings) \(meetings == 1 ? "meeting" : "meetings")")
+                    .font(.system(size: 13, weight: .medium))
+            }
+            Text(strength == .strong
+                 ? "More samples won't change much now, so you can stop here."
+                 : "About 2 minutes of clear speech from a few meetings is enough.")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.secondary)
+            VStack(spacing: 0) {
+                ForEach(rows) { clip in
+                    sampleRow(clip, removed: removed.contains { $0.id == clip.id })
+                }
+            }
+            Text("Tact only adds samples you choose. If one sounds wrong, remove it and the voice is rebuilt without it.")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
+        }
+        .onDisappear {
+            player?.stop()
+            for clip in removed {
+                try? FileManager.default.removeItem(atPath: clip.audioPath)
+            }
+        }
+    }
+
+    /// 1 bar from the first sample, 2 from 30 s, 3 from 90 s, 4 from 150 s.
+    static func bars(_ seconds: Double) -> Int {
+        switch seconds {
+        case 150...: 4
+        case 90...: 3
+        case 30...: 2
+        case 1...: 1
+        default: 0
+        }
+    }
+
+    private func sampleRow(_ clip: VoiceClip, removed isRemoved: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button { play(clip) } label: {
+                Image(systemName: playing == clip.id ? "stop.fill" : "play.fill").font(.system(size: 10))
+            }
+            .buttonStyle(.plain)
+            .disabled(isRemoved)
+            .accessibilityLabel(playing == clip.id ? "Stop" : "Play sample")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(clip.source).font(.system(size: 12)).lineLimit(1)
+                Text("\(clip.createdAt.formatted(date: .abbreviated, time: .omitted)) · \(clip.parts) \(clip.parts == 1 ? "part" : "parts") · \(TeachTime.length(clip.duration))")
+                    .font(.system(size: 11)).foregroundStyle(Palette.secondary)
+            }
+            .opacity(isRemoved ? 0.4 : 1)
+            Spacer()
+            Button(isRemoved ? "Undo" : "Remove") {
+                if isRemoved {
+                    removed.removeAll { $0.id == clip.id }
+                    try? library.save(clip)
+                } else {
+                    if playing == clip.id {
+                        player?.stop()
+                        playing = nil
+                    }
+                    try? library.delete(clip)
+                    removed.append(clip)
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.secondary)
+        }
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
 
     private func play(_ clip: VoiceClip) {
+        player?.stop()
+        if playing == clip.id {
+            playing = nil
+            return
+        }
         player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: clip.audioPath))
         player?.play()
+        playing = player == nil ? nil : clip.id
     }
 }
 
@@ -268,136 +350,5 @@ struct GroupDetail: View {
         }
         .padding(24)
         .onDisappear { try? library.update(group) }
-    }
-}
-
-/// Upload a recording, Tact splits it by voice, you say who is who.
-struct TeachVoicesView: View {
-    @Environment(VoiceTeacher.self) private var teacher
-    @Environment(Library.self) private var library
-    let done: () -> Void
-
-    private static let colors: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0xB9B27A]
-        .map { Color(nsColor: NSColor(srgbRed: CGFloat(($0 >> 16) & 0xFF) / 255, green: CGFloat(($0 >> 8) & 0xFF) / 255, blue: CGFloat($0 & 0xFF) / 255, alpha: 1)) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text("Teach voices").font(.system(size: 18, weight: .semibold))
-                Spacer()
-                PlainButton("Close") {
-                    teacher.reset()
-                    done()
-                }
-            }
-            switch teacher.phase {
-            case .idle:
-                Text("Pick a meeting recording. Tact splits it by voice, then you say who is who.")
-                    .foregroundStyle(Palette.secondary)
-                PlainButton("Choose audio file…") { choose() }
-            case .analyzing(let fraction):
-                Text("Finding voices in \(teacher.sourceName)…").foregroundStyle(Palette.secondary)
-                ProgressView(value: fraction).tint(Palette.on)
-            case .failed(let message):
-                Text(message).foregroundStyle(Palette.warning)
-                PlainButton("Choose another file…") { choose() }
-            case .ready:
-                ready
-            }
-            Spacer()
-        }
-        .padding(24)
-    }
-
-    private var ready: some View {
-        @Bindable var teacher = teacher
-        return VStack(alignment: .leading, spacing: 16) {
-            timeline
-            ForEach(Array(teacher.speakers.enumerated()), id: \.element.index) { position, speaker in
-                HStack(spacing: 12) {
-                    Button { teacher.togglePlay(speaker) } label: {
-                        Image(systemName: teacher.playing == speaker.index ? "stop.fill" : "play.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white)
-                            .frame(width: 22, height: 22)
-                            .background(color(position), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Play a few seconds of Speaker \(letter(position))")
-                    .accessibilityLabel(teacher.playing == speaker.index ? "Stop" : "Play Speaker \(letter(position))")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Speaker \(letter(position))").font(.system(size: 13, weight: .medium))
-                        Text("\(Int(speaker.talkTime / 60)) min · \(speaker.turns.count) parts")
-                            .font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                    }
-                    .frame(width: 130, alignment: .leading)
-                    HStack(spacing: 6) {
-                        ForEach(library.people) { person in
-                            let chosen = teacher.assignments[speaker.index]
-                            Button {
-                                teacher.assignments[speaker.index] = chosen == person.id ? nil : person.id
-                            } label: {
-                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 26, ring: .clear)
-                                    .overlay(Circle().inset(by: -3).strokeBorder(chosen == person.id ? Palette.on : .clear, lineWidth: 2))
-                                    .opacity(chosen == nil || chosen == person.id ? 1 : 0.35)
-                            }
-                            .buttonStyle(.plain)
-                            .help(person.name)
-                        }
-                    }
-                }
-            }
-            HStack {
-                Text("Speakers you skip aren't saved.").font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                Spacer()
-                let count = teacher.assignments.count
-                Button(count == 0 ? "Save" : "Save \(count) \(count == 1 ? "voice" : "voices")") {
-                    try? teacher.save()
-                    done()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .foregroundStyle(Palette.buttonForeground)
-                .background(Palette.buttonBackground, in: Capsule())
-                .disabled(count == 0)
-            }
-        }
-    }
-
-    /// Who spoke when, across the whole file.
-    private var timeline: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3).fill(Palette.tile)
-                ForEach(Array(teacher.speakers.enumerated()), id: \.element.index) { position, speaker in
-                    ForEach(Array(speaker.turns.enumerated()), id: \.offset) { _, turn in
-                        let total = max(teacher.duration, 1)
-                        Rectangle()
-                            .fill(color(position).opacity(teacher.assignments[speaker.index] == nil ? 0.55 : 1))
-                            .frame(width: max(1, geometry.size.width * turn.duration / total))
-                            .offset(x: geometry.size.width * turn.start / total)
-                    }
-                }
-            }
-        }
-        .frame(height: 14)
-        .clipShape(RoundedRectangle(cornerRadius: 3))
-    }
-
-    private func color(_ position: Int) -> Color { Self.colors[position % Self.colors.count] }
-
-    private func letter(_ position: Int) -> String {
-        position < 26 ? String(UnicodeScalar(UInt8(65 + position))) : "\(position + 1)"
-    }
-
-    private func choose() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio, .mpeg4Movie, .quickTimeMovie]
-        guard panel.runModal() == .OK, let url = panel.url else {
-            return
-        }
-        teacher.analyze(url)
     }
 }

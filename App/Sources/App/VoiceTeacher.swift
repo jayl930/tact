@@ -5,7 +5,8 @@ import os
 import TactCore
 import TactEngineKit
 
-/// People › Teach voices: split an audio file by speaker, let the user name each one, save voiceprints.
+/// People › Teach voices, and "Learn voice" in a transcript. Nothing is added to a voice unless the
+/// user asks: Teach voices adds only the parts they keep, Learn voice only the clear parts.
 @MainActor
 @Observable
 final class VoiceTeacher {
@@ -16,20 +17,44 @@ final class VoiceTeacher {
         case failed(String)
     }
 
+    /// One voice in the recording being taught from.
+    struct Voice: Identifiable, Equatable {
+        let id: Int
+        /// "Speaker 2", or the transcript's name for them.
+        var label: String
+        var personID: UUID?
+        var parts: [VoicePart]
+        /// The audio file the parts are in.
+        var audioPath: String
+    }
+
     private(set) var phase: Phase = .idle
-    private(set) var sourceName = ""
-    private(set) var speakers: [ClipSpeaker] = []
-    private(set) var embeddingModelID = ""
-    private(set) var duration: Double = 0
-    /// Speaker index -> person. Unassigned speakers are skipped.
-    var assignments: [Int: UUID] = [:]
-    /// The speaker whose sample is playing, if any.
-    private(set) var playing: Int?
+    private(set) var title = ""
+    private(set) var subtitle = ""
+    private(set) var voices: [Voice] = []
+    /// The transcript being taught from; nil for an audio file.
+    private(set) var recordingID: UUID?
+    var selected: Int?
+    /// Voice id -> ids of the parts the user keeps.
+    var kept: [Int: Set<Int>] = [:]
+    /// Voices added in this session.
+    private(set) var added: Set<Int> = []
+    /// The voice being added right now.
+    private(set) var adding: Int?
+    private(set) var addError: String?
+    /// (voice, part) playing, if any.
+    private(set) var playing: PartID?
+
+    struct PartID: Hashable {
+        let voice: Int
+        let part: Int
+    }
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let clipsDirectory: URL
-    @ObservationIgnored private var sourceURL: URL?
+    /// A copy of an audio file being taught from, removed on reset.
+    @ObservationIgnored private var fileCopy: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playStop: Task<Void, Never>?
@@ -41,9 +66,44 @@ final class VoiceTeacher {
         self.clipsDirectory = clipsDirectory
     }
 
+    // MARK: Sources
+
+    /// Teach from a transcript: its speakers and lines are already there.
+    func start(_ recording: Recording) {
+        reset()
+        guard let result = recording.result else {
+            return
+        }
+        recordingID = recording.id
+        title = recording.title
+        let minutes = max(1, Int((recording.duration / 60).rounded()))
+        subtitle = "\(recording.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(minutes) min · \(result.speakers.count) voices"
+        let names = library.names
+        let label = { (index: Int) -> String in
+            guard let speaker = result.speakers.first(where: { $0.index == index }) else {
+                return "Speaker"
+            }
+            return TranscriptRenderer.label(for: speaker, in: result, names: names)
+        }
+        voices = result.speakers.sorted { $0.talkTime > $1.talkTime }.map { speaker in
+            let track = result.segments.first { $0.speaker == speaker.index }?.track ?? .mic
+            return Voice(
+                id: speaker.index,
+                label: label(speaker.index),
+                personID: speaker.personID.flatMap { library.person($0) }?.id,
+                parts: VoiceParts.parts(of: speaker.index, in: result, label: label),
+                audioPath: track == .system ? recording.systemURL.path : recording.micURL.path
+            )
+        }
+        keepClearParts()
+        selected = voices.first?.id
+        phase = .ready
+    }
+
+    /// Teach from any audio file: Tact splits it by voice first.
     func analyze(_ url: URL) {
         reset()
-        sourceName = url.deletingPathExtension().lastPathComponent
+        title = url.deletingPathExtension().lastPathComponent
         phase = .analyzing(0)
         task = Task {
             do {
@@ -51,13 +111,12 @@ final class VoiceTeacher {
                 let sources = clipsDirectory.appendingPathComponent("Sources", isDirectory: true)
                 try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
                 let copy = sources.appendingPathComponent("\(UUID().uuidString).\(url.pathExtension)")
-                duration = try await FileCopy.copy(url, to: copy)
+                let duration = try await FileCopy.copy(url, to: copy)
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: copy)
                     return
                 }
-                sourceURL = copy
-
+                fileCopy = copy
                 let result = try await engine.run(.diarizeClip(ClipJob(path: copy.path))) { progress in
                     Task { @MainActor in
                         if case .analyzing = self.phase {
@@ -69,8 +128,14 @@ final class VoiceTeacher {
                     throw EngineError.failed("Unexpected engine result.")
                 }
                 try Task.checkCancellation()
-                speakers = clip.speakers
-                embeddingModelID = clip.embeddingModelID
+                let minutes = max(1, Int((duration / 60).rounded()))
+                subtitle = "Audio file · \(minutes) min · \(clip.speakers.count) voices"
+                voices = clip.speakers.enumerated().map { position, speaker in
+                    Voice(id: speaker.index, label: "Speaker \(position + 1)", personID: nil,
+                          parts: VoiceParts.parts(of: speaker), audioPath: copy.path)
+                }
+                keepClearParts()
+                selected = voices.first?.id
                 phase = .ready
             } catch {
                 // Closed while analyzing: reset already cleared the screen.
@@ -81,45 +146,52 @@ final class VoiceTeacher {
         }
     }
 
-    /// Saves one voice clip per assigned speaker, then clears the screen.
-    func save() throws {
-        guard let sourceURL else {
-            return
-        }
-        try FileManager.default.createDirectory(at: clipsDirectory, withIntermediateDirectories: true)
-        for speaker in speakers {
-            guard let person = assignments[speaker.index] else {
-                continue
-            }
-            let clipURL = clipsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
-            let seconds = try Self.exportSample(of: speaker, from: sourceURL, to: clipURL)
-            try library.save(VoiceClip(
-                personID: person,
-                source: sourceName,
-                audioPath: clipURL.path,
-                duration: seconds,
-                embedding: speaker.embedding,
-                embeddingModelID: embeddingModelID
-            ))
-        }
-        reset()
+    /// Parts marked too short, noisy or overlapping start unticked.
+    private func keepClearParts() {
+        kept = Dictionary(uniqueKeysWithValues: voices.map { voice in
+            (voice.id, Set(voice.parts.filter(\.isClear).map(\.id)))
+        })
     }
 
-    /// Plays a few seconds of the speaker's longest part, so they can be told apart before naming.
-    /// Pressing it again, or another speaker's, stops it.
-    func togglePlay(_ speaker: ClipSpeaker) {
-        let wasPlaying = playing
-        stopPlaying()
-        guard wasPlaying != speaker.index, let sourceURL,
-              let turn = speaker.turns.max(by: { $0.duration < $1.duration }),
-              let player = try? AVAudioPlayer(contentsOf: sourceURL) else {
+    // MARK: Choosing
+
+    func setPerson(_ person: UUID, for voice: Int) {
+        guard let position = voices.firstIndex(where: { $0.id == voice }) else {
             return
         }
-        player.currentTime = turn.start
+        voices[position].personID = person
+        voices[position].label = library.person(person)?.name ?? voices[position].label
+        added.remove(voice)
+    }
+
+    func toggle(_ part: Int, of voice: Int) {
+        if kept[voice, default: []].contains(part) {
+            kept[voice]?.remove(part)
+        } else {
+            kept[voice, default: []].insert(part)
+        }
+    }
+
+    func keptParts(of voice: Voice) -> [VoicePart] {
+        let ids = kept[voice.id] ?? []
+        return voice.parts.filter { ids.contains($0.id) }
+    }
+
+    // MARK: Listening
+
+    /// Plays one part from start to end. Pressing it again, or another part, stops it.
+    func togglePlay(_ part: VoicePart, of voice: Voice) {
+        let id = PartID(voice: voice.id, part: part.id)
+        let wasPlaying = playing == id
+        stopPlaying()
+        guard !wasPlaying, let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: voice.audioPath)) else {
+            return
+        }
+        player.currentTime = part.range.start
         player.play()
         self.player = player
-        playing = speaker.index
-        let seconds = min(turn.duration, 8)
+        playing = id
+        let seconds = part.range.duration
         playStop = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else {
@@ -129,7 +201,7 @@ final class VoiceTeacher {
         }
     }
 
-    private func stopPlaying() {
+    func stopPlaying() {
         playStop?.cancel()
         playStop = nil
         player?.stop()
@@ -137,22 +209,108 @@ final class VoiceTeacher {
         playing = nil
     }
 
-    /// Clears the screen and removes the working copy of the source file.
+    // MARK: Adding
+
+    /// Learns from the kept parts and adds them to the person's voice as one sample.
+    func add(_ voice: Voice) {
+        guard let person = voice.personID, adding == nil else {
+            return
+        }
+        let parts = keptParts(of: voice)
+        guard !parts.isEmpty else {
+            return
+        }
+        adding = voice.id
+        addError = nil
+        stopPlaying()
+        Task {
+            defer { adding = nil }
+            do {
+                try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
+                added.insert(voice.id)
+            } catch {
+                logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
+                addError = error.localizedDescription
+            }
+        }
+    }
+
+    enum LearnOutcome {
+        case learned
+        /// Too little clear speech to learn from.
+        case unclear
+    }
+
+    /// "Learn voice" in a transcript: all of the speaker's clear parts, at once.
+    func learnAll(from recording: Recording, speaker index: Int, person: UUID) async throws -> LearnOutcome {
+        guard let result = recording.result, !recording.audioDeleted else {
+            return .unclear
+        }
+        let names = library.names
+        let parts = VoiceParts.parts(of: index, in: result) { other in
+            result.speakers.first { $0.index == other }.map { TranscriptRenderer.label(for: $0, in: result, names: names) } ?? "someone"
+        }
+        .filter(\.isClear)
+        guard VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn else {
+            return .unclear
+        }
+        let track = result.segments.first { $0.speaker == index }?.track ?? .mic
+        let path = track == .system ? recording.systemURL.path : recording.micURL.path
+        try await learn(parts, audioPath: path, person: person, source: recording.title, recordingID: recording.id)
+        return .learned
+    }
+
+    /// Whether "Learn voice" has anything to learn from for this speaker.
+    func canLearn(from recording: Recording, speaker index: Int) -> Bool {
+        guard let result = recording.result, !recording.audioDeleted else {
+            return false
+        }
+        let parts = VoiceParts.parts(of: index, in: result) { _ in "someone" }.filter(\.isClear)
+        return VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn
+    }
+
+    private func learn(_ parts: [VoicePart], audioPath: String, person: UUID, source: String, recordingID: UUID?) async throws {
+        let result = try await engine.run(.embedParts(PartsJob(path: audioPath, parts: parts.map(\.range)))) { _ in }
+        guard case .voice(let voice) = result else {
+            throw EngineError.failed("Unexpected engine result.")
+        }
+        try FileManager.default.createDirectory(at: clipsDirectory, withIntermediateDirectories: true)
+        let clipURL = clipsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        _ = try Self.exportSample(of: parts.map(\.range), from: URL(fileURLWithPath: audioPath), to: clipURL)
+        try library.save(VoiceClip(
+            personID: person,
+            source: source,
+            audioPath: clipURL.path,
+            duration: voice.seconds,
+            embedding: voice.embedding,
+            embeddingModelID: voice.embeddingModelID,
+            parts: parts.count,
+            recordingID: recordingID
+        ))
+    }
+
+    /// Clears the screen and removes the working copy of an audio file.
     func reset() {
         stopPlaying()
         task?.cancel()
         task = nil
-        if let sourceURL {
-            try? FileManager.default.removeItem(at: sourceURL)
+        if let fileCopy {
+            try? FileManager.default.removeItem(at: fileCopy)
         }
+        fileCopy = nil
         phase = .idle
-        speakers = []
-        assignments = [:]
-        sourceURL = nil
+        title = ""
+        subtitle = ""
+        voices = []
+        recordingID = nil
+        selected = nil
+        kept = [:]
+        added = []
+        addError = nil
     }
 
-    /// Writes up to 20 s of the speaker's longest turns, so the clip can be played back in People.
-    static func exportSample(of speaker: ClipSpeaker, from source: URL, to target: URL) throws -> Double {
+    /// Writes up to 20 s of the longest parts, so the sample can be played back in People.
+    static func exportSample(of parts: [TimeRange], from source: URL, to target: URL) throws -> Double {
         let input = try AVAudioFile(forReading: source)
         let format = input.processingFormat
         let output = try AVAudioFile(
@@ -162,13 +320,13 @@ final class VoiceTeacher {
             interleaved: false
         )
         var written = 0.0
-        for turn in speaker.turns.sorted(by: { $0.duration > $1.duration }) where written < 20 {
-            let length = min(turn.duration, 20 - written)
+        for part in parts.sorted(by: { $0.duration > $1.duration }) where written < 20 {
+            let length = min(part.duration, 20 - written)
             let frames = AVAudioFrameCount(length * format.sampleRate)
             guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
                 continue
             }
-            input.framePosition = AVAudioFramePosition(turn.start * format.sampleRate)
+            input.framePosition = AVAudioFramePosition(part.start * format.sampleRate)
             try input.read(into: buffer, frameCount: frames)
             try output.write(from: buffer)
             written += Double(buffer.frameLength) / format.sampleRate

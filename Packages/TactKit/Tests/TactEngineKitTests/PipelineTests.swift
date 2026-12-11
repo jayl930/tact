@@ -39,6 +39,9 @@ struct FailingDiarizer: Diarizer {
     func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
         throw EngineError.failed("no models")
     }
+    func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
+        throw EngineError.failed("no models")
+    }
 }
 
 @Suite struct DiarizeFirstTests {
@@ -120,8 +123,13 @@ struct FailingDiarizer: Diarizer {
 struct FakeDiarizer: Diarizer {
     let embeddingModelID = "fake-emb"
     var result: Diarization
+    /// What `embed` returns for a span starting at each second; [1, 0] otherwise.
+    var spanEmbeddings: [Double: [Float]] = [:]
     func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
         result
+    }
+    func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
+        spans.map { spanEmbeddings[$0.start] ?? [1, 0] }
     }
 }
 
@@ -217,5 +225,38 @@ struct FakeDiarizer: Diarizer {
         )
         let result = try await pipeline.run(job) { _ in }
         #expect(result.speakers.first?.personID == nil)
+    }
+}
+
+@Suite struct VoicePartsTests {
+    @Test func keptPartsAreAveragedByLength() async throws {
+        let pipeline = EnginePipeline(
+            transcriber: nil,
+            diarizer: FakeDiarizer(result: Diarization(turns: [], embeddings: [:]), spanEmbeddings: [0: [2, 0], 10: [0, 5]]),
+            loader: FakeLoader(seconds: 30)
+        )
+        let job = PartsJob(path: "/x", parts: [TimeRange(start: 0, end: 9), TimeRange(start: 10, end: 13), TimeRange(start: 40, end: 50)])
+        guard case .voice(let voice) = try await pipeline.run(.embedParts(job), progress: { _ in }) else {
+            Issue.record("expected a voice")
+            return
+        }
+        // The part past the end of the audio is dropped; the others weigh 9 s and 3 s, each made unit length.
+        #expect(voice.seconds == 12)
+        #expect(voice.embedding == [0.75, 0.25])
+        #expect(voice.embeddingModelID == "fake-emb")
+    }
+
+    @Test func linesKeepTheirTurnQuality() async throws {
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: "a"), Utterance(start: 2, end: 4, text: "b")]),
+            diarizer: FakeDiarizer(result: Diarization(
+                turns: [SpeakerTurn(start: 0, end: 2, speaker: 0, quality: 0.9), SpeakerTurn(start: 2, end: 4, speaker: 1, quality: 0.2)],
+                embeddings: [0: [1, 0], 1: [0, 1]]
+            )),
+            loader: FakeLoader(seconds: 4)
+        )
+        let job = MeetingJob(tracks: [Track(kind: .mic, path: "/x")], language: "en", modelID: "fake", modelDirectory: "/m")
+        let result = try await pipeline.run(job) { _ in }
+        #expect(result.segments.map(\.quality) == [0.9, 0.2])
     }
 }

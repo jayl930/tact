@@ -82,6 +82,12 @@ public enum AppDatabase {
                 t.column("exportHash", .text)
             }
         }
+        migrator.registerMigration("v2-voice-parts") { db in
+            try db.alter(table: "voiceClip") { t in
+                t.add(column: "parts", .integer).notNull().defaults(to: 1)
+                t.add(column: "recordingID", .text).references("recording", onDelete: .setNull)
+            }
+        }
         return migrator
     }
 }

@@ -32,6 +32,8 @@ public struct EnginePipeline: Sendable {
             .clip(try await run(clip, progress: progress))
         case .installSpeakerModels:
             try await installSpeakerModels(progress: progress)
+        case .embedParts(let parts):
+            .voice(try await run(parts, progress: progress))
         }
     }
 
@@ -111,7 +113,8 @@ public struct EnginePipeline: Sendable {
                     end: utterance.end,
                     text: utterance.text,
                     speaker: speaker,
-                    track: output.kind
+                    track: output.kind,
+                    quality: SpeakerAssignment.quality(of: utterance, speaker: local, in: output.diarization.turns)
                 ))
             }
         }
@@ -167,11 +170,32 @@ public struct EnginePipeline: Sendable {
         let speakers = bySpeaker.keys.sorted().map { index in
             ClipSpeaker(
                 index: index,
-                turns: (bySpeaker[index] ?? []).map { TimeRange(start: $0.start, end: $0.end) },
+                turns: (bySpeaker[index] ?? []).map { TimeRange(start: $0.start, end: $0.end, quality: $0.quality) },
                 embedding: diarization.embeddings[index] ?? []
             )
         }
         .sorted { $0.talkTime > $1.talkTime }
         return ClipResult(speakers: speakers, embeddingModelID: diarizer.embeddingModelID)
+    }
+
+    /// Embeds each kept part, then averages them by length.
+    func run(_ job: PartsJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> VoiceEmbedding {
+        progress(EngineProgress(stage: .loading, fraction: 0))
+        let audio = try loader.load(path: job.path)
+        let parts = job.parts.filter { $0.duration > 0 && $0.start < audio.duration }
+        guard !parts.isEmpty else {
+            throw EngineError.failed("No speech in the chosen parts.")
+        }
+        progress(EngineProgress(stage: .findingSpeakers, fraction: 0.3))
+        let embeddings = try await diarizer.embed(audio, spans: parts)
+        guard let mean = VoiceMatching.weightedMean(embeddings, weights: parts.map(\.duration)) else {
+            throw EngineError.failed("Couldn't learn a voice from these parts.")
+        }
+        progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
+        return VoiceEmbedding(
+            embedding: mean,
+            embeddingModelID: diarizer.embeddingModelID,
+            seconds: parts.reduce(0) { $0 + $1.duration }
+        )
     }
 }
