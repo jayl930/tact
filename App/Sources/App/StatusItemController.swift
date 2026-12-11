@@ -15,6 +15,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     private var anchor = NSPoint.zero
     /// Clicking the icon while open first takes key focus away; this stops that click reopening it.
     private var closedAt = Date.distantPast
+    /// The content's latest height, as the SwiftUI root reports it.
+    private var contentHeight: CGFloat = 0
 
     init(model: AppModel, popover popoverModel: PopoverModel, actions: AppActions) {
         self.model = model
@@ -29,7 +31,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             button.target = self
             button.action = #selector(toggle)
         }
-        let root = PopoverRoot()
+        var follow: (CGFloat) -> Void = { _ in }
+        let root = PopoverRoot { follow($0) }
             .environment(model)
             .environment(model.settings)
             .environment(model.library)
@@ -37,8 +40,33 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(model.queue)
             .environment(popoverModel)
             .environment(\.appActions, actions)
-        panel.contentViewController = NSHostingController(rootView: root)
+        let hosting = NSHostingController(rootView: root)
+        // The panel's height follows the content in `fit`, animated, instead of jumping to the end size.
+        hosting.sizingOptions = []
+        panel.contentViewController = hosting
         panel.delegate = self
+        follow = { [weak self] height in
+            self?.fit(height: height)
+        }
+    }
+
+    /// Moves the bottom edge to the content's new height over the same time as the popover's own
+    /// animations, keeping the top under the icon.
+    private func fit(height: CGFloat) {
+        contentHeight = height
+        guard panel.isVisible, abs(panel.frame.height - height) > 0.5 else {
+            return
+        }
+        let frame = NSRect(x: panel.frame.minX, y: anchor.y - height, width: panel.frame.width, height: height)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1)
+            panel.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                self?.panel.invalidateShadow()
+            }
+        }
     }
 
     @objc private func toggle() {
@@ -57,7 +85,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         let iconFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         anchor = NSPoint(x: iconFrame.midX, y: iconFrame.minY - 4)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        pin(size: panel.contentViewController?.view.fittingSize ?? panel.frame.size, screen: buttonWindow.screen)
+        pin(size: NSSize(width: 300, height: contentHeight > 0 ? contentHeight : panel.frame.height), screen: buttonWindow.screen)
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
         startMonitors()

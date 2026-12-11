@@ -6,6 +6,8 @@ import TactCore
 /// Paused: the bars stop, the timer dims and slowly blinks, pause becomes play. Nothing red.
 struct RecorderRow: View {
     @Environment(RecorderController.self) private var recorder
+    /// The time when recording stopped, shown while the recorder folds away instead of 00:00.
+    @State private var stoppedAt: TimeInterval = 0
 
     var body: some View {
         let paused = recorder.state == .paused
@@ -14,7 +16,7 @@ struct RecorderRow: View {
             HStack {
                 HStack(spacing: 12) {
                     LevelBars(date: context.date, running: !paused && recorder.isRecording)
-                    Text(Self.format(recorder.elapsed(at: context.date)))
+                    Text(Self.format(recorder.isRecording ? recorder.elapsed(at: context.date) : stoppedAt))
                         .font(.system(size: 26, weight: .light))
                         .kerning(-0.5)
                         .monospacedDigit()
@@ -36,6 +38,13 @@ struct RecorderRow: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: paused)
+        .onChange(of: recorder.state) { old, new in
+            if new == .stopping || (old != .idle && new == .idle && stoppedAt == 0) {
+                stoppedAt = recorder.elapsed(at: Date())
+            } else if new == .starting {
+                stoppedAt = 0
+            }
+        }
     }
 
     /// 1 → 0.35 → 1 every 1.6 s.

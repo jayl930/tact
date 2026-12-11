@@ -12,27 +12,36 @@ struct LauncherView: View {
     @Environment(\.appActions) private var actions
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
+    /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
+    /// into the recorder (`folded`). Stop runs them in reverse. Overlapping them looked messy.
+    @State private var faded = false
+    @State private var folded = false
+    /// The recording's title, kept while the recorder folds away after Stop.
+    @State private var recordedTitle = "Meeting"
 
     private var recording: Bool { recorder.isRecording }
+    /// Matches the panel's own resize in StatusItemController.fit(height:).
+    private static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             meetingSlide
                 .allowsHitTesting(!recording)
-            if model.pickerShown && model.isNew && !recording {
+            if model.pickerShown && model.isNew && !folded {
                 PeoplePicker()
             }
-            if !recording {
+            if !folded {
                 tiles
-                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: -10))))
+                    .opacity(faded ? 0 : 1)
+                    .transition(.opacity)
             }
-            if model.isSetUp || recording {
+            if model.isSetUp || recording || folded {
                 control
             } else {
                 setupPrompt
             }
-            if model.isSetUp && !model.hasFolder && !recording {
+            if model.isSetUp && !model.hasFolder && !folded {
                 Text("Add a folder first. Click Save to.")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
@@ -41,13 +50,37 @@ struct LauncherView: View {
             }
             bottomRow
         }
-        .animation(.timingCurve(0.65, 0, 0.35, 1, duration: 0.5), value: recording)
+        .onAppear {
+            recordedTitle = recorder.active?.title ?? "Meeting"
+            faded = recording
+            folded = recording
+        }
+        .onChange(of: recording) { _, now in follow(now) }
+    }
+
+    private func follow(_ now: Bool) {
+        if now {
+            recordedTitle = recorder.active?.title ?? "Meeting"
+            withAnimation(.easeOut(duration: 0.15)) { faded = true } completion: {
+                guard recorder.isRecording else {
+                    return
+                }
+                withAnimation(Self.fold) { folded = true }
+            }
+        } else {
+            withAnimation(Self.fold) { folded = false } completion: {
+                guard !recorder.isRecording else {
+                    return
+                }
+                withAnimation(.easeIn(duration: 0.15)) { faded = false }
+            }
+        }
     }
 
     private var header: some View {
         HStack {
             Group {
-                if recording {
+                if folded {
                     Text(recorder.state == .paused ? "Paused" : "Recording")
                         .fontWeight(.medium)
                         .foregroundStyle(Palette.text)
@@ -58,7 +91,8 @@ struct LauncherView: View {
                 }
             }
             .font(.system(size: 11))
-            .transition(.opacity)
+            // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
+            .opacity(faded != folded ? 0 : 1)
             Spacer()
             HStack(spacing: 4) {
                 IconButton(systemImage: "chevron.left", label: "Previous meeting") { withAnimation(.smooth(duration: 0.35)) { model.move(by: -1) } }
@@ -66,7 +100,7 @@ struct LauncherView: View {
                     .padding(.trailing, 6)
                 IconButton(systemImage: "plus", label: "New meeting") { withAnimation(.smooth(duration: 0.35)) { model.goToNew() } }
             }
-            .opacity(recording ? 0 : 1)
+            .opacity(faded ? 0 : 1)
             .allowsHitTesting(!recording)
         }
         .padding(.bottom, -6)
@@ -76,16 +110,18 @@ struct LauncherView: View {
         let draft = model.draft
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 6) {
-            if model.isNew && !recording {
-                TextField("New meeting", text: $model.newTitle)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 19, weight: .semibold))
-                    .kerning(-0.3)
-                    .lineLimit(1)
-                    .help("Name this meeting. Leave it empty for \"Meeting\".")
-                    .accessibilityLabel("Meeting name")
+            if model.isNew {
+                // The same field before and during recording, so nothing swaps when Record is pressed.
+                TitleField(
+                    text: faded || recording ? .constant(recordedTitle) : $model.newTitle,
+                    placeholder: "New meeting",
+                    editable: !(faded || recording)
+                )
+                .frame(height: 24)
+                .help("Name this meeting. Leave it empty for \"Meeting\".")
+                .accessibilityLabel("Meeting name")
             } else {
-                Text(recording ? (recorder.active?.title ?? "Meeting") : (model.meeting?.name ?? "New meeting"))
+                Text(faded || recording ? recordedTitle : (model.meeting?.name ?? "New meeting"))
                     .font(.system(size: 19, weight: .semibold))
                     .kerning(-0.3)
                     .lineLimit(1)
@@ -166,12 +202,12 @@ struct LauncherView: View {
     }
 
     private var control: some View {
-        let shape = RoundedRectangle(cornerRadius: recording ? 12 : 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .continuous)
         return ZStack {
             shape
-                .fill(recording ? Palette.tile : Palette.faint)
+                .fill(folded ? Palette.tile : Palette.faint)
                 .overlay {
-                    shape.strokeBorder(recording ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
+                    shape.strokeBorder(folded ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
                 }
             Button { model.toggleRecording() } label: {
                 HStack(spacing: 8) {
@@ -187,16 +223,14 @@ struct LauncherView: View {
             .help("Start recording  ⌥⇧R")
             .accessibilityLabel("Start recording")
             .onHover { hoveringRecord = $0 }
-            .opacity(recording ? 0 : 1)
-            .offset(y: recording ? -10 : 0)
+            .opacity(faded ? 0 : 1)
             RecorderRow()
                 .padding(.horizontal, 14)
-                .opacity(recording ? 1 : 0)
-                .offset(y: recording ? 0 : 10)
+                .opacity(folded ? 1 : 0)
                 .allowsHitTesting(recording)
         }
-        .frame(height: recording ? 60 : 40)
-        .opacity(model.hasFolder || recording ? 1 : 0.4)
+        .frame(height: folded ? 60 : 40)
+        .opacity(model.hasFolder || recording || folded ? 1 : 0.4)
     }
 
     /// Open Tact on the left, when transcription starts in the middle (click for the next option),

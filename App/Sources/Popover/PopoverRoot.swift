@@ -3,6 +3,9 @@ import SwiftUI
 import TactCore
 
 struct PopoverRoot: View {
+    /// The content's height, for the panel to follow in step with SwiftUI's animations.
+    let onHeight: (CGFloat) -> Void
+
     var body: some View {
         LauncherView()
             .padding(16)
@@ -15,6 +18,9 @@ struct PopoverRoot: View {
                     .strokeBorder(Palette.hairline, lineWidth: 1)
             }
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+            // Pinned to the top, so a panel that is still resizing only ever clips the bottom.
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
