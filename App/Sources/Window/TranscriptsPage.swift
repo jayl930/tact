@@ -80,7 +80,7 @@ struct TranscriptsPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
-            .padding(.bottom, 6)
+            .padding(.bottom, 10)
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -89,7 +89,7 @@ struct TranscriptsPage: View {
                                 .font(.system(size: 11))
                                 .foregroundStyle(Palette.secondary)
                                 .padding(.horizontal, 8)
-                                .padding(.top, 12)
+                                .padding(.top, 8)
                                 .padding(.bottom, 4)
                             ForEach(day.items) { recording in
                                 TranscriptRow(recording: recording, selected: recording.id == selected) {

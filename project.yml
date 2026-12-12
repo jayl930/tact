@@ -36,6 +36,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Tact
+        # For what macOS draws itself: menus, the file chooser, alerts. Tact's own text is in the code.
+        CFBundleLocalizations: [en, ko]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true

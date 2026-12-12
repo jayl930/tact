@@ -43,9 +43,9 @@ final class MainWindowController {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
-            window.minSize = NSSize(width: 860, height: 520)
             window.identifier = Self.id
-            window.contentViewController = NSHostingController(rootView: root)
+            // The smallest size comes from the content: the window's own `minSize` is replaced by it.
+            window.contentViewController = NSHostingController(rootView: root.frame(minWidth: 860, minHeight: 520))
             // Setting the content shrinks the window to it. The place it was left in, if any, comes last.
             window.setContentSize(NSSize(width: 1_060, height: 660))
             window.center()
