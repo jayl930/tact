@@ -150,7 +150,7 @@ struct SettingsPage: View {
             }
         } else if models.stopped[model.id] != nil {
             HStack(spacing: 10) {
-                Text(tr("Download stopped.", "다운로드가 중단됐어요.")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요.")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 PlainButton(tr("Retry", "다시 시도")) { models.download(model) }
             }
         } else {

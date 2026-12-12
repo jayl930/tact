@@ -69,8 +69,41 @@ private struct HalfLoader: AudioLoading {
         #expect(try await run(["mic", "empty"]).segments.map(\.track) == [.mic])
     }
 
+    @Test func saysWhenTheSpeakersCouldNotBeToldApart() async throws {
+        #expect(try await run(["mic", "system"]).speakersFailed == true)
+    }
+
     @Test func nothingReadableFails() async {
         await #expect(throws: EngineError.unreadableAudio) { try await run(["empty", "empty"]) }
+    }
+}
+
+/// One voice, the same on every track.
+private struct OneVoice: Diarizer {
+    let embeddingModelID = "m"
+    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+        Diarization(turns: [SpeakerTurn(start: 0, end: 4, speaker: 0)], embeddings: [0: [1, 0]])
+    }
+    func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] { [] }
+}
+
+@Suite struct SamePersonOnBothTracksTests {
+    @Test func isNamedOnBoth() async throws {
+        let person = UUID()
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: ".")]),
+            diarizer: OneVoice(),
+            loader: FakeLoader(seconds: 4)
+        )
+        // No letters, so the echo filter keeps the mic's line.
+        let result = try await pipeline.run(MeetingJob(
+            tracks: [Track(kind: .mic, path: "mic"), Track(kind: .system, path: "system")],
+            language: "ko", modelID: "m", modelDirectory: "/tmp",
+            voiceprints: [Voiceprint(personID: person, embedding: [1, 0], embeddingModelID: "m")]
+        )) { _ in }
+        #expect(result.speakers.count == 2)
+        #expect(result.speakers.allSatisfy { $0.personID == person })
+        #expect(result.speakersFailed == nil)
     }
 }
 

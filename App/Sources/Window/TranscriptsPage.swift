@@ -8,9 +8,11 @@ struct TranscriptsPage: View {
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
     @State private var search = ""
-    /// What the list is searched for: `search` after a short pause in typing. Searching goes through
-    /// every line of every transcript.
+    /// What the list is searched for: `search` after a short pause in typing.
     @State private var query = ""
+    /// The transcripts with `query` in their text. Looking through every line of every transcript takes
+    /// a moment, so it happens once per search, off the main thread.
+    @State private var said: Set<UUID> = []
     @State private var savingFavorite = false
 
     var body: some View {
@@ -46,12 +48,16 @@ struct TranscriptsPage: View {
                 navigation.transcript = selected
             }
         }
-        .task(id: search) {
-            if !search.isEmpty {
+        .task(id: Search(text: search, transcripts: library.recordings.count { $0.status == .done })) {
+            let text = search.trimmingCharacters(in: .whitespaces)
+            var found: Set<UUID> = []
+            if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
+                found = await Self.transcripts(saying: text, in: library.recordings)
             }
             if !Task.isCancelled {
-                query = search.trimmingCharacters(in: .whitespaces)
+                query = text
+                said = found
             }
         }
     }
@@ -154,8 +160,24 @@ struct TranscriptsPage: View {
             if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
-            return recording.result?.segments.contains { $0.text.localizedCaseInsensitiveContains(query) } == true
+            return said.contains(recording.id)
         }
+    }
+
+    /// Searched again when the text changes or another recording is transcribed.
+    private struct Search: Equatable {
+        var text: String
+        var transcripts: Int
+    }
+
+    private nonisolated static func transcripts(saying text: String, in recordings: [Recording]) async -> Set<UUID> {
+        var found: Set<UUID> = []
+        for recording in recordings where !Task.isCancelled {
+            if recording.result?.segments.contains(where: { $0.text.localizedCaseInsensitiveContains(text) }) == true {
+                found.insert(recording.id)
+            }
+        }
+        return found
     }
 
     private func days(_ shown: [Recording]) -> [(day: Date, items: [Recording])] {

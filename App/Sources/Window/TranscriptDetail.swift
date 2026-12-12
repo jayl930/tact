@@ -18,6 +18,7 @@ struct TranscriptDetail: View {
     @Environment(Navigation.self) private var navigation
     let recording: Recording
     @State private var player = TrackPlayer()
+    @AppStorage("playbackRate") private var rate = 1.0
     /// Nil until something was played.
     @State private var cursor: TranscriptCursor?
     /// The speaker whose menu is open.
@@ -86,6 +87,7 @@ struct TranscriptDetail: View {
         }
         .task(id: hasAudio) {
             if hasAudio {
+                player.setRate(Float(rate))
                 await player.load(recording.tracks.map { URL(fileURLWithPath: $0.path) })
                 loaded = !Task.isCancelled
             } else {
@@ -102,6 +104,7 @@ struct TranscriptDetail: View {
             saveEdit()
             openSpeaker = nil
         }
+        .onChange(of: player.rate) { _, now in rate = Double(now) }
         .onChange(of: player.isPlaying) { _, now in
             if now {
                 following = true
@@ -166,6 +169,12 @@ struct TranscriptDetail: View {
                 }
                 .font(.system(size: 12))
             }
+            if recording.status == .done, recording.result?.speakersFailed == true {
+                Text(tr("Couldn't tell the speakers apart. Transcribe again to retry.", "참석자를 구분하지 못했어요. 다시 변환하면 구분할 수도 있어요."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -208,9 +217,20 @@ struct TranscriptDetail: View {
         let next = listed.firstIndex { $0.id == recording.id }.flatMap { index in
             listed.dropFirst(index + 1).first ?? listed.prefix(index).last
         }
-        try? queue.delete(recording.id)
+        let left = try? queue.delete(recording.id)
         if library.recording(recording.id) == nil {
             navigation.transcript = next?.id
+        }
+        if let left {
+            // This view is gone by now, so not a SwiftUI alert.
+            let alert = NSAlert()
+            alert.messageText = tr("The Markdown file is still there", "Markdown 파일은 남아 있어요")
+            alert.informativeText = tr("It couldn't be moved to the Trash. You can delete it in Finder.", "휴지통으로 옮기지 못했어요. Finder에서 직접 삭제할 수 있어요.")
+            alert.addButton(withTitle: tr("Show in Finder", "Finder에서 보기"))
+            alert.addButton(withTitle: tr("Close", "닫기"))
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([left])
+            }
         }
     }
 

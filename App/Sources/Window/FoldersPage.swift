@@ -7,6 +7,8 @@ import TactCore
 struct FoldersPage: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
+    /// Asks first when transcripts are still on their way to it.
+    @State private var removing: Folder?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,7 +53,11 @@ struct FoldersPage: View {
                     VStack(spacing: 2) {
                         ForEach(library.folders) { folder in
                             FolderRow(folder: folder, transcripts: library.recordings.filter { $0.folderID == folder.id }.count) {
-                                try? library.delete(folder)
+                                if unsaved(in: folder) > 0 {
+                                    removing = folder
+                                } else {
+                                    try? library.delete(folder)
+                                }
                             }
                         }
                         Text(tr("Removing a folder only takes it off this list. Files stay where they are.", "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
@@ -68,6 +74,28 @@ struct FoldersPage: View {
         .padding(EdgeInsets(top: 22, leading: 28, bottom: 22, trailing: 28))
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .confirmationDialog(
+            removing.map { tr("Remove \($0.name)?", "\($0.name) 폴더를 제거할까요?") } ?? "",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { folder in
+            Button(tr("Remove", "제거"), role: .destructive) { try? library.delete(folder) }
+            Button(tr("Cancel", "취소"), role: .cancel) {}
+        } message: { folder in
+            let count = unsaved(in: folder)
+            if let next = library.folders.first(where: { $0.id != folder.id }) {
+                Text(tr("\(AppLanguage.transcripts(count)) not saved here yet will go to \(next.name).",
+                        "아직 저장하지 않은 회의록 \(count)개는 \(next.name) 폴더에 저장돼요."))
+            } else {
+                Text(tr("\(AppLanguage.transcripts(count)) not saved here yet will wait until you add a folder.",
+                        "아직 저장하지 않은 회의록 \(count)개는 폴더를 추가하면 저장돼요."))
+            }
+        }
+    }
+
+    /// Recordings that would still save their transcript here.
+    private func unsaved(in folder: Folder) -> Int {
+        library.recordings.filter { $0.folderID == folder.id && $0.exportPath == nil }.count
     }
 }
 
@@ -107,6 +135,9 @@ private struct FolderRow: View {
     }
 
     private var subtitle: String {
+        guard FileManager.default.fileExists(atPath: folder.path) else {
+            return tr("Can't find this folder", "폴더를 찾을 수 없어요")
+        }
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
         let count = transcripts == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts)
         return tr("In \(parent)", "\(parent) 안") + " · \(count)"

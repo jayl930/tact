@@ -152,6 +152,8 @@ public struct MeetingResult: Codable, Sendable, Hashable {
     public var embeddingModelID: String
     /// True once the user corrected the text, so transcribing again can ask first.
     public var edited: Bool?
+    /// True when the voices couldn't be told apart, so everything is under one speaker per track.
+    public var speakersFailed: Bool?
 
     public init(segments: [Segment], speakers: [Speaker], modelID: String, embeddingModelID: String) {
         self.segments = segments

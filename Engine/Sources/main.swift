@@ -128,10 +128,12 @@ final class IdleExit: @unchecked Sendable {
             return generation
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 30) { [self] in
-            let idle = lock.withLock { running == 0 && generation == current }
-            if idle {
-                T2Runtime.shared.unload()
-                exit(0)
+            // Keeps the lock to the end, so a job that arrives now doesn't begin in a process that is leaving.
+            lock.withLock {
+                if running == 0 && generation == current {
+                    T2Runtime.shared.unload()
+                    exit(0)
+                }
             }
         }
     }

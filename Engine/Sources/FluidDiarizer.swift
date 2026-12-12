@@ -24,7 +24,13 @@ struct FluidDiarizer: TactEngineKit.Diarizer {
         guard audio.duration > 0 else {
             return Diarization(turns: [], embeddings: [:])
         }
-        let result = try await FluidRuntime.shared.diarize(audio.samples, models: Self.modelsDirectory, progress: progress)
+        let result: DiarizationResult
+        do {
+            result = try await FluidRuntime.shared.diarize(audio.samples, models: Self.modelsDirectory, progress: progress)
+        } catch OfflineDiarizationError.noSpeechDetected {
+            // Not a failure: there is nobody to tell apart.
+            return Diarization(turns: [], embeddings: [:])
+        }
         progress(1)
 
         // Speaker ids ("S1", …) become indexes in order of first appearance.

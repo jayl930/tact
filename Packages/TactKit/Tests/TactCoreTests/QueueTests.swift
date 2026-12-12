@@ -386,6 +386,19 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(removed.value.contains(file))
     }
 
+    @Test func deleteSaysWhenTheFileCouldNotGoToTheTrash() async throws {
+        let (library, _) = try makeLibrary()
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine(), removeFile: { _ in throw CocoaError(.featureUnsupported) }) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        let file = try #require(library.recording(r.id)?.exportPath)
+        #expect(try queue.delete(r.id)?.path == file)
+        #expect(library.recording(r.id) == nil)
+    }
+
     @Test func renameMovesAndRewritesTheFile() async throws {
         let (library, folder) = try makeLibrary()
         let r = try queuedRecording(in: library)

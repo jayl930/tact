@@ -39,8 +39,8 @@ final class VoiceTeacher {
     var selected: Int?
     /// Voice id -> ids of the parts the user keeps.
     var kept: [Int: Set<Int>] = [:]
-    /// Voices added in this session.
-    private(set) var added: Set<Int> = []
+    /// Voices added in this session, and what was learned from them.
+    private(set) var added: [Int: VoiceClip] = [:]
     /// The voice being added right now.
     private(set) var adding: Int?
     private(set) var addError: String?
@@ -168,7 +168,16 @@ final class VoiceTeacher {
         }
         voices[position].personID = person
         voices[position].label = library.person(person)?.name ?? voices[position].label
-        added.remove(voice)
+        // Added to the wrong person: what was learned goes along to the right one.
+        if var clip = added[voice], clip.personID != person {
+            clip.personID = person
+            do {
+                try library.update(clip)
+                added[voice] = clip
+            } catch {
+                addError = error.localizedDescription
+            }
+        }
     }
 
     func toggle(_ part: Int, of voice: Int) {
@@ -233,8 +242,9 @@ final class VoiceTeacher {
         let session = session
         Task {
             var problem: String?
+            var clip: VoiceClip?
             do {
-                try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
+                clip = try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
             } catch {
                 logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
                 problem = error.localizedDescription
@@ -244,9 +254,7 @@ final class VoiceTeacher {
             }
             adding = nil
             addError = problem
-            if problem == nil {
-                added.insert(voice.id)
-            }
+            added[voice.id] = clip
         }
     }
 
@@ -284,12 +292,13 @@ final class VoiceTeacher {
         return VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn
     }
 
-    private func learn(_ parts: [VoicePart], audioPath: String, person: UUID, source: String, recordingID: UUID?) async throws {
+    @discardableResult
+    private func learn(_ parts: [VoicePart], audioPath: String, person: UUID, source: String, recordingID: UUID?) async throws -> VoiceClip {
         let result = try await engine.run(.embedParts(PartsJob(path: audioPath, parts: parts.map(\.range)))) { _ in }
         guard case .voice(let voice) = result else {
             throw EngineError.failed("Unexpected engine result.")
         }
-        try library.save(VoiceClip(
+        let clip = VoiceClip(
             personID: person,
             source: source,
             duration: voice.seconds,
@@ -297,7 +306,9 @@ final class VoiceTeacher {
             embeddingModelID: voice.embeddingModelID,
             parts: parts.count,
             recordingID: recordingID
-        ))
+        )
+        try library.save(clip)
+        return clip
     }
 
     /// Clears the screen and removes the working copy of an audio file.
@@ -316,7 +327,7 @@ final class VoiceTeacher {
         recordingID = nil
         selected = nil
         kept = [:]
-        added = []
+        added = [:]
         adding = nil
         addError = nil
         session = UUID()

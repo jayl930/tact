@@ -124,7 +124,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         closePopover()
     }
 
-    /// Arrow keys and trackpad swipes switch meetings; Esc closes.
+    /// Arrow keys and trackpad swipes switch meetings; Esc closes the people picker, then the popover.
     private func startMonitors() {
         stopMonitors()
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
@@ -134,7 +134,11 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                     return false
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
-                    self.closePopover()
+                    if self.popoverModel.pickerShown {
+                        withAnimation(LauncherView.fold) { self.popoverModel.pickerShown = false }
+                    } else {
+                        self.closePopover()
+                    }
                     return true
                 }
                 return self.popoverModel.handle(event)

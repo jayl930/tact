@@ -46,7 +46,7 @@ public final class ProcessingQueue {
     /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
     @ObservationIgnored private let context: @MainActor () -> Context?
     @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let removeFile: @Sendable (URL) -> Void
+    @ObservationIgnored private let removeFile: @Sendable (URL) throws -> Void
     @ObservationIgnored private var worker: Task<Void, Never>?
     /// The recording the worker is on, set as soon as it starts (before `current`).
     @ObservationIgnored private var working: Recording.ID?
@@ -58,7 +58,7 @@ public final class ProcessingQueue {
         engine: any Engine,
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
-        removeFile: @escaping @Sendable (URL) -> Void = { try? FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+        removeFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
         context: @escaping @MainActor () -> Context?
     ) {
         self.library = library
@@ -110,18 +110,28 @@ public final class ProcessingQueue {
     }
 
     /// Removes a recording from the library, stopping it first if it is transcribing. Its audio and
-    /// its Markdown file go to the Trash.
-    public func delete(_ id: Recording.ID) throws {
+    /// its Markdown file go to the Trash. Returns the Markdown file when it couldn't: some drives have
+    /// no Trash.
+    @discardableResult
+    public func delete(_ id: Recording.ID) throws -> URL? {
         guard let recording = library.recording(id) else {
-            return
+            return nil
         }
         if working == id {
             worker?.cancel()
         }
         try library.delete(recording)
-        removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
-        if let path = recording.exportPath, !files(besides: id).contains(path), FileManager.default.fileExists(atPath: path) {
-            removeFile(URL(fileURLWithPath: path))
+        try? removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
+        guard let path = recording.exportPath, !files(besides: id).contains(path), FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+        let file = URL(fileURLWithPath: path)
+        do {
+            try removeFile(file)
+            return nil
+        } catch {
+            logger.error("Could not move a transcript file to the Trash: \(error.localizedDescription, privacy: .private)")
+            return file
         }
     }
 

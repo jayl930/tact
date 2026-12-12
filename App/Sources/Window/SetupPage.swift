@@ -85,6 +85,9 @@ struct SetupPage: View {
 
     /// How long the download still takes, or what to do when it stopped.
     private var footnote: String? {
+        if failed, models.outOfSpace {
+            return tr("There isn't enough free space. Free some up, then retry.", "저장 공간이 부족해요. 공간을 비운 뒤 다시 시도해 주세요.")
+        }
         if failed {
             return (models.stopped[settings.modelID]?.received ?? 0) > 0
                 ? tr("Check your connection. Retry picks up where it stopped.", "인터넷 연결을 확인해 주세요. 다시 시도하면 중단된 곳부터 이어받아요.")
@@ -120,7 +123,7 @@ struct SetupPage: View {
             tag: model.isRecommended ? tr("Recommended", "권장") : nil,
             note: model.isRecommended
                 ? tr("Most accurate. Best for long meetings.", "가장 정확해요. 긴 회의에 추천해요.")
-                : tr("Smaller and faster, a little less accurate", "더 가볍고 빨라요. 정확도는 조금 낮아요.")
+                : tr("Smaller and faster, a little less accurate.", "더 가볍고 빨라요. 정확도는 조금 낮아요.")
         ) {
             Image(systemName: chosen ? "circle.inset.filled" : "circle")
                 .font(.system(size: 14))

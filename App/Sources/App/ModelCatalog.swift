@@ -85,6 +85,8 @@ final class ModelStore {
     /// Downloads that stopped before they finished, until they are tried again.
     private(set) var stopped: [String: Download] = [:]
     private(set) var speakerFailed = false
+    /// The last download failed because the disk is full, not the connection.
+    private(set) var outOfSpace = false
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
 
@@ -133,6 +135,7 @@ final class ModelStore {
         }
         speakerProgress = 0
         speakerFailed = false
+        outOfSpace = false
         Task {
             do {
                 _ = try await engine.run(.installSpeakerModels(UUID())) { progress in
@@ -145,6 +148,8 @@ final class ModelStore {
             } catch {
                 logger.error("Speaker models failed: \(error.localizedDescription, privacy: .public)")
                 speakerFailed = true
+                // They take about 20 MB, and some more while they are unpacked.
+                outOfSpace = lacksSpace(for: 50_000_000)
             }
             speakerProgress = nil
             changes += 1
@@ -156,6 +161,7 @@ final class ModelStore {
         guard downloading[model.id] == nil else {
             return
         }
+        outOfSpace = false
         downloading[model.id] = stopped.removeValue(forKey: model.id).map {
             Download(received: $0.received, total: $0.total)
         } ?? Download()
@@ -178,6 +184,9 @@ final class ModelStore {
                 try FileManager.default.moveItem(at: temp, to: destination)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
+                if let download = downloading[model.id], download.total > 0 {
+                    outOfSpace = lacksSpace(for: max(download.total - download.received, 100_000_000))
+                }
                 resumeData[model.id] = (error as? URLError)?.downloadTaskResumeData
                 stopped[model.id] = resumeData[model.id] == nil ? Download() : downloading[model.id]
             }
@@ -185,6 +194,15 @@ final class ModelStore {
             changes += 1
             onChange?()
         }
+    }
+
+    private func lacksSpace(for bytes: Int64) -> Bool {
+        let home = directory.deletingLastPathComponent()
+        guard let free = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage else {
+            return false
+        }
+        return free < bytes
     }
 
     /// Looks at the disk again, in case a model was removed outside Tact.

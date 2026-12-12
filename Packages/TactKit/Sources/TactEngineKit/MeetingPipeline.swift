@@ -48,6 +48,7 @@ public struct EnginePipeline: Sendable {
         }
 
         var outputs: [TrackOutput] = []
+        var speakersFailed = false
         let share = 1.0 / Double(max(job.tracks.count, 1))
         for (n, track) in job.tracks.enumerated() {
             let base = Double(n) * share
@@ -71,6 +72,7 @@ public struct EnginePipeline: Sendable {
             } catch {
                 // No speakers is better than no transcript.
                 onDiarizerError(error)
+                speakersFailed = true
                 diarization = Diarization(turns: [], embeddings: [:])
             }
             try Task.checkCancellation()
@@ -97,7 +99,13 @@ public struct EnginePipeline: Sendable {
             )
         }
 
+        let eligible = job.voiceprints.filter { print in
+            print.embeddingModelID == diarizer.embeddingModelID
+                && (job.expectedPeople.isEmpty || job.expectedPeople.contains(print.personID))
+        }
+
         // Give every (track, local speaker) a global index.
+        var matches: [Int: UUID] = [:]
         var segments: [Segment] = []
         var embeddings: [Int: [Float]] = [:]
         var talkTime: [Int: Double] = [:]
@@ -128,14 +136,11 @@ public struct EnginePipeline: Sendable {
                     wordStarts: utterance.wordStarts
                 ))
             }
+            // Track by track: the same person can be heard in the room and through the speakers.
+            let voices = embeddings.filter { globalIndex.values.contains($0.key) }
+            matches.merge(VoiceMatching.match(speakers: voices, voiceprints: eligible, threshold: matchThreshold)) { first, _ in first }
         }
         segments.sort { $0.start < $1.start }
-
-        let eligible = job.voiceprints.filter { print in
-            print.embeddingModelID == diarizer.embeddingModelID
-                && (job.expectedPeople.isEmpty || job.expectedPeople.contains(print.personID))
-        }
-        let matches = VoiceMatching.match(speakers: embeddings, voiceprints: eligible, threshold: matchThreshold)
 
         // Number unknown voices by first appearance.
         var unknownNumbers: [Int: Int] = [:]
@@ -156,12 +161,14 @@ public struct EnginePipeline: Sendable {
             )
         }
         progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
-        return MeetingResult(
+        var result = MeetingResult(
             segments: segments,
             speakers: speakers,
             modelID: transcriber.modelID,
             embeddingModelID: diarizer.embeddingModelID
         )
+        result.speakersFailed = speakersFailed ? true : nil
+        return result
     }
 
     func installSpeakerModels(progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {

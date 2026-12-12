@@ -31,6 +31,22 @@ public final class EngineClient: Engine {
         _ job: EngineJob,
         progress: @escaping @Sendable (EngineProgress) -> Void
     ) async throws -> EngineResult {
+        let begun = Mutex(false)
+        do {
+            return try await send(job) { update in
+                begun.withLock { $0 = true }
+                progress(update)
+            }
+        } catch EngineError.crashed where !begun.withLock({ $0 }) && !Task.isCancelled {
+            // It went away before it began, most likely quitting for being idle as the job arrived.
+            return try await send(job, progress: progress)
+        }
+    }
+
+    private func send(
+        _ job: EngineJob,
+        progress: @escaping @Sendable (EngineProgress) -> Void
+    ) async throws -> EngineResult {
         let id = job.id
         let data = try EngineCoding.encode(job)
         return try await withTaskCancellationHandler {
@@ -40,7 +56,9 @@ public final class EngineClient: Engine {
                     let connection = state.connection ?? makeConnection()
                     state.connection = connection
                     return connection.remoteObjectProxyWithErrorHandler { [weak self] error in
-                        self?.finish(id, .failure(EngineError.failed(error.localizedDescription)))
+                        let gone = (error as NSError).domain == NSCocoaErrorDomain
+                            && (NSXPCConnectionErrorMinimum...NSXPCConnectionErrorMaximum).contains((error as NSError).code)
+                        self?.finish(id, .failure(gone ? EngineError.crashed : .failed(error.localizedDescription)))
                     } as? any EngineServiceProtocol
                 }
                 guard let proxy else {

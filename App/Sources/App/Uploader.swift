@@ -124,7 +124,7 @@ final class Uploader {
         recordingID = nil
         copying?.cancel()
         copying = nil
-        try? queue.delete(id)
+        _ = try? queue.delete(id)
     }
 
     /// Call when the recording's status changes. Returns its id once, when the transcript is done.

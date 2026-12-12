@@ -268,7 +268,7 @@ private struct TeachParts: View {
 
     /// Nothing for someone whose voice Tact hasn't learned.
     private func sub(_ voice: VoiceTeacher.Voice) -> String? {
-        if teacher.added.contains(voice.id) {
+        if teacher.added[voice.id] != nil {
             return tr("Added to voice", "학습 완료")
         }
         guard let person = voice.personID else {
@@ -409,7 +409,7 @@ private struct VoicePartsList: View {
 
     private func footer(person: Person?, kept: [VoicePart]) -> some View {
         let seconds = VoiceParts.seconds(kept)
-        let added = teacher.added.contains(voice.id)
+        let added = teacher.added[voice.id] != nil
         let adding = teacher.adding == voice.id
         let off = person == nil || kept.isEmpty || adding
         return HStack(spacing: 12) {
