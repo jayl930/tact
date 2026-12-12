@@ -228,7 +228,7 @@ public final class ProcessingQueue {
             modelID: context.modelID,
             modelDirectory: context.modelDirectory,
             voiceprints: library.voiceprints,
-            expectedPeople: recording.attendeeIDs,
+            expectedPeople: library.expectedPeople(in: recording),
             hotwords: context.usesHotwords ? hotwords(for: recording) : []
         ))
 

@@ -136,6 +136,7 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         let md = TranscriptRenderer.markdown(for: recording(status: .done), result: result, names: [:], languageName: "한국어")
         #expect(md.contains("People: Speaker 2, Speaker 1"))
         #expect(md.contains("**Speaker 2**: 안녕하세요."))
+        #expect(result.speakers.map { TranscriptRenderer.number(of: $0, in: result, names: [:]) } == [2, 1])
     }
 
     /// File names are capped at 255 bytes; a long Korean title is shortened, leaving room for " 2".

@@ -30,7 +30,9 @@ struct LauncherView: View {
             meetingSlide
                 .allowsHitTesting(!recording)
             if model.pickerShown && model.isNew && !folded {
-                PeoplePicker()
+                @Bindable var model = model
+                PeoplePicker(ids: $model.newAttendees) { model.pickerShown = false }
+                    .padding(.top, -4)
             }
             if !folded {
                 tiles
@@ -43,7 +45,7 @@ struct LauncherView: View {
                 setupPrompt
             }
             if model.isSetUp && !model.hasFolder && !folded {
-                Text(tr("Add a folder first. Click Save to.", "먼저 폴더를 추가하세요. 저장 위치를 클릭하면 됩니다."))
+                Text(tr("Add a folder first. Click Save to.", "저장할 폴더를 먼저 추가해 주세요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity)
@@ -84,7 +86,7 @@ struct LauncherView: View {
             PresentationToggle(isOn: presentation.isOn) { presentation.toggle() }
             Group {
                 if folded {
-                    Text(recorder.state == .paused ? tr("Paused", "일시 정지됨") : tr("Recording", "녹음 중"))
+                    Text(recorder.state == .paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중"))
                         .fontWeight(.medium)
                         .foregroundStyle(Palette.text)
                 } else {
@@ -94,7 +96,7 @@ struct LauncherView: View {
                 }
             }
             .font(.system(size: 11))
-            // Hidden between the two steps, so "1 of 2" and tr("Recording", "녹음 중") never sit on top of each other.
+            // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
             .opacity(faded != folded ? 0 : 1)
             Spacer()
             HStack(spacing: 4) {
@@ -121,7 +123,7 @@ struct LauncherView: View {
                     editable: !(faded || recording)
                 )
                 .frame(height: 24)
-                .help(tr("Name this meeting. Leave it empty for \"Meeting\".", "회의 이름을 적으세요. 비워 두면 \"회의\"가 됩니다."))
+                .help(tr("Name this meeting. Leave it empty for \"Meeting\".", "회의 이름을 입력해 주세요. 비워 두면 \"회의\"로 저장돼요."))
                 .accessibilityLabel(tr("Meeting name", "회의 이름"))
             } else {
                 Text(faded || recording ? recordedTitle : (model.meeting?.name ?? tr("New meeting", "새 회의")))
@@ -134,9 +136,9 @@ struct LauncherView: View {
                     peopleRow(draft.attendeeIDs, empty: tr("Add people", "사람 추가"))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(tr("Choose who is in this meeting", "이 회의에 누가 있는지 고릅니다"))
+                .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
             } else {
-                peopleRow(draft.attendeeIDs, empty: tr("Anyone", "누구나"))
+                peopleRow(draft.attendeeIDs, empty: tr("Anyone", "전체"))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,7 +188,7 @@ struct LauncherView: View {
                      position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
             } else {
                 TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true) { actions.addFolder() }
-                    .help(tr("Choose a folder in Finder", "Finder에서 폴더 고르기"))
+                    .help(tr("Choose a folder in Finder", "Finder에서 폴더 선택"))
             }
         }
     }
@@ -194,8 +196,8 @@ struct LauncherView: View {
     /// "Outline D" Record button that becomes the recorder: same box, filled, taller.
     private var setupPrompt: some View {
         VStack(spacing: 8) {
-            PlainButton(tr("Set up Tact", "Tact 설정하기")) { actions.openWindow() }
-            Text(tr("Download the models before your first recording.", "첫 녹음 전에 모델을 받아 주세요."))
+            PlainButton(tr("Set up Tact", "시작하기")) { actions.openWindow() }
+            Text(tr("Download the models before your first recording.", "처음 녹음하기 전에 모델을 다운로드해 주세요."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
         }
@@ -204,7 +206,7 @@ struct LauncherView: View {
     }
 
     private var control: some View {
-        let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
         return ZStack {
             shape
                 .fill(folded ? Palette.tile : Palette.faint)
@@ -248,7 +250,7 @@ struct LauncherView: View {
                     settings.timing = all[(position + 1) % all.count]
                 }
             } label: {
-                SlidingText(settings.timing.title(.current), alignment: .center)
+                SlidingText(settings.timing.title, alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
                     .foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary)
@@ -258,10 +260,10 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
-            .help(tr("When transcription starts. Click to change.", "변환을 시작하는 때입니다. 클릭하면 바뀝니다."))
+            .help(tr("When transcription starts. Click to change.", "텍스트 변환 시점 (클릭해서 변경)"))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(tr("Transcribe", "변환") + ": " + settings.timing.title(.current))
-            .accessibilityHint(tr("Click for the next option", "클릭하면 다음 항목으로 바뀝니다"))
+            .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title)
+            .accessibilityHint(tr("Click for the next option", "눌러서 다음 항목으로 변경"))
             Spacer()
             HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
@@ -290,7 +292,7 @@ struct PresentationToggle: View {
         .animation(.easeOut(duration: 0.2), value: isOn)
         .onHover { hovering = $0 }
         .help(isOn
-            ? tr("Presentation Mode is on. The menu bar hides while you record.", "발표 모드가 켜져 있습니다. 녹음하는 동안 메뉴 막대를 숨깁니다.")
+            ? tr("Presentation Mode is on. The menu bar hides while you record.", "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요.")
             : tr("Presentation Mode: hide the menu bar while you record", "발표 모드: 녹음하는 동안 메뉴 막대 숨기기"))
         .accessibilityLabel(tr("Presentation Mode", "발표 모드"))
         .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
@@ -355,7 +357,7 @@ struct Tile: View {
             }
             withAnimation(.smooth(duration: 0.35)) { model.cycle(kind, by: 1) }
         }
-        .accessibilityHint(count > 1 ? tr("Click for the next option", "클릭하면 다음 항목으로 바뀝니다") : "")
+        .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : "")
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)
         }
@@ -389,7 +391,7 @@ struct TileFace: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(count > 1 ? tr("Click for the next \(label.lowercased())", "클릭하면 다음 항목으로 바뀝니다") : "")
+        .help(count > 1 ? tr("Click for the next \(label.lowercased())", "눌러서 다음 \(label)") : "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(value)")
     }

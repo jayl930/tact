@@ -1,0 +1,204 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+import TactEngineKit
+
+/// One speaker above the transcript. Click opens the menu to say who it is.
+struct SpeakerChip: View {
+    let person: Person?
+    let name: String
+    let number: Int
+    let open: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                SpeakerAvatar(person: person, number: number, size: 16, background: Palette.off, foreground: Palette.text)
+                Text(name)
+                    .font(.system(size: 12))
+                    .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(Palette.secondary)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .padding(.leading, 4)
+            .padding(.trailing, 8)
+            .frame(height: 24)
+            .background(open ? Palette.rowHover : Palette.tile, in: Capsule())
+            .overlay(Capsule(style: .circular).inset(by: -1.5).strokeBorder(open ? Palette.outline : .clear, lineWidth: 1.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.2), value: open)
+        .accessibilityHint(person == nil
+            ? tr("Pick who this is", "누구인지 선택")
+            : tr("Change who this is, or learn their voice", "다른 사람으로 변경하거나 목소리 학습"))
+    }
+}
+
+/// A person's avatar, or a quiet number for a voice without a name.
+struct SpeakerAvatar: View {
+    let person: Person?
+    let number: Int
+    let size: CGFloat
+    var background = Palette.tile
+    var foreground = Palette.secondary
+
+    var body: some View {
+        if let person {
+            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: size, ring: .clear)
+        } else {
+            Text("\(number)")
+                .font(.system(size: size * (size < 24 ? 0.5 : 0.39), weight: .medium))
+                .foregroundStyle(foreground)
+                .frame(width: size, height: size)
+                .background(background, in: Circle())
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Opens under a speaker's chip. Someone named: change who it is, or learn their voice from here.
+/// Nobody yet: pick who it is.
+struct SpeakerMenu: View {
+    @Environment(Library.self) private var library
+    @Environment(VoiceTeacher.self) private var teacher
+    let recording: Recording
+    let result: MeetingResult
+    let speaker: Speaker
+    let height: CGFloat
+    /// Nil makes it an unknown speaker again.
+    let pick: (UUID?) -> Void
+    @State private var changing = false
+    @State private var learning = false
+    @State private var failed = false
+    @State private var query = ""
+    /// Typing the name of someone new.
+    @State private var naming = false
+    @FocusState private var focused: Bool
+
+    private var person: Person? { speaker.personID.flatMap(library.person) }
+    private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let person, !changing {
+                MenuRow(title: tr("Change person", "다른 사람으로 변경"), trailing: "chevron.right") { changing = true } icon: {
+                    Image(systemName: "pencil").font(.system(size: 11)).frame(width: 14)
+                }
+                if !recording.audioDeleted {
+                    learnRow(person)
+                }
+            } else {
+                people
+            }
+        }
+        .padding(5)
+    }
+
+    // MARK: Who it is
+
+    @ViewBuilder
+    private var people: some View {
+        HStack(spacing: 6) {
+            Image(systemName: naming ? "person" : "magnifyingglass")
+                .font(.system(size: 10))
+                .foregroundStyle(Palette.secondary)
+            TextField(hint: naming ? tr("Name", "이름") : tr("Who is this?", "참석자 검색"), text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .focused($focused)
+                .onSubmit(submit)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
+        .padding(.bottom, naming ? 0 : 4)
+        .onAppear { focused = true }
+        if !naming {
+            let matches = matches
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(matches) { candidate in
+                        let current = candidate.id == person?.id
+                        MenuRow(title: candidate.name, trailing: current ? "checkmark" : nil) {
+                            pick(current ? nil : candidate.id)
+                        } icon: {
+                            Avatar(initial: candidate.initial, color: Palette.person(candidate.colorIndex), size: 18, ring: .clear)
+                        }
+                        .help(current ? tr("Click to make this an unknown speaker again", "클릭하면 다시 모르는 참석자로 표시해요") : "")
+                        .accessibilityAddTraits(current ? .isSelected : [])
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(CGFloat(matches.count) * 30, 210, max(60, height - 80)))
+            if !matches.isEmpty {
+                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 2).padding(.vertical, 4)
+            }
+            MenuRow(title: typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\""), muted: true) {
+                if typed.isEmpty {
+                    naming = true
+                    focused = true
+                } else {
+                    addPerson()
+                }
+            } icon: {
+                Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18)
+            }
+        }
+    }
+
+    /// People who aren't another speaker here. Searching finds those too, for a voice that was split in two.
+    private var matches: [Person] {
+        if typed.isEmpty {
+            let others = Set(result.speakers.filter { $0.index != speaker.index }.compactMap(\.personID))
+            return library.peopleByRecentMeeting.filter { !others.contains($0.id) }
+        }
+        return library.peopleByRecentMeeting.filter { $0.name.localizedCaseInsensitiveContains(typed) }
+    }
+
+    /// Return picks the first match, or adds the name when nobody has it.
+    private func submit() {
+        guard !typed.isEmpty else {
+            return
+        }
+        if !naming, let first = matches.first {
+            pick(first.id)
+        } else {
+            addPerson()
+        }
+    }
+
+    private func addPerson() {
+        if let person = try? library.addPerson(named: typed) {
+            pick(person.id)
+        }
+    }
+
+    // MARK: Their voice
+
+    private func learnRow(_ person: Person) -> some View {
+        let learned = library.learnedVoice(of: person.id, from: recording.id)
+        let unclear = !learned && (failed || !teacher.canLearn(from: recording, speaker: speaker.index))
+        let title = learned ? tr("Voice learned", "학습 완료")
+            : learning ? tr("Learning…", "학습 중…")
+            : unclear ? tr("Too unclear to learn", "또렷한 말소리가 부족해요")
+            : tr("Learn voice", "목소리 학습")
+        return MenuRow(title: title, muted: learned || unclear || learning) {
+            learning = true
+            Task {
+                let outcome = try? await teacher.learnAll(from: recording, speaker: speaker.index, person: person.id)
+                failed = outcome != .learned
+                learning = false
+            }
+        } icon: {
+            Image(systemName: learned ? "checkmark" : "waveform").font(.system(size: 11)).frame(width: 14)
+        }
+        .disabled(learned || unclear || learning)
+        .help(tr("Adds this speaker's clear parts to their voice.", "이 참석자의 또렷한 부분으로 목소리를 학습해요."))
+    }
+}

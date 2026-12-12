@@ -27,12 +27,16 @@ struct PopoverRoot: View {
 struct PeopleAvatars: View {
     @Environment(Library.self) private var library
     let ids: [UUID]
+    var limit = 5
     var size: CGFloat = 20
+    var ring = Palette.background
 
     var body: some View {
         AvatarStack(
             ids.compactMap { library.person($0) }.map { .init(id: $0.id, initial: $0.initial, colorIndex: $0.colorIndex) },
-            size: size
+            limit: limit,
+            size: size,
+            ring: ring
         )
     }
 }

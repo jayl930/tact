@@ -8,11 +8,14 @@ public final class RecordingSession: @unchecked Sendable {
         public var directory: URL
         public var capturesSystemAudio: Bool
         public var voiceProcessing: Bool
+        /// `Microphone.id`; nil records from the Mac's default.
+        public var microphoneID: String?
 
-        public init(directory: URL, capturesSystemAudio: Bool, voiceProcessing: Bool) {
+        public init(directory: URL, capturesSystemAudio: Bool, voiceProcessing: Bool, microphoneID: String? = nil) {
             self.directory = directory
             self.capturesSystemAudio = capturesSystemAudio
             self.voiceProcessing = voiceProcessing
+            self.microphoneID = microphoneID
         }
     }
 
@@ -79,7 +82,7 @@ public final class RecordingSession: @unchecked Sendable {
 
         let micWriter = micWriter
         mic.onChunk = { micWriter.append($0) }
-        try mic.start(voiceProcessing: options.voiceProcessing)
+        try mic.start(voiceProcessing: options.voiceProcessing, microphoneID: options.microphoneID)
 
         if let system, let systemWriter {
             system.onChunk = { systemWriter.append($0) }

@@ -44,6 +44,12 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return format(date, pick("EEE, d MMM yyyy", "yyyy년 M월 d일 (E)"), calendar)
     }
 
+    /// "8 Dec"; with the year once it is another one.
+    public func date(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return format(date, sameYear ? pick("d MMM", "M월 d일") : pick("d MMM yyyy", "yyyy년 M월 d일"), calendar)
+    }
+
     /// "Today 10:02"
     public func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         "\(day(date, now: now, calendar: calendar)) \(time(date, calendar: calendar))"

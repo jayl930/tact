@@ -19,7 +19,7 @@ struct TranscriptDetail: View {
     @State private var player = TrackPlayer()
     /// Nil until something was played.
     @State private var cursor: TranscriptCursor?
-    /// The paragraph whose speaker row is open.
+    /// The speaker whose menu is open.
     @State private var openSpeaker: Int?
     /// The paragraph being corrected, and its text so far.
     @State private var editing: TranscriptParagraph?
@@ -27,14 +27,7 @@ struct TranscriptDetail: View {
     @State private var fileWasEdited = false
     @State private var confirmingDelete = false
     @State private var confirmingAgain = false
-    @State private var title: String
     @State private var renaming = false
-    @FocusState private var editingTitle: Bool
-
-    init(recording: Recording) {
-        self.recording = recording
-        _title = State(initialValue: recording.title)
-    }
 
     private var languageName: String { Languages.name(recording.language) }
 
@@ -61,6 +54,15 @@ struct TranscriptDetail: View {
                 unfinished
             }
         }
+        .floatingMenu(width: 208, close: { openSpeaker = nil }) { height in
+            if let result = recording.result, let speaker = result.speakers.first(where: { $0.index == openSpeaker }) {
+                SpeakerMenu(recording: recording, result: result, speaker: speaker, height: height) { person in
+                    openSpeaker = nil
+                    checkFile(try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: languageName))
+                }
+                .id(speaker.index)
+            }
+        }
         .background {
             if let segments = recording.result?.segments {
                 CursorTracker(player: player, segments: segments, language: recording.language, cursor: $cursor)
@@ -77,14 +79,14 @@ struct TranscriptDetail: View {
             saveEdit()
             player.unload()
         }
-        .alert(tr("The transcript file was edited", "회의록 파일이 수정됐습니다"), isPresented: $fileWasEdited) {
+        .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
             Button(tr("Overwrite", "덮어쓰기")) {
                 _ = try? queue.export(recording.id, languageName: languageName, force: true)
             }
-            Button(tr("Keep my edits", "파일 그대로 두기"), role: .cancel) {}
+            Button(tr("Keep my edits", "파일 유지"), role: .cancel) {}
         } message: {
             Text(tr("The change is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.",
-                    "바뀐 내용은 Tact에 저장됐습니다. 파일도 덮어쓸까요? 파일에서 직접 고친 내용은 사라집니다."))
+                    "변경한 내용은 Tact에 저장됐어요. 파일도 덮어쓸까요? 파일에서 직접 수정한 내용은 사라져요."))
         }
         .confirmationDialog(tr("Delete \"\(recording.title)\"?", "\"\(recording.title)\" 회의록을 삭제할까요?"), isPresented: $confirmingDelete) {
             Button(tr("Delete", "삭제"), role: .destructive) {
@@ -93,13 +95,13 @@ struct TranscriptDetail: View {
             Button(tr("Cancel", "취소"), role: .cancel) {}
         } message: {
             Text(tr("The transcript is removed from Tact. Its audio and Markdown file move to the Trash.",
-                    "Tact에서 회의록이 삭제되고, 오디오와 Markdown 파일은 휴지통으로 이동합니다."))
+                    "Tact에서 회의록이 삭제되고, 오디오와 Markdown 파일은 휴지통으로 이동해요."))
         }
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
             Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }
             Button(tr("Cancel", "취소"), role: .cancel) {}
         } message: {
-            Text(tr("The text you corrected in this transcript will be replaced.", "이 회의록에서 직접 고친 내용이 바뀝니다."))
+            Text(tr("The text you corrected in this transcript will be replaced.", "이 회의록에서 직접 수정한 내용은 사라져요."))
         }
     }
 
@@ -110,35 +112,8 @@ struct TranscriptDetail: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 5) {
-            // A plain title until clicked, so the window never opens with the cursor in it.
-            if renaming {
-                TextField(tr("Meeting", "회의"), text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 18, weight: .semibold))
-                    .focused($editingTitle)
-                    .onSubmit { editingTitle = false }
-                    .onChange(of: editingTitle) { _, editing in
-                        if !editing {
-                            rename()
-                        }
-                    }
-                    .onAppear { editingTitle = true }
-                    .onExitCommand {
-                        title = recording.title
-                        editingTitle = false
-                    }
-                    .accessibilityLabel(tr("Title", "제목"))
-            } else {
-                Button(action: startRenaming) {
-                    Text(recording.title)
-                        .font(.system(size: 18, weight: .semibold))
-                        .kerning(-0.3)
-                        .lineLimit(1)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(tr("Click to rename", "클릭해서 이름 변경"))
-                .accessibilityHint(tr("Rename", "이름 변경"))
+            EditableTitle(name: recording.title, size: 18, editing: $renaming) { title in
+                checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
             }
             HStack(spacing: 8) {
                 Text(meta).lineLimit(1)
@@ -158,10 +133,10 @@ struct TranscriptDetail: View {
     }
 
     private var moreMenu: some View {
-        Menu {
-            Button(tr("Rename", "이름 변경"), action: startRenaming)
+        MoreMenu {
+            Button(tr("Rename", "이름 변경")) { renaming = true }
             if recording.status == .processing || recording.status == .queued {
-                Button(tr("Stop transcribing", "변환 중지")) { queue.stop(recording.id) }
+                Button(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
             } else if recording.status == .done, !recording.audioDeleted {
                 Button(tr("Transcribe again", "다시 변환")) {
                     if recording.result?.edited == true {
@@ -175,28 +150,7 @@ struct TranscriptDetail: View {
                 Divider()
                 Button(tr("Delete", "삭제"), role: .destructive) { confirmingDelete = true }
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .accessibilityLabel(tr("More", "더 보기"))
-    }
-
-    private func startRenaming() {
-        title = recording.title
-        renaming = true
-    }
-
-    private func rename() {
-        renaming = false
-        checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
     }
 
     /// Asks before overwriting when a change couldn't be written because the user edited the file.
@@ -215,20 +169,16 @@ struct TranscriptDetail: View {
     private func speakerChips(_ result: MeetingResult) -> some View {
         FlowLayout(spacing: 6) {
             ForEach(result.speakers.sorted { $0.talkTime > $1.talkTime }, id: \.index) { speaker in
-                let person = speaker.personID.flatMap(library.person)
-                HStack(spacing: 6) {
-                    SpeakerAvatar(person: person, size: 16)
-                    Text(label(speaker, in: result)).font(.system(size: 12)).lineLimit(1)
+                let open = openSpeaker == speaker.index
+                SpeakerChip(
+                    person: speaker.personID.flatMap(library.person),
+                    name: label(speaker, in: result),
+                    number: TranscriptRenderer.number(of: speaker, in: result, names: library.names),
+                    open: open
+                ) {
+                    openSpeaker = open ? nil : speaker.index
                 }
-                .padding(.leading, 4)
-                .padding(.trailing, 9)
-                .frame(height: 24)
-                .background(person == nil ? .clear : Palette.tile, in: Capsule())
-                .overlay {
-                    if person == nil {
-                        Capsule().strokeBorder(Palette.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                    }
-                }
+                .menuAnchor(open)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,20 +204,12 @@ struct TranscriptDetail: View {
                             result: result,
                             paragraph: paragraph,
                             person: speaker?.personID.flatMap(library.person),
-                            name: speaker.map { label($0, in: result) } ?? tr("Speaker", "화자"),
+                            name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
+                            number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
                             cursor: cursor,
                             playing: player.isPlaying,
                             canPlay: player.duration > 0,
-                            speakerOpen: openSpeaker == paragraph.id,
                             draft: editing?.id == paragraph.id ? $draft : nil,
-                            toggleSpeaker: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    openSpeaker = openSpeaker == paragraph.id ? nil : paragraph.id
-                                }
-                            },
-                            setPerson: { person in
-                                checkFile(try? queue.relabel(recording.id, speaker: paragraph.speaker, as: person, languageName: languageName))
-                            },
                             play: { line in
                                 saveEdit()
                                 player.play(from: result.segments[line].start)
@@ -277,8 +219,11 @@ struct TranscriptDetail: View {
                             cancel: { editing = nil }
                         )
                         .id(paragraph.id)
+                        // While a speaker's menu is open, their own lines stand out.
+                        .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
                     }
                 }
+                .animation(.easeInOut(duration: 0.2), value: openSpeaker)
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
             }
             .onChange(of: cursor?.line) { _, line in
@@ -335,7 +280,7 @@ struct TranscriptDetail: View {
                     .frame(maxWidth: 320)
             }
             if recording.status == .processing || recording.status == .queued {
-                PlainButton(tr("Stop", "중지")) { queue.stop(recording.id) }
+                PlainButton(tr("Stop", "정지")) { queue.stop(recording.id) }
             } else if recording.status != .recording, !recording.audioDeleted {
                 PlainButton(recording.status == .failed ? tr("Try again", "다시 시도") : tr("Transcribe", "변환")) {
                     queue.transcribeNow(recording.id)
@@ -370,25 +315,6 @@ private struct FolderLink: View {
         .onHover { hovering = $0 }
         .help(tr("Show in Finder", "Finder에서 보기"))
         .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
-    }
-}
-
-/// A person's avatar, or a dashed "?" for a voice without a name.
-struct SpeakerAvatar: View {
-    let person: Person?
-    let size: CGFloat
-
-    var body: some View {
-        if let person {
-            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: size, ring: .clear)
-        } else {
-            Text("?")
-                .font(.system(size: size * 0.45, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(width: size, height: size)
-                .overlay(Circle().strokeBorder(Palette.secondary, style: StrokeStyle(lineWidth: 1, dash: [2.5, 2])))
-                .accessibilityHidden(true)
-        }
     }
 }
 
@@ -441,7 +367,7 @@ struct PlayerBar: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(player.isPlaying ? tr("Pause", "일시 정지") : tr("Play", "재생"))
+            .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
             Text(Self.clock(player.position)).frame(minWidth: 30, alignment: .leading)
             GeometryReader { space in
                 ZStack(alignment: .leading) {

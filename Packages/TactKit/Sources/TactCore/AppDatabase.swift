@@ -107,6 +107,12 @@ public enum AppDatabase {
                 )
             }
         }
+        // A voice clip keeps its voice print only. AppModel deletes the sample files.
+        migrator.registerMigration("v4-no-clip-audio") { db in
+            try db.alter(table: "voiceClip") { t in
+                t.drop(column: "audioPath")
+            }
+        }
         return migrator
     }
 }

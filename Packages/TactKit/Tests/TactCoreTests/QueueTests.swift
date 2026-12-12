@@ -98,7 +98,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         queue.appLanguage = .korean
         #expect(try queue.edit(r.id, lines: [0], text: "goodbye", languageName: "English"))
         let path = try #require(library.recording(r.id)?.exportPath)
-        #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**화자 1**: goodbye"))
+        #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**참석자 1**: goodbye"))
         try "mine".write(toFile: path, atomically: true, encoding: .utf8)
         #expect(try !queue.edit(r.id, lines: [0], text: "again", languageName: "English"))
         #expect(library.recording(r.id)?.result?.segments.map(\.text) == ["again"])

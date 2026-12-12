@@ -4,22 +4,20 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// One paragraph: who says it, from when, and the text. Click a sentence to hear it, the name to change
-/// it, the pencil to correct the text.
+/// One paragraph: who says it, from when, and the text. Click a sentence to hear it, the pencil to
+/// correct the text. Who a speaker is changes in the row above the transcript, not here.
 struct ParagraphView: View {
     let recording: Recording
     let result: MeetingResult
     let paragraph: TranscriptParagraph
     let person: Person?
     let name: String
+    let number: Int
     let cursor: TranscriptCursor?
     let playing: Bool
     let canPlay: Bool
-    let speakerOpen: Bool
     /// The text being corrected, while it is.
     let draft: Binding<String>?
-    let toggleSpeaker: () -> Void
-    let setPerson: (UUID?) -> Void
     let play: (Int) -> Void
     let edit: () -> Void
     let save: () -> Void
@@ -29,20 +27,16 @@ struct ParagraphView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            SpeakerAvatar(person: person, size: 26)
+            SpeakerAvatar(person: person, number: number, size: 26)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SpeakerName(name: name, known: person != nil, open: speakerOpen, action: toggleSpeaker)
+                    Text(name)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                     Text(PlayerBar.clock(paragraph.start))
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
-                }
-                if speakerOpen {
-                    SpeakerRow(recording: recording, result: result, speaker: paragraph.speaker, person: person, pick: setPerson)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                        .transition(.opacity)
                 }
                 if let draft {
                     editor(draft)
@@ -169,148 +163,5 @@ struct ParagraphView: View {
 
     private var background: AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.Type {
         AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self
-    }
-}
-
-private struct SpeakerName: View {
-    let name: String
-    let known: Bool
-    let open: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Text(name)
-                    .font(.system(size: 12, weight: .semibold))
-                    .underline(hovering)
-                    .foregroundStyle(known ? Palette.text : Palette.secondary)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(Palette.secondary)
-                    .opacity(open ? 1 : 0.6)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityHint(known ? tr("Change who this is, or learn their voice", "사람을 바꾸거나 목소리를 학습합니다") : tr("Pick who this is", "누구인지 고릅니다"))
-    }
-}
-
-/// Opens under a speaker's name. Someone named: change who it is, or learn their voice from here.
-/// Nobody yet: pick who it is.
-private struct SpeakerRow: View {
-    @Environment(Library.self) private var library
-    @Environment(VoiceTeacher.self) private var teacher
-    let recording: Recording
-    let result: MeetingResult
-    let speaker: Int
-    let person: Person?
-    let pick: (UUID?) -> Void
-    @State private var changing = false
-    @State private var learning = false
-    @State private var failed = false
-
-    var body: some View {
-        FlowLayout(spacing: 6) {
-            if let person, !changing {
-                pill("pencil", tr("Change", "변경")) { changing = true }
-                if !recording.audioDeleted {
-                    learnPill(person)
-                }
-            } else {
-                ForEach(people) { candidate in
-                    PersonChip(person: candidate, selected: candidate.id == person?.id) { choose(candidate.id) }
-                }
-                if person != nil {
-                    Button { choose(nil) } label: {
-                        Text(tr("Unknown", "모름"))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.secondary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 26)
-                            .overlay(Capsule().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: changing)
-    }
-
-    /// Whoever isn't a speaker here already comes first.
-    private var people: [Person] {
-        let taken = Set(result.speakers.compactMap(\.personID))
-        return library.people.filter { !taken.contains($0.id) } + library.people.filter { taken.contains($0.id) }
-    }
-
-    private func choose(_ id: UUID?) {
-        failed = false
-        changing = false
-        pick(id)
-    }
-
-    private func learnPill(_ person: Person) -> some View {
-        let learned = library.learnedVoice(of: person.id, from: recording.id)
-        let unclear = !learned && (failed || !teacher.canLearn(from: recording, speaker: speaker))
-        let title = learned ? tr("Learned", "학습됨")
-            : learning ? tr("Learning…", "학습 중…")
-            : unclear ? tr("Too unclear to learn", "또렷한 말소리가 부족합니다")
-            : tr("Learn voice", "목소리 학습")
-        return pill(learned ? "checkmark" : "waveform", title, muted: learned || unclear || learning) {
-            learning = true
-            Task {
-                let outcome = try? await teacher.learnAll(from: recording, speaker: speaker, person: person.id)
-                failed = outcome != .learned
-                learning = false
-            }
-        }
-        .disabled(learned || unclear || learning)
-        .help(tr("Adds this speaker's clear parts to their voice.", "이 화자의 또렷한 구간을 목소리에 추가합니다."))
-    }
-
-    private func pill(_ icon: String, _ title: String, muted: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 10, weight: .semibold))
-                Text(title).font(.system(size: 12, weight: .semibold))
-            }
-            .foregroundStyle(muted ? Palette.secondary : Palette.text)
-            .padding(.horizontal, 11)
-            .frame(height: 26)
-            .background(Palette.faint, in: Capsule())
-            .overlay(Capsule().strokeBorder(muted ? Palette.hairline : Palette.outline, lineWidth: 1.5))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct PersonChip: View {
-    let person: Person
-    let selected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                SpeakerAvatar(person: person, size: 18)
-                Text(person.name).font(.system(size: 12)).lineLimit(1)
-            }
-            .padding(.leading, 4)
-            .padding(.trailing, 10)
-            .frame(height: 26)
-            .background(hovering ? Palette.control : Palette.tile, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Palette.outlineHover : .clear, lineWidth: 1.5))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

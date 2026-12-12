@@ -1,3 +1,3 @@
-"NSMicrophoneUsageDescription" = "마이크로 회의를 녹음합니다. 오디오는 이 Mac에만 저장됩니다.";
-"NSScreenCaptureUsageDescription" = "온라인·하이브리드 회의에서 Mac이 재생하는 소리를 녹음합니다. 어디에도 업로드하지 않습니다.";
-"NSAppleEventsUsageDescription" = "발표 모드는 녹음하는 동안 메뉴 막대를 숨기고, 끝나면 원래 설정으로 되돌립니다.";
+"NSMicrophoneUsageDescription" = "마이크로 회의를 녹음해요. 오디오는 이 Mac에만 저장돼요.";
+"NSScreenCaptureUsageDescription" = "온라인·하이브리드 회의에서 Mac이 재생하는 소리를 녹음해요. 외부로 전송하지 않아요.";
+"NSAppleEventsUsageDescription" = "발표 모드는 녹음하는 동안 메뉴 막대를 숨기고, 끝나면 원래 설정으로 되돌려요.";

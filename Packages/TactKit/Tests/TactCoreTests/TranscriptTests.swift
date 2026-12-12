@@ -97,6 +97,9 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(AppLanguage.english.day(monday, now: now, calendar: calendar) == "Mon, 8 Dec")
         #expect(AppLanguage.korean.day(monday, now: now, calendar: calendar) == "12월 8일 (월)")
         #expect(AppLanguage.english.day(now.addingTimeInterval(-365 * 86_400), now: now, calendar: calendar) == "Thu, 12 Dec 2024")
+        #expect(AppLanguage.english.date(monday, now: now, calendar: calendar) == "8 Dec")
+        #expect(AppLanguage.korean.date(monday, now: now, calendar: calendar) == "12월 8일")
+        #expect(AppLanguage.korean.date(now.addingTimeInterval(-365 * 86_400), now: now, calendar: calendar) == "2024년 12월 12일")
     }
 }
 

@@ -177,7 +177,7 @@ struct Sidebar: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
             Spacer()
-            SmallIconButton(systemImage: "plus", size: 9, label: tr("New favorite", "새 즐겨찾기")) {
+            SmallIconButton(systemImage: "plus", size: 9, label: tr("New favorite", "즐겨찾기 추가")) {
                 navigation.filter = TranscriptFilter()
                 navigation.page = .transcripts
                 navigation.choosingFilter = true
@@ -334,7 +334,6 @@ struct SidebarRow: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .frame(width: 16)
-                    .foregroundStyle(selected ? Palette.text : Palette.secondary)
                 Text(title)
                     .fontWeight(selected ? .semibold : .regular)
                 Spacer()
@@ -346,6 +345,7 @@ struct SidebarRow: View {
                 }
             }
             .font(.system(size: 13))
+            .foregroundStyle(selected ? Palette.text : Palette.secondary)
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background(selected ? Palette.sidebarSelected : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -393,10 +393,10 @@ struct ProcessingCard: View {
 extension EngineProgress.Stage {
     @MainActor var title: String {
         switch self {
-        case .loading: tr("Starting", "시작하는 중")
+        case .loading: tr("Starting", "시작 중")
         case .transcribing: tr("Transcribing", "변환 중")
-        case .findingSpeakers: tr("Finding speakers", "화자 구분 중")
-        case .downloading: tr("Downloading models", "모델 받는 중")
+        case .findingSpeakers: tr("Finding speakers", "참석자 구분 중")
+        case .downloading: tr("Downloading models", "모델 다운로드 중")
         }
     }
 }

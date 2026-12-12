@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 /// Transcribe one file recorded elsewhere: drop it, pick which meeting it was, press Transcribe.
 struct UploadPage: View {
     @Environment(Library.self) private var library
-    @Environment(AppSettings.self) private var settings
     @Environment(Navigation.self) private var navigation
     @Environment(Uploader.self) private var uploader
     /// Saved meetings, then "New meeting".
@@ -24,10 +23,10 @@ struct UploadPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Transcribe a file", "파일 변환"))
+                Text(tr("Transcribe a file", "파일 업로드"))
                     .font(.system(size: 20, weight: .semibold))
                     .kerning(-0.3)
-                Text(tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 놓으면 회의처럼 변환합니다."))
+                Text(tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요."))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.secondary)
                     .padding(.top, 6)
@@ -74,7 +73,7 @@ struct UploadPage: View {
                 Image(systemName: "waveform.badge.plus")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(Palette.secondary)
-                Text(tr("Drop an audio file", "오디오 파일을 놓으세요")).font(.system(size: 13, weight: .semibold))
+                Text(tr("Drop an audio file", "오디오 파일을 끌어다 놓으세요")).font(.system(size: 13, weight: .semibold))
                 Text(tr("or click to choose · m4a, mp3, wav, video", "또는 클릭해서 선택 · m4a, mp3, wav, 동영상"))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
@@ -113,10 +112,7 @@ struct UploadPage: View {
         guard let date = file.recordedAt else {
             return length
         }
-        let calendar = Calendar.current
-        let recent = calendar.isDateInToday(date) || calendar.isDateInYesterday(date)
-        let day = recent ? app.day(date).lowercased() : app.day(date)
-        return length + " · " + tr("recorded \(day), \(app.time(date))", "\(app.dayAndTime(date)) 녹음")
+        return length + " · " + tr("recorded \(app.date(date)), \(app.time(date))", "\(app.date(date)) \(app.time(date))")
     }
 
     private func choose() {
@@ -132,8 +128,8 @@ struct UploadPage: View {
 
     private var count: Int { library.meetings.count + 1 }
     private var meeting: Meeting? { library.meetings.indices.contains(index) ? library.meetings[index] : nil }
-    private var languages: [String] { settings.languages.isEmpty ? ["en"] : settings.languages }
-    private var attendees: [UUID] { meeting?.attendeeIDs ?? newAttendees }
+    private var languages: [String] { Languages.supported }
+    private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? newAttendees }
 
     private var pickedLanguage: String {
         [language, meeting?.language].compactMap { $0 }.first(where: languages.contains) ?? languages[0]
@@ -164,7 +160,7 @@ struct UploadPage: View {
                         Text(meeting.name).lineLimit(1)
                     } else {
                         // Left empty, it is called what the file is.
-                        TextField(file.name, text: $newName)
+                        TextField(hint: file.name, text: $newName)
                             .textFieldStyle(.plain)
                             .accessibilityLabel(tr("Meeting name", "회의 이름"))
                     }
@@ -195,7 +191,7 @@ struct UploadPage: View {
                     .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
             }
             Text(attendees.isEmpty
-                 ? (meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "누구나"))
+                 ? (meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "전체"))
                  : AppLanguage.people(attendees.count))
                 .font(.system(size: 12))
         }
@@ -206,7 +202,8 @@ struct UploadPage: View {
             Button { choosingPeople.toggle() } label: { row }
                 .buttonStyle(.plain)
                 .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
-                    PeopleChooser(ids: $newAttendees)
+                    PeoplePicker(ids: $newAttendees) { choosingPeople = false }
+                        .frame(width: 272)
                 }
         } else {
             row
@@ -275,7 +272,7 @@ private struct TranscribeControl: View {
 
     var body: some View {
         let running = uploader.isRunning
-        let shape = RoundedRectangle(cornerRadius: running ? 12 : 20)
+        let shape = RoundedRectangle(cornerRadius: running ? 12 : 20, style: .circular)
         VStack(spacing: 10) {
             ZStack {
                 shape
@@ -304,7 +301,7 @@ private struct TranscribeControl: View {
             .opacity(ready || running ? 1 : 0.4)
             if running {
                 Text(tr("You can close this window. The transcript opens when it's done.",
-                        "창을 닫아도 됩니다. 끝나면 회의록이 열립니다."))
+                        "창을 닫아도 변환은 계속돼요. 끝나면 회의록이 열려요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
                     .transition(.opacity)
@@ -351,7 +348,7 @@ private struct TranscribeControl: View {
         }
         let recording = uploader.recordingID.flatMap(library.recording)
         if recording?.nextAttemptAt != nil {
-            return tr("Trying again soon", "곧 다시 시도합니다")
+            return tr("Trying again soon", "곧 다시 시도해요")
         }
         // Queued behind another recording, or still being copied.
         return queue.current == nil ? EngineProgress.Stage.loading.title : tr("Waiting", "대기 중")
@@ -361,11 +358,12 @@ private struct TranscribeControl: View {
 /// The thin progress line on Upload and in an unfinished transcript.
 struct ProgressBar: View {
     let fraction: Double
+    var color = Palette.on
 
     var body: some View {
         GeometryReader { space in
             Capsule().fill(Palette.track)
-            Capsule().fill(Palette.on).frame(width: space.size.width * min(max(fraction, 0), 1))
+            Capsule().fill(color).frame(width: space.size.width * min(max(fraction, 0), 1))
         }
         .frame(height: 4)
         .animation(.linear(duration: 0.3), value: fraction)
@@ -392,57 +390,5 @@ struct LinkButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(Palette.secondary)
         .onHover { hovering = $0 }
-    }
-}
-
-/// Groups and people to toggle for an upload, in a small popover.
-private struct PeopleChooser: View {
-    @Environment(Library.self) private var library
-    @Binding var ids: [UUID]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !library.groups.isEmpty {
-                FlowRow(library.groups) { group in
-                    let all = group.memberIDs.allSatisfy(ids.contains)
-                    Button(group.name) { set(group.memberIDs, on: !all) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .foregroundStyle(all ? Palette.background : Palette.text)
-                        .background(all ? Palette.on : .clear, in: Capsule())
-                        .overlay(Capsule().strokeBorder(all ? Palette.on : Palette.off))
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
-                ForEach(library.people) { person in
-                    let on = ids.contains(person.id)
-                    Button { set([person.id], on: !on) } label: {
-                        VStack(spacing: 4) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 30, ring: Palette.background)
-                                .overlay(Circle().inset(by: -4).strokeBorder(on ? Palette.on : .clear, lineWidth: 2))
-                            Text(person.name).font(.system(size: 11)).lineLimit(1)
-                        }
-                        .opacity(on ? 1 : 0.55)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 280)
-        .foregroundStyle(Palette.text)
-    }
-
-    private func set(_ members: [UUID], on: Bool) {
-        var set = Set(ids)
-        if on {
-            set.formUnion(members)
-        } else {
-            set.subtract(members)
-        }
-        ids = library.people.map(\.id).filter(set.contains)
     }
 }

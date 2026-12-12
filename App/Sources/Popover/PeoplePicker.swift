@@ -2,115 +2,183 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Optional attendees for a new meeting: search, group chips, avatar toggles.
+/// Who is in a new meeting: people or whole groups to toggle. The panel keeps its size whatever is
+/// searched for, so nothing below it moves.
 struct PeoplePicker: View {
-    @Environment(PopoverModel.self) private var model
+    private enum Tab: CaseIterable {
+        case people, groups
+    }
+
     @Environment(Library.self) private var library
+    @Binding var ids: [UUID]
+    let done: () -> Void
+    @State private var tab = Tab.people
+    @State private var search = ""
 
     var body: some View {
-        @Bindable var model = model
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
-                TextField(tr("Search people or groups", "사람이나 그룹 검색"), text: $model.search)
+                TextField(hint: tab == .people ? tr("Search people", "사람 검색") : tr("Search groups", "그룹 검색"), text: $search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .frame(height: 28)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
 
-            if !groups.isEmpty {
-                FlowRow(groups) { group in
-                    let all = group.memberIDs.allSatisfy(model.newAttendees.contains)
-                    Button(group.name) { toggle(group.memberIDs, on: !all) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .foregroundStyle(all ? Palette.background : Palette.text)
-                        .background(all ? Palette.on : .clear, in: Capsule())
-                        .overlay(Capsule().strokeBorder(all ? Palette.on : Palette.off))
+            Segmented(selection: $tab, options: Tab.allCases, track: Palette.background, thumb: Palette.control, height: 22, fontSize: 11.5, fills: true) {
+                switch $0 {
+                case .people: tr("People", "사람") + " \(people.count)"
+                case .groups: tr("Groups", "그룹") + (library.groups.isEmpty ? "" : " \(library.groups.count)")
                 }
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 8) {
-                ForEach(people) { person in
-                    let on = model.newAttendees.contains(person.id)
-                    Button { toggle([person.id], on: !on) } label: {
-                        VStack(spacing: 4) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 30, ring: Palette.tile)
-                                .overlay(Circle().inset(by: -4).strokeBorder(on ? Palette.on : .clear, lineWidth: 2))
-                            Text(person.name)
-                                .font(.system(size: 11))
-                                .lineLimit(1)
-                        }
-                        .opacity(on ? 1 : 0.55)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+            // Two rows and their names. More scroll, without a scroll bar.
+            ScrollView {
+                switch tab {
+                case .people: peopleGrid
+                case .groups: groupGrid
                 }
             }
+            .scrollIndicators(.never)
+            .frame(height: 132)
+            .padding(.horizontal, -6)
+            .id(tab)
 
             HStack {
-                Text(model.newAttendees.isEmpty ? tr("Skip to match against everyone", "비워 두면 모두와 비교합니다") : tr("\(model.newAttendees.count) selected", "\(model.newAttendees.count)명 선택"))
+                Text(hint)
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.secondary)
-                Spacer()
-                Button(tr("Done", "완료")) { model.pickerShown = false }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 24)
-                    .foregroundStyle(Palette.buttonForeground)
-                    .background(Palette.buttonBackground, in: Capsule())
+                    .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button(action: done) {
+                    Text(tr("Done", "완료"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 24)
+                        .foregroundStyle(Palette.buttonForeground)
+                        .background(Palette.buttonBackground, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(12)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.top, -4)
+        .foregroundStyle(Palette.text)
     }
 
-    private var query: String { model.search.trimmingCharacters(in: .whitespaces) }
+    /// Everyone but the user, who is in every meeting.
+    private var people: [Person] { library.peopleByRecentMeeting.filter { !$0.isMe } }
 
-    private var people: [Person] {
-        library.people.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-    }
-
-    private var groups: [PersonGroup] {
-        library.groups.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-    }
-
-    private func toggle(_ ids: [UUID], on: Bool) {
-        var set = Set(model.newAttendees)
-        if on {
-            set.formUnion(ids)
-        } else {
-            set.subtract(ids)
+    private var hint: String {
+        if ids.isEmpty {
+            return tr("Skip to match against everyone", "선택하지 않으면 전체에서 찾아요")
         }
-        model.newAttendees = library.people.map(\.id).filter(set.contains)
+        return AttendeeHint.limit(ids.count) ?? tr("\(ids.count) selected", "\(ids.count)명 선택")
+    }
+
+    @ViewBuilder
+    private var peopleGrid: some View {
+        let people = people.filter { matches($0.name) }
+        if people.isEmpty {
+            empty(tr("No match", "결과 없음"))
+        } else {
+            grid(columns: 4) {
+                ForEach(people) { person in
+                    cell(person.name, members: [person.id]) {
+                        Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 30, ring: .clear)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var groupGrid: some View {
+        let groups = library.groups.filter { matches($0.name) }
+        if groups.isEmpty {
+            empty(library.groups.isEmpty ? tr("No groups yet", "아직 그룹이 없어요") : tr("No match", "결과 없음"))
+        } else {
+            grid(columns: 3) {
+                ForEach(groups) { group in
+                    cell(group.name, members: library.members(of: group).filter { !$0.isMe }.map(\.id)) {
+                        Image(systemName: "person.2")
+                            .font(.system(size: 11))
+                            .frame(width: 30, height: 30)
+                            .background(Palette.control, in: Circle())
+                    }
+                }
+            }
+        }
+    }
+
+    private func matches(_ name: String) -> Bool {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return query.isEmpty || name.localizedCaseInsensitiveContains(query)
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 132)
+    }
+
+    private func grid(columns: Int, @ViewBuilder content: () -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 12, content: content)
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
+    }
+
+    /// One person, or a group that stands for all its members.
+    private func cell(_ name: String, members: [UUID], @ViewBuilder icon: () -> some View) -> some View {
+        let on = !members.isEmpty && members.allSatisfy(ids.contains)
+        let blocked = !on && !AttendeeLimit.fits(members, with: ids)
+        return Button { toggle(members, on: !on) } label: {
+            VStack(spacing: 9) {
+                icon()
+                    .overlay(Circle().inset(by: -3.5).strokeBorder(on ? Palette.on : .clear, lineWidth: 1.5))
+                Text(name)
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+            }
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .opacity(on ? 1 : blocked ? 0.25 : 0.6)
+        }
+        .buttonStyle(.plain)
+        .disabled(blocked || members.isEmpty)
+        .help(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func toggle(_ members: [UUID], on: Bool) {
+        let chosen = on ? Set(ids).union(members) : Set(ids).subtracting(members)
+        ids = people.map(\.id).filter(chosen.contains)
+    }
+}
+
+@MainActor
+enum AttendeeHint {
+    /// Says so when there are many people, and when no more can be added.
+    static func limit(_ count: Int) -> String? {
+        let most = AttendeeLimit.maximum
+        if count >= most {
+            return tr("Up to \(most) people", "최대 \(most)명까지 선택할 수 있어요")
+        }
+        if count > AttendeeLimit.comfortable {
+            return tr("\(count) of \(most) · fewer is more accurate", "\(count)/\(most)명 · 적을수록 더 정확해요")
+        }
+        return nil
     }
 }
 
 /// Wraps items onto new lines.
-struct FlowRow<Item: Identifiable, Content: View>: View {
-    let items: [Item]
-    let content: (Item) -> Content
-
-    init(_ items: [Item], @ViewBuilder content: @escaping (Item) -> Content) {
-        self.items = items
-        self.content = content
-    }
-
-    var body: some View {
-        FlowLayout(spacing: 6) {
-            ForEach(items) { content($0) }
-        }
-    }
-}
-
 struct FlowLayout: Layout {
     var spacing: CGFloat
 

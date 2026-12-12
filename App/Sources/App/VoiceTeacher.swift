@@ -20,6 +20,8 @@ final class VoiceTeacher {
     /// One voice in the recording being taught from.
     struct Voice: Identifiable, Equatable {
         let id: Int
+        /// The 2 in "Speaker 2", for a voice without a name.
+        let number: Int
         /// "Speaker 2", or the transcript's name for them.
         var label: String
         var personID: UUID?
@@ -52,18 +54,18 @@ final class VoiceTeacher {
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: any Engine
-    @ObservationIgnored private let clipsDirectory: URL
-    /// A copy of an audio file being taught from, removed on reset.
+    /// Holds a copy of the audio file being taught from, removed on reset.
+    @ObservationIgnored private let sourcesDirectory: URL
     @ObservationIgnored private var fileCopy: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playStop: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "VoiceTeacher")
 
-    init(library: Library, engine: any Engine, clipsDirectory: URL) {
+    init(library: Library, engine: any Engine, sourcesDirectory: URL) {
         self.library = library
         self.engine = engine
-        self.clipsDirectory = clipsDirectory
+        self.sourcesDirectory = sourcesDirectory
     }
 
     // MARK: Sources
@@ -80,7 +82,7 @@ final class VoiceTeacher {
         let names = library.names
         let label = { (index: Int) -> String in
             guard let speaker = result.speakers.first(where: { $0.index == index }) else {
-                return tr("Speaker", "화자")
+                return tr("Speaker", "참석자")
             }
             return TranscriptRenderer.label(for: speaker, in: result, names: names, language: .current)
         }
@@ -88,6 +90,7 @@ final class VoiceTeacher {
             let track = result.segments.first { $0.speaker == speaker.index }?.track ?? .mic
             return Voice(
                 id: speaker.index,
+                number: TranscriptRenderer.number(of: speaker, in: result, names: names),
                 label: label(speaker.index),
                 personID: speaker.personID.flatMap { library.person($0) }?.id,
                 parts: VoiceParts.parts(of: speaker.index, in: result, label: label),
@@ -112,9 +115,8 @@ final class VoiceTeacher {
         task = Task {
             do {
                 // The helper only reads from Application Support, so copy the file there first.
-                let sources = clipsDirectory.appendingPathComponent("Sources", isDirectory: true)
-                try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
-                let copy = sources.appendingPathComponent("\(UUID().uuidString).\(url.pathExtension)")
+                try FileManager.default.createDirectory(at: sourcesDirectory, withIntermediateDirectories: true)
+                let copy = sourcesDirectory.appendingPathComponent("\(UUID().uuidString).\(url.pathExtension)")
                 let duration = try await FileCopy.copy(url, to: copy)
                 guard !Task.isCancelled else {
                     try? FileManager.default.removeItem(at: copy)
@@ -134,7 +136,7 @@ final class VoiceTeacher {
                 try Task.checkCancellation()
                 subtitle = tr("Audio file", "오디오 파일") + " · " + Self.summary(duration, voices: clip.speakers.count)
                 voices = clip.speakers.enumerated().map { position, speaker in
-                    Voice(id: speaker.index, label: tr("Speaker \(position + 1)", "화자 \(position + 1)"), personID: nil,
+                    Voice(id: speaker.index, number: position + 1, label: TranscriptRenderer.unknown(position + 1, .current), personID: nil,
                           parts: VoiceParts.parts(of: speaker), audioPath: copy.path)
                 }
                 keepClearParts()
@@ -277,13 +279,9 @@ final class VoiceTeacher {
         guard case .voice(let voice) = result else {
             throw EngineError.failed("Unexpected engine result.")
         }
-        try FileManager.default.createDirectory(at: clipsDirectory, withIntermediateDirectories: true)
-        let clipURL = clipsDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
-        _ = try Self.exportSample(of: parts.map(\.range), from: URL(fileURLWithPath: audioPath), to: clipURL)
         try library.save(VoiceClip(
             personID: person,
             source: source,
-            audioPath: clipURL.path,
             duration: voice.seconds,
             embedding: voice.embedding,
             embeddingModelID: voice.embeddingModelID,
@@ -310,31 +308,5 @@ final class VoiceTeacher {
         kept = [:]
         added = []
         addError = nil
-    }
-
-    /// Writes up to 20 s of the longest parts, so the sample can be played back in People.
-    static func exportSample(of parts: [TimeRange], from source: URL, to target: URL) throws -> Double {
-        let input = try AVAudioFile(forReading: source)
-        let format = input.processingFormat
-        let output = try AVAudioFile(
-            forWriting: target,
-            settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: format.channelCount],
-            commonFormat: .pcmFormatFloat32,
-            interleaved: false
-        )
-        var written = 0.0
-        for part in parts.sorted(by: { $0.duration > $1.duration }) where written < 20 {
-            let length = min(part.duration, 20 - written)
-            let frames = AVAudioFrameCount(length * format.sampleRate)
-            guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
-                continue
-            }
-            input.framePosition = AVAudioFramePosition(part.start * format.sampleRate)
-            try input.read(into: buffer, frameCount: frames)
-            try output.write(from: buffer)
-            written += Double(buffer.frameLength) / format.sampleRate
-        }
-        output.close()
-        return written
     }
 }

@@ -21,6 +21,10 @@ extension AppLanguage {
     @MainActor static func transcripts(_ count: Int) -> String {
         tr(count == 1 ? "1 transcript" : "\(count) transcripts", "회의록 \(count)개")
     }
+
+    @MainActor static func clips(_ count: Int) -> String {
+        tr(count == 1 ? "1 clip" : "\(count) clips", "샘플 \(count)개")
+    }
 }
 
 /// The text in the app's language: `tr("Folders", "폴더")`.
@@ -52,30 +56,30 @@ enum ErrorText {
     }
 
     private static let korean = [
-        "The transcription engine stopped unexpectedly.": "변환 엔진이 갑자기 멈췄습니다.",
-        "Cancelled.": "취소했습니다.",
-        "Tact can't read audio from this file.": "이 파일의 오디오를 읽을 수 없습니다.",
-        "Tact quit while recording.": "녹음 중에 Tact가 종료됐습니다.",
-        "Unexpected engine result.": "변환 엔진의 응답을 읽을 수 없습니다.",
-        "The transcription model is not installed. Download it in Settings.": "변환 모델이 없습니다. 설정에서 받아 주세요.",
-        "Could not load the transcription model.": "변환 모델을 불러오지 못했습니다.",
-        "No speech in the chosen parts.": "고른 구간에 말소리가 없습니다.",
-        "Couldn't learn a voice from these parts.": "이 구간으로는 목소리를 학습할 수 없습니다.",
-        "This audio format isn't supported.": "지원하지 않는 오디오 형식입니다.",
-        "No microphone is available.": "사용할 수 있는 마이크가 없습니다.",
+        "The transcription engine stopped unexpectedly.": "변환이 갑자기 중단됐어요.",
+        "Cancelled.": "취소했어요.",
+        "Tact can't read audio from this file.": "이 파일에서 오디오를 읽을 수 없어요.",
+        "Tact quit while recording.": "녹음하는 중에 Tact가 종료됐어요.",
+        "Unexpected engine result.": "변환 결과를 읽을 수 없어요.",
+        "The transcription model is not installed. Download it in Settings.": "변환 모델이 없어요. 설정에서 다운로드해 주세요.",
+        "Could not load the transcription model.": "변환 모델을 불러오지 못했어요.",
+        "No speech in the chosen parts.": "선택한 부분에 말소리가 없어요.",
+        "Couldn't learn a voice from these parts.": "선택한 부분으로는 목소리를 학습할 수 없어요.",
+        "This audio format isn't supported.": "지원하지 않는 오디오 형식이에요.",
+        "No microphone is available.": "사용할 수 있는 마이크가 없어요.",
         "Tact needs microphone access. Allow it in System Settings › Privacy & Security › Microphone.":
-            "마이크 접근 권한이 필요합니다. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 허용해 주세요.",
+            "마이크 권한이 필요해요. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Tact를 허용해 주세요.",
         "Online and hybrid meetings need Screen & System Audio Recording. Allow Tact in System Settings › Privacy & Security.":
-            "온라인·하이브리드 회의를 녹음하려면 화면 및 시스템 오디오 녹음 권한이 필요합니다. 시스템 설정 › 개인정보 보호 및 보안에서 Tact를 허용해 주세요.",
-        "Could not reach the transcription engine.": "변환 엔진에 연결하지 못했습니다.",
-        "No display found for system audio capture.": "시스템 오디오를 녹음할 디스플레이를 찾지 못했습니다.",
-        "The microphone stopped sending audio.": "마이크 입력이 끊겼습니다.",
+            "온라인·하이브리드 회의를 녹음하려면 화면 및 시스템 오디오 녹음 권한이 필요해요. 시스템 설정 › 개인정보 보호 및 보안에서 Tact를 허용해 주세요.",
+        "Could not reach the transcription engine.": "변환을 시작하지 못했어요.",
+        "No display found for system audio capture.": "시스템 오디오를 녹음할 디스플레이를 찾지 못했어요.",
+        "The microphone stopped sending audio.": "마이크 입력이 끊겼어요.",
     ]
 
     private static let prefixes = [
-        ("Unsupported audio format: ", "지원하지 않는 오디오 형식입니다: "),
-        ("Transcription failed", "변환하지 못했습니다"),
-        ("Couldn't save the file: ", "파일을 저장하지 못했습니다: "),
-        ("System audio stopped: ", "시스템 오디오가 멈췄습니다: "),
+        ("Unsupported audio format: ", "지원하지 않는 오디오 형식이에요: "),
+        ("Transcription failed", "변환하지 못했어요"),
+        ("Couldn't save the file: ", "파일을 저장하지 못했어요: "),
+        ("System audio stopped: ", "시스템 오디오가 중단됐어요: "),
     ]
 }

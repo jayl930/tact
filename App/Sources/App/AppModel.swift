@@ -81,7 +81,7 @@ final class AppModel {
         self.voices = VoiceTeacher(
             library: library,
             engine: engine,
-            clipsDirectory: Self.support.appendingPathComponent("Voice Clips", isDirectory: true)
+            sourcesDirectory: Self.support.appendingPathComponent("Voice Sources", isDirectory: true)
         )
     }
 
@@ -93,6 +93,7 @@ final class AppModel {
         try? queue.start()
         measureRecoveredAudio()
         deleteExpiredAudio()
+        deleteVoiceAudio()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -130,6 +131,14 @@ final class AppModel {
         for recording in expired {
             try? FileManager.default.removeItem(atPath: recording.audioDirectory)
             try? library.update(recording.id) { $0.audioDeleted = true }
+        }
+    }
+
+    /// Voices keep a voice print only. Removes the samples earlier versions saved, and a copied
+    /// file that was still being taught from when Tact quit.
+    private func deleteVoiceAudio() {
+        for name in ["Voice Clips", "Voice Sources"] {
+            try? FileManager.default.removeItem(at: Self.support.appendingPathComponent(name, isDirectory: true))
         }
     }
 }

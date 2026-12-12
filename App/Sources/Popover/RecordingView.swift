@@ -26,11 +26,11 @@ struct RecorderRow: View {
                 Spacer()
                 HStack(spacing: 8) {
                     RoundControl(systemImage: paused ? "play.fill" : "pause.fill", size: 10,
-                                 label: paused ? tr("Resume", "계속") : tr("Pause", "일시 정지"), fill: paused ? Palette.off : Palette.control) {
+                                 label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"), fill: paused ? Palette.off : Palette.control) {
                         recorder.togglePause()
                     }
                     .disabled(busy)
-                    RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "중지하고 저장"), fill: Palette.control) {
+                    RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "정지하고 저장"), fill: Palette.control) {
                         recorder.stop()
                     }
                     .disabled(recorder.state == .stopping)

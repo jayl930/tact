@@ -27,7 +27,7 @@ final class AppSettings {
         @MainActor var title: String {
             switch self {
             case .off: tr("Off", "끔")
-            case .hybrid: tr("Hybrid", "하이브리드")
+            case .hybrid: MeetingMode.hybrid.title(.current)
             case .inPersonAndHybrid: tr("In person & hybrid", "대면·하이브리드")
             }
         }
@@ -35,14 +35,16 @@ final class AppSettings {
 
     enum KeepRecordings: Int, CaseIterable {
         case week = 7
+        case twoWeeks = 14
         case month = 30
         case forever = 0
 
         @MainActor var title: String {
             switch self {
             case .week: tr("7 days", "7일")
+            case .twoWeeks: tr("14 days", "14일")
             case .month: tr("30 days", "30일")
-            case .forever: tr("Forever", "계속")
+            case .forever: tr("Forever", "영구적으로")
             }
         }
 
@@ -69,7 +71,8 @@ final class AppSettings {
     var voiceCleanup: VoiceCleanup { didSet { defaults.set(voiceCleanup.rawValue, forKey: "voiceCleanup") } }
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
-    var languages: [String] { didSet { defaults.set(languages, forKey: "languages") } }
+    /// The mic to record from (`Microphone.id`); nil follows the Mac's own choice.
+    var microphoneID: String? { didSet { defaults.set(microphoneID, forKey: "microphoneID") } }
     var modelID: String {
         didSet {
             defaults.set(modelID, forKey: "modelID")
@@ -89,7 +92,7 @@ final class AppSettings {
         voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .hybrid
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
-        languages = defaults.stringArray(forKey: "languages") ?? ["ko", "en"]
+        microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         termReplacements = defaults.string(forKey: "termReplacements") ?? ""
         applyLanguage()
@@ -122,6 +125,11 @@ enum Languages {
         Locale(identifier: code).localizedString(forLanguageCode: code)?.capitalized(with: Locale(identifier: code)) ?? code
     }
 
-    /// Languages Cohere Transcribe 2 supports.
-    static let supported = ["ko", "en", "ja", "zh", "de", "fr", "es", "it", "pt", "nl", "pl", "el", "ar", "vi"]
+    /// What a meeting can be in. Cohere Transcribe 2 knows more; Tact offers these.
+    static let supported = ["ko", "en"]
+
+    /// A meeting saved in a language that is no longer offered uses the first one.
+    static func offered(_ code: String) -> String {
+        supported.contains(code) ? code : supported[0]
+    }
 }

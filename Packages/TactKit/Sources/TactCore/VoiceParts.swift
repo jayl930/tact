@@ -17,16 +17,6 @@ public enum VoiceStrength: Int, Sendable, Comparable {
         }
     }
 
-    /// Nil when nothing was learned: there is nothing to say about the voice then.
-    public func title(_ language: AppLanguage) -> String? {
-        switch self {
-        case .none: nil
-        case .learning: language.pick("Learning", "학습 중")
-        case .good: language.pick("Good", "좋음")
-        case .strong: language.pick("Strong", "충분함")
-        }
-    }
-
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
@@ -41,8 +31,8 @@ public struct VoicePart: Sendable, Hashable, Identifiable {
         public func title(_ language: AppLanguage) -> String {
             switch self {
             case .tooShort: language.pick("Too short", "너무 짧음")
-            case .noisy: language.pick("Noisy", "잡음")
-            case .overlapping(let who): language.pick("Talking over \(who)", "\(who)와(과) 겹침")
+            case .noisy: language.pick("Noisy", "잡음 많음")
+            case .overlapping(let who): language.pick("Talking over \(who)", "\(who) 말과 겹침")
             }
         }
     }

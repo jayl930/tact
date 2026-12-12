@@ -21,7 +21,6 @@ final class PopoverModel {
     /// +1 when moving forward, −1 back: drives the slide direction.
     private(set) var direction = 1
     var pickerShown = false
-    var search = ""
     var newAttendees: [UUID] = []
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
@@ -42,7 +41,6 @@ final class PopoverModel {
         app.models.refresh()
         index = min(index, count - 1)
         pickerShown = false
-        search = ""
     }
 
     func move(by step: Int) {
@@ -59,14 +57,14 @@ final class PopoverModel {
     // MARK: Tiles
 
     var modes: [MeetingMode] { MeetingMode.allCases }
-    var languages: [String] { app.settings.languages.isEmpty ? ["en"] : app.settings.languages }
+    var languages: [String] { Languages.supported }
     var folders: [Folder] { app.library.folders }
 
     var draft: LaunchDraft {
         let key = meeting?.id
         let override = overrides[key] ?? Override()
         let mode = override.mode ?? meeting?.mode ?? .inPerson
-        let language = override.language ?? meeting?.language ?? languages[0]
+        let language = Languages.offered(override.language ?? meeting?.language ?? languages[0])
         // A meeting's folder may have been removed since; fall back to the first one, or none.
         let folderIDs = folders.map(\.id)
         let folderID = [override.folderID, meeting?.folderID].compactMap { $0 }.first(where: folderIDs.contains)
@@ -75,9 +73,9 @@ final class PopoverModel {
             meetingID: meeting?.id,
             title: meeting?.name ?? newTitleOrDefault,
             mode: mode,
-            language: languages.contains(language) ? language : languages[0],
+            language: language,
             folderID: folderID,
-            attendeeIDs: meeting?.attendeeIDs ?? newAttendees
+            attendeeIDs: meeting.map { app.library.attendees(of: $0).map(\.id) } ?? newAttendees
         )
     }
 

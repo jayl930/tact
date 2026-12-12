@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 import os
+import Synchronization
 import TactEngineKit
 
 /// Transcription models Tact can download: Cohere Transcribe 2 converted for transcribe2kr.cpp.
@@ -9,15 +10,12 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let size: String
-    let noteEnglish: String
-    let noteKorean: String
+    let isRecommended: Bool
     /// File name in the Hugging Face repo.
     let file: String
     let sha256: String
     /// Attendee names as hotwords help the 2B model only.
     let usesHotwords: Bool
-
-    @MainActor var note: String { tr(noteEnglish, noteKorean) }
 
     var url: URL {
         ModelCatalog.repository.appendingPathComponent("resolve/main/\(file)")
@@ -31,11 +29,11 @@ enum ModelCatalog {
 
     static let all: [ModelInfo] = [
         ModelInfo(id: "cohere-2b-q8", name: "Cohere Transcribe 2", size: "2.3 GB",
-                  noteEnglish: "Recommended. Most accurate.", noteKorean: "추천. 가장 정확합니다.",
+                  isRecommended: true,
                   file: "cohere-transcribe-2.0-q8_0.gguf",
                   sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true),
         ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", size: "0.5 GB",
-                  noteEnglish: "Fastest. Less accurate.", noteKorean: "가장 빠릅니다. 정확도는 조금 낮습니다.",
+                  isRecommended: false,
                   file: "cohere-transcribe-2.0-nano-q8_0.gguf",
                   sha256: "d3adf46c17129bd49a59960ea5c5f044365891a8473158558a45159d53b5a142", usesHotwords: false),
     ]
@@ -52,12 +50,39 @@ enum ModelCatalog {
 @MainActor
 @Observable
 final class ModelStore {
-    /// Download progress (0...1) by transcription model id.
-    private(set) var downloading: [String: Double] = [:]
+    /// A transcription model on its way, or how far it got before it stopped.
+    struct Download {
+        fileprivate(set) var received: Int64 = 0
+        fileprivate(set) var total: Int64 = 0
+        /// When and where this attempt began, for its speed.
+        fileprivate var started: (at: Date, received: Int64)?
+
+        var fraction: Double { total > 0 ? Double(received) / Double(total) : 0 }
+
+        /// Nil until there is enough to go by.
+        var secondsLeft: Double? {
+            guard let started, received > started.received else {
+                return nil
+            }
+            let seconds = Date().timeIntervalSince(started.at)
+            return seconds < 5 ? nil : Double(total - received) * seconds / Double(received - started.received)
+        }
+
+        fileprivate mutating func update(received: Int64, total: Int64) {
+            self.received = received
+            self.total = total
+            if started == nil {
+                started = (Date(), received)
+            }
+        }
+    }
+
+    /// Downloads by transcription model id.
+    private(set) var downloading: [String: Download] = [:]
     /// Install progress of the speaker models, nil when idle.
     private(set) var speakerProgress: Double?
     /// Downloads that stopped before they finished, until they are tried again.
-    private(set) var failed: Set<String> = []
+    private(set) var stopped: [String: Download] = [:]
     private(set) var speakerFailed = false
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
@@ -65,6 +90,8 @@ final class ModelStore {
     let directory: URL
     let speakerDirectory: URL
     @ObservationIgnored private let engine: EngineClient
+    /// What is needed to pick a stopped download up again, by model id. Gone when Tact quits.
+    @ObservationIgnored private var resumeData: [String: Data] = [:]
     /// Called whenever the installed models may have changed, so waiting recordings can start.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Models")
@@ -128,16 +155,16 @@ final class ModelStore {
         guard downloading[model.id] == nil else {
             return
         }
-        downloading[model.id] = 0
-        failed.remove(model.id)
+        downloading[model.id] = stopped.removeValue(forKey: model.id).map {
+            Download(received: $0.received, total: $0.total)
+        } ?? Download()
         let target = folder(for: model.id)
+        let resume = resumeData.removeValue(forKey: model.id)
         Task {
             do {
-                let temp = try await Self.fetch(model.url) { fraction in
+                let temp = try await Self.fetch(model.url, resume: resume) { received, total in
                     Task { @MainActor in
-                        if self.downloading[model.id] != nil {
-                            self.downloading[model.id] = fraction
-                        }
+                        self.downloading[model.id]?.update(received: received, total: total)
                     }
                 }
                 defer { try? FileManager.default.removeItem(at: temp) }
@@ -150,7 +177,8 @@ final class ModelStore {
                 try FileManager.default.moveItem(at: temp, to: destination)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
-                failed.insert(model.id)
+                resumeData[model.id] = (error as? URLError)?.downloadTaskResumeData
+                stopped[model.id] = resumeData[model.id] == nil ? Download() : downloading[model.id]
             }
             downloading[model.id] = nil
             changes += 1
@@ -169,17 +197,25 @@ final class ModelStore {
         changes += 1
     }
 
-    /// Downloads to a temporary file that the caller owns.
-    private nonisolated static func fetch(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let (temp, response) = try await URLSession.shared.download(from: url, delegate: DownloadProgress(progress))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            try? FileManager.default.removeItem(at: temp)
-            throw EngineError.failed("The server refused the download.")
+    /// Downloads to a temporary file that the caller owns, going on from `resume` when there is one.
+    nonisolated static func fetch(
+        _ url: URL,
+        resume: Data?,
+        progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void
+    ) async throws -> URL {
+        let session = URLSession.shared
+        let task = resume.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
+        let file = try await FileDownload(progress).run(task)
+        // 206 is the rest of a resumed file.
+        if let status = (task.response as? HTTPURLResponse)?.statusCode, status == 200 || status == 206 {
+            return file
         }
-        // The system deletes `temp` when this returns; keep a copy.
-        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.moveItem(at: temp, to: kept)
-        return kept
+        try? FileManager.default.removeItem(at: file)
+        guard resume == nil else {
+            // The link behind the first attempt has expired. Start over.
+            return try await fetch(url, resume: nil, progress: progress)
+        }
+        throw EngineError.failed("The server refused the download.")
     }
 
     private nonisolated static func sha256(of file: URL) async throws -> String {
@@ -195,11 +231,26 @@ final class ModelStore {
     }
 }
 
-private final class DownloadProgress: NSObject, URLSessionDownloadDelegate, Sendable {
-    let report: @Sendable (Double) -> Void
+/// One download to a file, reporting as it goes. The async `URLSession.download` never reports progress.
+private final class FileDownload: NSObject, URLSessionDownloadDelegate, Sendable {
+    private struct State {
+        var continuation: CheckedContinuation<URL, any Error>?
+        var file: Result<URL, any Error>?
+    }
 
-    init(_ report: @escaping @Sendable (Double) -> Void) {
-        self.report = report
+    private let state = Mutex(State())
+    private let progress: @Sendable (_ received: Int64, _ total: Int64) -> Void
+
+    init(_ progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void) {
+        self.progress = progress
+    }
+
+    func run(_ task: URLSessionDownloadTask) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            state.withLock { $0.continuation = continuation }
+            task.delegate = self
+            task.resume()
+        }
     }
 
     func urlSession(
@@ -210,9 +261,22 @@ private final class DownloadProgress: NSObject, URLSessionDownloadDelegate, Send
         totalBytesExpectedToWrite: Int64
     ) {
         if totalBytesExpectedToWrite > 0 {
-            report(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+            progress(totalBytesWritten, totalBytesExpectedToWrite)
         }
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // The system deletes the file when this returns; keep it.
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = Result {
+            try FileManager.default.moveItem(at: location, to: kept)
+            return kept
+        }
+        state.withLock { $0.file = file }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let state = state.withLock { $0 }
+        state.continuation?.resume(with: error.map(Result.failure) ?? state.file ?? .failure(URLError(.cannotCreateFile)))
+    }
 }

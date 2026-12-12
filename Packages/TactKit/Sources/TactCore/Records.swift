@@ -63,6 +63,9 @@ public struct Person: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     }
 
     /// One character for avatars: first letter of the name.
+    /// How many avatar colors there are, besides the grey one for "Me".
+    public static let colorCount = 7
+
     public var initial: String { name.first.map { String($0) } ?? "?" }
 }
 
@@ -111,12 +114,11 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     }
 }
 
-/// A saved voice sample of one person, learned in People > Teach voices.
+/// What Tact learned about one person's voice from one source: a voice print, never the audio.
 public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
     public var id: UUID
     public var personID: UUID
     public var source: String
-    public var audioPath: String
     public var duration: Double
     public var embedding: [Float]
     public var embeddingModelID: String
@@ -130,7 +132,6 @@ public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRec
         id: UUID = UUID(),
         personID: UUID,
         source: String,
-        audioPath: String,
         duration: Double,
         embedding: [Float],
         embeddingModelID: String,
@@ -141,7 +142,6 @@ public struct VoiceClip: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.id = id
         self.personID = personID
         self.source = source
-        self.audioPath = audioPath
         self.duration = duration
         self.embedding = embedding
         self.embeddingModelID = embeddingModelID

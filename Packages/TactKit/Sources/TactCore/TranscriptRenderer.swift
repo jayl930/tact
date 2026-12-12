@@ -3,25 +3,30 @@ import TactEngineKit
 
 /// Renders a finished recording as Markdown. The database stays the source of truth; this is the export.
 public enum TranscriptRenderer {
-    /// The person's name, or "Speaker N". A speaker without a number (its person was deleted, or it
-    /// was set back to unknown) gets the next number no other speaker in this transcript uses.
+    /// The person's name, or "Speaker N".
     public static func label(for speaker: Speaker, in result: MeetingResult, names: [UUID: String], language: AppLanguage = .english) -> String {
         if let id = speaker.personID, let name = names[id] {
             return name
         }
+        return unknown(number(of: speaker, in: result, names: names), language)
+    }
+
+    /// The N in "Speaker N". A speaker without a number (its person was deleted, or it was set back to
+    /// unknown) gets the next number no other speaker in this transcript uses.
+    public static func number(of speaker: Speaker, in result: MeetingResult, names: [UUID: String]) -> Int {
         if let number = speaker.unknownNumber {
-            return unknown(number, language)
+            return number
         }
         let used = result.speakers.compactMap(\.unknownNumber).max() ?? 0
         let unnumbered = result.speakers
             .filter { $0.unknownNumber == nil && $0.personID.flatMap { names[$0] } == nil }
             .map(\.index)
             .sorted()
-        return unknown(used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0), language)
+        return used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0)
     }
 
-    private static func unknown(_ number: Int, _ language: AppLanguage) -> String {
-        language.pick("Speaker \(number)", "화자 \(number)")
+    public static func unknown(_ number: Int, _ language: AppLanguage) -> String {
+        language.pick("Speaker \(number)", "참석자 \(number)")
     }
 
     public static func markdown(
@@ -54,7 +59,7 @@ public enum TranscriptRenderer {
         lines.append("")
 
         for paragraph in Transcript.paragraphs(result.segments) {
-            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "화자")
+            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
             let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
             lines.append("[\(timestamp(paragraph.start))] **\(name)**: \(text)")
             lines.append("")

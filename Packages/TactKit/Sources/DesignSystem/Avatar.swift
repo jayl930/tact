@@ -16,7 +16,7 @@ public struct Avatar: View {
 
     public var body: some View {
         Text(initial)
-            .font(.system(size: size * 0.45, weight: .medium))
+            .font(.system(size: size * (size < 24 ? 0.45 : 0.39), weight: .medium))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(color, in: Circle())
@@ -42,17 +42,19 @@ public struct AvatarStack: View {
     let items: [Item]
     let limit: Int
     let size: CGFloat
+    let ring: Color
 
-    public init(_ items: [Item], limit: Int = 5, size: CGFloat = 20) {
+    public init(_ items: [Item], limit: Int = 5, size: CGFloat = 20, ring: Color = Palette.background) {
         self.items = items
         self.limit = limit
         self.size = size
+        self.ring = ring
     }
 
     public var body: some View {
         HStack(spacing: -size * 0.3) {
             ForEach(items.prefix(limit)) { item in
-                Avatar(initial: item.initial, color: Palette.person(item.colorIndex), size: size)
+                Avatar(initial: item.initial, color: Palette.person(item.colorIndex), size: size, ring: ring)
             }
         }
     }

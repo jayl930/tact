@@ -12,15 +12,18 @@ public final class MicCapture: @unchecked Sendable {
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Mic")
     private var engine: AVAudioEngine?
     private var voiceProcessing = false
+    private var microphoneID: String?
     private var generation = 0
     private var observer: (any NSObjectProtocol)?
     private var pendingRestart: DispatchWorkItem?
 
     public init() {}
 
-    public func start(voiceProcessing: Bool) throws {
+    /// Records from this microphone, or from the Mac's default when it is nil or not connected.
+    public func start(voiceProcessing: Bool, microphoneID: String?) throws {
         try queue.sync {
             self.voiceProcessing = voiceProcessing
+            self.microphoneID = microphoneID
             try build()
         }
     }
@@ -47,6 +50,10 @@ public final class MicCapture: @unchecked Sendable {
                 duckingLevel: .min
             )
         }
+        // Looked up on every build, so unplugging the chosen mic falls back to the Mac's default.
+        if let device = microphoneID.flatMap(Microphone.deviceID) {
+            try Self.setInput(device, on: input)
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw CaptureError.noMicrophone
@@ -72,6 +79,22 @@ public final class MicCapture: @unchecked Sendable {
             queue: nil
         ) { [weak self] _ in
             self?.scheduleRestart()
+        }
+    }
+
+    private static func setInput(_ device: AudioDeviceID, on input: AVAudioInputNode) throws {
+        guard let unit = input.audioUnit else {
+            throw CaptureError.noMicrophone
+        }
+        // Element 1 is the input side. With voice processing the same unit also drives the speakers
+        // (element 0), which must stay on the Mac's output.
+        var device = device
+        let status = AudioUnitSetProperty(
+            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global,
+            1, &device, UInt32(MemoryLayout<AudioDeviceID>.size)
+        )
+        guard status == noErr else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
     }
 

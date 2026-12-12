@@ -42,9 +42,10 @@ public final class Library {
                 case Folder.databaseTableName:
                     folders = try Folder.order(Column("position")).fetchAll(db)
                 case Person.databaseTableName:
-                    people = try Person.order(Column("isMe").desc, Column("name")).fetchAll(db)
+                    people = try Person.order(Column("isMe"), Column("name")).fetchAll(db)
                 case PersonGroup.databaseTableName:
-                    groups = try PersonGroup.order(Column("name")).fetchAll(db)
+                    // In the order they were made.
+                    groups = try PersonGroup.order(Column.rowID).fetchAll(db)
                 case Meeting.databaseTableName:
                     meetings = try Meeting.order(Column("position")).fetchAll(db)
                 case VoiceClip.databaseTableName:

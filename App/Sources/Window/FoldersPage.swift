@@ -12,7 +12,7 @@ struct FoldersPage: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(tr("Folders", "폴더")).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-                    Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장하는 폴더입니다. 저장 위치에서 이 중에 고릅니다."))
+                    Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                 }
@@ -36,8 +36,8 @@ struct FoldersPage: View {
                     Image(systemName: "folder")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Palette.secondary)
-                    Text(tr("No folders yet", "아직 폴더가 없습니다")).font(.system(size: 15, weight: .semibold))
-                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.", "폴더를 추가하면 녹음을 시작할 수 있습니다. 회의록은 그곳에 Markdown 파일로 저장됩니다."))
+                    Text(tr("No folders yet", "아직 폴더가 없어요")).font(.system(size: 15, weight: .semibold))
+                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.", "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                         .multilineTextAlignment(.center)
@@ -53,7 +53,7 @@ struct FoldersPage: View {
                                 try? library.delete(folder)
                             }
                         }
-                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.", "폴더를 제거해도 목록에서만 빠집니다. 파일은 그대로 있습니다."))
+                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.", "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

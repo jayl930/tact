@@ -19,15 +19,17 @@ struct TranscriptsPage: View {
             } else if library.recordings.isEmpty {
                 emptyState
             } else {
-                Text(tr("No matching transcripts", "맞는 회의록이 없습니다"))
+                Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .overlayPreferenceValue(MenuAnchorKey.self, alignment: .topLeading) { anchor in
-            if let anchor {
-                menu(at: anchor)
+        .floatingMenu(width: 218, close: closeMenus) { height in
+            if navigation.choosingFilter {
+                FilterMenu(maxHeight: min(330, height))
+            } else {
+                SaveFavorite(close: closeMenus)
             }
         }
         .onDisappear { navigation.choosingFilter = false }
@@ -48,10 +50,12 @@ struct TranscriptsPage: View {
                         }
                     }
                 }
-                .anchorPreference(key: MenuAnchorKey.self, value: .bounds) { savingFavorite && canSave ? $0 : nil }
+                .menuAnchor(savingFavorite && canSave)
                 SearchField(text: $search, prompt: tr("Search", "검색"))
-                filterChips
-                    .anchorPreference(key: MenuAnchorKey.self, value: .bounds) { navigation.choosingFilter ? $0 : nil }
+                if !library.recordings.isEmpty {
+                    filterChips
+                        .menuAnchor(navigation.choosingFilter)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 16)
@@ -82,13 +86,13 @@ struct TranscriptsPage: View {
     private var emptyState: some View {
         let firstRun = library.folders.isEmpty
         return VStack(spacing: 8) {
-            Text(firstRun ? tr("Add a folder to start", "폴더를 추가해 시작하세요") : tr("No transcripts yet", "아직 회의록이 없습니다"))
+            Text(firstRun ? tr("Add a folder to start", "폴더를 추가하고 시작하세요") : tr("No transcripts yet", "아직 회의록이 없어요"))
                 .font(.system(size: 15, weight: .semibold))
             Text(firstRun
                  ? tr("Tact saves every transcript as a Markdown file in a folder you choose. Add one in Folders.",
-                      "회의록은 고른 폴더에 Markdown 파일로 저장됩니다. 폴더 화면에서 추가하세요.")
+                      "회의록은 선택한 폴더에 Markdown 파일로 저장돼요. 폴더 메뉴에서 추가해 주세요.")
                  : tr("Record from the menu bar, or upload a file. Transcripts show up here.",
-                      "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 나타납니다."))
+                      "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 회의록이 표시돼요."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
@@ -171,42 +175,9 @@ struct TranscriptsPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The open menu under its anchor, over a page-wide area that closes it on a click anywhere else.
-    private func menu(at anchor: Anchor<CGRect>) -> some View {
-        GeometryReader { space in
-            let frame = space[anchor]
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeMenus() }
-                Group {
-                    if navigation.choosingFilter {
-                        FilterMenu(maxHeight: min(330, space.size.height - frame.maxY - 20))
-                    } else {
-                        SaveFavorite(close: closeMenus)
-                    }
-                }
-                .frame(width: 218)
-                .background(Palette.menu, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
-                .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-                .offset(x: 16, y: frame.maxY + 6)
-            }
-        }
-    }
-
     private func closeMenus() {
         navigation.choosingFilter = false
         savingFavorite = false
-    }
-}
-
-/// Where the open menu hangs from; nil while both are closed.
-private struct MenuAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = value ?? nextValue()
     }
 }
 
@@ -317,7 +288,7 @@ private struct SaveFavorite: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField(tr("Name", "이름"), text: $name)
+            TextField(hint: tr("Name", "이름"), text: $name)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($focused)
@@ -337,7 +308,7 @@ private struct SaveFavorite: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tr("Color \(i + 1)", "색 \(i + 1)"))
+                    .accessibilityLabel(tr("Color \(i + 1)", "색상 \(i + 1)"))
                     .accessibilityAddTraits(color == i ? .isSelected : [])
                 }
             }
@@ -422,9 +393,9 @@ extension Recording {
     func statusText(_ queue: ProcessingQueue) -> String? {
         switch status {
         case .recording: return tr("Recording", "녹음 중")
-        case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도합니다")
+        case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
-            return waitReason == .onReturn ? tr("Transcribes when you return", "돌아오면 변환") : tr("Not transcribed", "변환 안 됨")
+            return waitReason == .onReturn ? tr("Transcribes when you return", "Mac을 깨우면 변환") : tr("Not transcribed", "변환 안 됨")
         case .processing:
             let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
             return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"
@@ -460,7 +431,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Palette.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 12))
+            TextField(hint: prompt, text: $text).textFieldStyle(.plain).font(.system(size: 12))
         }
         .padding(.horizontal, 9)
         .frame(height: 28)
@@ -470,10 +441,12 @@ struct SearchField: View {
 
 struct PlainButton: View {
     let title: String
+    let color: Color
     let action: () -> Void
 
-    init(_ title: String, action: @escaping () -> Void) {
+    init(_ title: String, color: Color = Palette.text, action: @escaping () -> Void) {
         self.title = title
+        self.color = color
         self.action = action
     }
 
@@ -481,9 +454,10 @@ struct PlainButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12))
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
+                .foregroundStyle(color)
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
     }
