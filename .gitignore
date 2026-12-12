@@ -11,3 +11,6 @@ build/
 # Built by scripts/build-engine.sh.
 Vendor/
 Engine/Resources/silero-vad-v6.gguf
+
+# Xcode and SwiftPM each write their own version of it. The manifests pin exact versions instead.
+Packages/TactKit/Package.resolved

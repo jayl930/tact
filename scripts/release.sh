@@ -1,0 +1,144 @@
+#!/bin/bash
+# Makes the files for a release in build/release: Tact-v<version>.dmg and appcast-item.xml.
+# Uploads, pushes and publishes nothing; it prints what is left to do at the end.
+#
+#   scripts/release.sh              Developer ID signature, notarized by Apple
+#   scripts/release.sh --dry-run    ad hoc signature, no notarization, no update signature
+#
+# Once per Mac, for a real release:
+#   - a "Developer ID Application" certificate in the keychain (paid Apple Developer account)
+#   - xcrun notarytool store-credentials tact
+#   - Sparkle's private key in the keychain, the one that goes with SUPublicEDKey in project.yml
+#
+# TACT_IDENTITY="name" signs with another certificate. Only Developer ID is notarized; with anything
+# else people have to allow Tact in System Settings > Privacy & Security the first time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+dry=
+[ "${1:-}" != --dry-run ] || dry=1
+out=build/release
+dd=build/release-dd
+app=$out/Tact.app
+profile=${TACT_NOTARY_PROFILE:-tact}
+setting() { sed -n "s/^ *$1: *\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" project.yml | head -1; }
+version=$(setting MARKETING_VERSION)
+build=$(setting CURRENT_PROJECT_VERSION)
+dmg=$out/Tact-v$version.dmg
+fail() { echo "error: $*" >&2; exit 1; }
+
+# What can be checked before the long part.
+[ -d Vendor/transcribe2.xcframework ] || fail "the engine library is missing. Run scripts/build-engine.sh"
+notes=$(awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
+[ -n "${notes//[[:space:]]/}" ] || fail "CHANGELOG.md has nothing under \"## $version\""
+if [ -n "$dry" ]; then
+    identity=-
+else
+    [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
+    identity=${TACT_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
+    [ -n "$identity" ] || fail "no valid Developer ID Application certificate in the keychain"
+fi
+sign=(codesign --force --sign "$identity")
+notarize=
+case $identity in "Developer ID Application"*)
+    notarize=1
+    sign+=(--options runtime --timestamp)
+    xcrun notarytool history --keychain-profile "$profile" >/dev/null || fail "notarytool can't sign in with the profile \"$profile\""
+    ;;
+esac
+
+echo "Building Tact $version ($build)"
+rm -rf "$out"
+mkdir -p "$out"
+xcodegen generate >/dev/null
+xcodebuild -project Tact.xcodeproj -scheme Tact -configuration Release -derivedDataPath "$dd" \
+    -destination 'generic/platform=macOS' build -quiet
+ditto "$dd/Build/Products/Release/Tact.app" "$app"
+
+sparkle=$dd/SourcePackages/artifacts/sparkle/Sparkle/bin
+if [ -z "$dry" ]; then
+    [ "$("$sparkle/generate_keys" -p)" = "$(setting SUPublicEDKey)" ] || fail "the Sparkle key in the keychain is not the one Tact checks updates with"
+fi
+
+# Signed again from the inside out: Sparkle's helpers come with no real signature, and Xcode adds the
+# debugger's get-task-allow, which notarization refuses.
+echo "Signing as $identity"
+framework=$app/Contents/Frameworks/Sparkle.framework
+"${sign[@]}" "$framework/Versions/B/XPCServices/Installer.xpc"
+"${sign[@]}" --preserve-metadata=entitlements "$framework/Versions/B/XPCServices/Downloader.xpc"
+"${sign[@]}" "$framework/Versions/B/Autoupdate"
+"${sign[@]}" "$framework/Versions/B/Updater.app"
+"${sign[@]}" "$framework"
+"${sign[@]}" "$app/Contents/XPCServices/TactEngine.xpc"
+"${sign[@]}" --entitlements App/Tact.entitlements "$app"
+
+# What would break for other people, not here.
+codesign --verify --deep --strict "$app"
+info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
+[ "$(info CFBundleShortVersionString) $(info CFBundleVersion)" = "$version $build" ] || fail "the app has another version number"
+for binary in "$app/Contents/MacOS/Tact" "$app/Contents/XPCServices/TactEngine.xpc/Contents/MacOS/TactEngine"; do
+    [ "$(lipo -archs "$binary")" = arm64 ] || fail "$binary is not arm64"
+    ! codesign -d --entitlements - "$binary" 2>/dev/null | grep get-task-allow >/dev/null || fail "$binary lets debuggers attach"
+done
+
+submit() { xcrun notarytool submit "$1" --keychain-profile "$profile" --wait; }
+if [ -n "$notarize" ]; then
+    echo "Notarizing the app"
+    ditto -c -k --keepParent "$app" "$out/Tact.zip"
+    submit "$out/Tact.zip"
+    xcrun stapler staple "$app"
+    rm "$out/Tact.zip"
+fi
+
+echo "Making the disk image"
+mkdir "$out/dmg"
+ditto "$app" "$out/dmg/Tact.app"
+ln -s /Applications "$out/dmg/Applications"
+hdiutil create -volname Tact -srcfolder "$out/dmg" -fs HFS+ -format UDZO -quiet "$dmg"
+rm -rf "$out/dmg"
+if [ -n "$notarize" ]; then
+    "${sign[@]}" "$dmg"
+    submit "$dmg"
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+fi
+
+signature=DRY-RUN
+[ -n "$dry" ] || signature=$("$sparkle/sign_update" -p "$dmg")
+# The notes are headings, lists and plain sentences in Markdown; older Sparkle versions only show HTML.
+html=$(sed -E -e 's/&/\&amp;/g' -e 's/</\&lt;/g' <<<"$notes" | awk '
+    /^- / { if (!list) print "<ul>"; list = 1; print "<li>" substr($0, 3) "</li>"; next }
+    list  { print "</ul>"; list = 0 }
+    /^### / { print "<h3>" substr($0, 5) "</h3>"; next }
+    NF    { print "<p>" $0 "</p>" }
+    END   { if (list) print "</ul>" }')
+cat >"$out/appcast-item.xml" <<XML
+    <item>
+      <title>Version $version</title>
+      <pubDate>$(LC_ALL=C date '+%a, %d %b %Y %H:%M:%S %z')</pubDate>
+      <sparkle:version>$build</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>$(info LSMinimumSystemVersion)</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <description><![CDATA[
+$html
+      ]]></description>
+      <enclosure
+        url="https://github.com/jayl930/tact-releases/releases/download/v$version/Tact-v$version.dmg"
+        length="$(stat -f %z "$dmg")"
+        type="application/octet-stream"
+        sparkle:edSignature="$signature"
+      />
+    </item>
+XML
+
+cat <<DONE
+
+Made $dmg and $out/appcast-item.xml
+Left to do:
+  1. Open the disk image on a Mac that never had Tact, and record once.
+  2. Publish $dmg as release v$version of jayl930/tact-releases.
+  3. Put appcast-item.xml first in appcast.xml there, after the download works.
+DONE
+[ -z "$notarize" ] || exit 0
+echo "Not notarized: macOS blocks the first launch until it is allowed in System Settings."

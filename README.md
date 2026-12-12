@@ -10,6 +10,12 @@ A menu bar app that records meetings and turns them into Markdown transcripts on
 
 Requires macOS 15 on Apple Silicon. The models (speaker models, and the 2.3 GB or 0.5 GB transcription model from [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF)) download on first launch.
 
+## Install
+
+1. Download `Tact-v….dmg` from the [latest release](https://github.com/jayl930/tact-releases/releases/latest), open it and drag Tact to Applications.
+2. Open Tact. Its window downloads the models; after that Tact lives in the menu bar.
+3. macOS asks for the microphone at the first recording. Online and Hybrid meetings also need Tact switched on in System Settings > Privacy & Security > Screen & System Audio Recording.
+
 ## Build
 
 ```sh
@@ -20,6 +26,17 @@ open Tact.xcodeproj
 ```
 
 Unit tests: `swift test --package-path Packages/TactKit`.
+
+## Release
+
+Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, write the version's notes in `CHANGELOG.md`, then:
+
+```sh
+scripts/release.sh             # build/release: a signed and notarized disk image, and the appcast entry
+scripts/release.sh --dry-run   # the same without certificates
+```
+
+It uploads nothing. The top of the script lists what it needs in the keychain.
 
 ## QA
 
