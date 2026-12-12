@@ -56,7 +56,9 @@ final class ModelStore {
     private(set) var downloading: [String: Double] = [:]
     /// Install progress of the speaker models, nil when idle.
     private(set) var speakerProgress: Double?
-    private(set) var lastError: String?
+    /// Downloads that stopped before they finished, until they are tried again.
+    private(set) var failed: Set<String> = []
+    private(set) var speakerFailed = false
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
 
@@ -102,7 +104,7 @@ final class ModelStore {
             return
         }
         speakerProgress = 0
-        lastError = nil
+        speakerFailed = false
         Task {
             do {
                 _ = try await engine.run(.installSpeakerModels(UUID())) { progress in
@@ -114,8 +116,7 @@ final class ModelStore {
                 }
             } catch {
                 logger.error("Speaker models failed: \(error.localizedDescription, privacy: .public)")
-                lastError = tr("Couldn't install the speaker models. Check the connection and try again.",
-                               "화자 모델을 설치하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.")
+                speakerFailed = true
             }
             speakerProgress = nil
             changes += 1
@@ -128,7 +129,7 @@ final class ModelStore {
             return
         }
         downloading[model.id] = 0
-        lastError = nil
+        failed.remove(model.id)
         let target = folder(for: model.id)
         Task {
             do {
@@ -149,8 +150,7 @@ final class ModelStore {
                 try FileManager.default.moveItem(at: temp, to: destination)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
-                lastError = tr("Couldn't download \(model.name). Check the connection and try again.",
-                               "\(model.name)를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.")
+                failed.insert(model.id)
             }
             downloading[model.id] = nil
             changes += 1

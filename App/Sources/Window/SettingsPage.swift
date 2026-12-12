@@ -127,6 +127,11 @@ struct SettingsPage: View {
             PlainButton(tr("Use", "사용")) { settings.modelID = model.id }
         } else if models.downloading[model.id] != nil {
             ProgressView().controlSize(.small)
+        } else if models.failed.contains(model.id) {
+            HStack(spacing: 10) {
+                Text(tr("Download stopped.", "받기가 중단됐습니다.")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                PlainButton(tr("Retry", "다시 시도")) { models.download(model) }
+            }
         } else {
             PlainButton(tr("Download", "받기")) { models.download(model) }
         }

@@ -67,9 +67,9 @@ struct MainWindow: View {
             if models.isReady(modelID: settings.modelID) {
                 pages
             } else {
-                SetupPage()
-                    .foregroundStyle(Palette.text)
-                    .background(Palette.background)
+                frame(sidebar: Sidebar(settingUp: true).opacity(0.35).allowsHitTesting(false).accessibilityHidden(true)) {
+                    SetupPage()
+                }
             }
         }
         .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
@@ -81,24 +81,28 @@ struct MainWindow: View {
     }
 
     private var pages: some View {
-        HStack(spacing: 0) {
-            Sidebar()
-                .frame(width: 208)
-            Group {
-                switch navigation.page {
-                case .transcripts: TranscriptsPage()
-                case .meetings: MeetingsPage()
-                case .people: PeoplePage()
-                case .upload: UploadPage()
-                case .folders: FoldersPage()
-                case .settings: SettingsPage()
-                }
+        frame(sidebar: Sidebar()) {
+            switch navigation.page {
+            case .transcripts: TranscriptsPage()
+            case .meetings: MeetingsPage()
+            case .people: PeoplePage()
+            case .upload: UploadPage()
+            case .folders: FoldersPage()
+            case .settings: SettingsPage()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 10))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
-            .padding([.top, .trailing, .bottom], 8)
+        }
+    }
+
+    private func frame(sidebar: some View, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 208)
+            Group(content: content)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.background, in: RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
+                .padding([.top, .trailing, .bottom], 8)
         }
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
@@ -110,6 +114,11 @@ struct Sidebar: View {
     @Environment(Library.self) private var library
     @Environment(Uploader.self) private var uploader
     @Environment(Navigation.self) private var navigation
+    /// Next to the setup guide nothing is picked yet.
+    var settingUp = false
+
+    /// Nothing recorded yet: no favorites, counts or progress to show.
+    private var quiet: Bool { settingUp || library.recordings.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -131,7 +140,7 @@ struct Sidebar: View {
             favoritesHeader
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(library.favorites) { favorite in
+                    ForEach(quiet ? [] : library.favorites) { favorite in
                         FavoriteRow(
                             favorite: favorite,
                             count: library.recordings.filter(favorite.filter.matches).count,
@@ -144,7 +153,7 @@ struct Sidebar: View {
 
             Spacer(minLength: 0)
             // The Upload page shows its own progress.
-            if !(navigation.page == .upload && uploader.isRunning) {
+            if !quiet, !(navigation.page == .upload && uploader.isRunning) {
                 ProcessingCard()
                     .padding(.bottom, 8)
             }
@@ -185,7 +194,7 @@ struct Sidebar: View {
             icon: page.icon,
             title: page.title,
             count: count(page),
-            selected: navigation.page == page && selectedFavorite == nil
+            selected: !settingUp && navigation.page == page && selectedFavorite == nil
         ) {
             navigation.page = page
             navigation.filter = TranscriptFilter()
@@ -194,7 +203,10 @@ struct Sidebar: View {
     }
 
     private func count(_ page: Page) -> Int? {
-        switch page {
+        guard !quiet else {
+            return nil
+        }
+        return switch page {
         case .transcripts: library.recordings.count
         case .meetings: library.meetings.count
         case .people: library.people.count

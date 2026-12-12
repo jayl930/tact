@@ -149,18 +149,18 @@ private struct TeachStart: View {
         .buttonStyle(.plain)
     }
 
-    /// "New voices: 준호, 서연. 1 unknown speaker."
+    /// "New voices: 준호, 서연 · 1 unknown speaker"
     private func note(known: [Person], unknown: Int) -> String {
         let voiceless = known.filter { library.voiceStrength(of: $0.id) == .none }.map(\.name)
         var parts: [String] = []
         if !voiceless.isEmpty {
             let names = voiceless.joined(separator: ", ")
-            parts.append(tr("New voices: \(names).", "새 목소리: \(names)."))
+            parts.append(tr("\(voiceless.count == 1 ? "New voice" : "New voices"): \(names)", "새 목소리: \(names)"))
         }
         if unknown > 0 {
-            parts.append(tr("\(unknown) unknown \(unknown == 1 ? "speaker" : "speakers").", "모르는 화자 \(unknown)명."))
+            parts.append(tr("\(unknown) unknown \(unknown == 1 ? "speaker" : "speakers")", "모르는 화자 \(unknown)명"))
         }
-        return parts.isEmpty ? tr("All voices known", "모두 아는 목소리") : parts.joined(separator: " ")
+        return parts.isEmpty ? tr("All voices known", "모두 아는 목소리") : parts.joined(separator: " · ")
     }
 
     private func choose() {
@@ -217,7 +217,9 @@ private struct TeachParts: View {
             Avatar(initial: person?.initial ?? "?", color: person.map { Palette.person($0.colorIndex) } ?? Palette.off, size: 26, ring: .clear)
             VStack(alignment: .leading, spacing: 2) {
                 Text(voice.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(sub(voice)).font(.system(size: 11)).foregroundStyle(person == nil ? Palette.warning : Palette.secondary)
+                if let sub = sub(voice) {
+                    Text(sub).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                }
             }
             Spacer()
             RoundedRectangle(cornerRadius: 2).fill(lane).frame(width: 8, height: 8)
@@ -231,7 +233,8 @@ private struct TeachParts: View {
         }
     }
 
-    private func sub(_ voice: VoiceTeacher.Voice) -> String {
+    /// Nothing for someone whose voice Tact hasn't learned.
+    private func sub(_ voice: VoiceTeacher.Voice) -> String? {
         if teacher.added.contains(voice.id) {
             return tr("Added to voice", "목소리에 추가됨")
         }
@@ -239,7 +242,7 @@ private struct TeachParts: View {
             return tr("Who is this?", "누구인가요?")
         }
         switch library.voiceStrength(of: person) {
-        case .none: return tr("New voice", "새 목소리")
+        case .none: return nil
         case .strong: return tr("Voice is strong", "목소리가 충분함")
         default: return tr("Voice known", "아는 목소리")
         }
@@ -264,7 +267,9 @@ private struct VoicePartsList: View {
                             Text(person?.name ?? voice.label).font(.system(size: 16, weight: .semibold))
                             personMenu(person)
                         }
-                        Text(voiceLine(person)).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        if let line = voiceLine(person) {
+                            Text(line).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        }
                     }
                     Spacer()
                 }
@@ -313,14 +318,14 @@ private struct VoicePartsList: View {
         }
     }
 
-    private func voiceLine(_ person: Person?) -> String {
+    private func voiceLine(_ person: Person?) -> String? {
         guard let person else {
             return tr("Pick who this is first.", "먼저 누구인지 고르세요.")
         }
         let samples = library.clips(of: person.id).count
         let count = tr(samples == 1 ? "1 sample" : "\(samples) samples", "샘플 \(samples)개")
         switch library.voiceStrength(of: person.id) {
-        case .none: return tr("This will be the first sample.", "첫 샘플이 됩니다.")
+        case .none: return nil
         case .strong: return tr("Voice is strong · \(count). More is optional.", "목소리가 충분함 · \(count). 더 추가하지 않아도 됩니다.")
         default: return tr("Voice known · \(count)", "아는 목소리 · \(count)")
         }
