@@ -14,7 +14,8 @@ public struct Microphone: Identifiable, Hashable, Sendable {
 
     public static var connected: [Microphone] {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
-            .devices.map(Microphone.init)
+            // Core Audio's own combination of the default devices, which macOS lists while one is in use.
+            .devices.filter { !$0.uniqueID.hasPrefix("CADefaultDeviceAggregate") }.map(Microphone.init)
     }
 
     /// The one chosen in System Settings › Sound.

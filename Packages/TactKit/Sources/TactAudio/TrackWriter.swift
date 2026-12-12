@@ -14,6 +14,9 @@ public final class TrackWriter: @unchecked Sendable {
         public var lastLoudHostSeconds: Double?
     }
 
+    /// The audio can't be written any more (a full disk, say). Called once.
+    public var onFailure: (@Sendable (String) -> Void)?
+
     private let queue: DispatchQueue
     private let file: AVAudioFile
     private let outputFormat: AVAudioFormat
@@ -147,7 +150,10 @@ public final class TrackWriter: @unchecked Sendable {
         do {
             try file.write(from: buffer)
         } catch {
-            failed = true
+            if !failed {
+                failed = true
+                onFailure?(error.localizedDescription)
+            }
             logger.error("Write failed: \(error.localizedDescription, privacy: .public)")
         }
     }

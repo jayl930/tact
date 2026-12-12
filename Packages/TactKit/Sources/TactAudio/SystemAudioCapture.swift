@@ -4,18 +4,21 @@ import ScreenCaptureKit
 
 /// Everything the Mac plays, via ScreenCaptureKit audio. Chosen over Core Audio process taps because taps go
 /// silent when the mic uses voice processing in the same process; ScreenCaptureKit was verified to keep working.
-public final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+public final class SystemAudioCapture: NSObject, SCStreamOutput, @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
-    /// The stream stopped on its own (permission revoked, user stopped sharing, system error).
-    public var onStop: (@Sendable (String) -> Void)?
+    /// The stream stopped on its own (display unplugged, system error), or the user stopped it from
+    /// macOS's screen recording menu (true).
+    public var onStop: (@Sendable (_ byUser: Bool) -> Void)?
 
     private let audioQueue = DispatchQueue(label: "Kryptic.Tact.system", qos: .userInitiated)
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "SystemAudio")
     private let lock = OSAllocatedUnfairLock()
     private var stream: SCStream?
+    let stopObserver = StopObserver()
 
     override public init() {
         super.init()
+        stopObserver.onStop = { [weak self] in self?.stopped($0, $1) }
     }
 
     public func start() async throws {
@@ -40,12 +43,17 @@ public final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegat
         let stream = SCStream(
             filter: SCContentFilter(display: display, excludingWindows: []),
             configuration: config,
-            delegate: self
+            delegate: stopObserver.delegate
         )
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: audioQueue)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: audioQueue)
         try await stream.startCapture()
-        lock.withLockUnchecked { self.stream = stream }
+        let replaced = lock.withLockUnchecked {
+            let old = self.stream
+            self.stream = stream
+            return old
+        }
+        try? await replaced?.stopCapture()
     }
 
     public func stop() async {
@@ -64,10 +72,18 @@ public final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegat
         onChunk?(chunk)
     }
 
-    public func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        logger.error("System audio stopped: \(error.localizedDescription, privacy: .public)")
-        lock.withLockUnchecked { self.stream = nil }
-        onStop?(error.localizedDescription)
+    private func stopped(_ stream: SCStream, _ error: NSError?) {
+        logger.error("System audio stopped: \(error?.localizedDescription ?? "no reason", privacy: .public)")
+        let current = lock.withLockUnchecked {
+            let isCurrent = self.stream === stream
+            if isCurrent {
+                self.stream = nil
+            }
+            return isCurrent
+        }
+        if current {
+            onStop?(error?.domain == SCStreamErrorDomain && error?.code == SCStreamError.Code.userStopped.rawValue)
+        }
     }
 
     /// System audio arrives non-interleaved, one AudioBuffer per channel: size the list first.
@@ -95,5 +111,19 @@ public final class SystemAudioCapture: NSObject, SCStreamOutput, SCStreamDelegat
         }
         let host = sampleBuffer.presentationTimeStamp.seconds
         return AudioChunk(copying: pcm, hostSeconds: host.isFinite ? host : HostClock.now, mixdown: true)
+    }
+}
+
+/// The stream's delegate. It takes the error as optional, which `SCStreamDelegate` doesn't allow in Swift:
+/// ScreenCaptureKit has been seen to send none, and that crashes Swift code that expects one.
+final class StopObserver: NSObject, @unchecked Sendable {
+    var onStop: ((SCStream, NSError?) -> Void)?
+
+    /// Only optional methods are in the protocol, and ScreenCaptureKit asks for this one by name.
+    var delegate: any SCStreamDelegate { unsafeBitCast(self, to: (any SCStreamDelegate).self) }
+
+    @objc(stream:didStopWithError:)
+    func stream(_ stream: SCStream, didStop error: NSError?) {
+        onStop?(stream, error)
     }
 }

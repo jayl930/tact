@@ -19,6 +19,9 @@ public final class MenuBarHider: @unchecked Sendable {
         self.defaults = defaults
     }
 
+    /// Tact hid the menu bar and hasn't put it back yet.
+    public var isHiding: Bool { defaults.bool(forKey: Self.key) }
+
     public func hide() throws {
         guard try !setting.autohides() else {
             return
@@ -29,7 +32,7 @@ public final class MenuBarHider: @unchecked Sendable {
 
     /// The note stays if the setting can't be changed back, so the next restore tries again.
     public func restore() throws {
-        guard defaults.bool(forKey: Self.key) else {
+        guard isHiding else {
             return
         }
         try setting.setAutohides(false)

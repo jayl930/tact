@@ -13,6 +13,8 @@ public final class MicCapture: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var voiceProcessing = false
     private var microphoneID: String?
+    /// The chosen microphone wasn't connected at the last build.
+    private var usingDefaultInstead = false
     private var generation = 0
     private var observer: (any NSObjectProtocol)?
     private var pendingRestart: DispatchWorkItem?
@@ -37,6 +39,21 @@ public final class MicCapture: @unchecked Sendable {
         try queue.sync { try build() }
     }
 
+    /// True while the Mac's default microphone records because the chosen one isn't connected. Goes back
+    /// to the chosen one as soon as it is.
+    func isUsingDefaultInstead() -> Bool {
+        queue.sync {
+            guard usingDefaultInstead, let microphoneID else {
+                return false
+            }
+            if Microphone.deviceID(for: microphoneID) != nil {
+                scheduleRestart()
+                return false
+            }
+            return true
+        }
+    }
+
     private func build() throws {
         teardown()
         generation += 1
@@ -51,7 +68,9 @@ public final class MicCapture: @unchecked Sendable {
             )
         }
         // Looked up on every build, so unplugging the chosen mic falls back to the Mac's default.
-        if let device = microphoneID.flatMap(Microphone.deviceID) {
+        let device = microphoneID.flatMap(Microphone.deviceID)
+        usingDefaultInstead = microphoneID != nil && device == nil
+        if let device {
             try Self.setInput(device, on: input)
         }
         let format = input.outputFormat(forBus: 0)
@@ -59,12 +78,14 @@ public final class MicCapture: @unchecked Sendable {
             throw CaptureError.noMicrophone
         }
         logger.info("Mic \(format.sampleRate) Hz, \(format.channelCount) ch, voice processing \(self.voiceProcessing)")
+        // Without voice processing every channel counts: the mic may be in an interface's second input.
+        let mixdown = !voiceProcessing
         input.installTap(onBus: 0, bufferSize: 4_096, format: nil) { [weak self] buffer, time in
             guard let self, current == self.generationSnapshot else {
                 return
             }
             let host = time.isHostTimeValid ? HostClock.seconds(time.hostTime) : HostClock.now
-            if let chunk = AudioChunk(copying: buffer, hostSeconds: host, mixdown: false) {
+            if let chunk = AudioChunk(copying: buffer, hostSeconds: host, mixdown: mixdown) {
                 self.onChunk?(chunk)
             }
         }
@@ -78,7 +99,7 @@ public final class MicCapture: @unchecked Sendable {
             object: engine,
             queue: nil
         ) { [weak self] _ in
-            self?.scheduleRestart()
+            self?.scheduleRestart(onlyIfStopped: device != nil)
         }
     }
 
@@ -118,7 +139,9 @@ public final class MicCapture: @unchecked Sendable {
     }
 
     /// Device changed (AirPods in or out, default input switched). Rebuild once the burst settles.
-    private func scheduleRestart() {
+    /// Picking a microphone makes the engine report a change itself, every time, and go on recording.
+    /// Rebuilding for that one would never end, and cut a piece out of the recording each time.
+    private func scheduleRestart(onlyIfStopped: Bool = false) {
         queue.async { [weak self] in
             guard let self else {
                 return
@@ -126,6 +149,9 @@ public final class MicCapture: @unchecked Sendable {
             pendingRestart?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self else {
+                    return
+                }
+                if onlyIfStopped, engine?.isRunning == true {
                     return
                 }
                 logger.info("Audio route changed; rebuilding mic engine")

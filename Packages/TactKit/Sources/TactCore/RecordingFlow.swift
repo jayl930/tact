@@ -18,7 +18,7 @@ public struct RecordingFlow: Equatable, Sendable {
         case pauseRequested
         case resumeRequested
         case stopRequested
-        /// A source stopped delivering audio and could not be recovered.
+        /// No source delivers audio any more, or it can't be saved.
         case captureLost(String)
         case stopped
     }
@@ -46,7 +46,7 @@ public struct RecordingFlow: Equatable, Sendable {
             return []
         case (.starting, .startFailed(let message)):
             state = .idle
-            return [.notify(message)]
+            return [.notify(message), .finishRecording]
         case (.recording, .pauseRequested):
             state = .paused
             return [.pauseCapture]

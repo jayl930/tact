@@ -60,6 +60,8 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         let expired = RetentionPolicy.expiredAudio(in: [oldDone, oldFailed], keepDays: 30, now: now)
         #expect(expired.map(\.id) == [oldDone.id])
         #expect(RetentionPolicy.expiredAudio(in: [oldDone], keepDays: nil, now: now).isEmpty)
+        // Recorded long ago, uploaded yesterday.
+        #expect(RetentionPolicy.expiredAudio(in: [oldDone], keepDays: 30, now: now) { _ in now.addingTimeInterval(-86_400) }.isEmpty)
     }
 }
 
@@ -162,6 +164,7 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
 @Suite struct ExporterTests {
     @Test func doesNotOverwriteUserEdits() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var r = recording(status: .done)
         let exporter = TranscriptExporter()
         guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: r, folder: folder) else {
