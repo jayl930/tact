@@ -1,5 +1,6 @@
 import Foundation
 import FluidAudio
+import os
 import TactEngineKit
 
 /// Who spoke when, with FluidAudio's offline pipeline (pyannote segmentation, WeSpeaker embeddings,
@@ -19,11 +20,11 @@ struct FluidDiarizer: TactEngineKit.Diarizer {
         try await FluidRuntime.shared.install(models: Self.modelsDirectory, progress: progress)
     }
 
-    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         guard audio.duration > 0 else {
             return Diarization(turns: [], embeddings: [:])
         }
-        let result = try await FluidRuntime.shared.diarize(audio.samples, models: Self.modelsDirectory)
+        let result = try await FluidRuntime.shared.diarize(audio.samples, models: Self.modelsDirectory, progress: progress)
         progress(1)
 
         // Speaker ids ("S1", …) become indexes in order of first appearance.
@@ -65,8 +66,16 @@ final class FluidRuntime: @unchecked Sendable {
     private var last: Task<Void, Never>?
     private var manager: OfflineDiarizerManager?
 
-    func diarize(_ samples: [Float], models: URL) async throws -> DiarizationResult {
-        try await serially { try await self.run(samples, models: models) }
+    func diarize(
+        _ samples: [Float],
+        models: URL,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> DiarizationResult {
+        try await serially {
+            try await self.loaded(models, progress: nil).process(audio: samples) { done, total in
+                progress(Double(done) / Double(max(total, 1)))
+            }
+        }
     }
 
     func embed(_ samples: [Float], spans: [Range<TimeInterval>], models: URL) async throws -> [[Float]] {
@@ -82,6 +91,7 @@ final class FluidRuntime: @unchecked Sendable {
             let previous = last
             let task = Task {
                 _ = await previous?.value
+                try Task.checkCancellation()
                 return try await work()
             }
             last = Task { _ = try? await task.value }
@@ -96,12 +106,17 @@ final class FluidRuntime: @unchecked Sendable {
 
     /// Downloads what is missing and loads the models (Core ML compiles them on first load).
     func install(models: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        try await serially { _ = try await self.loaded(models, progress: progress) }
+        // FluidAudio loads in rounds that each count from 0 to 1; only show it going up.
+        let highest = OSAllocatedUnfairLock(initialState: 0.0)
+        try await serially {
+            _ = try await self.loaded(models) { fraction in
+                progress(highest.withLock { value in
+                    value = max(value, fraction)
+                    return value
+                })
+            }
+        }
         progress(1)
-    }
-
-    private func run(_ samples: [Float], models: URL) async throws -> DiarizationResult {
-        try await loaded(models, progress: nil).process(audio: samples)
     }
 
     private func loaded(_ models: URL, progress: (@Sendable (Double) -> Void)?) async throws -> OfflineDiarizerManager {

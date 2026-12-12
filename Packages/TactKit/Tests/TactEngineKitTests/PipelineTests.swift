@@ -36,11 +36,41 @@ final class Box<Value: Sendable>: @unchecked Sendable {
 
 struct FailingDiarizer: Diarizer {
     let embeddingModelID = "fail"
-    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         throw EngineError.failed("no models")
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
         throw EngineError.failed("no models")
+    }
+}
+
+/// One track's file is empty, as after a crash.
+private struct HalfLoader: AudioLoading {
+    func load(path: String) throws -> AudioSamples {
+        guard path != "empty" else {
+            throw EngineError.unreadableAudio
+        }
+        return AudioSamples(samples: [Float](repeating: 0, count: 64_000))
+    }
+}
+
+@Suite struct UnreadableTrackTests {
+    func run(_ paths: [String]) async throws -> MeetingResult {
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: [Utterance(start: 0, end: 2, text: "a")]),
+            diarizer: FailingDiarizer(),
+            loader: HalfLoader()
+        )
+        let tracks = zip([TrackKind.mic, .system], paths).map { Track(kind: $0, path: $1) }
+        return try await pipeline.run(MeetingJob(tracks: tracks, language: "ko", modelID: "m", modelDirectory: "/tmp")) { _ in }
+    }
+
+    @Test func theOtherTrackIsStillTranscribed() async throws {
+        #expect(try await run(["mic", "empty"]).segments.map(\.track) == [.mic])
+    }
+
+    @Test func nothingReadableFails() async {
+        await #expect(throws: EngineError.unreadableAudio) { try await run(["empty", "empty"]) }
     }
 }
 
@@ -125,7 +155,7 @@ struct FakeDiarizer: Diarizer {
     var result: Diarization
     /// What `embed` returns for a span starting at each second; [1, 0] otherwise.
     var spanEmbeddings: [Double: [Float]] = [:]
-    func diarize(_ audio: AudioSamples, progress: @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         result
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
@@ -173,6 +203,26 @@ struct FakeDiarizer: Diarizer {
             Utterance(start: 13, end: 14, text: "네 올릴게요"),
         ]
         #expect(EchoFilter.dropEchoes(mic: mic, system: system).map(\.text) == ["네 올릴게요"])
+    }
+
+    /// "네" after their "네" is an answer; at the same moment it is an echo.
+    @Test func keepsShortRepliesThatMatchTheOtherSide() {
+        let system = [Utterance(start: 10, end: 10.6, text: "감사합니다."), Utterance(start: 20, end: 20.6, text: "네.")]
+        let mic = [
+            Utterance(start: 10.9, end: 11.8, text: "네, 감사합니다."),
+            Utterance(start: 20.1, end: 20.7, text: "네."),
+        ]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system).map(\.text) == ["네, 감사합니다."])
+    }
+
+    @Test func dropsPiecesOfALongRemoteLine() {
+        let system = [Utterance(start: 0, end: 12, text: "이번 주 배포는 목요일 오전에 하고 문제가 있으면 금요일에 다시 확인하겠습니다")]
+        let mic = [
+            Utterance(start: 0.1, end: 4, text: "이번 주 배포는 목요일"),
+            Utterance(start: 4, end: 8, text: "오전에 하고 문제가 있으면"),
+            Utterance(start: 12.5, end: 14, text: "목요일 오전은 제가 휴가입니다"),
+        ]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system).map(\.text) == ["목요일 오전은 제가 휴가입니다"])
     }
 }
 

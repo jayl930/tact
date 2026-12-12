@@ -133,6 +133,8 @@ public struct Speaker: Codable, Sendable, Hashable {
     public var unknownNumber: Int?
     public var embedding: [Float]
     public var talkTime: Double
+    /// True once the user said who this is, so transcribing again keeps it.
+    public var named: Bool?
 
     public init(index: Int, personID: UUID?, unknownNumber: Int?, embedding: [Float], talkTime: Double) {
         self.index = index

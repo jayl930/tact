@@ -1,6 +1,8 @@
+import Accelerate
 import AVFoundation
 
-/// Decodes any audio file AVFoundation can read into 16 kHz mono floats.
+/// Decodes any audio file AVFoundation can read into 16 kHz mono floats. All channels count: in a
+/// two-mic recording each person may be on their own.
 public struct AudioFileLoader: AudioLoading {
     public init() {}
 
@@ -8,51 +10,31 @@ public struct AudioFileLoader: AudioLoading {
         guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.length > 0 else {
             throw EngineError.unreadableAudio
         }
-        guard let target = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: AudioSamples.sampleRate,
-            channels: 1,
-            interleaved: false
-        ), let converter = AVAudioConverter(from: file.processingFormat, to: target) else {
+        let source = file.processingFormat
+        guard let mono = Self.monoFormat(source.sampleRate), let target = Self.monoFormat(AudioSamples.sampleRate),
+              let converter = AVAudioConverter(from: mono, to: target) else {
             throw EngineError.failed("Unsupported audio format: \(path)")
         }
 
         let chunk: AVAudioFrameCount = 65_536
         var samples: [Float] = []
-        samples.reserveCapacity(Int(Double(file.length) * AudioSamples.sampleRate / file.processingFormat.sampleRate))
+        samples.reserveCapacity(Int(Double(file.length) * AudioSamples.sampleRate / source.sampleRate))
         var reachedEnd = false
 
-        while true {
-            guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: chunk) else {
-                break
-            }
-            var readError: (any Error)?
+        while let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: chunk) {
             let status = converter.convert(to: output, error: nil) { frames, inputStatus in
-                // Reading at the end of a file throws eofErr, so stop before that.
-                if reachedEnd || file.framePosition >= file.length {
-                    reachedEnd = true
-                    inputStatus.pointee = .endOfStream
-                    return nil
-                }
-                guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else {
-                    inputStatus.pointee = .endOfStream
-                    return nil
-                }
-                do {
-                    try file.read(into: input, frameCount: frames)
-                } catch {
-                    readError = error
-                }
-                if input.frameLength == 0 {
+                // Reading at the end of a file throws eofErr, so stop before that. A file cut off in
+                // the middle throws too: what was read up to there still counts.
+                guard !reachedEnd, file.framePosition < file.length,
+                      let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames),
+                      (try? file.read(into: input, frameCount: frames)) != nil || input.frameLength > 0,
+                      let mixed = Self.mixdown(input, to: mono) else {
                     reachedEnd = true
                     inputStatus.pointee = .endOfStream
                     return nil
                 }
                 inputStatus.pointee = .haveData
-                return input
-            }
-            if let readError {
-                throw readError
+                return mixed
             }
             if let channel = output.floatChannelData?[0], output.frameLength > 0 {
                 samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
@@ -61,6 +43,36 @@ public struct AudioFileLoader: AudioLoading {
                 break
             }
         }
+        guard !samples.isEmpty else {
+            throw EngineError.unreadableAudio
+        }
         return AudioSamples(samples: samples)
+    }
+
+    private static func monoFormat(_ sampleRate: Double) -> AVAudioFormat? {
+        AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)
+    }
+
+    /// The average of all channels. Nil for an empty buffer.
+    private static func mixdown(_ input: AVAudioPCMBuffer, to mono: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard input.frameLength > 0, let channels = input.floatChannelData else {
+            return nil
+        }
+        let count = Int(input.format.channelCount)
+        guard let output = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: input.frameLength),
+              let mixed = output.floatChannelData?[0] else {
+            return nil
+        }
+        output.frameLength = input.frameLength
+        let frames = vDSP_Length(input.frameLength)
+        mixed.update(from: channels[0], count: Int(frames))
+        for channel in 1..<max(1, count) {
+            vDSP_vadd(mixed, 1, channels[channel], 1, mixed, 1, frames)
+        }
+        if count > 1 {
+            var divisor = Float(count)
+            vDSP_vsdiv(mixed, 1, &divisor, mixed, 1, frames)
+        }
+        return output
     }
 }

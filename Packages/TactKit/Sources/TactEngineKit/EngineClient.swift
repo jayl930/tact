@@ -18,6 +18,8 @@ public final class EngineClient: Engine {
     private struct State {
         var connection: NSXPCConnection?
         var pending: [UUID: Pending] = [:]
+        /// Cancelled jobs the helper hasn't let go of yet.
+        var stopping: Set<UUID> = []
     }
 
     private let state = Mutex(State())
@@ -49,6 +51,7 @@ public final class EngineClient: Engine {
                     guard let self else {
                         return
                     }
+                    state.withLock { _ = $0.stopping.remove(id) }
                     if let resultData, let result = try? EngineCoding.decode(EngineResult.self, from: resultData) {
                         finish(id, .success(result))
                     } else if message == EngineError.cancelledReply {
@@ -59,22 +62,42 @@ public final class EngineClient: Engine {
                         finish(id, .failure(EngineError.failed(message ?? "The engine returned no result.")))
                     }
                 }
+                // Cancelled before the job was registered: `onCancel` had nothing to stop then.
+                if Task.isCancelled {
+                    cancel(id)
+                }
             }
         } onCancel: {
             cancel(id)
         }
     }
 
-    /// Asks the helper to stop one job; kills the helper if that job is still running two seconds later.
+    /// Ends one job here at once and asks the helper to stop it. Loading a model can't be
+    /// interrupted, so the helper may need a moment; one that is stuck for good is ended.
     private func cancel(_ id: UUID) {
-        let connection = state.withLock { $0.connection }
+        let connection = state.withLock { state -> NSXPCConnection? in
+            guard state.pending[id] != nil else {
+                return nil
+            }
+            state.stopping.insert(id)
+            return state.connection
+        }
         guard let connection else {
             return
         }
         (connection.remoteObjectProxy as? any EngineServiceProtocol)?.cancel(jobID: id.uuidString)
-        let pid = connection.processIdentifier
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, state.withLock({ $0.pending[id] != nil }) else {
+        finish(id, .failure(EngineError.cancelled))
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.endStuckHelper(stillRunning: id)
+        }
+    }
+
+    /// Only when no other job needs the helper.
+    private func endStuckHelper(stillRunning id: UUID) {
+        state.withLock { state in
+            // The pid is 0 until the helper has answered once, and kill(0) would end Tact itself.
+            guard state.stopping.remove(id) != nil, state.pending.isEmpty,
+                  let pid = state.connection?.processIdentifier, pid > 0 else {
                 return
             }
             logger.warning("Engine did not stop after cancel; terminating pid \(pid)")
@@ -101,6 +124,7 @@ public final class EngineClient: Engine {
         let all = state.withLock { state in
             let all = state.pending
             state.pending = [:]
+            state.stopping = []
             return all
         }
         for pending in all.values {

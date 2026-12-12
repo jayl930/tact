@@ -88,22 +88,6 @@ public enum VoiceMatching {
         return sum.map { $0 / total }
     }
 
-    /// Mean of several embeddings of one person.
-    public static func centroid(_ embeddings: [[Float]]) -> [Float]? {
-        guard let first = embeddings.first, !first.isEmpty else {
-            return nil
-        }
-        var sum = [Float](repeating: 0, count: first.count)
-        var count: Float = 0
-        for embedding in embeddings where embedding.count == first.count {
-            for i in sum.indices {
-                sum[i] += embedding[i]
-            }
-            count += 1
-        }
-        return sum.map { $0 / count }
-    }
-
     /// Greedy one-to-one assignment of speakers to people, best similarity first.
     /// Returns speaker index -> person ID. Speakers below `threshold` stay unknown.
     public static func match(
@@ -136,12 +120,24 @@ public enum VoiceMatching {
 public enum EchoFilter {
     public static func dropEchoes(mic: [Utterance], system: [Utterance], slack: Double = 1.5) -> [Utterance] {
         mic.filter { line in
-            !system.contains { remote in
-                line.start <= remote.end + slack
-                    && remote.start <= line.end + slack
-                    && similarity(line.text, remote.text) >= 0.6
-            }
+            !system.contains { isEcho(line, of: $0, slack: slack) }
         }
+    }
+
+    private static func isEcho(_ line: Utterance, of remote: Utterance, slack: Double) -> Bool {
+        let words = bigrams(line.text)
+        // "네" after the other side's "네" is an answer. Something that short is only an echo when
+        // both were said at the same moment.
+        guard words.count >= 7 else {
+            let overlap = min(line.end, remote.end) - max(line.start, remote.start)
+            return overlap >= (line.end - line.start) / 2 && similarity(line.text, remote.text) >= 0.6
+        }
+        guard line.start <= remote.end + slack, remote.start <= line.end + slack else {
+            return false
+        }
+        // The mic may hear one long remote line in pieces.
+        return similarity(line.text, remote.text) >= 0.6
+            || Double(shared(words, bigrams(remote.text))) / Double(words.count) >= 0.8
     }
 
     /// Dice coefficient over character bigrams, ignoring spaces and punctuation.
@@ -151,6 +147,10 @@ public enum EchoFilter {
         guard !x.isEmpty, !y.isEmpty else {
             return 0
         }
+        return 2 * Double(shared(x, y)) / Double(x.count + y.count)
+    }
+
+    private static func shared(_ x: [String], _ y: [String]) -> Int {
         var counts: [String: Int] = [:]
         for gram in x {
             counts[gram, default: 0] += 1
@@ -162,7 +162,7 @@ public enum EchoFilter {
                 counts[gram] = count - 1
             }
         }
-        return 2 * Double(shared) / Double(x.count + y.count)
+        return shared
     }
 
     private static func bigrams(_ text: String) -> [String] {

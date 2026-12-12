@@ -52,7 +52,13 @@ public struct EnginePipeline: Sendable {
         for (n, track) in job.tracks.enumerated() {
             let base = Double(n) * share
             progress(EngineProgress(stage: .loading, fraction: base))
-            let audio = try loader.load(path: track.path)
+            let audio: AudioSamples
+            do {
+                audio = try loader.load(path: track.path)
+            } catch EngineError.unreadableAudio where job.tracks.count > 1 {
+                // Half a meeting is better than none: a crash can leave one of the files empty.
+                continue
+            }
             try Task.checkCancellation()
             // Speakers first: their turns become the transcription chunks.
             let diarization: Diarization
@@ -77,6 +83,10 @@ public struct EnginePipeline: Sendable {
                 progress(EngineProgress(stage: .transcribing, fraction: base + share * (0.15 + 0.85 * fraction)))
             }
             outputs.append(TrackOutput(kind: track.kind, utterances: utterances, diarization: diarization))
+        }
+
+        guard !outputs.isEmpty else {
+            throw EngineError.unreadableAudio
         }
 
         if let system = outputs.firstIndex(where: { $0.kind == .system }),
