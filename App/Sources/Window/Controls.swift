@@ -57,13 +57,18 @@ struct EditableTitle: View {
 }
 
 extension View {
-    /// For a field that appears to be typed in: takes the keyboard, and gives it up on a click elsewhere.
-    func typing(_ focused: FocusState<Bool>.Binding) -> some View {
+    /// For a field that appears to be typed in.
+    func takesKeyboard(_ focused: FocusState<Bool>.Binding) -> some View {
         self.focused(focused)
             .onAppear {
-                // Once it is in the window. Right away, another field may get the keyboard instead.
+                // Once it is in the window. Right away, the field typed in before may keep the keyboard.
                 Task { focused.wrappedValue = true }
             }
+    }
+
+    /// Takes the keyboard, and gives it up on a click elsewhere.
+    func typing(_ focused: FocusState<Bool>.Binding) -> some View {
+        takesKeyboard(focused)
             .onReceive(NotificationCenter.default.publisher(for: MainWindowController.clickedElsewhere)) { _ in
                 focused.wrappedValue = false
             }

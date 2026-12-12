@@ -178,7 +178,7 @@ struct TranscriptDetail: View {
             Button(tr("Rename", "이름 변경")) { renaming = true }
             if recording.status == .processing || recording.status == .queued {
                 Button(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
-            } else if recording.status == .done, !recording.audioDeleted {
+            } else if recording.result != nil, !recording.audioDeleted {
                 Button(tr("Transcribe again", "다시 변환")) {
                     if recording.result?.edited == true {
                         confirmingAgain = true

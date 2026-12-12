@@ -405,7 +405,7 @@ private struct GroupDetail: View {
                         }
                         .frame(height: 40)
                     }
-                    let others = library.people.filter { !group.memberIDs.contains($0.id) }
+                    let others = library.people.filter { !$0.isMe && !group.memberIDs.contains($0.id) }
                     if !others.isEmpty {
                         AddMenu(title: tr("Add person", "사람 추가")) {
                             ForEach(others) { person in

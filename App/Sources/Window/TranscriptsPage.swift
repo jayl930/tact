@@ -317,7 +317,7 @@ private struct SaveFavorite: View {
             TextField(hint: tr("Name", "이름"), text: $name)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .focused($focused)
+                .takesKeyboard($focused)
                 .padding(.horizontal, 9)
                 .frame(height: 30)
                 .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
@@ -354,7 +354,6 @@ private struct SaveFavorite: View {
         .onAppear {
             name = suggestion
             color = library.favorites.count % Palette.favorites.count
-            focused = true
         }
     }
 

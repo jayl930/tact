@@ -112,14 +112,13 @@ struct SpeakerMenu: View {
             TextField(hint: naming ? tr("Name", "이름") : tr("Who is this?", "참석자 검색"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
-                .focused($focused)
+                .takesKeyboard($focused)
                 .onSubmit(submit)
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
         .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
         .padding(.bottom, naming ? 0 : 4)
-        .onAppear { focused = true }
         if !naming {
             let matches = matches
             ScrollView {

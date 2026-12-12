@@ -339,6 +339,7 @@ struct SidebarRow: View {
     let count: Int?
     let selected: Bool
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -359,10 +360,12 @@ struct SidebarRow: View {
             .foregroundStyle(selected ? Palette.text : Palette.secondary)
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(selected ? Palette.sidebarSelected : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
