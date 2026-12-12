@@ -148,6 +148,18 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(library.favorites.isEmpty)
     }
 
+    /// A removed folder only leaves the list: its meetings and transcripts stay, without a folder.
+    @Test func deletingAFolderKeepsItsMeetingsAndTranscripts() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let folder = Folder(name: "Design", path: "/d", position: 0)
+        try library.save(folder)
+        try library.save(Meeting(name: "Daily", colorIndex: 0, mode: .online, language: "ko", folderID: folder.id, position: 0))
+        try library.save(recording(folder: folder.id, people: []))
+        try library.delete(folder)
+        #expect(library.meetings.map(\.folderID) == [nil])
+        #expect(library.recordings.map(\.folderID) == [nil])
+    }
+
     /// Meetings sat in the sidebar before favorites; updating keeps them there.
     @Test func meetingsBecomeFavoritesOnUpdate() throws {
         let db = try DatabaseQueue()

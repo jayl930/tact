@@ -44,7 +44,7 @@ struct SettingsPage: View {
                 section(tr("Recording", "녹음")) {
                     row(tr("Microphone", "마이크")) { microphoneMenu }
                     row(tr("Clean up voice", "소음 억제"),
-                        note: tr("For noisy rooms. Other apps get quieter while recording.", "시끄러운 곳에서만 켜세요. 녹음하는 동안 다른 앱의 소리가 작아져요.")) {
+                        note: tr("For noisy rooms. Other apps get quieter.", "시끄러운 곳에서만 켜세요. 다른 앱 소리가 작아져요.")) {
                         Segmented(selection: $settings.voiceCleanup, options: AppSettings.VoiceCleanup.allCases) { $0.title }
                     }
                     row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
