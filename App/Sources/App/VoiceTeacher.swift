@@ -76,14 +76,13 @@ final class VoiceTeacher {
         }
         recordingID = recording.id
         title = recording.title
-        let minutes = max(1, Int((recording.duration / 60).rounded()))
-        subtitle = "\(recording.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(minutes) min · \(result.speakers.count) voices"
+        subtitle = AppLanguage.current.dayAndTime(recording.startedAt) + " · " + Self.summary(recording.duration, voices: result.speakers.count)
         let names = library.names
         let label = { (index: Int) -> String in
             guard let speaker = result.speakers.first(where: { $0.index == index }) else {
-                return "Speaker"
+                return tr("Speaker", "화자")
             }
-            return TranscriptRenderer.label(for: speaker, in: result, names: names)
+            return TranscriptRenderer.label(for: speaker, in: result, names: names, language: .current)
         }
         voices = result.speakers.sorted { $0.talkTime > $1.talkTime }.map { speaker in
             let track = result.segments.first { $0.speaker == speaker.index }?.track ?? .mic
@@ -98,6 +97,11 @@ final class VoiceTeacher {
         keepClearParts()
         selected = voices.first?.id
         phase = .ready
+    }
+
+    /// "18 min · 4 voices"
+    private static func summary(_ seconds: Double, voices: Int) -> String {
+        AppLanguage.current.length(seconds) + " · " + tr(voices == 1 ? "1 voice" : "\(voices) voices", "목소리 \(voices)개")
     }
 
     /// Teach from any audio file: Tact splits it by voice first.
@@ -128,10 +132,9 @@ final class VoiceTeacher {
                     throw EngineError.failed("Unexpected engine result.")
                 }
                 try Task.checkCancellation()
-                let minutes = max(1, Int((duration / 60).rounded()))
-                subtitle = "Audio file · \(minutes) min · \(clip.speakers.count) voices"
+                subtitle = tr("Audio file", "오디오 파일") + " · " + Self.summary(duration, voices: clip.speakers.count)
                 voices = clip.speakers.enumerated().map { position, speaker in
-                    Voice(id: speaker.index, label: "Speaker \(position + 1)", personID: nil,
+                    Voice(id: speaker.index, label: tr("Speaker \(position + 1)", "화자 \(position + 1)"), personID: nil,
                           parts: VoiceParts.parts(of: speaker), audioPath: copy.path)
                 }
                 keepClearParts()
@@ -248,7 +251,7 @@ final class VoiceTeacher {
         }
         let names = library.names
         let parts = VoiceParts.parts(of: index, in: result) { other in
-            result.speakers.first { $0.index == other }.map { TranscriptRenderer.label(for: $0, in: result, names: names) } ?? "someone"
+            result.speakers.first { $0.index == other }.map { TranscriptRenderer.label(for: $0, in: result, names: names, language: .current) } ?? tr("someone", "다른 사람")
         }
         .filter(\.isClear)
         guard VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn else {
@@ -265,7 +268,7 @@ final class VoiceTeacher {
         guard let result = recording.result, !recording.audioDeleted else {
             return false
         }
-        let parts = VoiceParts.parts(of: index, in: result) { _ in "someone" }.filter(\.isClear)
+        let parts = VoiceParts.parts(of: index, in: result) { _ in tr("someone", "다른 사람") }.filter(\.isClear)
         return VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn
     }
 

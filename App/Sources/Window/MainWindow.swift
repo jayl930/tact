@@ -3,23 +3,29 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// Sidebar order: Import is the one action, so it sits on top, apart from the rest; Settings is pinned
+/// Sidebar order: Upload is the one action, so it sits on top, apart from the rest; Settings is pinned
 /// to the bottom.
-enum Page: String, CaseIterable, Identifiable {
-    case importAudio = "Import"
-    case transcripts = "Transcripts"
-    case meetings = "Meetings"
-    case people = "People"
-    case folders = "Folders"
-    case settings = "Settings"
+enum Page: CaseIterable, Identifiable {
+    case upload, transcripts, meetings, people, folders, settings
 
-    var id: String { rawValue }
+    var id: Self { self }
 
-    static let main: [Page] = [.importAudio, .transcripts, .meetings, .people, .folders]
+    static let main: [Page] = [.upload, .transcripts, .meetings, .people, .folders]
+
+    @MainActor var title: String {
+        switch self {
+        case .upload: tr("Upload", "업로드")
+        case .transcripts: tr("Transcripts", "회의록")
+        case .meetings: tr("Meetings", "회의")
+        case .people: tr("People", "사람")
+        case .folders: tr("Folders", "폴더")
+        case .settings: tr("Settings", "설정")
+        }
+    }
 
     var icon: String {
         switch self {
-        case .importAudio: "waveform.badge.plus"
+        case .upload: "waveform.badge.plus"
         case .transcripts: "doc.text"
         case .meetings: "calendar"
         case .people: "person.2"
@@ -29,12 +35,23 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which page the main window shows; the popover can send people straight to Settings.
+/// What the main window shows. The sidebar and the popover send people to a page or a filter.
 @MainActor
 @Observable
 final class Navigation {
     var page: Page = .transcripts
-    var meetingFilter: UUID?
+    /// What the transcript list is narrowed to.
+    var filter = TranscriptFilter()
+    /// The + Filter menu is open.
+    var choosingFilter = false
+    /// The picked transcript.
+    var transcript: UUID?
+
+    func open(transcript id: UUID) {
+        filter = TranscriptFilter()
+        transcript = id
+        page = .transcripts
+    }
 }
 
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.
@@ -42,35 +59,44 @@ struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
     @Environment(ModelStore.self) private var models
     @Environment(AppSettings.self) private var settings
+    @Environment(Library.self) private var library
+    @Environment(Uploader.self) private var uploader
 
     var body: some View {
-        if models.isReady(modelID: settings.modelID) {
-            pages
-        } else {
-            SetupPage()
-                .foregroundStyle(Palette.text)
-                .background(Palette.background)
+        Group {
+            if models.isReady(modelID: settings.modelID) {
+                pages
+            } else {
+                SetupPage()
+                    .foregroundStyle(Palette.text)
+                    .background(Palette.background)
+            }
+        }
+        .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
+            // The finished transcript opens by itself, unless the user has gone to another page.
+            if let done = uploader.follow(), navigation.page == .upload {
+                navigation.open(transcript: done)
+            }
         }
     }
 
     private var pages: some View {
-        @Bindable var navigation = navigation
-        let page = navigation.page
-        return HStack(spacing: 0) {
-            Sidebar(page: $navigation.page, meetingFilter: $navigation.meetingFilter)
+        HStack(spacing: 0) {
+            Sidebar()
                 .frame(width: 208)
             Group {
-                switch page {
-                case .transcripts: TranscriptsPage(meetingFilter: $navigation.meetingFilter)
+                switch navigation.page {
+                case .transcripts: TranscriptsPage()
                 case .meetings: MeetingsPage()
                 case .people: PeoplePage()
-                case .importAudio: ImportPage()
+                case .upload: UploadPage()
                 case .folders: FoldersPage()
                 case .settings: SettingsPage()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
             .padding([.top, .trailing, .bottom], 8)
         }
@@ -82,9 +108,8 @@ struct MainWindow: View {
 
 struct Sidebar: View {
     @Environment(Library.self) private var library
-    @Environment(ProcessingQueue.self) private var queue
-    @Binding var page: Page
-    @Binding var meetingFilter: UUID?
+    @Environment(Uploader.self) private var uploader
+    @Environment(Navigation.self) private var navigation
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -98,61 +123,73 @@ struct Sidebar: View {
             .padding(.top, 44)
             .padding(.bottom, 14)
 
-            ForEach(Page.main) { item in
-                row(item)
-                    .padding(.bottom, item == .importAudio ? 12 : 0)
+            ForEach(Page.main) { page in
+                row(page)
+                    .padding(.bottom, page == .upload ? 12 : 0)
             }
 
-            if !library.meetings.isEmpty {
-                Text("Recurring")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 16)
-                    .padding(.bottom, 6)
-                ForEach(library.meetings) { meeting in
-                    let selected = meetingFilter == meeting.id
-                    Button {
-                        meetingFilter = selected ? nil : meeting.id
-                        page = .transcripts
-                    } label: {
-                        HStack(spacing: 9) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Palette.person(meeting.colorIndex))
-                                .frame(width: 10, height: 10)
-                                .padding(.horizontal, 2)
-                            Text(meeting.name).lineLimit(1)
-                            Spacer()
-                            Text("\(library.recordings.filter { $0.meetingID == meeting.id }.count)")
-                                .font(.system(size: 11))
-                                .monospacedDigit()
-                                .foregroundStyle(Palette.secondary)
-                        }
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 8)
-                        .frame(height: 28)
-                        .background(selected ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        .contentShape(Rectangle())
+            favoritesHeader
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(library.favorites) { favorite in
+                        FavoriteRow(
+                            favorite: favorite,
+                            count: library.recordings.filter(favorite.filter.matches).count,
+                            selected: selectedFavorite == favorite.id
+                        )
                     }
-                    .buttonStyle(.plain)
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
 
-            Spacer()
-            ProcessingCard()
-                .padding(.bottom, 8)
+            Spacer(minLength: 0)
+            // The Upload page shows its own progress.
+            if !(navigation.page == .upload && uploader.isRunning) {
+                ProcessingCard()
+                    .padding(.bottom, 8)
+            }
             row(.settings)
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
     }
 
-    private func row(_ item: Page) -> some View {
-        SidebarRow(icon: item.icon, title: item.rawValue, count: count(item), selected: page == item) {
-            page = item
-            if item != .transcripts {
-                meetingFilter = nil
+    private var selectedFavorite: UUID? {
+        guard navigation.page == .transcripts, !navigation.filter.isEmpty else {
+            return nil
+        }
+        return library.favorites.first { $0.filter == navigation.filter }?.id
+    }
+
+    /// The + starts a new filter on the Transcripts page, where it can be saved.
+    private var favoritesHeader: some View {
+        HStack {
+            Text(tr("Favorites", "즐겨찾기"))
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
+            Spacer()
+            SmallIconButton(systemImage: "plus", size: 9, label: tr("New favorite", "새 즐겨찾기")) {
+                navigation.filter = TranscriptFilter()
+                navigation.page = .transcripts
+                navigation.choosingFilter = true
             }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .padding(.top, 12)
+        .padding(.bottom, 2)
+    }
+
+    private func row(_ page: Page) -> some View {
+        SidebarRow(
+            icon: page.icon,
+            title: page.title,
+            count: count(page),
+            selected: navigation.page == page && selectedFavorite == nil
+        ) {
+            navigation.page = page
+            navigation.filter = TranscriptFilter()
+            navigation.choosingFilter = false
         }
     }
 
@@ -162,8 +199,114 @@ struct Sidebar: View {
         case .meetings: library.meetings.count
         case .people: library.people.count
         case .folders: library.folders.count
-        case .importAudio, .settings: nil
+        case .upload, .settings: nil
         }
+    }
+}
+
+/// A saved filter. Click shows its transcripts; double-click (or the right-click menu) renames it.
+private struct FavoriteRow: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
+    let favorite: Favorite
+    let count: Int
+    let selected: Bool
+    @State private var renaming = false
+    @State private var name = ""
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(Palette.favorite(favorite.colorIndex)).frame(width: 8, height: 8).frame(width: 16)
+            if renaming {
+                TextField("", text: $name)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { focused = false }
+                    .onExitCommand {
+                        name = favorite.name
+                        focused = false
+                    }
+                    .onChange(of: focused) { _, now in
+                        if !now {
+                            rename()
+                        }
+                    }
+                    .onAppear { focused = true }
+                    .accessibilityLabel(tr("Name", "이름"))
+            } else {
+                Text(favorite.name)
+                    .fontWeight(selected ? .semibold : .regular)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text("\(count)")
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondary)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture {
+            guard !renaming else {
+                return
+            }
+            navigation.filter = favorite.filter
+            navigation.choosingFilter = false
+            navigation.page = .transcripts
+        }
+        .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
+        .contextMenu {
+            Button(tr("Rename", "이름 변경")) { startRenaming() }
+            Button(tr("Remove", "제거")) { try? library.delete(favorite) }
+        }
+        .accessibilityElement(children: renaming ? .contain : .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func startRenaming() {
+        name = favorite.name
+        renaming = true
+    }
+
+    private func rename() {
+        renaming = false
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != favorite.name else {
+            return
+        }
+        var renamed = favorite
+        renamed.name = name
+        try? library.update(renamed)
+    }
+}
+
+/// A bare icon with a soft background on hover.
+struct SmallIconButton: View {
+    let systemImage: String
+    var size: CGFloat = 11
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: 24, height: 24)
+                .background(hovering ? Palette.sentence : .clear, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
@@ -193,7 +336,7 @@ struct SidebarRow: View {
             .font(.system(size: 13))
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(selected ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(selected ? Palette.sidebarSelected : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -209,7 +352,7 @@ struct ProcessingCard: View {
         if let current = queue.current, let recording = library.recording(current.recordingID) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("Processing")
+                    Text(tr("Processing", "처리 중"))
                     Spacer()
                     Text("\(Int(current.progress.fraction * 100))%").monospacedDigit()
                 }
@@ -231,12 +374,17 @@ struct ProcessingCard: View {
 
     private func stageText(_ stage: EngineProgress.Stage) -> String {
         let waiting = max(0, queue.waitingCount)
-        let base = switch stage {
-        case .loading: "Starting"
-        case .transcribing: "Transcribing"
-        case .findingSpeakers: "Finding speakers"
-        case .downloading: "Downloading models"
+        return waiting > 0 ? "\(stage.title) · " + tr("\(waiting) waiting", "\(waiting)개 대기") : stage.title
+    }
+}
+
+extension EngineProgress.Stage {
+    @MainActor var title: String {
+        switch self {
+        case .loading: tr("Starting", "시작하는 중")
+        case .transcribing: tr("Transcribing", "변환 중")
+        case .findingSpeakers: tr("Finding speakers", "화자 구분 중")
+        case .downloading: tr("Downloading models", "모델 받는 중")
         }
-        return waiting > 0 ? "\(base) · \(waiting) waiting" : base
     }
 }

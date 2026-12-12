@@ -1,0 +1,85 @@
+import Foundation
+
+/// The language Tact's own text is in: the windows, the popover and the transcript files.
+/// Every string is written in both languages where it is used.
+public enum AppLanguage: String, CaseIterable, Sendable {
+    case english = "en"
+    case korean = "ko"
+
+    /// Its own name, the same in either language.
+    public var title: String {
+        switch self {
+        case .english: "English"
+        case .korean: "한국어"
+        }
+    }
+
+    /// First launch: Korean on a Mac set to Korean, English on any other.
+    public static func initial(preferredLanguages: [String]) -> AppLanguage {
+        preferredLanguages.first?.lowercased().hasPrefix("ko") == true ? .korean : .english
+    }
+
+    public func pick(_ english: String, _ korean: String) -> String {
+        self == .korean ? korean : english
+    }
+
+    // MARK: Dates and lengths
+
+    /// "10:02"
+    public func time(_ date: Date, calendar: Calendar = .current) -> String {
+        format(date, "HH:mm", calendar)
+    }
+
+    /// "Today", "Yesterday", "Mon, 8 Dec"; with the year once it is another one.
+    public func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return pick("Today", "오늘")
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return pick("Yesterday", "어제")
+        }
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            return format(date, pick("EEE, d MMM", "M월 d일 (E)"), calendar)
+        }
+        return format(date, pick("EEE, d MMM yyyy", "yyyy년 M월 d일 (E)"), calendar)
+    }
+
+    /// "Today 10:02"
+    public func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        "\(day(date, now: now, calendar: calendar)) \(time(date, calendar: calendar))"
+    }
+
+    /// A meeting's length: "18 min", "1 h 2 min"; seconds below a minute.
+    public func length(_ seconds: Double) -> String {
+        if seconds < 59.5 {
+            return secondsLength(seconds)
+        }
+        let minutes = Int((seconds / 60).rounded())
+        let (hours, rest) = (minutes / 60, minutes % 60)
+        if hours == 0 {
+            return pick("\(minutes) min", "\(minutes)분")
+        }
+        if rest == 0 {
+            return pick("\(hours) h", "\(hours)시간")
+        }
+        return pick("\(hours) h \(rest) min", "\(hours)시간 \(rest)분")
+    }
+
+    /// A stretch of speech, to the second: "12 s", "1 min 40 s".
+    public func secondsLength(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        if total < 60 {
+            return pick("\(total) s", "\(total)초")
+        }
+        return pick("\(total / 60) min \(total % 60) s", "\(total / 60)분 \(total % 60)초")
+    }
+
+    private func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: pick("en_US_POSIX", "ko_KR"))
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}

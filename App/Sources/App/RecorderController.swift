@@ -93,7 +93,7 @@ final class RecorderController {
             Task { await stopCapture() }
         case .notify(let message):
             lastError = message
-            Notifier.post(title: "Tact", body: message)
+            Notifier.post(title: "Tact", body: ErrorText.show(message))
         case .finishRecording:
             active = nil
             startedAt = nil
@@ -179,8 +179,11 @@ final class RecorderController {
         }
         if summary.micSeconds < summary.duration * 0.9 {
             Notifier.post(
-                title: "Part of the recording is missing",
-                body: String(format: "Only %.0f of %.0f minutes have microphone audio.", summary.micSeconds / 60, summary.duration / 60)
+                title: tr("Part of the recording is missing", "녹음 일부가 빠졌습니다"),
+                body: String(
+                    format: tr("Only %.0f of %.0f minutes have microphone audio.", "마이크 소리가 %2$.0f분 중 %1$.0f분만 녹음됐습니다."),
+                    summary.micSeconds / 60, summary.duration / 60
+                )
             )
         }
         send(.stopped)
@@ -194,7 +197,8 @@ final class RecorderController {
         case .sourceLost(let message):
             send(.captureLost(message))
         case .sourceSilent(let name):
-            Notifier.post(title: "\(name) is silent", body: "Tact is recording but hears nothing. Check that it isn't muted.")
+            let source = name == "Microphone" ? tr("Microphone", "마이크") : tr("System audio", "시스템 오디오")
+            Notifier.post(title: tr("\(source) is silent", "\(source) 소리가 없습니다"), body: tr("Tact is recording but hears nothing. Check that it isn't muted.", "녹음 중이지만 소리가 들리지 않습니다. 음소거되어 있는지 확인해 주세요."))
         }
     }
 }

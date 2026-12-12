@@ -1,0 +1,149 @@
+import Foundation
+import GRDB
+import Testing
+import TactEngineKit
+@testable import TactCore
+
+private func line(_ start: Double, _ end: Double, _ text: String, speaker: Int = 0, words: [Double]? = nil) -> Segment {
+    Segment(start: start, end: end, text: text, speaker: speaker, track: .mic, wordStarts: words)
+}
+
+private func result(_ segments: [Segment]) -> MeetingResult {
+    MeetingResult(segments: segments, speakers: [], modelID: "m", embeddingModelID: "e")
+}
+
+@Suite struct TranscriptTests {
+    /// However long the pause, the same speaker goes on in the same paragraph.
+    @Test func mergesLinesUntilTheSpeakerChanges() {
+        let segments = [line(0, 2, "one"), line(60, 62, "two"), line(62, 63, " "), line(63, 64, "three", speaker: 1), line(65, 66, "four")]
+        let paragraphs = Transcript.paragraphs(segments)
+        #expect(paragraphs.map(\.lines) == [[0, 1], [3], [4]])
+        #expect(paragraphs.map(\.start) == [0, 63, 65])
+        #expect(Transcript.text(of: paragraphs[0], in: segments, language: "ko") == "one two")
+        #expect(Transcript.text(of: paragraphs[0], in: segments, language: "ja") == "onetwo")
+    }
+
+    @Test func wordTimesFallBackToAnEstimate() {
+        #expect(Transcript.words(of: line(0, 4, "ab cd", words: [0, 3]), language: "en").map(\.start) == [0, 3])
+        // Two times for three words: the text was changed since.
+        #expect(Transcript.words(of: line(0, 6, "ab cd ef", words: [0, 3]), language: "en").map(\.start) == [0, 2, 4])
+        #expect(Transcript.words(of: line(0, 2, "今日"), language: "ja").map(\.text) == ["今", "日"])
+    }
+
+    @Test func findsTheLineBeingSaid() {
+        let segments = [line(1, 2, "a"), line(5, 6, "b")]
+        #expect(Transcript.line(at: 0.5, in: segments) == nil)
+        #expect(Transcript.line(at: 4, in: segments) == 0)
+        #expect(Transcript.line(at: 5, in: segments) == 1)
+    }
+
+    @Test func editKeepsTheTimesOfUntouchedWords() {
+        let before = result([line(0, 3, "배포 이슈 볼게요.", words: [0, 1, 2]), line(4, 6, "엘엘엠 모델 좋아요.", words: [4, 5, 5.5])])
+        let after = Transcript.edit(before, lines: [0, 1], text: "배포 이슈 먼저 볼게요. LLM\n모델 좋아요.", language: "ko")
+        #expect(after.segments.map(\.text) == ["배포 이슈 먼저 볼게요.", "LLM 모델 좋아요."])
+        #expect(after.segments.map(\.wordStarts) == [[0, 1, 1, 2], [4, 5, 5.5]])
+        #expect(after.edited == true)
+    }
+
+    @Test func editDropsLinesLeftWithoutWordsButNeverAll() {
+        let before = result([line(0, 1, "one."), line(1, 2, "two."), line(2, 3, "other", speaker: 1)])
+        #expect(Transcript.edit(before, lines: [0, 1], text: "two.", language: "en").segments.map(\.text) == ["two.", "other"])
+        #expect(Transcript.edit(before, lines: [0, 1], text: "  ", language: "en") == before)
+        #expect(Transcript.edit(before, lines: [0, 1], text: "one. two.", language: "en") == before)
+        let rewritten = Transcript.edit(before, lines: [0, 1], text: "something else entirely here", language: "en")
+        #expect(rewritten.segments.map(\.text) == ["something else", "entirely here", "other"])
+    }
+}
+
+@Suite struct AppLanguageTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        return calendar
+    }
+
+    @Test func firstLaunchFollowsTheMac() {
+        #expect(AppLanguage.initial(preferredLanguages: ["ko-KR", "en-US"]) == .korean)
+        #expect(AppLanguage.initial(preferredLanguages: ["en-US", "ko-KR"]) == .english)
+        #expect(AppLanguage.initial(preferredLanguages: ["ja-JP"]) == .english)
+        #expect(AppLanguage.initial(preferredLanguages: []) == .english)
+    }
+
+    @MainActor
+    @Test func theSeededPersonFollowsTheLanguageUntilRenamed() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        try library.seedIfEmpty(language: .english)
+        try library.nameMe(.korean)
+        #expect(library.people.map(\.name) == ["나"])
+        var me = try #require(library.people.first)
+        me.name = "Jay"
+        try library.save(me)
+        try library.nameMe(.english)
+        #expect(library.people.map(\.name) == ["Jay"])
+    }
+
+    @Test func lengths() {
+        #expect([12, 18 * 60, 62 * 60, 7200].map(AppLanguage.english.length) == ["12 s", "18 min", "1 h 2 min", "2 h"])
+        #expect([12, 18 * 60, 62 * 60, 7200].map(AppLanguage.korean.length) == ["12초", "18분", "1시간 2분", "2시간"])
+        #expect(AppLanguage.english.length(59.7) == "1 min")
+        #expect(AppLanguage.korean.secondsLength(100) == "1분 40초")
+    }
+
+    @Test func days() {
+        let now = Date(timeIntervalSince1970: 1_765_533_600) // 2025-12-12 10:00 UTC
+        let monday = now.addingTimeInterval(-4 * 86_400)
+        #expect(AppLanguage.english.dayAndTime(now, now: now, calendar: calendar) == "Today 10:00")
+        #expect(AppLanguage.korean.day(now.addingTimeInterval(-86_400), now: now, calendar: calendar) == "어제")
+        #expect(AppLanguage.english.day(monday, now: now, calendar: calendar) == "Mon, 8 Dec")
+        #expect(AppLanguage.korean.day(monday, now: now, calendar: calendar) == "12월 8일 (월)")
+        #expect(AppLanguage.english.day(now.addingTimeInterval(-365 * 86_400), now: now, calendar: calendar) == "Thu, 12 Dec 2024")
+    }
+}
+
+@MainActor
+@Suite struct FavoriteTests {
+    private func recording(folder: UUID? = nil, meeting: UUID? = nil, people: [UUID] = []) -> Recording {
+        Recording(title: "t", meetingID: meeting, startedAt: Date(), mode: .inPerson, language: "ko",
+                  folderID: folder, attendeeIDs: people, audioDirectory: "/tmp", hasSystemTrack: false)
+    }
+
+    @Test func everythingPickedHasToMatch() {
+        let (ana, ben, design) = (UUID(), UUID(), UUID())
+        var r = recording(folder: design, people: [ana])
+        #expect(TranscriptFilter().matches(r))
+        #expect(TranscriptFilter(personIDs: [ana], folderID: design).matches(r))
+        #expect(!TranscriptFilter(personIDs: [ana], folderID: UUID()).matches(r))
+        #expect(!TranscriptFilter(personIDs: [ana, ben]).matches(r))
+        r.result = MeetingResult(segments: [], speakers: [Speaker(index: 0, personID: ben, unknownNumber: nil, embedding: [], talkTime: 1)],
+                                 modelID: "m", embeddingModelID: "e")
+        #expect(TranscriptFilter(personIDs: [ana, ben]).matches(r))
+    }
+
+    /// Deleting something a favorite filters by drops that part, then the favorite once nothing is left.
+    @Test func deletingCleansUpFavorites() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let person = Person(name: "지수", colorIndex: 0)
+        let folder = Folder(name: "Design", path: "/d", position: 0)
+        try library.save(person)
+        try library.save(folder)
+        try library.save(Favorite(name: "both", colorIndex: 0, filter: .init(personIDs: [person.id], folderID: folder.id), position: 0))
+        try library.save(Favorite(name: "folder", colorIndex: 1, filter: .init(folderID: folder.id), position: 1))
+        try library.delete(folder)
+        #expect(library.favorites.map(\.name) == ["both"])
+        #expect(library.favorites.first?.filter == TranscriptFilter(personIDs: [person.id]))
+        try library.delete(person)
+        #expect(library.favorites.isEmpty)
+    }
+
+    /// Meetings sat in the sidebar before favorites; updating keeps them there.
+    @Test func meetingsBecomeFavoritesOnUpdate() throws {
+        let db = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(db, upTo: "v2-voice-parts")
+        let meeting = Meeting(name: "Daily", colorIndex: 2, mode: .online, language: "ko", folderID: nil, position: 0)
+        try db.write { try meeting.insert($0) }
+        try AppDatabase.migrator.migrate(db)
+        let library = Library(db: db)
+        #expect(library.favorites.map(\.name) == ["Daily"])
+        #expect(library.favorites.first?.filter == TranscriptFilter(meetingID: meeting.id))
+    }
+}

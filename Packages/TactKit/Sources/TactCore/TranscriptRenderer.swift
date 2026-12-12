@@ -5,19 +5,23 @@ import TactEngineKit
 public enum TranscriptRenderer {
     /// The person's name, or "Speaker N". A speaker without a number (its person was deleted, or it
     /// was set back to unknown) gets the next number no other speaker in this transcript uses.
-    public static func label(for speaker: Speaker, in result: MeetingResult, names: [UUID: String]) -> String {
+    public static func label(for speaker: Speaker, in result: MeetingResult, names: [UUID: String], language: AppLanguage = .english) -> String {
         if let id = speaker.personID, let name = names[id] {
             return name
         }
         if let number = speaker.unknownNumber {
-            return "Speaker \(number)"
+            return unknown(number, language)
         }
         let used = result.speakers.compactMap(\.unknownNumber).max() ?? 0
         let unnumbered = result.speakers
             .filter { $0.unknownNumber == nil && $0.personID.flatMap { names[$0] } == nil }
             .map(\.index)
             .sorted()
-        return "Speaker \(used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0))"
+        return unknown(used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0), language)
+    }
+
+    private static func unknown(_ number: Int, _ language: AppLanguage) -> String {
+        language.pick("Speaker \(number)", "화자 \(number)")
     }
 
     public static func markdown(
@@ -25,57 +29,37 @@ public enum TranscriptRenderer {
         result: MeetingResult,
         names: [UUID: String],
         languageName: String,
+        language: AppLanguage = .english,
         calendar: Calendar = .current
     ) -> String {
         var lines: [String] = []
         lines.append("# \(recording.title)")
         lines.append("")
-        let minutes = Int((recording.duration / 60).rounded())
         lines.append([
             dateTime(recording.startedAt, calendar: calendar),
-            "\(minutes) min",
-            recording.mode.title,
+            language.length(recording.duration),
+            recording.mode.title(language),
             languageName,
         ].joined(separator: " · "))
 
-        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { ($0.index, label(for: $0, in: result, names: names)) })
+        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { ($0.index, label(for: $0, in: result, names: names, language: language)) })
         let speakingOrder = result.segments.reduce(into: [String]()) { order, segment in
             if let name = labels[segment.speaker], !order.contains(name) {
                 order.append(name)
             }
         }
         if !speakingOrder.isEmpty {
-            lines.append("People: " + speakingOrder.joined(separator: ", "))
+            lines.append(language.pick("People: ", "참석자: ") + speakingOrder.joined(separator: ", "))
         }
         lines.append("")
 
-        for block in merged(result.segments) {
-            let name = labels[block.speaker] ?? "Speaker"
-            lines.append("[\(timestamp(block.start))] **\(name)**: \(block.text)")
+        for paragraph in Transcript.paragraphs(result.segments) {
+            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "화자")
+            let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+            lines.append("[\(timestamp(paragraph.start))] **\(name)**: \(text)")
             lines.append("")
         }
         return lines.joined(separator: "\n")
-    }
-
-    /// Consecutive lines from the same speaker become one paragraph.
-    static func merged(_ segments: [Segment]) -> [Segment] {
-        var result: [Segment] = []
-        for segment in segments {
-            let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else {
-                continue
-            }
-            if var last = result.last, last.speaker == segment.speaker, segment.start - last.end < 3 {
-                last.text += " " + text
-                last.end = segment.end
-                result[result.count - 1] = last
-            } else {
-                var copy = segment
-                copy.text = text
-                result.append(copy)
-            }
-        }
-        return result
     }
 
     public static func timestamp(_ seconds: Double) -> String {

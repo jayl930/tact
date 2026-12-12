@@ -15,6 +15,7 @@ public final class Library {
     public private(set) var groups: [PersonGroup] = []
     public private(set) var meetings: [Meeting] = []
     public private(set) var voiceClips: [VoiceClip] = []
+    public private(set) var favorites: [Favorite] = []
     /// Newest first.
     public private(set) var recordings: [Recording] = []
 
@@ -28,7 +29,8 @@ public final class Library {
 
     public func reload() {
         for table in [Folder.databaseTableName, Person.databaseTableName, PersonGroup.databaseTableName,
-                      Meeting.databaseTableName, VoiceClip.databaseTableName, Recording.databaseTableName] {
+                      Meeting.databaseTableName, VoiceClip.databaseTableName, Favorite.databaseTableName,
+                      Recording.databaseTableName] {
             reload(table)
         }
     }
@@ -47,6 +49,8 @@ public final class Library {
                     meetings = try Meeting.order(Column("position")).fetchAll(db)
                 case VoiceClip.databaseTableName:
                     voiceClips = try VoiceClip.order(Column("createdAt").desc).fetchAll(db)
+                case Favorite.databaseTableName:
+                    favorites = try Favorite.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
                     recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
                 default:
@@ -59,13 +63,21 @@ public final class Library {
     }
 
     /// First launch: "Me". There is no default folder; the user picks where transcripts go.
-    public func seedIfEmpty() throws {
+    public func seedIfEmpty(language: AppLanguage = .english) throws {
         try db.write { db in
             if try Person.fetchCount(db) == 0 {
-                try Person(name: Person.defaultMeName, colorIndex: 7, isMe: true).insert(db)
+                try Person(name: Person.defaultMeName(language), colorIndex: 7, isMe: true).insert(db)
             }
         }
         reload(Person.databaseTableName)
+    }
+
+    /// Keeps the name given at first launch in the app's language, until the user changes it.
+    public func nameMe(_ language: AppLanguage) throws {
+        if var me = people.first(where: \.isUnnamedMe), me.name != Person.defaultMeName(language) {
+            me.name = Person.defaultMeName(language)
+            try update(me)
+        }
     }
 
     // MARK: Writes
@@ -92,10 +104,25 @@ public final class Library {
     }
 
     /// Deleting a folder or meeting clears it from recordings and meetings (ON DELETE SET NULL), and
-    /// deleting a person removes their voice clips, so those tables reload too.
+    /// deleting a person removes their voice clips, so those tables reload too. Favorites stop filtering
+    /// by what was deleted, and go once they filter by nothing.
     public func delete<Record: PersistableRecord>(_ record: Record) throws {
-        _ = try db.write { try record.delete($0) }
+        try db.write { db in
+            _ = try record.delete(db)
+            let people = Set(try Person.fetchAll(db).map(\.id))
+            for var favorite in try Favorite.fetchAll(db) where !(record is Favorite) {
+                let kept = favorite.personIDs.filter(people.contains)
+                if kept.count != favorite.personIDs.count {
+                    favorite.personIDs = kept
+                    try favorite.update(db)
+                }
+                if favorite.filter.isEmpty {
+                    _ = try favorite.delete(db)
+                }
+            }
+        }
         reload(Record.databaseTableName)
+        reload(Favorite.databaseTableName)
         switch Record.databaseTableName {
         case Folder.databaseTableName:
             reload(Meeting.databaseTableName)

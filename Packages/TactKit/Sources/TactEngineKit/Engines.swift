@@ -17,11 +17,14 @@ public struct Utterance: Sendable, Equatable {
     public var start: Double
     public var end: Double
     public var text: String
+    /// When each word of `text` starts, in seconds. Nil when the model gave no word times.
+    public var wordStarts: [Double]?
 
-    public init(start: Double, end: Double, text: String) {
+    public init(start: Double, end: Double, text: String, wordStarts: [Double]? = nil) {
         self.start = start
         self.end = end
         self.text = text
+        self.wordStarts = wordStarts
     }
 }
 

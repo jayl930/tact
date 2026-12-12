@@ -5,9 +5,15 @@ import SwiftUI
 import TactCore
 
 struct PeoplePage: View {
-    enum Tab: String, CaseIterable {
-        case people = "People"
-        case groups = "Groups"
+    enum Tab: CaseIterable {
+        case people, groups
+
+        @MainActor var title: String {
+            switch self {
+            case .people: Page.people.title
+            case .groups: tr("Groups", "그룹")
+            }
+        }
     }
 
     @Environment(Library.self) private var library
@@ -31,11 +37,11 @@ struct PeoplePage: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("People").font(.system(size: 20, weight: .semibold))
+                    Text(tr("People", "사람")).font(.system(size: 20, weight: .semibold))
                     Spacer()
                     Picker("", selection: $tab) {
                         ForEach(Tab.allCases, id: \.self) { tab in
-                            Text("\(tab.rawValue) \(tab == .people ? library.people.count : library.groups.count)").tag(tab)
+                            Text("\(tab.title) \(tab == .people ? library.people.count : library.groups.count)").tag(tab)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -44,13 +50,13 @@ struct PeoplePage: View {
                 }
                 if tab == .groups && library.groups.isEmpty {
                     VStack(spacing: 8) {
-                        Text("No groups yet").font(.system(size: 13, weight: .semibold))
-                        Text("A group adds a whole team to a meeting in one click.")
+                        Text(tr("No groups yet", "아직 그룹이 없습니다")).font(.system(size: 13, weight: .semibold))
+                        Text(tr("A group adds a whole team to a meeting in one click.", "그룹을 만들면 팀 전체를 한 번에 회의에 추가할 수 있습니다."))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.secondary)
                             .multilineTextAlignment(.center)
                         Button { add() } label: {
-                            Text("New group")
+                            Text(tr("New group", "새 그룹"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .padding(.horizontal, 14)
                                 .frame(height: 28)
@@ -79,9 +85,9 @@ struct PeoplePage: View {
                     }
                 }
                 HStack {
-                    PlainButton(tab == .people ? "Add person" : "New group") { add() }
+                    PlainButton(tab == .people ? tr("Add person", "사람 추가") : tr("New group", "새 그룹")) { add() }
                     Spacer()
-                    PlainButton("Teach voices…") { teaching = true }
+                    PlainButton(tr("Teach voices…", "목소리 학습…")) { teaching = true }
                 }
             }
             .padding(16)
@@ -93,7 +99,7 @@ struct PeoplePage: View {
                 } else if tab == .groups, let group = library.groups.first(where: { $0.id == selection }) ?? library.groups.first {
                     GroupDetail(group: group).id(group.id)
                 } else {
-                    Text("Nothing selected").foregroundStyle(Palette.secondary)
+                    Text(tr("Nothing selected", "선택한 항목이 없습니다")).foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -101,13 +107,14 @@ struct PeoplePage: View {
     }
 
     private func personRow(_ person: Person) -> some View {
-        let strength = library.voiceStrength(of: person.id)
-        let status = strength == .none ? "No voice yet" : "Voice · \(strength.title)"
+        let strength = library.voiceStrength(of: person.id).title(.current)
         return HStack(spacing: 10) {
             Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 28, ring: .clear)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name).font(.system(size: 13, weight: .medium))
-                Text(status).font(.system(size: 11)).foregroundStyle(strength == .none ? Palette.warning : Palette.secondary)
+                if let strength {
+                    Text(tr("Voice · \(strength)", "목소리 · \(strength)")).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                }
             }
             Spacer()
         }
@@ -125,7 +132,7 @@ struct PeoplePage: View {
             PeopleAvatars(ids: Array(group.memberIDs.prefix(4)), size: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.name).font(.system(size: 13, weight: .medium))
-                Text("\(group.memberIDs.count) people").font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                Text(AppLanguage.people(group.memberIDs.count)).font(.system(size: 11)).foregroundStyle(Palette.secondary)
             }
             Spacer()
         }
@@ -141,11 +148,11 @@ struct PeoplePage: View {
     private func add() {
         teaching = false
         if tab == .people {
-            let person = Person(name: "New person", colorIndex: library.people.count)
+            let person = Person(name: tr("New person", "새 사람"), colorIndex: library.people.count)
             try? library.save(person)
             selection = person.id
         } else {
-            let group = PersonGroup(name: "New group")
+            let group = PersonGroup(name: tr("New group", "새 그룹"))
             try? library.save(group)
             selection = group.id
         }
@@ -163,7 +170,7 @@ struct PersonDetail: View {
                 HStack(spacing: 14) {
                     Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 44, ring: .clear)
                     VStack(alignment: .leading, spacing: 6) {
-                        TextField("Name", text: $person.name)
+                        TextField(tr("Name", "이름"), text: $person.name)
                             .textFieldStyle(.plain)
                             .font(.system(size: 18, weight: .semibold))
                             .onSubmit { try? library.update(person) }
@@ -177,7 +184,7 @@ struct PersonDetail: View {
                     }
                     Spacer()
                     if !person.isMe {
-                        PlainButton("Delete") {
+                        PlainButton(tr("Delete", "삭제")) {
                             // The database drops their clips; the audio files go too.
                             for clip in clips {
                                 try? FileManager.default.removeItem(atPath: clip.audioPath)
@@ -214,24 +221,27 @@ struct VoiceSection: View {
         let rows = (clips + removed).sorted { $0.createdAt > $1.createdAt }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Voice").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
+                Text(tr("Voice", "목소리")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
                 Spacer()
-                PlainButton("Teach more…", action: teach)
+                PlainButton(tr("Teach more…", "더 학습…"), action: teach)
             }
-            HStack(spacing: 12) {
-                HStack(spacing: 3) {
-                    ForEach(0..<4) { bar in
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(bar < Self.bars(seconds) ? Palette.on : Palette.control)
-                            .frame(width: 14, height: 6)
+            if let title = strength.title(.current) {
+                let length = AppLanguage.current.secondsLength(seconds)
+                HStack(spacing: 12) {
+                    HStack(spacing: 3) {
+                        ForEach(0..<4) { bar in
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(bar < Self.bars(seconds) ? Palette.on : Palette.control)
+                                .frame(width: 14, height: 6)
+                        }
                     }
+                    Text("\(title) · " + tr("\(length) from \(meetings) \(meetings == 1 ? "meeting" : "meetings")", "회의 \(meetings)개에서 \(length)"))
+                        .font(.system(size: 13, weight: .medium))
                 }
-                Text(strength == .none ? strength.title : "\(strength.title) · \(TeachTime.length(seconds)) from \(meetings) \(meetings == 1 ? "meeting" : "meetings")")
-                    .font(.system(size: 13, weight: .medium))
             }
             Text(strength == .strong
-                 ? "More samples won't change much now, so you can stop here."
-                 : "About 2 minutes of clear speech from a few meetings is enough.")
+                 ? tr("More samples won't change much now, so you can stop here.", "이제 더 추가해도 크게 달라지지 않습니다.")
+                 : tr("About 2 minutes of clear speech from a few meetings is enough.", "여러 회의에서 또렷한 말소리를 2분 정도 모으면 충분합니다."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.secondary)
             VStack(spacing: 0) {
@@ -239,7 +249,7 @@ struct VoiceSection: View {
                     sampleRow(clip, removed: removed.contains { $0.id == clip.id })
                 }
             }
-            Text("Tact only adds samples you choose. If one sounds wrong, remove it and the voice is rebuilt without it.")
+            Text(tr("Tact only adds samples you choose. If one sounds wrong, remove it and the voice is rebuilt without it.", "직접 고른 샘플만 추가합니다. 잘못된 샘플은 제거하면 나머지로 목소리를 다시 만듭니다."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
         }
@@ -269,15 +279,19 @@ struct VoiceSection: View {
             }
             .buttonStyle(.plain)
             .disabled(isRemoved)
-            .accessibilityLabel(playing == clip.id ? "Stop" : "Play sample")
+            .accessibilityLabel(playing == clip.id ? tr("Stop", "중지") : tr("Play sample", "샘플 재생"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(clip.source).font(.system(size: 12)).lineLimit(1)
-                Text("\(clip.createdAt.formatted(date: .abbreviated, time: .omitted)) · \(clip.parts) \(clip.parts == 1 ? "part" : "parts") · \(TeachTime.length(clip.duration))")
+                Text([
+                    AppLanguage.current.day(clip.createdAt),
+                    tr(clip.parts == 1 ? "1 part" : "\(clip.parts) parts", "\(clip.parts)개 구간"),
+                    AppLanguage.current.secondsLength(clip.duration),
+                ].joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(Palette.secondary)
             }
             .opacity(isRemoved ? 0.4 : 1)
             Spacer()
-            Button(isRemoved ? "Undo" : "Remove") {
+            Button(isRemoved ? tr("Undo", "되돌리기") : tr("Remove", "제거")) {
                 if isRemoved {
                     removed.removeAll { $0.id == clip.id }
                     try? library.save(clip)
@@ -317,14 +331,14 @@ struct GroupDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
-                TextField("Name", text: $group.name)
+                TextField(tr("Name", "이름"), text: $group.name)
                     .textFieldStyle(.plain)
                     .font(.system(size: 18, weight: .semibold))
                     .onSubmit { try? library.update(group) }
                 Spacer()
-                PlainButton("Delete") { try? library.delete(group) }
+                PlainButton(tr("Delete", "삭제")) { try? library.delete(group) }
             }
-            Text("Members").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
+            Text(tr("Members", "구성원")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
                 ForEach(library.people) { person in
                     let on = group.memberIDs.contains(person.id)

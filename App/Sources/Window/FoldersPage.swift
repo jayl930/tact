@@ -11,8 +11,8 @@ struct FoldersPage: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Folders").font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-                    Text("Where Tact saves transcripts. These are the choices under Save to.")
+                    Text(tr("Folders", "폴더")).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
+                    Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장하는 폴더입니다. 저장 위치에서 이 중에 고릅니다."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                 }
@@ -20,7 +20,7 @@ struct FoldersPage: View {
                 Button { FolderChooser.choose(into: library) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                        Text("Add folder").font(.system(size: 12, weight: .semibold))
+                        Text(tr("Add folder", "폴더 추가")).font(.system(size: 12, weight: .semibold))
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 28)
@@ -36,8 +36,8 @@ struct FoldersPage: View {
                     Image(systemName: "folder")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Palette.secondary)
-                    Text("No folders yet").font(.system(size: 15, weight: .semibold))
-                    Text("Add a folder to start recording. Transcripts are saved there as Markdown files.")
+                    Text(tr("No folders yet", "아직 폴더가 없습니다")).font(.system(size: 15, weight: .semibold))
+                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.", "폴더를 추가하면 녹음을 시작할 수 있습니다. 회의록은 그곳에 Markdown 파일로 저장됩니다."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                         .multilineTextAlignment(.center)
@@ -53,7 +53,7 @@ struct FoldersPage: View {
                                 try? library.delete(folder)
                             }
                         }
-                        Text("Removing a folder only takes it off this list. Files stay where they are.")
+                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.", "폴더를 제거해도 목록에서만 빠집니다. 파일은 그대로 있습니다."))
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,9 +87,9 @@ private struct FolderRow: View {
             }
             Spacer()
             HStack(spacing: 18) {
-                TextAction(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-                TextAction(title: "Remove", action: remove)
-                    .accessibilityLabel("Remove \(folder.name)")
+                TextAction(title: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                TextAction(title: tr("Remove", "제거"), action: remove)
+                    .accessibilityLabel(tr("Remove \(folder.name)", "\(folder.name) 제거"))
             }
             .opacity(hovering ? 1 : 0)
         }
@@ -101,14 +101,14 @@ private struct FolderRow: View {
         .animation(.easeOut(duration: 0.15), value: hovering)
         // The buttons are invisible until hover, which also hides them from VoiceOver.
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-        .accessibilityAction(named: "Remove") { remove() }
+        .accessibilityAction(named: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+        .accessibilityAction(named: tr("Remove", "제거")) { remove() }
     }
 
     private var subtitle: String {
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
-        let count = transcripts == 0 ? "Empty" : (transcripts == 1 ? "1 transcript" : "\(transcripts) transcripts")
-        return "In \(parent) · \(count)"
+        let count = transcripts == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts)
+        return tr("In \(parent)", "\(parent) 안") + " · \(count)"
     }
 }
 
@@ -136,7 +136,7 @@ enum FolderChooser {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "Add Folder"
+        panel.prompt = tr("Add Folder", "폴더 추가")
         NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else {
             return

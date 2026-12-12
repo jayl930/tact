@@ -9,12 +9,15 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let size: String
-    let note: String
+    let noteEnglish: String
+    let noteKorean: String
     /// File name in the Hugging Face repo.
     let file: String
     let sha256: String
     /// Attendee names as hotwords help the 2B model only.
     let usesHotwords: Bool
+
+    @MainActor var note: String { tr(noteEnglish, noteKorean) }
 
     var url: URL {
         ModelCatalog.repository.appendingPathComponent("resolve/main/\(file)")
@@ -28,10 +31,12 @@ enum ModelCatalog {
 
     static let all: [ModelInfo] = [
         ModelInfo(id: "cohere-2b-q8", name: "Cohere Transcribe 2", size: "2.3 GB",
-                  note: "Recommended. Most accurate.", file: "cohere-transcribe-2.0-q8_0.gguf",
+                  noteEnglish: "Recommended. Most accurate.", noteKorean: "추천. 가장 정확합니다.",
+                  file: "cohere-transcribe-2.0-q8_0.gguf",
                   sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true),
         ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", size: "0.5 GB",
-                  note: "Three times faster, a little less accurate.", file: "cohere-transcribe-2.0-nano-q8_0.gguf",
+                  noteEnglish: "Fastest. Less accurate.", noteKorean: "가장 빠릅니다. 정확도는 조금 낮습니다.",
+                  file: "cohere-transcribe-2.0-nano-q8_0.gguf",
                   sha256: "d3adf46c17129bd49a59960ea5c5f044365891a8473158558a45159d53b5a142", usesHotwords: false),
     ]
 
@@ -109,7 +114,8 @@ final class ModelStore {
                 }
             } catch {
                 logger.error("Speaker models failed: \(error.localizedDescription, privacy: .public)")
-                lastError = "Couldn't install the speaker models. Check the connection and try again."
+                lastError = tr("Couldn't install the speaker models. Check the connection and try again.",
+                               "화자 모델을 설치하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.")
             }
             speakerProgress = nil
             changes += 1
@@ -143,7 +149,8 @@ final class ModelStore {
                 try FileManager.default.moveItem(at: temp, to: destination)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
-                lastError = "Couldn't download \(model.name). Check the connection and try again."
+                lastError = tr("Couldn't download \(model.name). Check the connection and try again.",
+                               "\(model.name)를 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.")
             }
             downloading[model.id] = nil
             changes += 1

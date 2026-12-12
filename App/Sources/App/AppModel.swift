@@ -17,6 +17,7 @@ final class AppModel {
     let models: ModelStore
     let engine: EngineClient
     let voices: VoiceTeacher
+    let uploader: Uploader
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.
@@ -30,7 +31,8 @@ final class AppModel {
         let settings = AppSettings()
         let db = try AppDatabase.open(at: Self.support.appendingPathComponent("Library.sqlite"))
         let library = Library(db: db)
-        try library.seedIfEmpty()
+        try library.seedIfEmpty(language: settings.appLanguage)
+        try library.nameMe(settings.appLanguage)
 
         let engine = EngineClient()
         let models = ModelStore(
@@ -62,11 +64,18 @@ final class AppModel {
         settings.onModelChange = { [weak queue] in
             queue?.kick()
         }
+        queue.appLanguage = settings.appLanguage
+        settings.onLanguageChange = { [weak queue] language in
+            queue?.appLanguage = language
+            try? library.nameMe(language)
+        }
+        let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
+        self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
         self.recorder = RecorderController(
             library: library,
             queue: queue,
             settings: settings,
-            recordingsDirectory: Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
+            recordingsDirectory: audio
         )
         self.voices = VoiceTeacher(
             library: library,
@@ -116,39 +125,6 @@ final class AppModel {
         for recording in expired {
             try? FileManager.default.removeItem(atPath: recording.audioDirectory)
             try? library.update(recording.id) { $0.audioDeleted = true }
-        }
-    }
-
-    /// Copies an audio file into the library and queues it like a recording.
-    func importAudio(_ url: URL, draft: LaunchDraft) {
-        let id = UUID()
-        let directory = Self.support.appendingPathComponent("Meeting Audio/\(id.uuidString)", isDirectory: true)
-        let target = directory.appendingPathComponent("mic.\(url.pathExtension.isEmpty ? "m4a" : url.pathExtension)")
-        Task {
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let seconds = try await FileCopy.copy(url, to: target)
-                var recording = Recording(
-                    id: id,
-                    title: draft.title,
-                    meetingID: draft.meetingID,
-                    startedAt: (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date(),
-                    mode: draft.mode,
-                    language: draft.language,
-                    folderID: draft.folderID,
-                    attendeeIDs: draft.attendeeIDs,
-                    audioDirectory: directory.path,
-                    micFileName: target.lastPathComponent,
-                    hasSystemTrack: false
-                )
-                recording.duration = seconds
-                recording.status = .queued
-                try library.save(recording)
-                queue.kick()
-            } catch {
-                try? FileManager.default.removeItem(at: directory)
-                Notifier.post(title: "Couldn't import audio", body: error.localizedDescription)
-            }
         }
     }
 }

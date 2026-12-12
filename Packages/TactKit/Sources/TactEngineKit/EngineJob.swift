@@ -102,14 +102,26 @@ public struct Segment: Codable, Sendable, Hashable {
     public var track: TrackKind
     /// The diarizer's confidence in this line's turn (0...1). Nil in transcripts made before it was kept.
     public var quality: Float?
+    /// When each word of `text` starts, for following along during playback. Nil in transcripts made
+    /// before it was kept; ignored when the count no longer matches the text.
+    public var wordStarts: [Double]?
 
-    public init(start: Double, end: Double, text: String, speaker: Int, track: TrackKind, quality: Float? = nil) {
+    public init(
+        start: Double,
+        end: Double,
+        text: String,
+        speaker: Int,
+        track: TrackKind,
+        quality: Float? = nil,
+        wordStarts: [Double]? = nil
+    ) {
         self.start = start
         self.end = end
         self.text = text
         self.speaker = speaker
         self.track = track
         self.quality = quality
+        self.wordStarts = wordStarts
     }
 }
 
@@ -136,6 +148,8 @@ public struct MeetingResult: Codable, Sendable, Hashable {
     public var speakers: [Speaker]
     public var modelID: String
     public var embeddingModelID: String
+    /// True once the user corrected the text, so transcribing again can ask first.
+    public var edited: Bool?
 
     public init(segments: [Segment], speakers: [Speaker], modelID: String, embeddingModelID: String) {
         self.segments = segments

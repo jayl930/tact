@@ -35,7 +35,12 @@ public enum WordGrouping {
             }
             let text = current.map(\.text).joined(separator: joiner).trimmingCharacters(in: .whitespaces)
             if !text.isEmpty {
-                result.append(Utterance(start: first.start, end: last.end, text: text))
+                result.append(Utterance(
+                    start: first.start,
+                    end: last.end,
+                    text: text,
+                    wordStarts: current.map { ($0.start * 100).rounded() / 100 }
+                ))
             }
             current = []
         }

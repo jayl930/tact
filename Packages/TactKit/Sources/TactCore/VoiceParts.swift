@@ -17,12 +17,13 @@ public enum VoiceStrength: Int, Sendable, Comparable {
         }
     }
 
-    public var title: String {
+    /// Nil when nothing was learned: there is nothing to say about the voice then.
+    public func title(_ language: AppLanguage) -> String? {
         switch self {
-        case .none: "No voice yet"
-        case .learning: "Learning"
-        case .good: "Good"
-        case .strong: "Strong"
+        case .none: nil
+        case .learning: language.pick("Learning", "학습 중")
+        case .good: language.pick("Good", "좋음")
+        case .strong: language.pick("Strong", "충분함")
         }
     }
 
@@ -37,11 +38,11 @@ public struct VoicePart: Sendable, Hashable, Identifiable {
         /// Someone else talks at the same time; their label, when known.
         case overlapping(String)
 
-        public var title: String {
+        public func title(_ language: AppLanguage) -> String {
             switch self {
-            case .tooShort: "Too short"
-            case .noisy: "Noisy"
-            case .overlapping(let who): "Talking over \(who)"
+            case .tooShort: language.pick("Too short", "너무 짧음")
+            case .noisy: language.pick("Noisy", "잡음")
+            case .overlapping(let who): language.pick("Talking over \(who)", "\(who)와(과) 겹침")
             }
         }
     }

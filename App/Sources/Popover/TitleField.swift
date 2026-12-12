@@ -28,10 +28,6 @@ struct TitleField: NSViewRepresentable {
         field.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [.font: Self.font, .foregroundColor: NSColor.secondaryLabelColor]
-        )
         field.delegate = context.coordinator
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -40,6 +36,12 @@ struct TitleField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.text = $text
+        if field.placeholderAttributedString?.string != placeholder {
+            field.placeholderAttributedString = NSAttributedString(
+                string: placeholder,
+                attributes: [.font: Self.font, .foregroundColor: NSColor.secondaryLabelColor]
+            )
+        }
         if field.isEditable != editable {
             if !editable, field.currentEditor() != nil {
                 field.window?.makeFirstResponder(nil)

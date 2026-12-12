@@ -12,12 +12,12 @@ struct MeetingsPage: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Meetings").font(.system(size: 20, weight: .semibold))
+                    Text(tr("Meetings", "회의")).font(.system(size: 20, weight: .semibold))
                     Spacer()
-                    PlainButton("New meeting") { addMeeting() }
+                    PlainButton(tr("New meeting", "새 회의")) { addMeeting() }
                 }
                 .padding(16)
-                Text("Drag to reorder. This is the order in the popover.")
+                Text(tr("Drag to reorder. This is the order in the popover.", "끌어서 순서를 바꿉니다. 메뉴 막대에서도 이 순서로 보입니다."))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 16)
@@ -49,7 +49,7 @@ struct MeetingsPage: View {
                 MeetingEditor(meeting: meeting)
                     .id(meeting.id)
             } else {
-                Text("Save a meeting you have often, with its people and defaults.")
+                Text(tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 참석자, 기본값과 함께 저장해 두세요."))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -58,14 +58,14 @@ struct MeetingsPage: View {
 
     private func subtitle(_ meeting: Meeting) -> String {
         let language = settings.languages.contains(meeting.language) ? meeting.language : settings.languages.first ?? meeting.language
-        return [meeting.mode.title, Languages.name(language), library.folder(meeting.folderID)?.name ?? ""]
+        return [meeting.mode.title(.current), Languages.name(language), library.folder(meeting.folderID)?.name ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
 
     private func addMeeting() {
         let meeting = Meeting(
-            name: "New meeting",
+            name: tr("New meeting", "새 회의"),
             colorIndex: library.meetings.count,
             mode: .inPerson,
             language: settings.languages.first ?? "en",
@@ -88,18 +88,18 @@ struct MeetingEditor: View {
             VStack(alignment: .leading, spacing: 26) {
                 HStack {
                     Circle().fill(Palette.person(meeting.colorIndex)).frame(width: 10, height: 10)
-                    TextField("Name", text: $meeting.name)
+                    TextField(tr("Name", "이름"), text: $meeting.name)
                         .textFieldStyle(.plain)
                         .font(.system(size: 18, weight: .semibold))
                         .onSubmit(save)
                     Spacer()
-                    Text("\(library.recordings.filter { $0.meetingID == meeting.id }.count) transcripts")
+                    Text(AppLanguage.transcripts(library.recordings.filter { $0.meetingID == meeting.id }.count))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
-                    PlainButton("Delete") { try? library.delete(meeting) }
+                    PlainButton(tr("Delete", "삭제")) { try? library.delete(meeting) }
                 }
 
-                section("People") {
+                section(tr("People", "사람")) {
                     FlowLayout(spacing: 6) {
                         ForEach(meeting.attendeeIDs.compactMap(library.person)) { person in
                             HStack(spacing: 6) {
@@ -113,14 +113,14 @@ struct MeetingEditor: View {
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(Palette.secondary)
-                                .accessibilityLabel("Remove \(person.name)")
+                                .accessibilityLabel(tr("Remove \(person.name)", "\(person.name) 제거"))
                             }
                             .padding(.leading, 4)
                             .padding(.trailing, 9)
                             .frame(height: 26)
                             .background(Palette.tile, in: Capsule())
                         }
-                        Menu("Add person or group") {
+                        Menu(tr("Add person or group", "사람이나 그룹 추가")) {
                             ForEach(library.groups) { group in
                                 Button(group.name) { add(group.memberIDs) }
                             }
@@ -137,7 +137,7 @@ struct MeetingEditor: View {
                     }
                 }
 
-                section("Defaults", note: "Picking this meeting in the popover sets these. You can still change them for one recording.") {
+                section(tr("Defaults", "기본값"), note: tr("Picking this meeting in the popover sets these. You can still change them for one recording.", "메뉴 막대에서 이 회의를 고르면 적용됩니다. 녹음할 때마다 바꿀 수도 있습니다.")) {
                     // One row when there's room, stacked in a narrow window.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { defaults }
@@ -147,9 +147,10 @@ struct MeetingEditor: View {
                     .onChange(of: meeting) { save() }
                 }
 
-                section("File name") {
+                section(tr("File name", "파일 이름")) {
                     let file = FileNaming.fileName(title: meeting.name, date: Date())
-                    Text("Saves as \(library.folder(meeting.folderID).map { "\($0.name)/" } ?? "")\(file)")
+                    let path = (library.folder(meeting.folderID).map { "\($0.name)/" } ?? "") + file
+                    Text(tr("Saves as \(path)", "\(path)로 저장"))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                 }
@@ -161,19 +162,19 @@ struct MeetingEditor: View {
 
     @ViewBuilder
     private var defaults: some View {
-        Picker("Mode", selection: $meeting.mode) {
-            ForEach(MeetingMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        Picker(tr("Mode", "방식"), selection: $meeting.mode) {
+            ForEach(MeetingMode.allCases, id: \.self) { Text($0.title(.current)).tag($0) }
         }
         .fixedSize()
         // A removed language or folder shows the one the popover will use instead, not a blank.
-        Picker("Language", selection: Binding(
+        Picker(tr("Language", "언어"), selection: Binding(
             get: { settings.languages.contains(meeting.language) ? meeting.language : settings.languages.first ?? meeting.language },
             set: { meeting.language = $0 }
         )) {
             ForEach(settings.languages, id: \.self) { Text(Languages.name($0)).tag($0) }
         }
         .fixedSize()
-        Picker("Save to", selection: Binding(get: { library.folder(meeting.folderID)?.id }, set: { meeting.folderID = $0 })) {
+        Picker(tr("Save to", "저장 위치"), selection: Binding(get: { library.folder(meeting.folderID)?.id }, set: { meeting.folderID = $0 })) {
             ForEach(library.folders) { Text($0.name).tag(Optional($0.id)) }
         }
         .fixedSize()

@@ -14,7 +14,7 @@ struct PeoplePicker: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
-                TextField("Search people or groups", text: $model.search)
+                TextField(tr("Search people or groups", "사람이나 그룹 검색"), text: $model.search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
             }
@@ -55,11 +55,11 @@ struct PeoplePicker: View {
             }
 
             HStack {
-                Text(model.newAttendees.isEmpty ? "Skip to match against everyone" : "\(model.newAttendees.count) selected")
+                Text(model.newAttendees.isEmpty ? tr("Skip to match against everyone", "비워 두면 모두와 비교합니다") : tr("\(model.newAttendees.count) selected", "\(model.newAttendees.count)명 선택"))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
                 Spacer()
-                Button("Done") { model.pickerShown = false }
+                Button(tr("Done", "완료")) { model.pickerShown = false }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 12)

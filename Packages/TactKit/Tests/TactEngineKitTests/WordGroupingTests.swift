@@ -9,9 +9,9 @@ struct WordGroupingTests {
     @Test func splitsAtSentenceEnds() {
         let lines = WordGrouping.utterances([w("Hello", 0, 0.4), w("there.", 0.4, 0.8), w("Next?", 0.9, 1.2), w("Yes", 1.3, 1.5)])
         #expect(lines == [
-            Utterance(start: 0, end: 0.8, text: "Hello there."),
-            Utterance(start: 0.9, end: 1.2, text: "Next?"),
-            Utterance(start: 1.3, end: 1.5, text: "Yes"),
+            Utterance(start: 0, end: 0.8, text: "Hello there.", wordStarts: [0, 0.4]),
+            Utterance(start: 0.9, end: 1.2, text: "Next?", wordStarts: [0.9]),
+            Utterance(start: 1.3, end: 1.5, text: "Yes", wordStarts: [1.3]),
         ])
     }
 

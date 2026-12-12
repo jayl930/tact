@@ -15,16 +15,19 @@ struct SettingsPage: View {
         @Bindable var settings = settings
         ScrollView {
             VStack(alignment: .leading, spacing: 30) {
-                Text("Settings").font(.system(size: 20, weight: .semibold))
+                Text(tr("Settings", "설정")).font(.system(size: 20, weight: .semibold))
 
-                section("General") {
-                    row("Appearance") {
+                section(tr("General", "일반")) {
+                    row(tr("Appearance", "화면 모드")) {
                         segmented($settings.appearance, AppSettings.Appearance.allCases) { $0.title }
                     }
-                    row("Record shortcut") {
+                    row(tr("App language", "앱 언어")) {
+                        segmented($settings.appLanguage, AppLanguage.allCases) { $0.title }
+                    }
+                    row(tr("Record shortcut", "녹음 단축키")) {
                         Text("⌥⇧R").font(.system(size: 12)).kerning(1).foregroundStyle(Palette.secondary)
                     }
-                    row("Open at login") {
+                    row(tr("Open at login", "로그인할 때 열기")) {
                         Toggle("", isOn: $openAtLogin)
                             .toggleStyle(.switch)
                             .labelsHidden()
@@ -34,33 +37,33 @@ struct SettingsPage: View {
                     }
                 }
 
-                section("Recording") {
-                    row("Clean up voice", note: "Removes echo and noise. Never used for online meetings, so remote people hear you as you are. Off is best for big rooms.") {
+                section(tr("Recording", "녹음")) {
+                    row(tr("Clean up voice", "목소리 다듬기"), note: tr("Removes echo and noise. Never used for online meetings, so remote people hear you as you are. Off is best for big rooms.", "울림과 잡음을 줄입니다. 온라인 회의에는 쓰지 않으므로 상대방에게는 원래 목소리가 들립니다. 큰 회의실에서는 끄는 편이 좋습니다.")) {
                         segmented($settings.voiceCleanup, AppSettings.VoiceCleanup.allCases) { $0.title }
                     }
-                    row("System audio", note: "Needed for online and hybrid meetings.") {
+                    row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요합니다.")) {
                         if CGPreflightScreenCaptureAccess() {
-                            Text("Allowed").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                            Text(tr("Allowed", "허용됨")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                         } else {
-                            PlainButton("Allow…") {
+                            PlainButton(tr("Allow…", "허용…")) {
                                 CGRequestScreenCaptureAccess()
                             }
                         }
                     }
-                    row("Keep recordings", note: "Audio is deleted after this. Transcripts are always kept.") {
+                    row(tr("Keep recordings", "녹음 보관"), note: tr("Audio is deleted after this. Transcripts are always kept.", "이 기간이 지나면 오디오를 삭제합니다. 회의록은 계속 남습니다.")) {
                         segmented($settings.keepRecordings, AppSettings.KeepRecordings.allCases) { $0.title }
                     }
                 }
 
-                section("Transcription") {
+                section(tr("Transcription", "변환")) {
                     ForEach(ModelCatalog.all) { model in
                         row("\(model.name) · \(model.size)", note: model.note) {
                             modelControl(model)
                         }
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Languages").font(.system(size: 13))
-                        Text("Only these show up in the popover.").font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                        Text(tr("Languages", "언어")).font(.system(size: 13))
+                        Text(tr("Only these show up in the popover.", "메뉴 막대에는 이 언어만 나옵니다.")).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                         FlowLayout(spacing: 6) {
                             ForEach(settings.languages, id: \.self) { code in
                                 HStack(spacing: 6) {
@@ -71,14 +74,14 @@ struct SettingsPage: View {
                                         }
                                         .buttonStyle(.plain)
                                         .foregroundStyle(Palette.secondary)
-                                        .accessibilityLabel("Remove \(Languages.name(code))")
+                                        .accessibilityLabel(tr("Remove \(Languages.name(code))", "\(Languages.name(code)) 제거"))
                                     }
                                 }
                                 .padding(.horizontal, 10)
                                 .frame(height: 26)
                                 .background(Palette.tile, in: Capsule())
                             }
-                            Menu("Add language") {
+                            Menu(tr("Add language", "언어 추가")) {
                                 ForEach(Languages.supported.filter { !settings.languages.contains($0) }, id: \.self) { code in
                                     Button(Languages.name(code)) { settings.languages.append(code) }
                                 }
@@ -91,8 +94,8 @@ struct SettingsPage: View {
                     .padding(.vertical, 10)
                     .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Replace words").font(.system(size: 13))
-                        Text("One per line, like 엘엘엠 → LLM. Applied to new transcripts.")
+                        Text(tr("Replace words", "단어 바꾸기")).font(.system(size: 13))
+                        Text(tr("One per line, like 엘엘엠 → LLM. Applied to new transcripts.", "한 줄에 하나씩 적습니다. 예: 엘엘엠 → LLM. 새 회의록부터 적용됩니다."))
                             .font(.system(size: 11)).foregroundStyle(Palette.secondary)
                         TextEditor(text: $settings.termReplacements)
                             .font(.system(size: 12))
@@ -100,14 +103,14 @@ struct SettingsPage: View {
                             .padding(6)
                             .frame(height: 96)
                             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
-                            .accessibilityLabel("Replace words")
+                            .accessibilityLabel(tr("Replace words", "단어 바꾸기"))
                     }
                     .padding(.vertical, 10)
                 }
 
-                section("About") {
+                section(tr("About", "정보")) {
                     row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
-                        PlainButton("Check for updates") { actions.checkForUpdates() }
+                        PlainButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
                     }
                 }
             }
@@ -119,13 +122,13 @@ struct SettingsPage: View {
     @ViewBuilder
     private func modelControl(_ model: ModelInfo) -> some View {
         if settings.modelID == model.id {
-            Text("In use").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            Text(tr("In use", "사용 중")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
         } else if models.isInstalled(model.id) {
-            PlainButton("Use") { settings.modelID = model.id }
+            PlainButton(tr("Use", "사용")) { settings.modelID = model.id }
         } else if models.downloading[model.id] != nil {
             ProgressView().controlSize(.small)
         } else {
-            PlainButton("Download") { models.download(model) }
+            PlainButton(tr("Download", "받기")) { models.download(model) }
         }
     }
 

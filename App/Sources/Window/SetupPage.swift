@@ -10,25 +10,25 @@ struct SetupPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Set up Tact").font(.system(size: 22, weight: .semibold))
-                Text("Tact transcribes on this Mac. Download two models once; after that it works without internet, and your meetings never leave the Mac.")
+                Text(tr("Set up Tact", "Tact 설정하기")).font(.system(size: 22, weight: .semibold))
+                Text(tr("Tact transcribes on this Mac. Download two models once; after that it works without internet, and your meetings never leave the Mac.", "변환은 모두 이 Mac에서 합니다. 모델 두 개를 한 번만 받으면 인터넷 없이 쓸 수 있고, 회의 내용은 Mac 밖으로 나가지 않습니다."))
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            step(1, title: "Speaker models · 21 MB", note: "Tell voices apart, so the transcript shows who said what. Required.") {
+            step(1, title: tr("Speaker models · 21 MB", "화자 모델 · 21 MB"), note: tr("Tell voices apart, so the transcript shows who said what. Required.", "목소리를 구분해 누가 말했는지 보여 줍니다. 꼭 필요합니다.")) {
                 if models.speakerModelsInstalled {
                     installed
                 } else if let progress = models.speakerProgress {
                     progressView(progress)
                 } else {
-                    PlainButton("Download") { models.installSpeakerModels() }
+                    PlainButton(tr("Download", "받기")) { models.installSpeakerModels() }
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                stepHeader(2, title: "Transcription model", note: "Turns speech into text. Pick one; you can change it later in Settings.")
+                stepHeader(2, title: tr("Transcription model", "변환 모델"), note: tr("Turns speech into text. Pick one; you can change it later in Settings.", "말을 글로 바꿉니다. 하나를 고르세요. 나중에 설정에서 바꿀 수 있습니다."))
                 ForEach(ModelCatalog.all) { model in
                     modelRow(model)
                 }
@@ -59,7 +59,7 @@ struct SetupPage: View {
             } else if let progress = models.downloading[model.id] {
                 progressView(progress)
             } else {
-                PlainButton("Download") { pick(model) }
+                PlainButton(tr("Download", "받기")) { pick(model) }
             }
         }
         .padding(12)

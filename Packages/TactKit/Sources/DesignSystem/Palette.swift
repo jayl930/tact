@@ -6,6 +6,8 @@ public enum Palette {
     public static let background = dynamic(light: 0xFFFFFF, dark: 0x1C1C1F)
     public static let sidebar = dynamic(light: 0xEEEEF1, dark: 0x131315)
     public static let tile = dynamic(light: 0xF2F2F4, dark: 0x2A2A2F)
+    /// The selected row in the sidebar, which is darker than the page in light mode.
+    public static let sidebarSelected = dynamic(light: 0xDEDEE3, dark: 0x2A2A2F)
     public static let text = dynamic(light: 0x111113, dark: 0xF5F5F6)
     public static let secondary = dynamic(light: 0x6E6E73, dark: 0xA1A1A8)
     public static let on = dynamic(light: 0x111113, dark: 0xF2F2F3)
@@ -21,6 +23,18 @@ public enum Palette {
     public static let outline = translucent(light: 0.22, dark: 0.28)
     public static let outlineHover = Color(nsColor: NSColor(srgbRed: 127 / 255, green: 127 / 255, blue: 135 / 255, alpha: 0.85))
     public static let faint = translucent(light: 0.025, dark: 0.04)
+    /// A floating menu over the page.
+    public static let menu = dynamic(light: 0xFFFFFF, dark: 0x2A2A2F)
+    /// Something that failed, in the transcript list.
+    public static let failed = dynamic(light: 0xB3403A, dark: 0xE5847F)
+    /// Behind the sentence being played, and the word within it.
+    public static let sentence = translucent(light: 0.06, dark: 0.09)
+    public static let word = translucent(light: 0.14, dark: 0.22)
+    /// Text that hasn't been played yet.
+    public static let upcoming = dynamic(light: 0x111113, dark: 0xF5F5F6).opacity(0.5)
+    /// The player's track: what is left, and a wash over what was played.
+    public static let track = translucent(light: 0.07, dark: 0.08)
+    public static let played = translucent(light: 0.3, dark: 0.35)
     /// List row hover highlight (about 9% grey).
     public static let rowHover = Color(nsColor: NSColor(srgbRed: 127 / 255, green: 127 / 255, blue: 135 / 255, alpha: 0.09))
     /// Round recorder controls, and dimmed text (a paused timer).
@@ -33,6 +47,23 @@ public enum Palette {
 
     public static func person(_ index: Int) -> Color {
         people[((index % people.count) + people.count) % people.count]
+    }
+
+    /// Softer versions of `people`, for a speaker's stretches on the player. Unnamed speakers share one.
+    public static let lanes: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0x8FA9B0, 0xC47A8A, 0xA3B06A, 0x8E8E96]
+        .map { Color(hex: $0) }
+    public static let unnamedLane = Color(hex: 0xB9B27A)
+
+    public static func lane(_ index: Int) -> Color {
+        lanes[((index % lanes.count) + lanes.count) % lanes.count]
+    }
+
+    /// The colors to pick from for a favorite.
+    public static let favorites: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0xB9B27A, 0xC47A8A]
+        .map { Color(hex: $0) }
+
+    public static func favorite(_ index: Int) -> Color {
+        favorites[((index % favorites.count) + favorites.count) % favorites.count]
     }
 
     /// Black at `light` opacity in light mode, white at `dark` opacity in dark mode.

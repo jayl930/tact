@@ -7,11 +7,11 @@ public enum MeetingMode: String, Codable, Sendable, CaseIterable, DatabaseValueC
     case online
     case hybrid
 
-    public var title: String {
+    public func title(_ language: AppLanguage) -> String {
         switch self {
-        case .inPerson: "In person"
-        case .online: "Online"
-        case .hybrid: "Hybrid"
+        case .inPerson: language.pick("In person", "대면")
+        case .online: language.pick("Online", "온라인")
+        case .hybrid: language.pick("Hybrid", "하이브리드")
         }
     }
 
@@ -41,7 +41,9 @@ public struct Folder: Codable, Sendable, Identifiable, Hashable, FetchableRecord
 
 public struct Person: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
     /// The name of the person seeded at first launch.
-    public static let defaultMeName = "Me"
+    public static func defaultMeName(_ language: AppLanguage) -> String {
+        language.pick("Me", "나")
+    }
 
     public var id: UUID
     public var name: String
@@ -53,6 +55,11 @@ public struct Person: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         self.name = name
         self.colorIndex = colorIndex
         self.isMe = isMe
+    }
+
+    /// Still called what the first launch named them, which says nothing about who they are.
+    public var isUnnamedMe: Bool {
+        isMe && AppLanguage.allCases.contains { Self.defaultMeName($0) == name }
     }
 
     /// One character for avatars: first letter of the name.

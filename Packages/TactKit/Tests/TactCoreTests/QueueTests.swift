@@ -87,6 +87,23 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(failed.nextAttemptAt != nil)
     }
 
+    @Test func editingTextRewritesTheFileInTheAppLanguage() async throws {
+        let (library, _) = try makeLibrary()
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        queue.appLanguage = .korean
+        #expect(try queue.edit(r.id, lines: [0], text: "goodbye", languageName: "English"))
+        let path = try #require(library.recording(r.id)?.exportPath)
+        #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**화자 1**: goodbye"))
+        try "mine".write(toFile: path, atomically: true, encoding: .utf8)
+        #expect(try !queue.edit(r.id, lines: [0], text: "again", languageName: "English"))
+        #expect(library.recording(r.id)?.result?.segments.map(\.text) == ["again"])
+    }
+
     /// A file Tact can't read fails once, with a plain reason, instead of retrying.
     @Test func unreadableAudioFailsAtOnce() async throws {
         let (library, _) = try makeLibrary()

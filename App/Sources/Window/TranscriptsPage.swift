@@ -1,4 +1,3 @@
-import AppKit
 import DesignSystem
 import SwiftUI
 import TactCore
@@ -7,38 +6,12 @@ import TactEngineKit
 struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
-    @Binding var meetingFilter: UUID?
-    @State private var selection: UUID?
     @State private var search = ""
+    @State private var savingFavorite = false
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Transcripts").font(.system(size: 20, weight: .semibold))
-                    SearchField(text: $search, prompt: "Search words, people, meetings")
-                }
-                .padding(16)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(days, id: \.title) { day in
-                            Text(day.title)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Palette.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 12)
-                                .padding(.bottom, 4)
-                            ForEach(day.items) { recording in
-                                TranscriptRow(recording: recording, selected: recording.id == selectedID)
-                                    .onTapGesture { selection = recording.id }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
-                }
-            }
-            .frame(width: 330)
+            list.frame(width: 250)
             Rectangle().fill(Palette.hairline).frame(width: 1)
             if let recording = selectedID.flatMap(library.recording) {
                 TranscriptDetail(recording: recording)
@@ -46,9 +19,61 @@ struct TranscriptsPage: View {
             } else if library.recordings.isEmpty {
                 emptyState
             } else {
-                Text("Select a transcript")
+                Text(tr("No matching transcripts", "맞는 회의록이 없습니다"))
+                    .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .overlayPreferenceValue(MenuAnchorKey.self, alignment: .topLeading) { anchor in
+            if let anchor {
+                menu(at: anchor)
+            }
+        }
+        .onDisappear { navigation.choosingFilter = false }
+    }
+
+    // MARK: List
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Page.transcripts.title).font(.system(size: 18, weight: .semibold)).kerning(-0.3)
+                    Spacer()
+                    if canSave {
+                        LinkButton(tr("Add to favorites", "즐겨찾기에 추가")) {
+                            navigation.choosingFilter = false
+                            savingFavorite = true
+                        }
+                    }
+                }
+                .anchorPreference(key: MenuAnchorKey.self, value: .bounds) { savingFavorite && canSave ? $0 : nil }
+                SearchField(text: $search, prompt: tr("Search", "검색"))
+                filterChips
+                    .anchorPreference(key: MenuAnchorKey.self, value: .bounds) { navigation.choosingFilter ? $0 : nil }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(days, id: \.day) { day in
+                        Text(AppLanguage.current.day(day.day))
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
+                        ForEach(day.items) { recording in
+                            TranscriptRow(recording: recording, selected: recording.id == selectedID) {
+                                navigation.transcript = recording.id
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
             }
         }
     }
@@ -57,26 +82,20 @@ struct TranscriptsPage: View {
     private var emptyState: some View {
         let firstRun = library.folders.isEmpty
         return VStack(spacing: 8) {
-            Text(firstRun ? "Add a folder to start" : "No transcripts yet")
+            Text(firstRun ? tr("Add a folder to start", "폴더를 추가해 시작하세요") : tr("No transcripts yet", "아직 회의록이 없습니다"))
                 .font(.system(size: 15, weight: .semibold))
             Text(firstRun
-                 ? "Tact saves every transcript as a Markdown file in a folder you choose. Add one in Folders."
-                 : "Record from the menu bar, or import audio. Transcripts show up here.")
+                 ? tr("Tact saves every transcript as a Markdown file in a folder you choose. Add one in Folders.",
+                      "회의록은 고른 폴더에 Markdown 파일로 저장됩니다. 폴더 화면에서 추가하세요.")
+                 : tr("Record from the menu bar, or upload a file. Transcripts show up here.",
+                      "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 나타납니다."))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
             if firstRun {
-                Button { navigation.page = .folders } label: {
-                    Text("Add folder")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .frame(height: 30)
-                        .foregroundStyle(Palette.buttonForeground)
-                        .background(Palette.buttonBackground, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 8)
+                FilledButton(tr("Add folder", "폴더 추가")) { navigation.page = .folders }
+                    .padding(.top, 8)
             }
         }
         .padding(24)
@@ -86,14 +105,14 @@ struct TranscriptsPage: View {
     /// The picked transcript, or the first one when nothing (or something since deleted) is picked.
     private var selectedID: UUID? {
         let shown = filtered
-        return selection.flatMap { id in shown.contains { $0.id == id } ? id : nil } ?? shown.first?.id
+        return navigation.transcript.flatMap { id in shown.contains { $0.id == id } ? id : nil } ?? shown.first?.id
     }
 
     private var filtered: [Recording] {
         let query = search.trimmingCharacters(in: .whitespaces)
         let names = library.names
         return library.recordings.filter { recording in
-            guard meetingFilter == nil || recording.meetingID == meetingFilter else {
+            guard navigation.filter.matches(recording) else {
                 return false
             }
             guard !query.isEmpty else {
@@ -109,378 +128,328 @@ struct TranscriptsPage: View {
         }
     }
 
-    private var days: [(title: String, items: [Recording])] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: filtered) { calendar.startOfDay(for: $0.startedAt) }
+    private var days: [(day: Date, items: [Recording])] {
+        let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.startedAt) }
         return grouped.keys.sorted(by: >).map { day in
-            let title: String
-            if calendar.isDateInToday(day) {
-                title = "Today"
-            } else if calendar.isDateInYesterday(day) {
-                title = "Yesterday"
-            } else {
-                title = day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-            }
-            return (title, (grouped[day] ?? []).sorted { $0.startedAt > $1.startedAt })
+            (day, (grouped[day] ?? []).sorted { $0.startedAt > $1.startedAt })
         }
     }
-}
 
-struct TranscriptRow: View {
-    @Environment(ProcessingQueue.self) private var queue
-    @Environment(Library.self) private var library
-    let recording: Recording
-    let selected: Bool
+    // MARK: Filters
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(recording.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Spacer()
-                Text(time).font(.system(size: 11)).foregroundStyle(Palette.secondary).monospacedDigit()
+    private var canSave: Bool {
+        !navigation.filter.isEmpty && !library.favorites.contains { $0.filter == navigation.filter }
+    }
+
+    private var filterChips: some View {
+        FlowLayout(spacing: 5) {
+            ForEach(navigation.filter.personIDs.compactMap(library.person)) { person in
+                FilterChip(kind: tr("Person", "사람"), name: person.name) {
+                    navigation.filter.personIDs.removeAll { $0 == person.id }
+                }
             }
-            HStack(spacing: 8) {
-                PeopleAvatars(ids: speakerPeople, size: 18)
-                Text(statusText)
+            if let folder = library.folders.first(where: { $0.id == navigation.filter.folderID }) {
+                FilterChip(kind: tr("Folder", "폴더"), name: folder.name) { navigation.filter.folderID = nil }
+            }
+            if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
+                FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
+            }
+            Button {
+                savingFavorite = false
+                navigation.choosingFilter.toggle()
+            } label: {
+                Text(tr("+ Filter", "+ 필터"))
                     .font(.system(size: 11))
-                    .foregroundStyle(recording.status == .failed ? Palette.warning : Palette.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .overlay(Capsule().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The open menu under its anchor, over a page-wide area that closes it on a click anywhere else.
+    private func menu(at anchor: Anchor<CGRect>) -> some View {
+        GeometryReader { space in
+            let frame = space[anchor]
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeMenus() }
+                Group {
+                    if navigation.choosingFilter {
+                        FilterMenu(maxHeight: min(330, space.size.height - frame.maxY - 20))
+                    } else {
+                        SaveFavorite(close: closeMenus)
+                    }
+                }
+                .frame(width: 218)
+                .background(Palette.menu, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
+                .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+                .offset(x: 16, y: frame.maxY + 6)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(selected ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
     }
 
-    private var time: String {
-        let start = recording.startedAt.formatted(date: .omitted, time: .shortened)
-        let minutes = Int((recording.duration / 60).rounded())
-        return recording.status == .recording ? start : "\(start) · \(minutes) min"
-    }
-
-    private var speakerPeople: [UUID] {
-        recording.result?.speakers.compactMap(\.personID) ?? recording.attendeeIDs
-    }
-
-    private var statusText: String {
-        switch recording.status {
-        case .recording: return "Recording"
-        case .queued: return recording.nextAttemptAt == nil ? "Waiting to transcribe" : "Retrying soon"
-        case .waiting:
-            if recording.waitReason == .onReturn {
-                return "Transcribes when you return"
-            }
-            return recording.lastError.map { "\($0) Not transcribed yet" } ?? "Not transcribed yet"
-        case .processing:
-            let percent = Int((queue.current?.progress.fraction ?? 0) * 100)
-            return "Transcribing · \(percent)%"
-        case .failed: return "Failed: \(recording.lastError ?? "unknown error")"
-        case .done:
-            if recording.lastError != nil {
-                return "Transcribed · the file couldn't be saved"
-            }
-            let speakers = recording.result?.speakers ?? []
-            let named = speakers.filter { $0.personID.flatMap(library.person) != nil }.count
-            return "Saved · \(named) of \(speakers.count) speakers named"
-        }
+    private func closeMenus() {
+        navigation.choosingFilter = false
+        savingFavorite = false
     }
 }
 
-struct TranscriptDetail: View {
-    @Environment(Library.self) private var library
-    @Environment(ProcessingQueue.self) private var queue
-    let recording: Recording
-    @State private var relabeling: Int?
-    @State private var editedFile: String?
-    @State private var confirmingDelete = false
-    @State private var title: String
-    @State private var renaming = false
-    @FocusState private var editingTitle: Bool
+/// Where the open menu hangs from; nil while both are closed.
+private struct MenuAnchorKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
 
-    init(recording: Recording) {
-        self.recording = recording
-        _title = State(initialValue: recording.title)
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
+}
+
+private struct FilterChip: View {
+    let kind: String
+    let name: String
+    let remove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Title and buttons side by side when there's room; buttons under the title when not.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top) {
-                    heading.frame(minWidth: 180, alignment: .leading)
-                    Spacer()
-                    actions
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    heading
-                    actions
-                }
+        HStack(spacing: 4) {
+            Text(kind).foregroundStyle(Palette.secondary)
+            Text(name).lineLimit(1).frame(maxWidth: 130).fixedSize()
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 14, height: 22)
+                    .contentShape(Rectangle())
             }
-            .padding(20)
+            .buttonStyle(.plain)
+            .accessibilityLabel(tr("Remove \(name)", "\(name) 제거"))
+        }
+        .font(.system(size: 11))
+        .padding(.leading, 9)
+        .padding(.trailing, 4)
+        .frame(height: 22)
+        .background(Palette.tile, in: Capsule())
+    }
+}
 
-            if let result = recording.result {
-                speakerChips(result)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
-                Rectangle().fill(Palette.hairline).frame(height: 1)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(result.segments.enumerated()), id: \.offset) { _, segment in
-                            line(segment, result: result)
+/// People, folders and meetings to narrow the list to. People add up; a transcript has one folder and
+/// one meeting, so picking another replaces it.
+private struct FilterMenu: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
+    let maxHeight: CGFloat
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                title(Page.people.title)
+                ForEach(library.people) { person in
+                    let on = navigation.filter.personIDs.contains(person.id)
+                    row(person.name, on: on) {
+                        if on {
+                            navigation.filter.personIDs.removeAll { $0 == person.id }
+                        } else {
+                            navigation.filter.personIDs.append(person.id)
                         }
                     }
-                    .padding(20)
-                    .textSelection(.enabled)
                 }
-            } else {
+                if !library.folders.isEmpty {
+                    title(Page.folders.title)
+                }
+                ForEach(library.folders) { folder in
+                    let on = navigation.filter.folderID == folder.id
+                    row(folder.name, on: on) { navigation.filter.folderID = on ? nil : folder.id }
+                }
+                if !library.meetings.isEmpty {
+                    title(Page.meetings.title)
+                }
+                ForEach(library.meetings) { meeting in
+                    let on = navigation.filter.meetingID == meeting.id
+                    row(meeting.name, on: on) { navigation.filter.meetingID = on ? nil : meeting.id }
+                }
+            }
+            .padding(6)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Palette.secondary)
+            .padding(EdgeInsets(top: 6, leading: 8, bottom: 3, trailing: 8))
+    }
+
+    private func row(_ name: String, on: Bool, pick: @escaping () -> Void) -> some View {
+        HoverRow(radius: 6, selected: false) {
+            pick()
+            navigation.choosingFilter = false
+        } content: {
+            HStack {
+                Text(name).font(.system(size: 13)).lineLimit(1)
                 Spacer()
+                if on {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
+                }
             }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
         }
-        .alert("The transcript file was edited", isPresented: Binding(get: { editedFile != nil }, set: { if !$0 { editedFile = nil } })) {
-            Button("Overwrite") {
-                _ = try? queue.export(recording.id, languageName: Languages.name(recording.language), force: true)
-            }
-            Button("Keep my edits", role: .cancel) {}
-        } message: {
-            Text("The change is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.")
-        }
-        .confirmationDialog("Delete \"\(recording.title)\"?", isPresented: $confirmingDelete) {
-            Button("Delete", role: .destructive) {
-                try? queue.delete(recording.id)
-            }
-        } message: {
-            Text("The transcript is removed from Tact. Its audio and Markdown file move to the Trash.")
-        }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
+}
 
-    private func rename() {
-        renaming = false
-        let ok = (try? queue.rename(recording.id, to: title, languageName: Languages.name(recording.language))) ?? true
-        if !ok {
-            editedFile = recording.exportPath
-        }
-    }
+/// Names the current filter, picks its color and puts it in the sidebar.
+private struct SaveFavorite: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
+    let close: () -> Void
+    @State private var name = ""
+    @State private var color = 0
+    @FocusState private var focused: Bool
 
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // A plain title until clicked, so the window never opens with the cursor in it.
-            if renaming {
-                TextField("Meeting", text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 18, weight: .semibold))
-                    .focused($editingTitle)
-                    .onSubmit { editingTitle = false }
-                    .onChange(of: editingTitle) { _, editing in
-                        if !editing {
-                            rename()
-                        }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField(tr("Name", "이름"), text: $name)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($focused)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.outline, lineWidth: 1.5))
+                .onSubmit(save)
+                .onExitCommand(perform: close)
+            HStack(spacing: 8) {
+                ForEach(Palette.favorites.indices, id: \.self) { i in
+                    Button { color = i } label: {
+                        Circle()
+                            .fill(Palette.favorite(i))
+                            .frame(width: 16, height: 16)
+                            .overlay(Circle().inset(by: -3.5).strokeBorder(color == i ? Palette.on : .clear, lineWidth: 1.5))
+                            .contentShape(Circle())
                     }
-                    .onAppear { editingTitle = true }
-                    .onExitCommand {
-                        title = recording.title
-                        editingTitle = false
-                    }
-                    .accessibilityLabel("Title")
-            } else {
-                Button {
-                    title = recording.title
-                    renaming = true
-                } label: {
-                    Text(recording.title)
-                        .font(.system(size: 18, weight: .semibold))
-                        .lineLimit(1)
-                        .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("Color \(i + 1)", "색 \(i + 1)"))
+                    .accessibilityAddTraits(color == i ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .help("Click to rename")
-                .accessibilityHint("Rename")
             }
-            Text(meta).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+            .padding(.horizontal, 4)
+            Button(action: save) {
+                Text(tr("Add to favorites", "즐겨찾기에 추가"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .foregroundStyle(Palette.buttonForeground)
+                    .background(Palette.buttonBackground, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(10)
+        .onAppear {
+            name = suggestion
+            color = library.favorites.count % Palette.favorites.count
+            focused = true
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 8) {
-            if let path = recording.exportPath {
-                PlainButton("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                }
-            }
-            if recording.status == .processing || recording.status == .queued {
-                PlainButton("Stop") {
-                    queue.stop(recording.id)
-                }
-            } else if recording.status != .recording && !recording.audioDeleted {
-                PlainButton(recording.status == .done ? "Transcribe again" : "Transcribe") {
-                    queue.transcribeNow(recording.id)
-                }
-            }
-            if recording.status != .recording {
-                PlainButton("Delete") {
-                    confirmingDelete = true
-                }
-            }
-        }
-        .fixedSize()
-    }
-
-    private var meta: String {
-        var parts = [
-            recording.startedAt.formatted(date: .abbreviated, time: .shortened),
-            "\(Int((recording.duration / 60).rounded())) min",
-            recording.mode.title,
-            Languages.name(recording.language),
-        ]
-        if let path = recording.exportPath {
-            parts.append((path as NSString).abbreviatingWithTildeInPath)
-        }
+    /// "지수 · Design"
+    private var suggestion: String {
+        let filter = navigation.filter
+        let parts = filter.personIDs.compactMap { library.person($0)?.name }
+            + [library.folders.first { $0.id == filter.folderID }?.name, library.meetings.first { $0.id == filter.meetingID }?.name]
+            .compactMap { $0 }
         return parts.joined(separator: " · ")
     }
 
-    private func label(_ speaker: Speaker) -> String {
-        guard let result = recording.result else {
-            return "Speaker \(speaker.index + 1)"
+    private func save() {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = library.favorites.map(\.position).max() ?? -1
+        try? library.save(Favorite(
+            name: typed.isEmpty ? suggestion : typed,
+            colorIndex: color,
+            filter: navigation.filter,
+            position: last + 1
+        ))
+        close()
+    }
+}
+
+/// Two lines: the title, then the time and length. A status takes their place only while it matters.
+struct TranscriptRow: View {
+    @Environment(ProcessingQueue.self) private var queue
+    let recording: Recording
+    let selected: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        HoverRow(radius: 7, selected: selected, action: pick) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recording.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Text(recording.statusText(queue) ?? time)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(recording.status == .failed || fileNotSaved ? Palette.failed : Palette.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 46)
         }
-        return TranscriptRenderer.label(for: speaker, in: result, names: library.names)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func speakerChips(_ result: MeetingResult) -> some View {
-        let total = max(result.speakers.reduce(0) { $0 + $1.talkTime }, 1)
-        return FlowLayout(spacing: 6) {
-            ForEach(result.speakers.sorted { $0.talkTime > $1.talkTime }, id: \.index) { speaker in
-                let known = speaker.personID.flatMap(library.person)
-                let share = "\(Int((speaker.talkTime / total * 100).rounded()))%"
-                Button {
-                    relabeling = speaker.index
-                } label: {
-                    HStack(spacing: 6) {
-                        Avatar(initial: known?.initial ?? "?", color: known.map { Palette.person($0.colorIndex) } ?? Palette.off, size: 18, ring: .clear)
-                        Text(label(speaker)).font(.system(size: 12))
-                        Text(share).font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                    }
-                    .padding(.leading, 4)
-                    .padding(.trailing, 10)
-                    .frame(height: 26)
-                    .background(known == nil ? .clear : Palette.tile, in: Capsule())
-                    .overlay(Capsule().strokeBorder(known == nil ? Palette.secondary : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: Binding(get: { relabeling == speaker.index }, set: { if !$0 { relabeling = nil } })) {
-                    RelabelPopover(title: speaker.personID == nil ? "Who is \(label(speaker))?" : "Who is this?", recording: recording, speaker: speaker.index) { person in
-                        let ok = (try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: Languages.name(recording.language))) ?? true
-                        if !ok {
-                            editedFile = recording.exportPath
-                        }
-                        if person == nil {
-                            relabeling = nil
-                        }
-                    }
-                }
-            }
-        }
-    }
+    private var fileNotSaved: Bool { recording.status == .done && recording.lastError != nil }
 
-    private func line(_ segment: Segment, result: MeetingResult) -> some View {
-        let speaker = result.speakers.first { $0.index == segment.speaker }
-        return HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(TranscriptRenderer.timestamp(segment.start))
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(speaker.map(label) ?? "Speaker")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(speaker?.personID == nil ? Palette.secondary : Palette.text)
-                Text(segment.text).font(.system(size: 13)).lineSpacing(3)
-            }
+    private var time: String {
+        "\(AppLanguage.current.time(recording.startedAt)) · \(AppLanguage.current.length(recording.duration))"
+    }
+}
+
+extension Recording {
+    /// What is going on with it, or nil once it is simply done.
+    @MainActor
+    func statusText(_ queue: ProcessingQueue) -> String? {
+        switch status {
+        case .recording: return tr("Recording", "녹음 중")
+        case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도합니다")
+        case .waiting:
+            return waitReason == .onReturn ? tr("Transcribes when you return", "돌아오면 변환") : tr("Not transcribed", "변환 안 됨")
+        case .processing:
+            let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
+            return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"
+        case .failed: return tr("Failed", "실패")
+        case .done: return lastError == nil ? nil : tr("File not saved", "파일 저장 안 됨")
         }
     }
 }
 
-/// Name a speaker in this transcript, then optionally learn their voice from its clear parts.
-struct RelabelPopover: View {
-    @Environment(Library.self) private var library
-    @Environment(VoiceTeacher.self) private var teacher
-    let title: String
-    let recording: Recording
-    let speaker: Int
-    let pick: (UUID?) -> Void
-    @State private var learning = false
-    @State private var failed = false
-
-    /// The live recording, so a pick shows at once.
-    private var current: Recording { library.recordings.first { $0.id == recording.id } ?? recording }
-    private var chosen: UUID? { current.result?.speakers.first { $0.index == speaker }?.personID }
+/// A list row that highlights under the pointer and while selected.
+struct HoverRow<Content: View>: View {
+    let radius: CGFloat
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .medium))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(library.people) { person in
-                        Button { pick(person.id) } label: {
-                            HStack(spacing: 8) {
-                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 20, ring: .clear)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(person.name).font(.system(size: 13))
-                                    Text(library.voiceStrength(of: person.id) == .none ? "No voice yet" : "Voice known")
-                                        .font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                                }
-                                Spacer()
-                                if chosen == person.id {
-                                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-                                }
-                            }
-                            .padding(.vertical, 3)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Button("Unknown speaker") { pick(nil) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.secondary)
-                        .padding(.top, 4)
-                }
-            }
-            .frame(maxHeight: 260)
-            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 2)
-            learnButton
-        }
-        .padding(14)
-        .frame(width: 220)
-    }
-
-    @ViewBuilder private var learnButton: some View {
-        let person = chosen
-        let learned = person.map { library.learnedVoice(of: $0, from: recording.id) } ?? false
-        let unclear = failed || !teacher.canLearn(from: current, speaker: speaker)
-        Button {
-            guard let person else {
-                return
-            }
-            learning = true
-            Task {
-                let outcome = try? await teacher.learnAll(from: current, speaker: speaker, person: person)
-                failed = outcome != .learned
-                learning = false
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: learned ? "checkmark" : "waveform").font(.system(size: 11, weight: .semibold))
-                Text(learned ? "Voice learned" : learning ? "Learning…" : unclear ? "Too unclear to learn" : "Learn voice")
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .foregroundStyle(learned || unclear || person == nil ? Palette.secondary : Palette.buttonForeground)
-            .background(learned || unclear || person == nil ? Palette.tile : Palette.buttonBackground, in: Capsule())
+        Button(action: action) {
+            content()
+                .background(selected ? Palette.tile : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: radius))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(person == nil || learned || unclear || learning)
-        .opacity(learned ? 0.6 : 1)
-        .help(person == nil ? "Pick who this is first." : "Adds this speaker's clear parts to their voice.")
+        .onHover { hovering = $0 }
     }
 }
 
@@ -489,13 +458,13 @@ struct SearchField: View {
     let prompt: String
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Palette.secondary)
             TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 12))
         }
         .padding(.horizontal, 9)
-        .frame(height: 30)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+        .frame(height: 28)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
@@ -515,6 +484,29 @@ struct PlainButton: View {
                 .padding(.horizontal, 12)
                 .frame(height: 28)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The one main action on an empty page.
+struct FilledButton: View {
+    let title: String
+    let action: () -> Void
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 16)
+                .frame(height: 30)
+                .foregroundStyle(Palette.buttonForeground)
+                .background(Palette.buttonBackground, in: Capsule())
         }
         .buttonStyle(.plain)
     }

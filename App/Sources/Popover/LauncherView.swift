@@ -17,7 +17,7 @@ struct LauncherView: View {
     @State private var faded = false
     @State private var folded = false
     /// The recording's title, kept while the recorder folds away after Stop.
-    @State private var recordedTitle = "Meeting"
+    @State private var recordedTitle = ""
 
     private var recording: Bool { recorder.isRecording }
     /// Matches the panel's own resize in StatusItemController.fit(height:).
@@ -42,7 +42,7 @@ struct LauncherView: View {
                 setupPrompt
             }
             if model.isSetUp && !model.hasFolder && !folded {
-                Text("Add a folder first. Click Save to.")
+                Text(tr("Add a folder first. Click Save to.", "먼저 폴더를 추가하세요. 저장 위치를 클릭하면 됩니다."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity)
@@ -51,7 +51,7 @@ struct LauncherView: View {
             bottomRow
         }
         .onAppear {
-            recordedTitle = recorder.active?.title ?? "Meeting"
+            recordedTitle = recorder.active?.title ?? tr("Meeting", "회의")
             faded = recording
             folded = recording
         }
@@ -60,7 +60,7 @@ struct LauncherView: View {
 
     private func follow(_ now: Bool) {
         if now {
-            recordedTitle = recorder.active?.title ?? "Meeting"
+            recordedTitle = recorder.active?.title ?? tr("Meeting", "회의")
             withAnimation(.easeOut(duration: 0.15)) { faded = true } completion: {
                 guard recorder.isRecording else {
                     return
@@ -81,24 +81,24 @@ struct LauncherView: View {
         HStack {
             Group {
                 if folded {
-                    Text(recorder.state == .paused ? "Paused" : "Recording")
+                    Text(recorder.state == .paused ? tr("Paused", "일시 정지됨") : tr("Recording", "녹음 중"))
                         .fontWeight(.medium)
                         .foregroundStyle(Palette.text)
                 } else {
-                    Text("\(model.index + 1) of \(model.count)")
+                    Text(tr("\(model.index + 1) of \(model.count)", "\(model.index + 1) / \(model.count)"))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                 }
             }
             .font(.system(size: 11))
-            // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
+            // Hidden between the two steps, so "1 of 2" and tr("Recording", "녹음 중") never sit on top of each other.
             .opacity(faded != folded ? 0 : 1)
             Spacer()
             HStack(spacing: 4) {
-                IconButton(systemImage: "chevron.left", label: "Previous meeting") { withAnimation(.smooth(duration: 0.35)) { model.move(by: -1) } }
-                IconButton(systemImage: "chevron.right", label: "Next meeting") { withAnimation(.smooth(duration: 0.35)) { model.move(by: 1) } }
+                IconButton(systemImage: "chevron.left", label: tr("Previous meeting", "이전 회의")) { withAnimation(.smooth(duration: 0.35)) { model.move(by: -1) } }
+                IconButton(systemImage: "chevron.right", label: tr("Next meeting", "다음 회의")) { withAnimation(.smooth(duration: 0.35)) { model.move(by: 1) } }
                     .padding(.trailing, 6)
-                IconButton(systemImage: "plus", label: "New meeting") { withAnimation(.smooth(duration: 0.35)) { model.goToNew() } }
+                IconButton(systemImage: "plus", label: tr("New meeting", "새 회의")) { withAnimation(.smooth(duration: 0.35)) { model.goToNew() } }
             }
             .opacity(faded ? 0 : 1)
             .allowsHitTesting(!recording)
@@ -114,26 +114,26 @@ struct LauncherView: View {
                 // The same field before and during recording, so nothing swaps when Record is pressed.
                 TitleField(
                     text: faded || recording ? .constant(recordedTitle) : $model.newTitle,
-                    placeholder: "New meeting",
+                    placeholder: tr("New meeting", "새 회의"),
                     editable: !(faded || recording)
                 )
                 .frame(height: 24)
-                .help("Name this meeting. Leave it empty for \"Meeting\".")
-                .accessibilityLabel("Meeting name")
+                .help(tr("Name this meeting. Leave it empty for \"Meeting\".", "회의 이름을 적으세요. 비워 두면 \"회의\"가 됩니다."))
+                .accessibilityLabel(tr("Meeting name", "회의 이름"))
             } else {
-                Text(faded || recording ? recordedTitle : (model.meeting?.name ?? "New meeting"))
+                Text(faded || recording ? recordedTitle : (model.meeting?.name ?? tr("New meeting", "새 회의")))
                     .font(.system(size: 19, weight: .semibold))
                     .kerning(-0.3)
                     .lineLimit(1)
             }
             if model.isNew {
                 Button { model.pickerShown.toggle() } label: {
-                    peopleRow(draft.attendeeIDs, empty: "Add people")
+                    peopleRow(draft.attendeeIDs, empty: tr("Add people", "사람 추가"))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Choose who is in this meeting")
+                .accessibilityHint(tr("Choose who is in this meeting", "이 회의에 누가 있는지 고릅니다"))
             } else {
-                peopleRow(draft.attendeeIDs, empty: "Anyone")
+                peopleRow(draft.attendeeIDs, empty: tr("Anyone", "누구나"))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -167,24 +167,23 @@ struct LauncherView: View {
     private func peopleLabel(_ count: Int, empty: String) -> String {
         switch count {
         case 0: empty
-        case 1: "1 person"
-        default: "\(count) people"
+        default: AppLanguage.people(count)
         }
     }
 
     private var tiles: some View {
         let draft = model.draft
         return HStack(spacing: 6) {
-            Tile(kind: .mode, label: "Mode", value: draft.mode.title,
+            Tile(kind: .mode, label: tr("Mode", "방식"), value: draft.mode.title(.current),
                  position: model.modes.firstIndex(of: draft.mode) ?? 0, count: model.modes.count)
-            Tile(kind: .language, label: "Language", value: Languages.name(draft.language),
+            Tile(kind: .language, label: tr("Language", "언어"), value: Languages.name(draft.language),
                  position: model.languages.firstIndex(of: draft.language) ?? 0, count: model.languages.count)
             if let folder = library.folder(draft.folderID) {
-                Tile(kind: .folder, label: "Save to", value: folder.name,
+                Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,
                      position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
             } else {
-                TileFace(label: "Save to", value: "Add folder", position: 0, count: 0, muted: true) { actions.addFolder() }
-                    .help("Choose a folder in Finder")
+                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true) { actions.addFolder() }
+                    .help(tr("Choose a folder in Finder", "Finder에서 폴더 고르기"))
             }
         }
     }
@@ -192,8 +191,8 @@ struct LauncherView: View {
     /// "Outline D" Record button that becomes the recorder: same box, filled, taller.
     private var setupPrompt: some View {
         VStack(spacing: 8) {
-            PlainButton("Set up Tact") { actions.openWindow() }
-            Text("Download the models before your first recording.")
+            PlainButton(tr("Set up Tact", "Tact 설정하기")) { actions.openWindow() }
+            Text(tr("Download the models before your first recording.", "첫 녹음 전에 모델을 받아 주세요."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
         }
@@ -212,7 +211,7 @@ struct LauncherView: View {
             Button { model.toggleRecording() } label: {
                 HStack(spacing: 8) {
                     MiniWave()
-                    Text("Record").font(.system(size: 13, weight: .semibold))
+                    Text(tr("Record", "녹음")).font(.system(size: 13, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -220,8 +219,8 @@ struct LauncherView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: [])
             .disabled(!model.hasFolder || recording)
-            .help("Start recording  ⌥⇧R")
-            .accessibilityLabel("Start recording")
+            .help(tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
+            .accessibilityLabel(tr("Start recording", "녹음 시작"))
             .onHover { hoveringRecord = $0 }
             .opacity(faded ? 0 : 1)
             RecorderRow()
@@ -239,14 +238,14 @@ struct LauncherView: View {
         let all = TranscriptionTiming.allCases
         let position = all.firstIndex(of: settings.timing) ?? 0
         return HStack {
-            HoverIconButton(systemImage: "square.grid.2x2", size: 15, label: "Open Tact") { actions.openWindow() }
+            HoverIconButton(systemImage: "square.grid.2x2", size: 15, label: tr("Open Tact", "Tact 열기")) { actions.openWindow() }
             Spacer()
             Button {
                 withAnimation(.smooth(duration: 0.35)) {
                     settings.timing = all[(position + 1) % all.count]
                 }
             } label: {
-                SlidingText(settings.timing.title, alignment: .center)
+                SlidingText(settings.timing.title(.current), alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
                     .foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary)
@@ -256,12 +255,12 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
-            .help("When transcription starts. Click to change.")
+            .help(tr("When transcription starts. Click to change.", "변환을 시작하는 때입니다. 클릭하면 바뀝니다."))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Transcribe: \(settings.timing.title)")
-            .accessibilityHint("Click for the next option")
+            .accessibilityLabel(tr("Transcribe", "변환") + ": " + settings.timing.title(.current))
+            .accessibilityHint(tr("Click for the next option", "클릭하면 다음 항목으로 바뀝니다"))
             Spacer()
-            HoverIconButton(systemImage: "power", size: 14, label: "Quit Tact") { actions.quit() }
+            HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
         .padding(.top, -2)
@@ -326,7 +325,7 @@ struct Tile: View {
             }
             withAnimation(.smooth(duration: 0.35)) { model.cycle(kind, by: 1) }
         }
-        .accessibilityHint(count > 1 ? "Click for the next option" : "")
+        .accessibilityHint(count > 1 ? tr("Click for the next option", "클릭하면 다음 항목으로 바뀝니다") : "")
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)
         }
@@ -360,7 +359,7 @@ struct TileFace: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(count > 1 ? "Click for the next \(label.lowercased())" : "")
+        .help(count > 1 ? tr("Click for the next \(label.lowercased())", "클릭하면 다음 항목으로 바뀝니다") : "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(value)")
     }

@@ -15,8 +15,8 @@ struct TeachVoicesView: View {
             TeachStart(done: done)
         case .analyzing(let fraction):
             VStack(alignment: .leading, spacing: 14) {
-                BackLink("Teach voices") { teacher.reset() }
-                Text("Splitting \(teacher.title) by voice…").font(.system(size: 13))
+                BackLink(tr("Teach voices", "목소리 학습")) { teacher.reset() }
+                Text(tr("Splitting \(teacher.title) by voice…", "\(teacher.title)의 목소리를 나누는 중…")).font(.system(size: 13))
                 ProgressView(value: fraction).tint(Palette.on).frame(maxWidth: 360)
                 Spacer()
             }
@@ -24,7 +24,7 @@ struct TeachVoicesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .failed(let message):
             VStack(alignment: .leading, spacing: 14) {
-                BackLink("Teach voices") { teacher.reset() }
+                BackLink(tr("Teach voices", "목소리 학습")) { teacher.reset() }
                 Text(message).foregroundStyle(Palette.warning)
                 Spacer()
             }
@@ -73,21 +73,21 @@ private struct TeachStart: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    BackLink("People", action: done)
-                    Text("Teach voices").font(.system(size: 20, weight: .semibold)).padding(.top, 6)
-                    Text("Pick a recording to listen to. You choose which parts each voice learns from.")
+                    BackLink(tr("People", "사람"), action: done)
+                    Text(tr("Teach voices", "목소리 학습")).font(.system(size: 20, weight: .semibold)).padding(.top, 6)
+                    Text(tr("Pick a recording to listen to. You choose which parts each voice learns from.", "들어 볼 녹음을 고르세요. 어느 구간으로 목소리를 학습할지 직접 정합니다."))
                         .font(.system(size: 13)).foregroundStyle(Palette.secondary)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("From a transcript", note: "Already split by voice")
+                    sectionTitle(tr("From a transcript", "회의록에서"), note: tr("Already split by voice", "목소리가 이미 나뉘어 있음"))
                     if transcripts.isEmpty {
-                        Text("No transcripts with audio yet.").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        Text(tr("No transcripts with audio yet.", "오디오가 있는 회의록이 아직 없습니다.")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                     }
                     ForEach(showAll ? transcripts : Array(transcripts.prefix(4))) { recording in
                         transcriptRow(recording)
                     }
                     if transcripts.count > 4 && !showAll {
-                        Button("All transcripts") { showAll = true }
+                        Button(tr("All transcripts", "모든 회의록")) { showAll = true }
                             .buttonStyle(.plain)
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.secondary)
@@ -95,21 +95,21 @@ private struct TeachStart: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    sectionTitle("From an audio file", note: "Any recording with these people")
+                    sectionTitle(tr("From an audio file", "오디오 파일에서"), note: tr("Any recording with these people", "이 사람들이 나오는 아무 녹음"))
                     HStack(spacing: 12) {
                         Image(systemName: "waveform").font(.system(size: 14)).foregroundStyle(Palette.secondary).frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Choose a file").font(.system(size: 13, weight: .medium))
-                            Text("Tact splits it by voice first. This takes about a minute.")
+                            Text(tr("Choose a file", "파일 선택")).font(.system(size: 13, weight: .medium))
+                            Text(tr("Tact splits it by voice first. This takes about a minute.", "먼저 목소리별로 나눕니다. 1분쯤 걸립니다."))
                                 .font(.system(size: 11)).foregroundStyle(Palette.secondary)
                         }
                         Spacer()
-                        PlainButton("Choose…") { choose() }
+                        PlainButton(tr("Choose…", "선택…")) { choose() }
                     }
                     .padding(10)
                     .background(Palette.faint, in: RoundedRectangle(cornerRadius: 10))
                 }
-                Text("Tact never adds to a voice by itself. It only learns from the parts you keep.")
+                Text(tr("Tact never adds to a voice by itself. It only learns from the parts you keep.", "목소리에 저절로 추가되는 것은 없습니다. 남겨 둔 구간으로만 학습합니다."))
                     .font(.system(size: 11)).foregroundStyle(Palette.secondary)
             }
             .padding(24)
@@ -138,7 +138,7 @@ private struct TeachStart: View {
                 }
                 Spacer()
                 PeopleAvatars(ids: known.map(\.id), size: 20)
-                Text(recording.startedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(AppLanguage.current.dayAndTime(recording.startedAt))
                     .font(.system(size: 11)).foregroundStyle(Palette.secondary)
                 Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Palette.secondary)
             }
@@ -149,18 +149,18 @@ private struct TeachStart: View {
         .buttonStyle(.plain)
     }
 
-    /// "준호 and 서연 have no voice yet. 1 unknown speaker."
+    /// "New voices: 준호, 서연. 1 unknown speaker."
     private func note(known: [Person], unknown: Int) -> String {
         let voiceless = known.filter { library.voiceStrength(of: $0.id) == .none }.map(\.name)
         var parts: [String] = []
         if !voiceless.isEmpty {
-            let names = voiceless.count == 1 ? voiceless[0] : voiceless.dropLast().joined(separator: ", ") + " and " + voiceless[voiceless.count - 1]
-            parts.append("\(names) \(voiceless.count == 1 ? "has" : "have") no voice yet.")
+            let names = voiceless.joined(separator: ", ")
+            parts.append(tr("New voices: \(names).", "새 목소리: \(names)."))
         }
         if unknown > 0 {
-            parts.append("\(unknown) unknown \(unknown == 1 ? "speaker" : "speakers").")
+            parts.append(tr("\(unknown) unknown \(unknown == 1 ? "speaker" : "speakers").", "모르는 화자 \(unknown)명."))
         }
-        return parts.isEmpty ? "All voices known" : parts.joined(separator: " ")
+        return parts.isEmpty ? tr("All voices known", "모두 아는 목소리") : parts.joined(separator: " ")
     }
 
     private func choose() {
@@ -196,7 +196,7 @@ private struct TeachParts: View {
 
     private var voiceList: some View {
         VStack(alignment: .leading, spacing: 4) {
-            BackLink("Teach voices") { teacher.reset() }
+            BackLink(tr("Teach voices", "목소리 학습")) { teacher.reset() }
             Text(teacher.title).font(.system(size: 15, weight: .semibold)).lineLimit(2).padding(.top, 8)
             Text(teacher.subtitle).font(.system(size: 11)).foregroundStyle(Palette.secondary).padding(.bottom, 10)
             ScrollView {
@@ -233,15 +233,15 @@ private struct TeachParts: View {
 
     private func sub(_ voice: VoiceTeacher.Voice) -> String {
         if teacher.added.contains(voice.id) {
-            return "Added to voice"
+            return tr("Added to voice", "목소리에 추가됨")
         }
         guard let person = voice.personID else {
-            return "Who is this?"
+            return tr("Who is this?", "누구인가요?")
         }
         switch library.voiceStrength(of: person) {
-        case .none: return "No voice yet"
-        case .strong: return "Voice is strong"
-        default: return "Voice known"
+        case .none: return tr("New voice", "새 목소리")
+        case .strong: return tr("Voice is strong", "목소리가 충분함")
+        default: return tr("Voice known", "아는 목소리")
         }
     }
 }
@@ -268,7 +268,8 @@ private struct VoicePartsList: View {
                     }
                     Spacer()
                 }
-                Text("Keep the parts where only \(person?.name ?? "this person") is talking, clearly. Click a part to hear it.")
+                Text(tr("Keep the parts where only \(person?.name ?? "this person") is talking, clearly. Click a part to hear it.",
+                        "\(person?.name ?? "이 사람") 혼자 또렷하게 말하는 구간만 남기세요. 구간을 클릭하면 들을 수 있습니다."))
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary)
             }
             .padding(.horizontal, 20)
@@ -296,7 +297,7 @@ private struct VoicePartsList: View {
                 Button(candidate.name) { name(candidate.id) }
             }
         } label: {
-            Text(person.map { "Not \($0.name)?" } ?? "Pick a person").font(.system(size: 12)).underline()
+            Text(person.map { tr("Not \($0.name)?", "\($0.name) 아닌가요?") } ?? tr("Pick a person", "사람 고르기")).font(.system(size: 12)).underline()
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -314,14 +315,14 @@ private struct VoicePartsList: View {
 
     private func voiceLine(_ person: Person?) -> String {
         guard let person else {
-            return "Pick who this is first."
+            return tr("Pick who this is first.", "먼저 누구인지 고르세요.")
         }
         let samples = library.clips(of: person.id).count
-        let count = "\(samples) \(samples == 1 ? "sample" : "samples")"
+        let count = tr(samples == 1 ? "1 sample" : "\(samples) samples", "샘플 \(samples)개")
         switch library.voiceStrength(of: person.id) {
-        case .none: return "No voice yet. This will be the first sample."
-        case .strong: return "Voice is strong · \(count). More is optional."
-        default: return "Voice known · \(count)"
+        case .none: return tr("This will be the first sample.", "첫 샘플이 됩니다.")
+        case .strong: return tr("Voice is strong · \(count). More is optional.", "목소리가 충분함 · \(count). 더 추가하지 않아도 됩니다.")
+        default: return tr("Voice known · \(count)", "아는 목소리 · \(count)")
         }
     }
 
@@ -333,7 +334,7 @@ private struct VoicePartsList: View {
                 .font(.system(size: 14))
                 .foregroundStyle(isKept ? Palette.on : Palette.secondary)
                 .padding(.top, 1)
-                .accessibilityLabel(isKept ? "Kept" : "Left out")
+                .accessibilityLabel(isKept ? tr("Kept", "포함됨") : tr("Left out", "제외됨"))
             Button { teacher.togglePlay(part, of: voice) } label: {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                     .font(.system(size: 8))
@@ -342,13 +343,13 @@ private struct VoicePartsList: View {
                     .background(Palette.buttonBackground, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isPlaying ? "Stop" : "Play part")
+            .accessibilityLabel(isPlaying ? tr("Stop", "중지") : tr("Play part", "구간 재생"))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text("\(TranscriptRenderer.timestamp(part.range.start)) · \(TeachTime.length(part.range.duration))")
+                    Text("\(TranscriptRenderer.timestamp(part.range.start)) · \(AppLanguage.current.secondsLength(part.range.duration))")
                         .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary)
                     if let problem = part.problem {
-                        Text(problem.title)
+                        Text(problem.title(.current))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(Palette.warning)
                             .padding(.horizontal, 6)
@@ -376,11 +377,12 @@ private struct VoicePartsList: View {
         let adding = teacher.adding == voice.id
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(kept.count) of \(voice.parts.count) parts kept · \(TeachTime.length(seconds))")
+                Text(tr("\(kept.count) of \(voice.parts.count) parts kept", "\(voice.parts.count)개 중 \(kept.count)개 구간 남김")
+                    + " · \(AppLanguage.current.secondsLength(seconds))")
                     .font(.system(size: 12, weight: .medium))
-                Text(teacher.addError ?? (seconds < VoiceParts.recommended
-                    ? "Keep at least 20 s for a reliable voice."
-                    : "Parts marked too short, noisy or overlapping start unticked."))
+                Text(teacher.addError.map(ErrorText.show) ?? (seconds < VoiceParts.recommended
+                    ? tr("Keep at least 20 s for a reliable voice.", "20초 이상 남겨야 목소리를 잘 알아봅니다.")
+                    : tr("Parts marked too short, noisy or overlapping start unticked.", "너무 짧거나 시끄럽거나 겹치는 구간은 처음에 빠져 있습니다.")))
                     .font(.system(size: 11))
                     .foregroundStyle(teacher.addError == nil ? Palette.secondary : Palette.warning)
             }
@@ -392,7 +394,7 @@ private struct VoicePartsList: View {
                     if added {
                         Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
                     }
-                    Text(added ? "Added" : adding ? "Adding…" : person.map { "Add to \($0.name)'s voice" } ?? "Add to voice")
+                    Text(added ? tr("Added", "추가됨") : adding ? tr("Adding…", "추가 중…") : person.map { tr("Add to \($0.name)'s voice", "\($0.name) 목소리에 추가") } ?? tr("Add to voice", "목소리에 추가"))
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 14)
@@ -406,12 +408,4 @@ private struct VoicePartsList: View {
         }
     }
 
-}
-
-enum TeachTime {
-    /// "12 s", "1 min 40 s".
-    static func length(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
-        return total < 60 ? "\(total) s" : "\(total / 60) min \(total % 60) s"
-    }
 }

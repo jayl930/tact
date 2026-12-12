@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "마이크로 회의를 녹음합니다. 오디오는 이 Mac에만 저장됩니다.";
+"NSScreenCaptureUsageDescription" = "온라인·하이브리드 회의에서 Mac이 재생하는 소리를 녹음합니다. 어디에도 업로드하지 않습니다.";

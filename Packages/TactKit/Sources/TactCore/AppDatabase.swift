@@ -88,6 +88,25 @@ public enum AppDatabase {
                 t.add(column: "recordingID", .text).references("recording", onDelete: .setNull)
             }
         }
+        migrator.registerMigration("v3-favorites") { db in
+            try db.create(table: "favorite") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull()
+                t.column("colorIndex", .integer).notNull()
+                t.column("personIDs", .jsonText).notNull()
+                t.column("folderID", .text).references("folder", onDelete: .setNull)
+                t.column("meetingID", .text).references("meeting", onDelete: .setNull)
+                t.column("position", .integer).notNull()
+            }
+            // Meetings were listed in the sidebar before favorites. Keep them there.
+            for row in try Row.fetchAll(db, sql: "SELECT id, name, colorIndex, position FROM meeting") {
+                try db.execute(
+                    sql: "INSERT INTO favorite (id, name, colorIndex, personIDs, meetingID, position) VALUES (?, ?, ?, '[]', ?, ?)",
+                    arguments: [UUID(), row["name"] as DatabaseValue, row["colorIndex"] as DatabaseValue,
+                                row["id"] as DatabaseValue, row["position"] as DatabaseValue]
+                )
+            }
+        }
         return migrator
     }
 }

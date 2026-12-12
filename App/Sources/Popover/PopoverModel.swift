@@ -83,7 +83,7 @@ final class PopoverModel {
 
     private var newTitleOrDefault: String {
         let typed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.isEmpty ? "Meeting" : typed
+        return typed.isEmpty ? tr("Meeting", "회의") : typed
     }
 
     var hasFolder: Bool { draft.folderID != nil }

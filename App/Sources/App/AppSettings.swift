@@ -10,7 +10,13 @@ final class AppSettings {
     enum Appearance: String, CaseIterable {
         case system, light, dark
 
-        var title: String { rawValue.capitalized }
+        @MainActor var title: String {
+            switch self {
+            case .system: tr("System", "시스템")
+            case .light: tr("Light", "라이트")
+            case .dark: tr("Dark", "다크")
+            }
+        }
     }
 
     enum VoiceCleanup: String, CaseIterable {
@@ -18,11 +24,11 @@ final class AppSettings {
         case hybrid
         case inPersonAndHybrid
 
-        var title: String {
+        @MainActor var title: String {
             switch self {
-            case .off: "Off"
-            case .hybrid: "Hybrid"
-            case .inPersonAndHybrid: "In person & hybrid"
+            case .off: tr("Off", "끔")
+            case .hybrid: tr("Hybrid", "하이브리드")
+            case .inPersonAndHybrid: tr("In person & hybrid", "대면·하이브리드")
             }
         }
     }
@@ -32,11 +38,11 @@ final class AppSettings {
         case month = 30
         case forever = 0
 
-        var title: String {
+        @MainActor var title: String {
             switch self {
-            case .week: "7 days"
-            case .month: "30 days"
-            case .forever: "Forever"
+            case .week: tr("7 days", "7일")
+            case .month: tr("30 days", "30일")
+            case .forever: tr("Forever", "계속")
             }
         }
 
@@ -51,6 +57,15 @@ final class AppSettings {
             applyAppearance()
         }
     }
+    /// The language of Tact's own text. Follows the Mac once, at first launch.
+    var appLanguage: AppLanguage {
+        didSet {
+            applyLanguage()
+            // macOS draws its own panels (open a file, updates) in this language from the next launch.
+            defaults.set([appLanguage.rawValue], forKey: "AppleLanguages")
+        }
+    }
+    @ObservationIgnored var onLanguageChange: ((AppLanguage) -> Void)?
     var voiceCleanup: VoiceCleanup { didSet { defaults.set(voiceCleanup.rawValue, forKey: "voiceCleanup") } }
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
@@ -69,12 +84,21 @@ final class AppSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
+        appLanguage = AppLanguage(rawValue: defaults.string(forKey: "appLanguage") ?? "")
+            ?? .initial(preferredLanguages: Locale.preferredLanguages)
         voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .hybrid
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
         languages = defaults.stringArray(forKey: "languages") ?? ["ko", "en"]
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         termReplacements = defaults.string(forKey: "termReplacements") ?? ""
+        applyLanguage()
+    }
+
+    private func applyLanguage() {
+        defaults.set(appLanguage.rawValue, forKey: "appLanguage")
+        Localization.shared.language = appLanguage
+        onLanguageChange?(appLanguage)
     }
 
     /// Set app-wide so every window and the menu bar panel switch at once; nil follows the system.

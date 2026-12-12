@@ -38,6 +38,8 @@ public final class ProcessingQueue {
 
     public private(set) var current: Current?
 
+    /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
+    @ObservationIgnored public var appLanguage: AppLanguage = .english
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -262,7 +264,7 @@ public final class ProcessingQueue {
     /// The attendees' names, so the model spells them right. The unnamed default "Me" is no help.
     func hotwords(for recording: Recording) -> [String] {
         recording.attendeeIDs.compactMap { id in
-            guard let person = library.person(id), !(person.isMe && person.name == Person.defaultMeName) else {
+            guard let person = library.person(id), !person.isUnnamedMe else {
                 return nil
             }
             let name = person.name.trimmingCharacters(in: .whitespaces)
@@ -306,7 +308,8 @@ public final class ProcessingQueue {
             for: recording,
             result: result,
             names: library.names,
-            languageName: languageName
+            languageName: languageName,
+            language: appLanguage
         )
         switch try exporter.export(markdown: markdown, recording: recording, folder: folder.url, force: force) {
         case .written(let path, let hash):
@@ -332,6 +335,22 @@ public final class ProcessingQueue {
             result.speakers[position].personID = person
             recording.result = result
         }
+        return try export(id, languageName: languageName, force: false)
+    }
+
+    /// Replaces the text of some lines (a paragraph) in one transcript and rewrites its file.
+    /// Returns false if the user edited the file, as `rename` does.
+    @discardableResult
+    public func edit(_ id: Recording.ID, lines: [Int], text: String, languageName: String) throws -> Bool {
+        guard let recording = library.recording(id), let result = recording.result,
+              lines.allSatisfy(result.segments.indices.contains) else {
+            return true
+        }
+        let edited = Transcript.edit(result, lines: lines, text: text, language: recording.language)
+        guard edited != result else {
+            return true
+        }
+        try library.update(id) { $0.result = edited }
         return try export(id, languageName: languageName, force: false)
     }
 }

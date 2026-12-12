@@ -1,0 +1,134 @@
+import Foundation
+import TactEngineKit
+
+/// What one speaker says until someone else talks: consecutive lines, read as one paragraph.
+public struct TranscriptParagraph: Identifiable, Hashable, Sendable {
+    /// Positions of its lines in `MeetingResult.segments`.
+    public var lines: [Int]
+    public var speaker: Int
+    public var start: Double
+    public var end: Double
+
+    /// Its first line's position, which no other paragraph shares.
+    public var id: Int { lines.first ?? -1 }
+}
+
+/// A word and when it starts. In Japanese and Chinese, which don't put spaces between words, a character.
+public struct TranscriptWord: Hashable, Sendable {
+    public var text: String
+    public var start: Double
+}
+
+/// Reading, following and correcting a finished transcript.
+public enum Transcript {
+    public static func paragraphs(_ segments: [Segment]) -> [TranscriptParagraph] {
+        var result: [TranscriptParagraph] = []
+        for (index, segment) in segments.enumerated() where !trimmed(segment).isEmpty {
+            if var last = result.last, last.speaker == segment.speaker {
+                last.lines.append(index)
+                last.end = max(last.end, segment.end)
+                result[result.count - 1] = last
+            } else {
+                result.append(TranscriptParagraph(lines: [index], speaker: segment.speaker, start: segment.start, end: segment.end))
+            }
+        }
+        return result
+    }
+
+    /// What goes between two words or lines in this language.
+    public static func separator(language: String) -> String {
+        ["ja", "zh"].contains(language.prefix(2).lowercased()) ? "" : " "
+    }
+
+    public static func text(of paragraph: TranscriptParagraph, in segments: [Segment], language: String) -> String {
+        paragraph.lines.map { trimmed(segments[$0]) }.joined(separator: separator(language: language))
+    }
+
+    /// The line's words. Without word times that still fit the text, they are spread over the line by length.
+    public static func words(of segment: Segment, language: String) -> [TranscriptWord] {
+        let words = split(segment.text, language: language)
+        if let starts = segment.wordStarts, starts.count == words.count {
+            return zip(words, starts).map { TranscriptWord(text: $0, start: $1) }
+        }
+        let total = Double(max(1, words.reduce(0) { $0 + $1.count }))
+        var before = 0
+        return words.map { word in
+            defer { before += word.count }
+            return TranscriptWord(text: word, start: segment.start + (segment.end - segment.start) * Double(before) / total)
+        }
+    }
+
+    /// The line being said at `time`: the last one that has started.
+    public static func line(at time: Double, in segments: [Segment]) -> Int? {
+        segments.indices.last { segments[$0].start <= time && !trimmed(segments[$0]).isEmpty }
+    }
+
+    /// Replaces the text of some lines (a paragraph) with the user's correction. Words they left alone
+    /// keep their line and time; new words take those of the words they replace. Empty text changes nothing.
+    public static func edit(_ result: MeetingResult, lines: [Int], text: String, language: String) -> MeetingResult {
+        struct Placed {
+            var text: String
+            var start: Double
+            var line: Int
+        }
+        let old = lines.flatMap { line in
+            words(of: result.segments[line], language: language).map { Placed(text: $0.text, start: $0.start, line: line) }
+        }
+        let new = split(text, language: language)
+        guard !new.isEmpty, !old.isEmpty, new != old.map(\.text) else {
+            return result
+        }
+
+        var removed = Set<Int>()
+        var inserted = Set<Int>()
+        for change in new.difference(from: old.map(\.text)) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        var placed: [Placed] = []
+        var (i, j) = (0, 0)
+        while j < new.count {
+            let (firstOld, firstNew) = (i, j)
+            while removed.contains(i) {
+                i += 1
+            }
+            while inserted.contains(j) {
+                j += 1
+            }
+            let (gone, added) = (i - firstOld, j - firstNew)
+            for k in 0..<added {
+                let source = gone > 0 ? old[firstOld + k * gone / added] : old[max(0, firstOld - 1)]
+                placed.append(Placed(text: new[firstNew + k], start: source.start, line: source.line))
+            }
+            if j < new.count, i < old.count {
+                placed.append(old[i])
+                i += 1
+                j += 1
+            }
+        }
+
+        var copy = result
+        let byLine = Dictionary(grouping: placed, by: \.line)
+        for line in lines {
+            let words = byLine[line] ?? []
+            copy.segments[line].text = words.map(\.text).joined(separator: separator(language: language))
+            copy.segments[line].wordStarts = result.segments[line].wordStarts == nil ? nil : words.map(\.start)
+        }
+        let emptied = Set(lines.filter { byLine[$0] == nil })
+        copy.segments = copy.segments.enumerated().filter { !emptied.contains($0.offset) }.map(\.element)
+        copy.edited = true
+        return copy
+    }
+
+    private static func trimmed(_ segment: Segment) -> String {
+        segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func split(_ text: String, language: String) -> [String] {
+        separator(language: language).isEmpty
+            ? text.filter { !$0.isWhitespace }.map(String.init)
+            : text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+}

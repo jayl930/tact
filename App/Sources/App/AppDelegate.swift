@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             logger.fault("Could not open the library: \(error.localizedDescription, privacy: .public)")
             let alert = NSAlert(error: error)
-            alert.messageText = "Tact couldn't open its library."
+            alert.messageText = tr("Tact couldn't open its library.", "라이브러리를 열지 못했습니다.")
             alert.runModal()
             NSApp.terminate(nil)
             return
@@ -57,10 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateNow
         }
         let alert = NSAlert()
-        alert.messageText = "Stop recording and quit?"
-        alert.informativeText = "The recording so far will be saved."
-        alert.addButton(withTitle: "Stop and Quit")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = tr("Stop recording and quit?", "녹음을 중지하고 종료할까요?")
+        alert.informativeText = tr("The recording so far will be saved.", "지금까지 녹음한 내용은 저장됩니다.")
+        alert.addButton(withTitle: tr("Stop and Quit", "중지하고 종료"))
+        alert.addButton(withTitle: tr("Cancel", "취소"))
         guard alert.runModal() == .alertFirstButtonReturn else {
             return .terminateCancel
         }

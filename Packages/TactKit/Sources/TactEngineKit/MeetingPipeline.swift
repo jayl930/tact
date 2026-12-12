@@ -114,7 +114,8 @@ public struct EnginePipeline: Sendable {
                     text: utterance.text,
                     speaker: speaker,
                     track: output.kind,
-                    quality: SpeakerAssignment.quality(of: utterance, speaker: local, in: output.diarization.turns)
+                    quality: SpeakerAssignment.quality(of: utterance, speaker: local, in: output.diarization.turns),
+                    wordStarts: utterance.wordStarts
                 ))
             }
         }

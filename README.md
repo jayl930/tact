@@ -4,7 +4,7 @@ A menu bar app that records meetings and turns them into Markdown transcripts on
 
 - Pick a saved meeting (or a new one) in the menu bar, press Record. Pause and Stop while it runs.
 - In person, Online and Hybrid meetings. Online and Hybrid also record what the Mac plays, on a separate track.
-- Import audio recorded elsewhere.
+- Upload audio recorded elsewhere.
 - Transcribes in the background with Cohere Transcribe 2 ([transcribe2kr.cpp](https://github.com/jayl930/transcribe2kr.cpp)), finds speakers with [FluidAudio](https://github.com/FluidInference/FluidAudio), and names the ones whose voices you taught in People. The meeting's attendees are passed to the model as name hints.
 - Saves `YYYY-MM-DD Meeting.md` into the folder you chose.
 
