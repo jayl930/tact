@@ -45,6 +45,7 @@ public struct EnginePipeline: Sendable {
             var kind: TrackKind
             var utterances: [Utterance]
             var diarization: Diarization
+            var loudness: Loudness
         }
 
         var outputs: [TrackOutput] = []
@@ -84,7 +85,12 @@ public struct EnginePipeline: Sendable {
             ) { fraction in
                 progress(EngineProgress(stage: .transcribing, fraction: base + share * (0.15 + 0.85 * fraction)))
             }
-            outputs.append(TrackOutput(kind: track.kind, utterances: utterances, diarization: diarization))
+            outputs.append(TrackOutput(
+                kind: track.kind,
+                utterances: utterances,
+                diarization: diarization,
+                loudness: Loudness(audio)
+            ))
         }
 
         guard !outputs.isEmpty else {
@@ -96,6 +102,11 @@ public struct EnginePipeline: Sendable {
             outputs[mic].utterances = EchoFilter.dropEchoes(
                 mic: outputs[mic].utterances,
                 system: outputs[system].utterances
+            )
+            outputs[mic].utterances = EchoFilter.dropEchoes(
+                mic: outputs[mic].utterances,
+                micLoudness: outputs[mic].loudness,
+                systemLoudness: outputs[system].loudness
             )
         }
 

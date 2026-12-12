@@ -120,8 +120,19 @@ public enum VoiceMatching {
 public enum EchoFilter {
     public static func dropEchoes(mic: [Utterance], system: [Utterance], slack: Double = 1.5) -> [Utterance] {
         mic.filter { line in
-            !system.contains { isEcho(line, of: $0, slack: slack) }
+            // Cutting a long line for the echo at its start would lose what the room said after it.
+            let heard = system.reduce(0) { sum, remote in
+                sum + max(0, min(line.end, remote.end + slack) - max(line.start, remote.start - slack))
+            }
+            return line.end - line.start - heard > 3 || !system.contains { isEcho(line, of: $0, slack: slack) }
         }
+    }
+
+    /// An echo can come out as other words, so what it sounds like counts too. A line where someone in the
+    /// room talks as well follows the system track less closely and stays. Set high on purpose: a leftover
+    /// echo is clutter, a lost "네" is a lost answer.
+    static func dropEchoes(mic: [Utterance], micLoudness: Loudness, systemLoudness: Loudness) -> [Utterance] {
+        mic.filter { micLoudness.similarity(to: systemLoudness, from: $0.start, to: $0.end) < 0.95 }
     }
 
     private static func isEcho(_ line: Utterance, of remote: Utterance, slack: Double) -> Bool {

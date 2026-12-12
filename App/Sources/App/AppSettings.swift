@@ -68,6 +68,8 @@ final class AppSettings {
         }
     }
     @ObservationIgnored var onLanguageChange: ((AppLanguage) -> Void)?
+    /// Off at first: macOS turns every other app down by 8 dB while it cleans up the mic, and garbles the
+    /// speakers' echo so the transcript repeats the other side in wrong words.
     var voiceCleanup: VoiceCleanup { didSet { defaults.set(voiceCleanup.rawValue, forKey: "voiceCleanup") } }
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
@@ -89,7 +91,7 @@ final class AppSettings {
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
         appLanguage = AppLanguage(rawValue: defaults.string(forKey: "appLanguage") ?? "")
             ?? .initial(preferredLanguages: Locale.preferredLanguages)
-        voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .hybrid
+        voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .off
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
         microphoneID = defaults.string(forKey: "microphoneID")

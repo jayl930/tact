@@ -257,6 +257,49 @@ struct FakeDiarizer: Diarizer {
         ]
         #expect(EchoFilter.dropEchoes(mic: mic, system: system).map(\.text) == ["목요일 오전은 제가 휴가입니다"])
     }
+
+    /// One mic line can hold an echo and, once the other side is quiet, what the room said next.
+    @Test func keepsALineThatGoesOnAfterTheRemoteSideStops() {
+        let remote = "이번 주 배포는 목요일 오전에 하고 문제가 있으면 금요일에 다시 확인하겠습니다"
+        let system = [Utterance(start: 0, end: 12, text: remote)]
+        let mic = [Utterance(start: 0.1, end: 20, text: remote + " 그럼 제가 회의실을 잡아 둘게요")]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
+    }
+
+    /// The speakers' sound comes back 60 ms later, quieter and over room noise. The words may come out
+    /// wrong, so only the sound gives the echo away. Someone answering in the room stays.
+    @Test func dropsMicLinesThatSoundLikeTheSystemTrack() {
+        let remote = speech(seconds: 8, seed: 1), answer = speech(seconds: 8, seed: 2)
+        var room = [Float](repeating: 0, count: 16 * 16_000)
+        for n in remote.indices {
+            room[n + 960] += remote[n] * 0.2
+            room[n + 8 * 16_000 - 1] += answer[n] * 0.2
+        }
+        for n in room.indices {
+            room[n] += n.isMultiple(of: 2) ? 0.0005 : -0.0005
+        }
+        let mic = [
+            Utterance(start: 0.1, end: 7.9, text: "다른 말로 잘못 들린 에코"),
+            Utterance(start: 3, end: 3.4, text: "네."),
+            Utterance(start: 8, end: 15.9, text: "방에서 한 대답"),
+        ]
+        let kept = EchoFilter.dropEchoes(
+            mic: mic,
+            micLoudness: Loudness(AudioSamples(samples: room)),
+            systemLoudness: Loudness(AudioSamples(samples: remote + speech(seconds: 8, seed: 3)))
+        )
+        #expect(kept.map(\.text) == ["방에서 한 대답"])
+    }
+
+    /// A tone that gets louder and quieter at random, as syllables do.
+    private func speech(seconds: Int, seed: UInt64) -> [Float] {
+        var state = seed
+        return (0..<(seconds * 10)).flatMap { _ -> [Float] in
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            let level = Float(state >> 40) / Float(1 << 24)
+            return (0..<1_600).map { sin(Float($0) * 0.3) * level * level * 0.5 }
+        }
+    }
 }
 
 @Suite struct PipelineTests {
