@@ -28,6 +28,12 @@ struct TranscriptDetail: View {
     @State private var confirmingDelete = false
     @State private var confirmingAgain = false
     @State private var renaming = false
+    /// The text scrolls along with playback, until the user scrolls it themselves.
+    @State private var following = true
+    /// A sentence that was clicked is in view already, so the text stays where it is.
+    @State private var clickedLine: Int?
+    /// True once the player has looked at the audio, which may be gone from the disk.
+    @State private var loaded = false
 
     private var languageName: String { Languages.name(recording.language) }
 
@@ -41,14 +47,23 @@ struct TranscriptDetail: View {
             .padding(EdgeInsets(top: 16, leading: 24, bottom: 10, trailing: 18))
 
             if let result = recording.result {
-                let paragraphs = Transcript.paragraphs(result.segments)
-                speakerChips(result)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 12)
+                let paragraphs = Transcript.paragraphs(result)
+                if !result.speakers.isEmpty {
+                    speakerChips(result)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 12)
+                }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                text(result, paragraphs: paragraphs)
-                if player.duration > 0 {
-                    PlayerBar(player: player, stretches: stretches(paragraphs, in: result))
+                if paragraphs.isEmpty {
+                    Text(tr("No speech in this recording", "이 녹음에는 말소리가 없어요"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    text(result, paragraphs: paragraphs)
+                }
+                if hasAudio, !loaded || player.duration > 0 {
+                    PlayerBar(player: player, length: recording.duration, stretches: stretches(paragraphs, in: result)) { following = true }
                 }
             } else {
                 unfinished
@@ -71,17 +86,29 @@ struct TranscriptDetail: View {
         .task(id: hasAudio) {
             if hasAudio {
                 await player.load(recording.tracks.map { URL(fileURLWithPath: $0.path) })
+                loaded = !Task.isCancelled
             } else {
                 player.unload()
             }
         }
-        .onDisappear {
+        .onLeave {
             saveEdit()
-            player.unload()
+            player.pause()
+        }
+        .onDisappear { player.unload() }
+        .onChange(of: canEdit) {
+            // The transcript is about to be replaced.
+            saveEdit()
+            openSpeaker = nil
+        }
+        .onChange(of: player.isPlaying) { _, now in
+            if now {
+                following = true
+            }
         }
         .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
             Button(tr("Overwrite", "덮어쓰기")) {
-                _ = try? queue.export(recording.id, languageName: languageName, force: true)
+                queue.export(recording.id, languageName: languageName, force: true)
             }
             Button(tr("Keep my edits", "파일 유지"), role: .cancel) {}
         } message: {
@@ -108,6 +135,9 @@ struct TranscriptDetail: View {
     /// Being recorded, its files are still growing.
     private var hasAudio: Bool { !recording.audioDeleted && recording.status != .recording }
 
+    /// Not while it is transcribed again: the text and the speakers are about to change.
+    private var canEdit: Bool { recording.status != .queued && recording.status != .processing }
+
     // MARK: Header
 
     private var heading: some View {
@@ -124,6 +154,17 @@ struct TranscriptDetail: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(Palette.secondary)
+            if recording.status == .done, let error = recording.lastError {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(ErrorText.show(error)).foregroundStyle(Palette.failed).fixedSize(horizontal: false, vertical: true)
+                    if recording.fileNotSaved {
+                        LinkButton(tr("Save again", "다시 저장")) {
+                            checkFile(queue.export(recording.id, languageName: languageName, force: false))
+                        }
+                    }
+                }
+                .font(.system(size: 12))
+            }
         }
     }
 
@@ -182,6 +223,7 @@ struct TranscriptDetail: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(!canEdit)
     }
 
     private func stretches(_ paragraphs: [TranscriptParagraph], in result: MeetingResult) -> [PlayerBar.Stretch] {
@@ -209,9 +251,12 @@ struct TranscriptDetail: View {
                             cursor: cursor,
                             playing: player.isPlaying,
                             canPlay: player.duration > 0,
+                            canEdit: canEdit,
                             draft: editing?.id == paragraph.id ? $draft : nil,
                             play: { line in
                                 saveEdit()
+                                following = true
+                                clickedLine = line
                                 player.play(from: result.segments[line].start)
                             },
                             edit: { startEditing(paragraph, in: result) },
@@ -226,8 +271,15 @@ struct TranscriptDetail: View {
                 .animation(.easeInOut(duration: 0.2), value: openSpeaker)
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
             }
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting {
+                    following = false
+                }
+            }
             .onChange(of: cursor?.line) { _, line in
-                if let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
+                let clicked = line == clickedLine
+                clickedLine = nil
+                if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
                     withAnimation(.easeInOut(duration: 0.25)) {
                         scroll.scrollTo(paragraph.id, anchor: anchor(of: line, in: paragraph, of: result))
                     }
@@ -349,7 +401,15 @@ struct PlayerBar: View {
     }
 
     let player: TrackPlayer
+    /// The recording's length, until the player has opened its audio.
+    let length: Double
     let stretches: [Stretch]
+    let seeked: () -> Void
+    /// Where the bar is being dragged to.
+    @State private var dragged: Double?
+
+    private var duration: Double { player.duration > 0 ? player.duration : max(length, 1) }
+    private var position: Double { dragged ?? player.position }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -368,41 +428,50 @@ struct PlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
-            Text(Self.clock(player.position)).frame(minWidth: 30, alignment: .leading)
+            Text(Self.clock(position)).frame(minWidth: duration >= 3_600 ? 42 : 30, alignment: .leading)
             GeometryReader { space in
                 ZStack(alignment: .leading) {
                     Canvas { context, size in
                         for stretch in stretches {
-                            let x = stretch.start / player.duration * size.width
-                            let width = max(1, (stretch.end - stretch.start) / player.duration * size.width)
+                            let x = stretch.start / duration * size.width
+                            let width = max(1, (stretch.end - stretch.start) / duration * size.width)
                             context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(stretch.color.opacity(0.85)))
                         }
                     }
                     .background(Palette.track)
-                    Rectangle().fill(Palette.played).frame(width: player.position / player.duration * space.size.width)
+                    Rectangle().fill(Palette.played).frame(width: min(1, position / duration) * space.size.width)
                 }
                 .frame(height: 8)
                 .clipShape(RoundedRectangle(cornerRadius: 3))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onEnded { drag in
-                    player.seek(to: drag.location.x / space.size.width * player.duration)
-                })
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        dragged = min(max(0, drag.location.x / space.size.width), 1) * duration
+                    }
+                    .onEnded { _ in
+                        if let dragged {
+                            seeked()
+                            player.seek(to: dragged)
+                        }
+                        dragged = nil
+                    })
             }
             .frame(height: 24)
             .accessibilityElement()
             .accessibilityLabel(tr("Position", "재생 위치"))
-            .accessibilityValue(Self.clock(player.position))
+            .accessibilityValue(Self.clock(position))
             .accessibilityAdjustableAction { direction in
                 player.seek(to: player.position + (direction == .increment ? 10 : -10))
             }
-            Text(Self.clock(player.duration))
+            Text(Self.clock(duration))
             Button { player.setRate(player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1) } label: {
                 Text(player.rate == 1.5 ? "1.5×" : "\(Int(player.rate))×").frame(width: 30, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Speed", "속도"))
         }
+        .disabled(player.duration == 0)
         .font(.system(size: 11))
         .monospacedDigit()
         .foregroundStyle(Palette.secondary)

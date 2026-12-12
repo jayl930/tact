@@ -21,11 +21,12 @@ struct LaunchDraft: Equatable {
 final class RecorderController {
     private(set) var flow = RecordingFlow()
     private(set) var active: LaunchDraft?
-    private(set) var startedAt: Date?
-    /// Paused time so far, for the timer.
-    private(set) var pausedTotal: TimeInterval = 0
-    private(set) var pausedSince: Date?
+    /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
+    /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
+    private var startedAt: Double?
+    private var pausedTotal: Double = 0
+    private var pausedSince: Double?
 
     /// Called when a recording begins (Record pressed) and when it is over.
     @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
@@ -35,6 +36,8 @@ final class RecorderController {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let recordingsDirectory: URL
     @ObservationIgnored private var session: RecordingSession?
+    /// The recording being started or made. A new one on every Record, so anything still arriving from an
+    /// earlier one is ignored.
     @ObservationIgnored private var recordingID: UUID?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Recorder")
 
@@ -48,12 +51,19 @@ final class RecorderController {
     var state: RecordingFlow.State { flow.state }
     var isRecording: Bool { flow.isActive }
 
-    func elapsed(at now: Date) -> TimeInterval {
+    /// Also while a paused recording is being saved.
+    var isPaused: Bool { pausedSince != nil }
+
+    /// Seconds recorded so far, without pauses.
+    var elapsed: Double {
         guard let startedAt else {
             return 0
         }
-        let pausedNow = pausedSince.map { now.timeIntervalSince($0) } ?? 0
-        return max(0, now.timeIntervalSince(startedAt) - pausedTotal - pausedNow)
+        return max(0, (pausedSince ?? HostClock.now) - startedAt - pausedTotal)
+    }
+
+    func clearError() {
+        lastError = nil
     }
 
     func start(_ draft: LaunchDraft) {
@@ -87,14 +97,16 @@ final class RecorderController {
     private func perform(_ effect: RecordingFlow.Effect) {
         switch effect {
         case .startCapture:
-            Task { await startCapture() }
+            let id = UUID()
+            recordingID = id
+            Task { await startCapture(id) }
         case .pauseCapture:
             session?.pause()
-            pausedSince = Date()
+            pausedSince = HostClock.now
         case .resumeCapture:
             session?.resume()
             if let since = pausedSince {
-                pausedTotal += Date().timeIntervalSince(since)
+                pausedTotal += HostClock.now - since
             }
             pausedSince = nil
         case .stopCapture:
@@ -110,12 +122,15 @@ final class RecorderController {
         }
     }
 
-    private func startCapture() async {
-        guard let draft = active else {
+    private func directory(_ id: UUID) -> URL {
+        recordingsDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    private func startCapture(_ id: UUID) async {
+        guard let draft = active, recordingID == id else {
             return
         }
-        let id = UUID()
-        let directory = recordingsDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let directory = directory(id)
         let session: RecordingSession
         do {
             session = try RecordingSession(options: .init(
@@ -125,28 +140,31 @@ final class RecorderController {
                 microphoneID: settings.microphoneID
             ))
             session.onEvent = { [weak self] event in
-                Task { @MainActor in self?.handle(event) }
+                Task { @MainActor in self?.handle(event, from: id) }
             }
             try await session.start()
         } catch {
             logger.error("Start failed: \(error.localizedDescription, privacy: .public)")
             try? FileManager.default.removeItem(at: directory)
-            send(.startFailed(error.localizedDescription))
+            if recordingID == id {
+                recordingID = nil
+                send(.startFailed(error.localizedDescription))
+            }
             return
         }
         // Stop was pressed while the devices were starting: nothing worth keeping was recorded.
-        guard state == .starting else {
+        guard recordingID == id else {
             _ = await session.stop()
             try? FileManager.default.removeItem(at: directory)
             return
         }
-        let startedAt = Date()
+        startedAt = HostClock.now
         do {
             try library.save(Recording(
                 id: id,
                 title: draft.title,
                 meetingID: draft.meetingID,
-                startedAt: startedAt,
+                startedAt: Date(),
                 mode: draft.mode,
                 language: draft.language,
                 folderID: draft.folderID,
@@ -157,25 +175,29 @@ final class RecorderController {
             ))
         } catch {
             logger.error("Could not save the new recording: \(error.localizedDescription, privacy: .public)")
+            recordingID = nil
             _ = await session.stop()
             try? FileManager.default.removeItem(at: directory)
             send(.startFailed(error.localizedDescription))
             return
         }
         self.session = session
-        recordingID = id
-        self.startedAt = startedAt
         send(.started)
     }
 
     private func stopCapture() async {
-        guard let session, let id = recordingID else {
+        let id = recordingID
+        recordingID = nil
+        guard let session, let id else {
+            // Still starting. Remove its audio here: Tact may be quitting.
+            if let id {
+                try? FileManager.default.removeItem(at: directory(id))
+            }
             send(.stopped)
             return
         }
-        let summary = await session.stop()
         self.session = nil
-        recordingID = nil
+        let summary = await session.stop()
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
         do {
             try library.update(id) {
@@ -185,35 +207,85 @@ final class RecorderController {
             }
         } catch {
             logger.error("Could not save recording: \(error.localizedDescription, privacy: .public)")
-        }
-        if summary.micSeconds < summary.duration * 0.9 {
             Notifier.post(
-                title: tr("Part of the recording is missing", "녹음 일부가 빠졌어요"),
-                body: String(
-                    format: tr("Only %.0f of %.0f minutes have microphone audio.", "전체 %2$.0f분 중 %1$.0f분만 마이크 소리가 녹음됐어요."),
-                    summary.micSeconds / 60, summary.duration / 60
-                )
+                title: tr("Tact couldn't save the recording", "녹음을 저장하지 못했어요"),
+                body: tr("The audio is safe. Free up some space, then quit and open Tact again.",
+                         "오디오는 남아 있어요. 저장 공간을 비운 뒤 Tact를 다시 열어 주세요.")
             )
+        }
+        warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
+        if let seconds = summary.systemSeconds {
+            warnIfMissing(.systemAudio, seconds: seconds, of: summary.duration)
         }
         send(.stopped)
         queue.kick()
     }
 
-    private func handle(_ event: RecordingSession.Event) {
+    /// Devices take a moment to start, so a short recording always misses a little.
+    private func warnIfMissing(_ source: RecordingSession.Source, seconds: Double, of duration: Double) {
+        guard duration - seconds > max(5, duration * 0.1) else {
+            return
+        }
+        let language = AppLanguage.current
+        let (recorded, whole) = (language.length(seconds), language.length(duration))
+        Notifier.post(
+            title: tr("Part of the recording is missing", "녹음 일부가 빠졌어요"),
+            body: source == .microphone
+                ? tr("\(recorded) of \(whole) have microphone audio.", "전체 \(whole) 중 \(recorded)만 마이크 소리가 녹음됐어요.")
+                : tr("\(recorded) of \(whole) have system audio.", "전체 \(whole) 중 \(recorded)만 시스템 오디오가 녹음됐어요.")
+        )
+    }
+
+    private func handle(_ event: RecordingSession.Event, from id: UUID) {
+        guard id == recordingID else {
+            return
+        }
         switch event {
-        case .sourceStalled(let name):
-            logger.warning("\(name, privacy: .public) stalled; restarting")
-        case .sourceLost(let message):
-            send(.captureLost(message))
-        case .sourceSilent(let name):
-            let source = name == "Microphone" ? tr("Microphone", "마이크") : tr("System audio", "시스템 오디오")
-            Notifier.post(title: tr("\(source) is silent", "\(source) 소리가 들리지 않아요"), body: tr("Tact is recording but hears nothing. Check that it isn't muted.", "녹음하고 있지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요."))
+        case .sourceLost(_, nothingLeft: true):
+            send(.captureLost("Recording stopped: no more sound was coming in. Everything up to then is saved."))
+        case .sourceLost(.microphone, _):
+            Notifier.post(
+                title: tr("The microphone stopped", "마이크가 끊겼어요"),
+                body: tr("Tact is still recording system audio.", "시스템 오디오는 계속 녹음하고 있어요.")
+            )
+        case .sourceLost(.systemAudio, _):
+            Notifier.post(
+                title: tr("System audio stopped", "시스템 오디오가 끊겼어요"),
+                body: tr("Tact is still recording your microphone.", "마이크는 계속 녹음하고 있어요.")
+            )
+        case .writeFailed(let reason):
+            send(.captureLost("Recording stopped: the audio couldn't be saved. \(reason)"))
+        case .usingDefaultMicrophone:
+            Notifier.post(
+                title: tr("Your microphone isn't connected", "선택한 마이크가 연결되어 있지 않아요"),
+                body: tr("Tact is recording with the Mac's default microphone.", "Mac 기본 마이크로 녹음하고 있어요.")
+            )
+        case .sourceSilent(let source):
+            let name = source == .microphone ? tr("Microphone", "마이크") : tr("System audio", "시스템 오디오")
+            Notifier.post(
+                title: tr("\(name) is silent", "\(name) 소리가 들리지 않아요"),
+                body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
+                         "녹음하고 있지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
+            )
         }
     }
 }
 
 enum Notifier {
-    static func requestPermission() {
+    /// macOS hides an app's notifications while it is in front, which Tact is whenever the popover is open.
+    private final class Delegate: NSObject, UNUserNotificationCenterDelegate {
+        func userNotificationCenter(
+            _ center: UNUserNotificationCenter,
+            willPresent notification: UNNotification
+        ) async -> UNNotificationPresentationOptions {
+            [.banner, .list]
+        }
+    }
+
+    @MainActor private static let delegate = Delegate()
+
+    @MainActor static func requestPermission() {
+        UNUserNotificationCenter.current().delegate = delegate
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
 

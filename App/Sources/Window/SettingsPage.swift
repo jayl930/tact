@@ -14,6 +14,7 @@ struct SettingsPage: View {
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
+    @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -50,9 +51,7 @@ struct SettingsPage: View {
                         if CGPreflightScreenCaptureAccess() {
                             Text(tr("Allowed", "허용됨")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                         } else {
-                            PlainButton(tr("Allow…", "허용…")) {
-                                CGRequestScreenCaptureAccess()
-                            }
+                            PlainButton(tr("Allow…", "허용…"), action: allowSystemAudio)
                         }
                     }
                     row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
@@ -84,6 +83,17 @@ struct SettingsPage: View {
         // Microphones come and go while the page is open.
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification).receive(on: RunLoop.main)) { _ in findMicrophones() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification).receive(on: RunLoop.main)) { _ in findMicrophones() }
+    }
+
+    /// macOS asks only once. After that the switch is in System Settings.
+    private func allowSystemAudio() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        if askedForSystemAudio, let url {
+            NSWorkspace.shared.open(url)
+        } else {
+            askedForSystemAudio = true
+            CGRequestScreenCaptureAccess()
+        }
     }
 
     // MARK: Microphone
@@ -157,6 +167,7 @@ struct SettingsPage: View {
             TextEditor(text: text)
                 .font(.system(size: 12))
                 .scrollContentBackground(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
                 .padding(6)
                 .frame(height: 96)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))

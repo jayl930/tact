@@ -26,8 +26,10 @@ struct PeoplePage: View {
             HStack(spacing: 0) {
                 list.frame(width: 300)
                 Rectangle().fill(Palette.hairline).frame(width: 1)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Fills its side of the page even when there is nobody to show.
+                Color.clear.overlay(alignment: .top) { detail }
             }
+            .onChange(of: tab) { added = nil }
         }
     }
 
@@ -36,11 +38,16 @@ struct PeoplePage: View {
         switch tab {
         case .people:
             if let person = people.first(where: { $0.id == selection }) ?? people.first {
-                PersonDetail(person: person, naming: added == person.id, addGroup: { addGroup([person.id]) }).id(person.id)
+                PersonDetail(person: person, naming: added == person.id, addGroup: { addGroup([person.id]) })
+                    .id(person.id)
+                    // The list is sorted by name, so "the first one" changes when they are renamed.
+                    .onAppear { selection = person.id }
             }
         case .groups:
             if let group = groups.first(where: { $0.id == selection }) ?? groups.first {
-                GroupDetail(group: group, naming: added == group.id).id(group.id)
+                GroupDetail(group: group, naming: added == group.id)
+                    .id(group.id)
+                    .onAppear { selection = group.id }
             }
         }
     }
@@ -66,7 +73,7 @@ struct PeoplePage: View {
                     }
                 }
             }
-            .padding(EdgeInsets(top: 16, leading: 16, bottom: 10, trailing: 16))
+            .padding(EdgeInsets(top: 18, leading: 16, bottom: 10, trailing: 16))
             switch tab {
             case .people: peopleList
             case .groups: groupList
@@ -87,6 +94,9 @@ struct PeoplePage: View {
         let selected = (people.first { $0.id == selection } ?? people.first)?.id
         ScrollView {
             LazyVStack(spacing: 2) {
+                if people.isEmpty {
+                    noMatch
+                }
                 ForEach(people) { person in
                     HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
                         HStack(spacing: 10) {
@@ -152,6 +162,9 @@ struct PeoplePage: View {
             let selected = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
                 VStack(spacing: 2) {
+                    if groups.isEmpty {
+                        noMatch
+                    }
                     ForEach(groups) { group in
                         groupRow(group, selected: group.id == selected)
                     }
@@ -174,6 +187,14 @@ struct PeoplePage: View {
                 .padding(.bottom, 8)
             }
         }
+    }
+
+    private var noMatch: some View {
+        Text(tr("No match", "결과 없음"))
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
     }
 
     private func groupRow(_ group: PersonGroup, selected: Bool) -> some View {
@@ -223,9 +244,11 @@ struct PeoplePage: View {
 /// A person: their name, groups and voice.
 private struct PersonDetail: View {
     @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
     let person: Person
     let addGroup: () -> Void
     @State private var renaming: Bool
+    @State private var confirmingDelete = false
 
     init(person: Person, naming: Bool, addGroup: @escaping () -> Void) {
         self.person = person
@@ -242,13 +265,14 @@ private struct PersonDetail: View {
                         var person = person
                         person.name = name
                         try? library.update(person)
+                        queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     }
                     Spacer()
                     MoreMenu {
                         Button(tr("Rename", "이름 변경")) { renaming = true }
                         if !person.isMe {
                             Divider()
-                            Button(tr("Delete", "삭제"), role: .destructive) { try? library.delete(person) }
+                            Button(tr("Delete", "삭제"), role: .destructive) { confirmingDelete = true }
                         }
                     }
                 }
@@ -258,6 +282,16 @@ private struct PersonDetail: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
+        }
+        .confirmationDialog(tr("Delete \(person.name)?", "\(person.name) 님을 삭제할까요?"), isPresented: $confirmingDelete) {
+            Button(tr("Delete", "삭제"), role: .destructive) {
+                try? library.delete(person)
+                queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+            }
+            Button(tr("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(tr("Their voice is deleted too. Transcripts show them as an unknown speaker again.",
+                    "학습한 목소리도 함께 삭제되고, 회의록에는 모르는 참석자로 표시돼요."))
         }
     }
 

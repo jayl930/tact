@@ -34,14 +34,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openWindow: { [weak self] in self?.showWindow() },
             addFolder: { [weak self] in
                 self?.statusItem?.closePopover()
-                FolderChooser.choose(into: model.library)
+                FolderChooser.choose(for: model.queue)
             },
             checkForUpdates: { [weak self] in self?.updater.checkForUpdates(nil) },
             quit: { NSApp.terminate(nil) }
         )
         statusItem = StatusItemController(model: model, popover: popover, actions: actions)
         window = MainWindowController(model: model, actions: actions)
-        hotkey = Hotkey { [weak popover] in popover?.toggleRecording() }
+        hotkey = Hotkey { [weak self] in
+            if !popover.toggleRecording() {
+                self?.statusItem?.show()
+            }
+        }
         if !model.models.isReady(modelID: model.settings.modelID) {
             showWindow()
         }
@@ -78,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.presentation.restoreBeforeQuit()
     }
 
-    private func showWindow(page: Page? = nil) {
+    func showWindow(page: Page? = nil) {
         statusItem?.closePopover()
         window?.show(page: page)
     }

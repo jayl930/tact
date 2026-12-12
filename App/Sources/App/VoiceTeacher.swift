@@ -58,6 +58,8 @@ final class VoiceTeacher {
     @ObservationIgnored private let sourcesDirectory: URL
     @ObservationIgnored private var fileCopy: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// A new one on every reset, so a voice still being added then doesn't show up in the next recording.
+    @ObservationIgnored private var session = UUID()
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playStop: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "VoiceTeacher")
@@ -228,14 +230,22 @@ final class VoiceTeacher {
         adding = voice.id
         addError = nil
         stopPlaying()
+        let session = session
         Task {
-            defer { adding = nil }
+            var problem: String?
             do {
                 try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
-                added.insert(voice.id)
             } catch {
                 logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
-                addError = error.localizedDescription
+                problem = error.localizedDescription
+            }
+            guard session == self.session else {
+                return
+            }
+            adding = nil
+            addError = problem
+            if problem == nil {
+                added.insert(voice.id)
             }
         }
     }
@@ -307,6 +317,8 @@ final class VoiceTeacher {
         selected = nil
         kept = [:]
         added = []
+        adding = nil
         addError = nil
+        session = UUID()
     }
 }

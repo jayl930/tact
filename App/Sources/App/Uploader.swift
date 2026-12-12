@@ -14,10 +14,24 @@ final class Uploader {
     /// Set from Transcribe until the transcript is done, stopped or failed.
     private(set) var recordingID: UUID?
     private(set) var error: String?
+    var choice = Choice()
+
+    /// What was picked for the file: a saved meeting, or a new one with a name and people.
+    struct Choice {
+        /// Nil is the first saved meeting.
+        var meetingID: UUID?
+        var isNew = false
+        var name = ""
+        var attendeeIDs: [UUID] = []
+        /// Nil goes with the meeting.
+        var language: String?
+        var folderID: UUID?
+    }
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
     @ObservationIgnored private let audioDirectory: URL
+    @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var copying: Task<Void, Never>?
 
     init(library: Library, queue: ProcessingQueue, audioDirectory: URL) {
@@ -32,14 +46,24 @@ final class Uploader {
         guard !isRunning else {
             return
         }
-        file = AudioFile(url: url)
-        error = file == nil ? "Tact can't read audio from this file." : nil
+        error = nil
+        opening?.cancel()
+        // Finding the length of a long file takes a moment.
+        opening = Task {
+            let opened = await Task.detached(priority: .userInitiated) { AudioFile(url: url) }.value
+            guard !Task.isCancelled, !isRunning else {
+                return
+            }
+            file = opened
+            error = opened == nil ? "Tact can't read audio from this file." : nil
+        }
     }
 
     func clear() {
         guard !isRunning else {
             return
         }
+        opening?.cancel()
         file = nil
         error = nil
     }
@@ -59,14 +83,16 @@ final class Uploader {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let seconds = try await FileCopy.copy(file.url, to: target)
                 try Task.checkCancellation()
+                // Either may have been deleted during a long copy.
+                let meeting = library.meetings.first { $0.id == draft.meetingID }
                 var recording = Recording(
                     id: id,
                     title: draft.title,
-                    meetingID: draft.meetingID,
+                    meetingID: meeting?.id,
                     startedAt: file.recordedAt ?? Date(),
                     mode: draft.mode,
                     language: draft.language,
-                    folderID: draft.folderID,
+                    folderID: library.folder(draft.folderID)?.id,
                     attendeeIDs: draft.attendeeIDs,
                     audioDirectory: directory.path,
                     micFileName: target.lastPathComponent,
@@ -110,6 +136,7 @@ final class Uploader {
         case .done:
             recordingID = nil
             file = nil
+            choice = Choice()
             return id
         case .failed:
             error = library.recording(id)?.lastError
@@ -126,7 +153,7 @@ final class Uploader {
 }
 
 /// An audio or video file Tact can decode.
-struct AudioFile: Equatable {
+struct AudioFile: Equatable, Sendable {
     let url: URL
     let duration: Double
     let recordedAt: Date?

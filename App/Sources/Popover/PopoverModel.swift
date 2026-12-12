@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftUI
 import TactCore
 
 /// State of the quick launcher: which meeting is shown and any one-off changes to its tiles.
@@ -17,7 +18,9 @@ final class PopoverModel {
     }
 
     let app: AppModel
-    private(set) var index = 0
+    /// The saved meeting shown, or nil for "New meeting". Not its position, which changes when meetings
+    /// are reordered or deleted.
+    private var meetingID: UUID?
     /// +1 when moving forward, −1 back: drives the slide direction.
     private(set) var direction = 1
     var pickerShown = false
@@ -29,29 +32,39 @@ final class PopoverModel {
 
     init(app: AppModel) {
         self.app = app
+        meetingID = app.library.meetings.first?.id
     }
 
     private var meetings: [Meeting] { app.library.meetings }
     /// Saved meetings, then "New meeting".
     var count: Int { meetings.count + 1 }
-    var isNew: Bool { index >= meetings.count }
-    var meeting: Meeting? { isNew ? nil : meetings[index] }
+    var index: Int { meetings.firstIndex { $0.id == meetingID } ?? meetings.count }
+    var isNew: Bool { meeting == nil }
+    var meeting: Meeting? { meetings.first { $0.id == meetingID } }
 
     func prepare() {
         app.models.refresh()
-        index = min(index, count - 1)
+        if meetingID != nil, meeting == nil {
+            meetingID = meetings.first?.id
+        }
         pickerShown = false
     }
 
     func move(by step: Int) {
-        direction = step >= 0 ? 1 : -1
-        index = (index + step + count) % count
-        pickerShown = false
+        show((index + step + count) % count, direction: step >= 0 ? 1 : -1)
     }
 
     func goToNew() {
-        direction = 1
-        index = count - 1
+        show(count - 1, direction: 1)
+    }
+
+    /// Slides there, whether it came from a button, an arrow key or a swipe.
+    private func show(_ index: Int, direction: Int) {
+        self.direction = direction
+        withAnimation(.smooth(duration: 0.35)) {
+            meetingID = meetings.indices.contains(index) ? meetings[index].id : nil
+            pickerShown = false
+        }
     }
 
     // MARK: Tiles
@@ -116,17 +129,25 @@ final class PopoverModel {
         app.models.isReady(modelID: app.settings.modelID)
     }
 
-    func toggleRecording() {
+    /// False when something has to be set up first; the popover says what.
+    @discardableResult
+    func toggleRecording() -> Bool {
         let recorder = app.recorder
         if recorder.isRecording {
             recorder.stop()
-        } else if hasFolder && isSetUp {
-            recorder.start(draft)
-            overrides[meeting?.id] = nil
-            if isNew {
-                newTitle = ""
-            }
+            return true
         }
+        guard hasFolder && isSetUp else {
+            return false
+        }
+        // The popover shows `recorder.active` from here on, so the next meeting can start clean.
+        recorder.start(draft)
+        overrides[meeting?.id] = nil
+        if isNew {
+            newTitle = ""
+            newAttendees = []
+        }
+        return true
     }
 
     // MARK: Keyboard and trackpad
@@ -149,7 +170,8 @@ final class PopoverModel {
             }
         case .scrollWheel:
             let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? -event.scrollingDeltaX : 0
-            guard abs(delta) > 8, Date().timeIntervalSince(lastSwipe) > 0.35 else {
+            // One swipe is one meeting, however far it glides on.
+            guard abs(delta) > 8, event.momentumPhase.isEmpty, Date().timeIntervalSince(lastSwipe) > 0.35 else {
                 return delta != 0
             }
             lastSwipe = Date()

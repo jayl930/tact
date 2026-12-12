@@ -91,14 +91,22 @@ final class AppModel {
             presentation.recordingChanged(active)
         }
         try? queue.start()
+        queue.saveMissingFiles { Languages.name($0) }
         measureRecoveredAudio()
-        deleteExpiredAudio()
         deleteVoiceAudio()
+        Task {
+            // Tact can stay open for weeks.
+            while true {
+                deleteExpiredAudio()
+                try? await Task.sleep(for: .seconds(6 * 3_600))
+            }
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.queue.macDidWake()
+                self?.queue.saveMissingFiles { Languages.name($0) }
                 self?.deleteExpiredAudio()
             }
         }
@@ -127,10 +135,15 @@ final class AppModel {
             in: library.recordings,
             keepDays: settings.keepRecordings.days,
             now: Date()
-        )
+        ) { recording in
+            try? URL(fileURLWithPath: recording.audioDirectory).resourceValues(forKeys: [.creationDateKey]).creationDate
+        }
         for recording in expired {
             try? FileManager.default.removeItem(atPath: recording.audioDirectory)
-            try? library.update(recording.id) { $0.audioDeleted = true }
+            // One that couldn't be deleted is tried again next time.
+            if !FileManager.default.fileExists(atPath: recording.audioDirectory) {
+                try? library.update(recording.id) { $0.audioDeleted = true }
+            }
         }
     }
 

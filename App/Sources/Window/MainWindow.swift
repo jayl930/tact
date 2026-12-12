@@ -182,6 +182,8 @@ struct Sidebar: View {
                 navigation.page = .transcripts
                 navigation.choosingFilter = true
             }
+            .disabled(quiet)
+            .opacity(quiet ? 0 : 1)
         }
         .padding(.leading, 8)
         .padding(.trailing, 4)
@@ -234,7 +236,7 @@ private struct FavoriteRow: View {
             if renaming {
                 TextField("", text: $name)
                     .textFieldStyle(.plain)
-                    .focused($focused)
+                    .typing($focused)
                     .onSubmit { focused = false }
                     .onExitCommand {
                         name = favorite.name
@@ -245,7 +247,7 @@ private struct FavoriteRow: View {
                             rename()
                         }
                     }
-                    .onAppear { focused = true }
+                    .onLeave(rename)
                     .accessibilityLabel(tr("Name", "이름"))
             } else {
                 Text(favorite.name)
@@ -264,14 +266,7 @@ private struct FavoriteRow: View {
         .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture {
-            guard !renaming else {
-                return
-            }
-            navigation.filter = favorite.filter
-            navigation.choosingFilter = false
-            navigation.page = .transcripts
-        }
+        .onTapGesture(perform: open)
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
             Button(tr("Rename", "이름 변경")) { startRenaming() }
@@ -279,14 +274,30 @@ private struct FavoriteRow: View {
         }
         .accessibilityElement(children: renaming ? .contain : .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, open)
+    }
+
+    private func open() {
+        guard !renaming else {
+            return
+        }
+        navigation.filter = favorite.filter
+        navigation.choosingFilter = false
+        navigation.page = .transcripts
     }
 
     private func startRenaming() {
+        guard !renaming else {
+            return
+        }
         name = favorite.name
         renaming = true
     }
 
     private func rename() {
+        guard renaming else {
+            return
+        }
         renaming = false
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != favorite.name else {

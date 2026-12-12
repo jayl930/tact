@@ -24,6 +24,7 @@ struct PeoplePicker: View {
                 TextField(hint: tab == .people ? tr("Search people", "사람 검색") : tr("Search groups", "그룹 검색"), text: $search)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
+                    .onSubmit(pickFirst)
             }
             .padding(.horizontal, 9)
             .frame(height: 28)
@@ -84,7 +85,7 @@ struct PeoplePicker: View {
     private var peopleGrid: some View {
         let people = people.filter { matches($0.name) }
         if people.isEmpty {
-            empty(tr("No match", "결과 없음"))
+            empty(self.people.isEmpty ? tr("Add people in Tact first", "Tact에서 사람을 먼저 추가해 주세요") : tr("No match", "결과 없음"))
         } else {
             grid(columns: 4) {
                 ForEach(people) { person in
@@ -104,7 +105,7 @@ struct PeoplePicker: View {
         } else {
             grid(columns: 3) {
                 ForEach(groups) { group in
-                    cell(group.name, members: library.members(of: group).filter { !$0.isMe }.map(\.id)) {
+                    cell(group.name, members: members(of: group)) {
                         Image(systemName: "person.2")
                             .font(.system(size: 11))
                             .frame(width: 30, height: 30)
@@ -118,6 +119,29 @@ struct PeoplePicker: View {
     private func matches(_ name: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespaces)
         return query.isEmpty || name.localizedCaseInsensitiveContains(query)
+    }
+
+    private func members(of group: PersonGroup) -> [UUID] {
+        library.members(of: group).filter { !$0.isMe }.map(\.id)
+    }
+
+    /// Return picks (or unpicks) the first one found, then starts the next search.
+    private func pickFirst() {
+        guard !search.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return
+        }
+        let found = switch tab {
+        case .people: people.first { matches($0.name) }.map { [$0.id] }
+        case .groups: library.groups.first { matches($0.name) }.map(members)
+        }
+        guard let found, !found.isEmpty else {
+            return
+        }
+        let on = found.allSatisfy(ids.contains)
+        if on || AttendeeLimit.fits(found, with: ids) {
+            toggle(found, on: !on)
+            search = ""
+        }
     }
 
     private func empty(_ text: String) -> some View {

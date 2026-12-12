@@ -9,5 +9,11 @@ struct TactApp: App {
         Settings {
             EmptyView()
         }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(tr("Settings…", "설정…")) { delegate.showWindow(page: .settings) }
+                    .keyboardShortcut(",")
+            }
+        }
     }
 }

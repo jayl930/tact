@@ -4,10 +4,14 @@ import SwiftUI
 /// The floating main window: transcripts, meetings, people, settings.
 @MainActor
 final class MainWindowController {
+    static let id = NSUserInterfaceItemIdentifier("TactMainWindow")
+    static let clickedElsewhere = Notification.Name("TactClickedElsewhere")
+
     private let model: AppModel
     private let actions: AppActions
     private var window: NSWindow?
     private let navigation = Navigation()
+    private var clicks: Any?
 
     init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -40,12 +44,31 @@ final class MainWindowController {
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.minSize = NSSize(width: 860, height: 520)
+            window.identifier = Self.id
             window.contentViewController = NSHostingController(rootView: root)
-            window.setFrameAutosaveName("TactMainWindow")
+            // Setting the content shrinks the window to it. The place it was left in, if any, comes last.
+            window.setContentSize(NSSize(width: 1_060, height: 660))
             window.center()
+            window.setFrameAutosaveName(Self.id.rawValue)
             self.window = window
+            watchClicks(in: window)
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Tells the field being typed in about a click elsewhere, so `typing` can end it. SwiftUI only ends
+    /// it when the click lands on something else that takes the keyboard.
+    private func watchClicks(in window: NSWindow) {
+        clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak window] event in
+            MainActor.assumeIsolated {
+                // The text of a paragraph has a box around it that belongs to it.
+                if let window, event.window === window, let editor = window.firstResponder as? NSTextView,
+                   !editor.bounds.insetBy(dx: -14, dy: -10).contains(editor.convert(event.locationInWindow, from: nil)) {
+                    NotificationCenter.default.post(name: Self.clickedElsewhere, object: nil)
+                }
+            }
+            return event
+        }
     }
 }

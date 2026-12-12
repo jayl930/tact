@@ -16,6 +16,7 @@ struct ParagraphView: View {
     let cursor: TranscriptCursor?
     let playing: Bool
     let canPlay: Bool
+    let canEdit: Bool
     /// The text being corrected, while it is.
     let draft: Binding<String>?
     let play: (Int) -> Void
@@ -53,7 +54,9 @@ struct ParagraphView: View {
                             return .handled
                         })
                         .contextMenu {
-                            Button(tr("Edit", "수정"), action: edit)
+                            if canEdit {
+                                Button(tr("Edit", "수정"), action: edit)
+                            }
                             Button(tr("Copy", "복사")) {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(plain, forType: .string)
@@ -80,7 +83,9 @@ struct ParagraphView: View {
                 if canPlay {
                     SmallIconButton(systemImage: "play.fill", size: 9, label: tr("Play", "재생")) { play(paragraph.id) }
                 }
-                SmallIconButton(systemImage: "pencil", label: tr("Edit", "수정"), action: edit)
+                if canEdit {
+                    SmallIconButton(systemImage: "pencil", label: tr("Edit", "수정"), action: edit)
+                }
             }
         }
         .padding(1)
@@ -103,7 +108,7 @@ struct ParagraphView: View {
                     .scrollDisabled(true)
                     // TextEditor insets its text by 5 pt; take that back so nothing shifts.
                     .padding(.horizontal, -5)
-                    .focused($focused)
+                    .typing($focused)
                     .onExitCommand(perform: cancel)
                     .accessibilityLabel(tr("Text", "내용"))
             }
@@ -113,7 +118,6 @@ struct ParagraphView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.outline))
             .padding(.leading, -13)
             .padding(.top, 2)
-            .onAppear { focused = true }
             .onChange(of: focused) { _, now in
                 if !now {
                     save()

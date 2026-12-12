@@ -46,7 +46,7 @@ enum ErrorText {
             return known
         }
         for (english, korean) in prefixes where message.hasPrefix(english) {
-            return korean + message.dropFirst(english.count)
+            return korean + show(String(message.dropFirst(english.count)))
         }
         return message
     }
@@ -73,13 +73,17 @@ enum ErrorText {
             "온라인·하이브리드 회의를 녹음하려면 화면 및 시스템 오디오 녹음 권한이 필요해요. 시스템 설정 › 개인정보 보호 및 보안에서 Tact를 허용해 주세요.",
         "Could not reach the transcription engine.": "변환을 시작하지 못했어요.",
         "No display found for system audio capture.": "시스템 오디오를 녹음할 디스플레이를 찾지 못했어요.",
-        "The microphone stopped sending audio.": "마이크 입력이 끊겼어요.",
+        "Recording stopped: no more sound was coming in. Everything up to then is saved.":
+            "소리가 더 들어오지 않아 녹음을 멈췄어요. 그때까지 녹음한 내용은 저장했어요.",
+        "Add a folder first.": "저장할 폴더를 먼저 추가해 주세요.",
     ]
 
     private static let prefixes = [
+        ("Recording stopped: the audio couldn't be saved. ", "오디오를 저장할 수 없어 녹음을 멈췄어요. "),
         ("Unsupported audio format: ", "지원하지 않는 오디오 형식이에요: "),
         ("Transcription failed", "변환하지 못했어요"),
         ("Couldn't save the file: ", "파일을 저장하지 못했어요: "),
-        ("System audio stopped: ", "시스템 오디오가 중단됐어요: "),
+        ("Couldn't transcribe again: ", "다시 변환하지 못했어요: "),
+        ("Tact can't find the folder: ", "폴더를 찾을 수 없어요: "),
     ]
 }

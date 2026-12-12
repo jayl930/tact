@@ -6,14 +6,21 @@ import TactEngineKit
 struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
+    @Environment(ProcessingQueue.self) private var queue
     @State private var search = ""
+    /// What the list is searched for: `search` after a short pause in typing. Searching goes through
+    /// every line of every transcript.
+    @State private var query = ""
     @State private var savingFavorite = false
 
     var body: some View {
+        let shown = filtered
+        // The picked transcript, or the first one when nothing (or something not listed) is picked.
+        let selected = (shown.first { $0.id == navigation.transcript } ?? shown.first)?.id
         HStack(spacing: 0) {
-            list.frame(width: 250)
+            list(shown, selected: selected).frame(width: 250)
             Rectangle().fill(Palette.hairline).frame(width: 1)
-            if let recording = selectedID.flatMap(library.recording) {
+            if let recording = selected.flatMap(library.recording) {
                 TranscriptDetail(recording: recording)
                     .id(recording.id)
             } else if library.recordings.isEmpty {
@@ -33,11 +40,25 @@ struct TranscriptsPage: View {
             }
         }
         .onDisappear { navigation.choosingFilter = false }
+        .onChange(of: selected, initial: true) {
+            // Keeps the one shown open when a new recording appears above it.
+            if navigation.transcript.flatMap(library.recording) == nil {
+                navigation.transcript = selected
+            }
+        }
+        .task(id: search) {
+            if !search.isEmpty {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            if !Task.isCancelled {
+                query = search.trimmingCharacters(in: .whitespaces)
+            }
+        }
     }
 
     // MARK: List
 
-    private var list: some View {
+    private func list(_ shown: [Recording], selected: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
@@ -60,24 +81,32 @@ struct TranscriptsPage: View {
             .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(.bottom, 6)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(days, id: \.day) { day in
-                        Text(AppLanguage.current.day(day.day))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.top, 12)
-                            .padding(.bottom, 4)
-                        ForEach(day.items) { recording in
-                            TranscriptRow(recording: recording, selected: recording.id == selectedID) {
-                                navigation.transcript = recording.id
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(days(shown), id: \.day) { day in
+                            Text(AppLanguage.current.day(day.day))
+                                .font(.system(size: 11))
+                                .foregroundStyle(Palette.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.top, 12)
+                                .padding(.bottom, 4)
+                            ForEach(day.items) { recording in
+                                TranscriptRow(recording: recording, selected: recording.id == selected) {
+                                    navigation.transcript = recording.id
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
+                // An upload is listed under the day it was recorded, which may be far down.
+                .onChange(of: selected, initial: true) { _, id in
+                    if let id {
+                        scroll.scrollTo(id)
+                    }
+                }
             }
         }
     }
@@ -98,7 +127,10 @@ struct TranscriptsPage: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
             if firstRun {
-                FilledButton(tr("Add folder", "폴더 추가")) { navigation.page = .folders }
+                FilledButton(tr("Add folder", "폴더 추가")) {
+                    navigation.page = .folders
+                    FolderChooser.choose(for: queue)
+                }
                     .padding(.top, 8)
             }
         }
@@ -106,15 +138,8 @@ struct TranscriptsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The picked transcript, or the first one when nothing (or something since deleted) is picked.
-    private var selectedID: UUID? {
-        let shown = filtered
-        return navigation.transcript.flatMap { id in shown.contains { $0.id == id } ? id : nil } ?? shown.first?.id
-    }
-
     private var filtered: [Recording] {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        let names = library.names
+        let people = Set(library.people.filter { $0.name.localizedCaseInsensitiveContains(query) }.map(\.id))
         return library.recordings.filter { recording in
             guard navigation.filter.matches(recording) else {
                 return false
@@ -125,15 +150,16 @@ struct TranscriptsPage: View {
             if recording.title.localizedCaseInsensitiveContains(query) {
                 return true
             }
-            if recording.attendeeIDs.contains(where: { names[$0]?.localizedCaseInsensitiveContains(query) == true }) {
+            let speakers = recording.result?.speakers.compactMap(\.personID) ?? []
+            if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
             return recording.result?.segments.contains { $0.text.localizedCaseInsensitiveContains(query) } == true
         }
     }
 
-    private var days: [(day: Date, items: [Recording])] {
-        let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.startedAt) }
+    private func days(_ shown: [Recording]) -> [(day: Date, items: [Recording])] {
+        let grouped = Dictionary(grouping: shown) { Calendar.current.startOfDay(for: $0.startedAt) }
         return grouped.keys.sorted(by: >).map { day in
             (day, (grouped[day] ?? []).sorted { $0.startedAt > $1.startedAt })
         }
@@ -370,7 +396,7 @@ struct TranscriptRow: View {
                 Text(recording.statusText(queue) ?? time)
                     .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(recording.status == .failed || fileNotSaved ? Palette.failed : Palette.secondary)
+                    .foregroundStyle(recording.status == .failed || recording.lastError != nil && recording.status == .done ? Palette.failed : Palette.secondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
@@ -379,8 +405,6 @@ struct TranscriptRow: View {
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-
-    private var fileNotSaved: Bool { recording.status == .done && recording.lastError != nil }
 
     private var time: String {
         "\(AppLanguage.current.time(recording.startedAt)) · \(AppLanguage.current.length(recording.duration))"
@@ -400,7 +424,11 @@ extension Recording {
             let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
             return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"
         case .failed: return tr("Failed", "실패")
-        case .done: return lastError == nil ? nil : tr("File not saved", "파일 저장 안 됨")
+        case .done:
+            guard lastError != nil else {
+                return nil
+            }
+            return fileNotSaved ? tr("File not saved", "파일 저장 안 됨") : tr("Transcribing again failed", "다시 변환하지 못했어요")
         }
     }
 }
@@ -454,6 +482,8 @@ struct PlainButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12))
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(color)
                 .padding(.horizontal, 10)
                 .frame(height: 26)

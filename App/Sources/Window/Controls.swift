@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -16,7 +17,7 @@ struct EditableTitle: View {
             if editing {
                 TextField(tr("Name", "이름"), text: $text)
                     .textFieldStyle(.plain)
-                    .focused($focused)
+                    .typing($focused)
                     .onSubmit { focused = false }
                     .onExitCommand {
                         text = name
@@ -27,14 +28,12 @@ struct EditableTitle: View {
                             finish()
                         }
                     }
-                    .onAppear {
-                        text = name
-                        focused = true
-                    }
+                    .onLeave(finish)
+                    .onAppear { text = name }
                     .accessibilityLabel(tr("Name", "이름"))
             } else {
                 Button { editing = true } label: {
-                    Text(name).kerning(-0.3).lineLimit(1).contentShape(Rectangle())
+                    Text(name).lineLimit(1).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(tr("Click to rename", "클릭해서 이름 변경"))
@@ -42,14 +41,44 @@ struct EditableTitle: View {
             }
         }
         .font(.system(size: size, weight: .semibold))
+        .kerning(-0.3)
     }
 
     private func finish() {
+        guard editing else {
+            return
+        }
         editing = false
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty, typed != name {
             save(typed)
         }
+    }
+}
+
+extension View {
+    /// For a field that appears to be typed in: takes the keyboard, and gives it up on a click elsewhere.
+    func typing(_ focused: FocusState<Bool>.Binding) -> some View {
+        self.focused(focused)
+            .onAppear {
+                // Once it is in the window. Right away, another field may get the keyboard instead.
+                Task { focused.wrappedValue = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: MainWindowController.clickedElsewhere)) { _ in
+                focused.wrappedValue = false
+            }
+    }
+
+    /// Runs when this goes away: another page, or the main window closing or Tact quitting, which leave
+    /// SwiftUI's views in place.
+    func onLeave(_ action: @escaping () -> Void) -> some View {
+        onDisappear(perform: action)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in action() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+                if (notification.object as? NSWindow)?.identifier == MainWindowController.id {
+                    action()
+                }
+            }
     }
 }
 

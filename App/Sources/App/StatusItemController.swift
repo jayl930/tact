@@ -78,8 +78,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func show() {
-        guard let button = item.button, let buttonWindow = button.window else {
+    func show() {
+        guard !panel.isVisible, let button = item.button, let buttonWindow = button.window else {
             return
         }
         popoverModel.prepare()
@@ -99,6 +99,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         stopMonitors()
         panel.orderOut(nil)
         closedAt = Date()
+        model.recorder.clearError()
     }
 
     /// Keeps the panel hanging from the icon, inside the screen, whatever its height.

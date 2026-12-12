@@ -10,13 +10,8 @@ struct UploadPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
     @Environment(Uploader.self) private var uploader
-    /// Saved meetings, then "New meeting".
-    @State private var index = 0
+    @Environment(ProcessingQueue.self) private var queue
     @State private var direction = 1
-    @State private var newName = ""
-    @State private var newAttendees: [UUID] = []
-    @State private var language: String?
-    @State private var folderID: UUID?
     @State private var choosingPeople = false
     @State private var dropTargeted = false
 
@@ -127,24 +122,29 @@ struct UploadPage: View {
     // MARK: Meeting
 
     private var count: Int { library.meetings.count + 1 }
-    private var meeting: Meeting? { library.meetings.indices.contains(index) ? library.meetings[index] : nil }
+    private var meeting: Meeting? {
+        uploader.choice.isNew ? nil : library.meetings.first { $0.id == uploader.choice.meetingID } ?? library.meetings.first
+    }
+    /// Saved meetings, then "New meeting".
+    private var index: Int { library.meetings.firstIndex { $0.id == meeting?.id } ?? library.meetings.count }
     private var languages: [String] { Languages.supported }
-    private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? newAttendees }
+    private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? uploader.choice.attendeeIDs }
 
     private var pickedLanguage: String {
-        [language, meeting?.language].compactMap { $0 }.first(where: languages.contains) ?? languages[0]
+        [uploader.choice.language, meeting?.language].compactMap { $0 }.first(where: languages.contains) ?? languages[0]
     }
 
     private var folder: Folder? {
-        library.folder(folderID ?? meeting?.folderID)
+        library.folder(uploader.choice.folderID ?? meeting?.folderID)
     }
 
     private func options(_ file: AudioFile) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        @Bindable var uploader = uploader
+        return VStack(alignment: .leading, spacing: 0) {
             // Nothing to flip through until a meeting is saved.
             if count > 1 {
                 HStack(spacing: 4) {
-                    Text(tr("\(min(index, count - 1) + 1) of \(count)", "\(min(index, count - 1) + 1) / \(count)"))
+                    Text(tr("\(index + 1) of \(count)", "\(index + 1) / \(count)"))
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
@@ -160,7 +160,7 @@ struct UploadPage: View {
                         Text(meeting.name).lineLimit(1)
                     } else {
                         // Left empty, it is called what the file is.
-                        TextField(hint: file.name, text: $newName)
+                        TextField(hint: file.name, text: $uploader.choice.name)
                             .textFieldStyle(.plain)
                             .accessibilityLabel(tr("Meeting name", "회의 이름"))
                     }
@@ -170,7 +170,7 @@ struct UploadPage: View {
                 .frame(height: 28)
                 people
             }
-            .id(index)
+            .id(meeting?.id)
             .transition(.push(from: direction > 0 ? .trailing : .leading))
             .clipped()
             .padding(.bottom, 14)
@@ -181,6 +181,7 @@ struct UploadPage: View {
 
     @ViewBuilder
     private var people: some View {
+        @Bindable var uploader = uploader
         let row = HStack(spacing: 8) {
             if !attendees.isEmpty {
                 PeopleAvatars(ids: attendees, size: 22)
@@ -202,7 +203,7 @@ struct UploadPage: View {
             Button { choosingPeople.toggle() } label: { row }
                 .buttonStyle(.plain)
                 .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
-                    PeoplePicker(ids: $newAttendees) { choosingPeople = false }
+                    PeoplePicker(ids: $uploader.choice.attendeeIDs) { choosingPeople = false }
                         .frame(width: 272)
                 }
         } else {
@@ -213,19 +214,20 @@ struct UploadPage: View {
     private var tiles: some View {
         HStack(spacing: 8) {
             TileFace(label: tr("Language", "언어"), value: Languages.name(pickedLanguage),
-                     position: languages.firstIndex(of: pickedLanguage) ?? 0, count: languages.count) {
+                     position: languages.firstIndex(of: pickedLanguage) ?? 0, count: languages.count,
+                     hint: tr("Click for the next language", "눌러서 다음 언어로 변경")) {
                 let next = Self.next(languages, after: pickedLanguage)
-                withAnimation(.smooth(duration: 0.35)) { language = next }
+                withAnimation(.smooth(duration: 0.35)) { uploader.choice.language = next }
             }
             if let folder {
                 let ids = library.folders.map(\.id)
                 TileFace(label: tr("Save to", "저장 위치"), value: folder.name,
-                         position: ids.firstIndex(of: folder.id) ?? 0, count: ids.count) {
-                    withAnimation(.smooth(duration: 0.35)) { folderID = Self.next(ids, after: folder.id) }
+                         position: ids.firstIndex(of: folder.id) ?? 0, count: ids.count, hint: folder.name) {
+                    withAnimation(.smooth(duration: 0.35)) { uploader.choice.folderID = Self.next(ids, after: folder.id) }
                 }
             } else {
                 TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true) {
-                    FolderChooser.choose(into: library)
+                    FolderChooser.choose(for: queue)
                 }
             }
         }
@@ -242,14 +244,16 @@ struct UploadPage: View {
     private func move(by step: Int) {
         direction = step
         withAnimation(.smooth(duration: 0.35)) {
-            index = (min(index, count - 1) + step + count) % count
-            language = nil
-            folderID = nil
+            let next = (index + step + count) % count
+            uploader.choice.isNew = next == library.meetings.count
+            uploader.choice.meetingID = library.meetings.indices.contains(next) ? library.meetings[next].id : nil
+            uploader.choice.language = nil
+            uploader.choice.folderID = nil
         }
     }
 
     private func start(_ file: AudioFile) {
-        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = uploader.choice.name.trimmingCharacters(in: .whitespacesAndNewlines)
         uploader.start(LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? (name.isEmpty ? file.name : name),

@@ -10,13 +10,14 @@ struct RecorderRow: View {
     @State private var stoppedAt: TimeInterval = 0
 
     var body: some View {
-        let paused = recorder.state == .paused
+        let paused = recorder.isPaused
+        let stopped = recorder.state == .stopping || !recorder.isRecording
         let busy = recorder.state == .starting || recorder.state == .stopping
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !recorder.isRecording)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
             HStack {
                 HStack(spacing: 12) {
-                    LevelBars(date: context.date, running: !paused && recorder.isRecording)
-                    Text(Self.format(recorder.isRecording ? recorder.elapsed(at: context.date) : stoppedAt))
+                    LevelBars(date: context.date, running: !paused && !stopped)
+                    Text(Self.format(stopped ? stoppedAt : recorder.elapsed))
                         .font(.system(size: 26, weight: .light))
                         .kerning(-0.5)
                         .monospacedDigit()
@@ -40,7 +41,7 @@ struct RecorderRow: View {
         .animation(.easeInOut(duration: 0.3), value: paused)
         .onChange(of: recorder.state) { old, new in
             if new == .stopping || (old != .idle && new == .idle && stoppedAt == 0) {
-                stoppedAt = recorder.elapsed(at: Date())
+                stoppedAt = recorder.elapsed
             } else if new == .starting {
                 stoppedAt = 0
             }

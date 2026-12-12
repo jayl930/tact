@@ -6,6 +6,7 @@ import TactCore
 /// Where transcripts are saved. These are exactly the choices under Save to; nothing else.
 struct FoldersPage: View {
     @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,7 +18,7 @@ struct FoldersPage: View {
                         .foregroundStyle(Palette.secondary)
                 }
                 Spacer()
-                Button { FolderChooser.choose(into: library) } label: {
+                Button { FolderChooser.choose(for: queue) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus").font(.system(size: 9, weight: .bold))
                         Text(tr("Add folder", "폴더 추가")).font(.system(size: 12, weight: .semibold))
@@ -131,7 +132,8 @@ private struct TextAction: View {
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
-    static func choose(into library: Library) {
+    static func choose(for queue: ProcessingQueue) {
+        let library = queue.library
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -144,6 +146,8 @@ enum FolderChooser {
         guard !library.folders.contains(where: { $0.path == url.path }) else {
             return
         }
-        try? library.save(Folder(name: url.lastPathComponent, path: url.path, position: library.folders.count))
+        let last = library.folders.map(\.position).max() ?? -1
+        try? library.save(Folder(name: url.lastPathComponent, path: url.path, position: last + 1))
+        queue.saveMissingFiles { Languages.name($0) }
     }
 }

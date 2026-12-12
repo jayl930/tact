@@ -40,7 +40,7 @@ struct MeetingsPage: View {
                 Spacer()
                 PlainButton(tr("New meeting", "새 회의")) { addMeeting() }
             }
-            .padding(EdgeInsets(top: 16, leading: 16, bottom: 6, trailing: 16))
+            .padding(EdgeInsets(top: 18, leading: 16, bottom: 6, trailing: 16))
             if library.meetings.count > 1 {
                 Text(tr("Drag to reorder. This is the order in the popover.", "끌어서 순서를 바꿀 수 있어요. 메뉴 막대에도 같은 순서로 보여요."))
                     .font(.system(size: 11))
@@ -103,7 +103,7 @@ struct MeetingsPage: View {
             mode: .inPerson,
             language: Languages.supported[0],
             folderID: library.folders.first?.id,
-            position: library.meetings.count
+            position: (library.meetings.map(\.position).max() ?? -1) + 1
         )
         try? library.save(meeting)
         selection = meeting.id
@@ -137,10 +137,12 @@ struct MeetingsPage: View {
                 drag = (index, rows * Self.rowHeight, index + Int(rows.rounded()))
             }
             .onEnded { _ in
-                if let drag {
-                    move(drag.from, to: drag.to)
+                withAnimation(.easeOut(duration: 0.15)) {
+                    if let drag {
+                        move(drag.from, to: drag.to)
+                    }
+                    drag = nil
                 }
-                drag = nil
             }
     }
 
@@ -176,8 +178,10 @@ private struct Grip: View {
 struct MeetingEditor: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
+    @Environment(ProcessingQueue.self) private var queue
     let meeting: Meeting
     @State private var renaming: Bool
+    @State private var confirmingDelete = false
 
     init(meeting: Meeting, naming: Bool) {
         self.meeting = meeting
@@ -203,7 +207,7 @@ struct MeetingEditor: View {
                             navigation.page = .transcripts
                         }
                     }
-                    PlainButton(tr("Delete", "삭제"), color: Palette.warning) { try? library.delete(meeting) }
+                    PlainButton(tr("Delete", "삭제"), color: Palette.warning) { confirmingDelete = true }
                 }
                 .frame(height: 28)
                 .padding(.bottom, 16)
@@ -213,6 +217,12 @@ struct MeetingEditor: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 18)
+        }
+        .confirmationDialog(tr("Delete \"\(meeting.name)\"?", "\"\(meeting.name)\" 회의를 삭제할까요?"), isPresented: $confirmingDelete) {
+            Button(tr("Delete", "삭제"), role: .destructive) { try? library.delete(meeting) }
+            Button(tr("Cancel", "취소"), role: .cancel) {}
+        } message: {
+            Text(tr("Its transcripts stay in Tact.", "이 회의의 회의록은 그대로 남아요."))
         }
     }
 
@@ -240,6 +250,9 @@ struct MeetingEditor: View {
                     }
                     if !library.groups.isEmpty {
                         Divider()
+                    }
+                    if library.people.allSatisfy(\.isMe) {
+                        Button(tr("Add people first…", "사람 먼저 추가하기…")) { navigation.page = .people }
                     }
                     ForEach(library.people.filter { !$0.isMe && !ids.contains($0.id) }) { person in
                         Button(person.name) { set(ids + [person.id]) }
@@ -290,13 +303,13 @@ struct MeetingEditor: View {
                         Button(folder.name) { change { $0.folderID = folder.id } }
                     }
                     if library.folders.isEmpty {
-                        Button(tr("Add folder", "폴더 추가")) { FolderChooser.choose(into: library) }
+                        Button(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
                     }
                 }
             }
             .frame(maxWidth: 420)
             Text(tr("Picking this meeting in the popover sets these. You can still change them for one recording.",
-                    "이 회의를 선택하면 아래 값이 기본으로 적용돼요. 녹음할 때마다 바꿀 수 있어요."))
+                    "이 회의를 선택하면 위 값이 기본으로 적용돼요. 녹음할 때마다 바꿀 수 있어요."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)

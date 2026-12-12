@@ -10,6 +10,8 @@ import TactCore
 final class PresentationMode {
     private(set) var isOn: Bool
     @ObservationIgnored private var recording = false
+    /// Hiding was asked for since launch, so it may still be on its way.
+    @ObservationIgnored private var mayHide = false
     @ObservationIgnored private let setting = SystemMenuBarSetting()
     @ObservationIgnored private let hider: MenuBarHider
     /// One change at a time and in order, so a quick Record and Stop can't end up hidden.
@@ -41,8 +43,12 @@ final class PresentationMode {
         run { [hider] in try hider.restore() }
     }
 
-    /// Waits for the menu bar to be put back before Tact quits.
+    /// Waits for the menu bar to be put back before Tact quits. With nothing to put back it doesn't wait:
+    /// macOS may still be asking for permission.
     func restoreBeforeQuit() {
+        guard mayHide || hider.isHiding else {
+            return
+        }
         work.sync { [hider, logger] in
             do {
                 try hider.restore()
@@ -59,6 +65,7 @@ final class PresentationMode {
 
     private func apply() {
         if isOn && recording {
+            mayHide = true
             run { [hider] in try hider.hide() }
         } else {
             run { [hider] in try hider.restore() }

@@ -10,6 +10,11 @@ struct TeachVoicesView: View {
     let done: () -> Void
 
     var body: some View {
+        content.onLeave(teacher.stopPlaying)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch teacher.phase {
         case .idle:
             TeachStart(done: done)
@@ -25,7 +30,7 @@ struct TeachVoicesView: View {
         case .failed(let message):
             VStack(alignment: .leading, spacing: 14) {
                 BackLink(tr("Teach voices", "목소리 학습")) { teacher.reset() }
-                Text(message).foregroundStyle(Palette.warning)
+                Text(ErrorText.show(message)).font(.system(size: 13)).foregroundStyle(Palette.warning)
                 Spacer()
             }
             .padding(24)
@@ -66,7 +71,7 @@ private struct TeachStart: View {
     @State private var showAll = false
 
     private var transcripts: [Recording] {
-        library.recordings.filter { $0.status == .done && $0.result != nil && !$0.audioDeleted }
+        library.recordings.filter { $0.status == .done && $0.result?.speakers.isEmpty == false && !$0.audioDeleted }
     }
 
     var body: some View {
@@ -299,7 +304,7 @@ private struct VoicePartsList: View {
                 personMenu(person)
             }
             .padding(EdgeInsets(top: 18, leading: 24, bottom: 12, trailing: 24))
-            Text(tr("Keep the parts where only \(person?.name ?? "this person") is talking, clearly. Click a part to hear it.",
+            Text(tr("Keep the parts where only \(person?.name ?? "this person") is talking, clearly. Press play to hear a part.",
                     "\(person?.name ?? "이 사람") 혼자 또렷하게 말하는 부분만 선택해 주세요. 재생 버튼을 누르면 들을 수 있어요."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)
@@ -406,6 +411,7 @@ private struct VoicePartsList: View {
         let seconds = VoiceParts.seconds(kept)
         let added = teacher.added.contains(voice.id)
         let adding = teacher.adding == voice.id
+        let off = person == nil || kept.isEmpty || adding
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tr("\(kept.count) of \(voice.parts.count) parts kept", "\(voice.parts.count)개 중 \(kept.count)개 선택")
@@ -430,12 +436,11 @@ private struct VoicePartsList: View {
                 .font(.system(size: 13, weight: .semibold))
                 .padding(.horizontal, 18)
                 .frame(height: 32)
-                .foregroundStyle(Palette.buttonForeground)
-                .background(Palette.buttonBackground, in: Capsule())
+                .foregroundStyle(off ? Palette.secondary : Palette.buttonForeground)
+                .background(off ? Palette.tile : Palette.buttonBackground, in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(person == nil || kept.isEmpty || added || adding)
-            .opacity(person == nil || kept.isEmpty || adding ? 0.4 : 1)
+            .disabled(off || added)
         }
     }
 }
