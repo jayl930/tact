@@ -18,6 +18,7 @@ final class AppModel {
     let engine: EngineClient
     let voices: VoiceTeacher
     let uploader: Uploader
+    let presentation = PresentationMode()
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.
@@ -85,6 +86,10 @@ final class AppModel {
     }
 
     func launch() {
+        presentation.restoreAfterCrash()
+        recorder.onActiveChange = { [presentation] active in
+            presentation.recordingChanged(active)
+        }
         try? queue.start()
         measureRecoveredAudio()
         deleteExpiredAudio()

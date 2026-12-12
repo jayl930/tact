@@ -27,6 +27,9 @@ final class RecorderController {
     private(set) var pausedSince: Date?
     private(set) var lastError: String?
 
+    /// Called when a recording begins (Record pressed) and when it is over.
+    @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
+
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
     @ObservationIgnored private let settings: AppSettings
@@ -71,7 +74,12 @@ final class RecorderController {
     }
 
     private func send(_ event: RecordingFlow.Event) {
-        for effect in flow.send(event) {
+        let wasActive = isRecording
+        let effects = flow.send(event)
+        if isRecording != wasActive {
+            onActiveChange?(isRecording)
+        }
+        for effect in effects {
             perform(effect)
         }
     }

@@ -74,6 +74,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        model?.presentation.restoreBeforeQuit()
+    }
+
     private func showWindow(page: Page? = nil) {
         statusItem?.closePopover()
         window?.show(page: page)

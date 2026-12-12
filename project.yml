@@ -37,6 +37,7 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         NSMicrophoneUsageDescription: Tact records meetings with your microphone. Audio stays on this Mac.
         NSScreenCaptureUsageDescription: Tact records what your Mac plays during online and hybrid meetings. Nothing is uploaded.
+        NSAppleEventsUsageDescription: Presentation Mode hides the menu bar while you record, then puts your setting back.
         SUFeedURL: https://raw.githubusercontent.com/jayl930/tact-releases/main/appcast.xml
         SUPublicEDKey: F5/lg/CzW6aQs7m46bBwchhNTqJk2JWWC8eQSoW4QWc=
         SUEnableAutomaticChecks: true

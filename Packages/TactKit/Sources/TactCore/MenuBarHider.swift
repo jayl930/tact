@@ -1,0 +1,78 @@
+import Foundation
+
+/// The Mac's "Automatically hide and show the menu bar" setting. Calls block; keep them off the main thread.
+public protocol MenuBarSetting: Sendable {
+    func autohides() throws -> Bool
+    func setAutohides(_ on: Bool) throws
+}
+
+/// Hides the menu bar for Presentation Mode and puts the user's own setting back.
+/// It notes the change before making it, so a crash can be undone at the next launch.
+/// Someone who already hides the menu bar sees no change, and `restore` leaves them alone.
+public final class MenuBarHider: @unchecked Sendable {
+    private static let key = "presentationModeHidMenuBar"
+    private let setting: any MenuBarSetting
+    private let defaults: UserDefaults
+
+    public init(setting: any MenuBarSetting, defaults: UserDefaults = .standard) {
+        self.setting = setting
+        self.defaults = defaults
+    }
+
+    public func hide() throws {
+        guard try !setting.autohides() else {
+            return
+        }
+        defaults.set(true, forKey: Self.key)
+        try setting.setAutohides(true)
+    }
+
+    /// The note stays if the setting can't be changed back, so the next restore tries again.
+    public func restore() throws {
+        guard defaults.bool(forKey: Self.key) else {
+            return
+        }
+        try setting.setAutohides(false)
+        defaults.removeObject(forKey: Self.key)
+    }
+}
+
+/// Changes the setting through System Events, the scripting interface macOS offers for it.
+/// macOS asks the user once whether Tact may control System Events.
+public struct SystemMenuBarSetting: MenuBarSetting {
+    public struct Failure: LocalizedError {
+        let message: String
+        public var errorDescription: String? { message }
+    }
+
+    public init() {}
+
+    public func autohides() throws -> Bool {
+        try run("get autohide menu bar of dock preferences") == "true"
+    }
+
+    public func setAutohides(_ on: Bool) throws {
+        _ = try run("set autohide menu bar of dock preferences to \(on)")
+    }
+
+    private func run(_ command: String) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", "tell application \"System Events\" to \(command)"]
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw Failure(message: Self.text(errors))
+        }
+        return Self.text(output)
+    }
+
+    private static func text(_ pipe: Pipe) -> String {
+        String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

@@ -37,6 +37,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(model.settings)
             .environment(model.library)
             .environment(model.recorder)
+            .environment(model.presentation)
             .environment(model.queue)
             .environment(popoverModel)
             .environment(\.appActions, actions)

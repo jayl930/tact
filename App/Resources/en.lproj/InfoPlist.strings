@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Tact records meetings with your microphone. Audio stays on this Mac.";
 "NSScreenCaptureUsageDescription" = "Tact records what your Mac plays during online and hybrid meetings. Nothing is uploaded.";
+"NSAppleEventsUsageDescription" = "Presentation Mode hides the menu bar while you record, then puts your setting back.";

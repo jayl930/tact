@@ -9,6 +9,7 @@ struct LauncherView: View {
     @Environment(RecorderController.self) private var recorder
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
+    @Environment(PresentationMode.self) private var presentation
     @Environment(\.appActions) private var actions
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
@@ -78,7 +79,9 @@ struct LauncherView: View {
     }
 
     private var header: some View {
-        HStack {
+        HStack(spacing: 8) {
+            // Outside the parts that fade, so it can be switched during a recording too.
+            PresentationToggle(isOn: presentation.isOn) { presentation.toggle() }
             Group {
                 if folded {
                     Text(recorder.state == .paused ? tr("Paused", "일시 정지됨") : tr("Recording", "녹음 중"))
@@ -264,6 +267,33 @@ struct LauncherView: View {
         }
         .frame(height: 30)
         .padding(.top, -2)
+    }
+}
+
+/// The screen icon at the top left of the popover: quiet when off, filled when on.
+struct PresentationToggle: View {
+    let isOn: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "display")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isOn ? Palette.background : Palette.text)
+                .frame(width: 24, height: 24)
+                .background(isOn ? Palette.on : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isOn || hovering ? 1 : 0.75)
+        .animation(.easeOut(duration: 0.2), value: isOn)
+        .onHover { hovering = $0 }
+        .help(isOn
+            ? tr("Presentation Mode is on. The menu bar hides while you record.", "발표 모드가 켜져 있습니다. 녹음하는 동안 메뉴 막대를 숨깁니다.")
+            : tr("Presentation Mode: hide the menu bar while you record", "발표 모드: 녹음하는 동안 메뉴 막대 숨기기"))
+        .accessibilityLabel(tr("Presentation Mode", "발표 모드"))
+        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
     }
 }
 
