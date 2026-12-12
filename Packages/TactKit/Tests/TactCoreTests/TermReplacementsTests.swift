@@ -6,6 +6,7 @@ struct TermReplacementsTests {
     @Test func parsesArrowsAndSkipsJunk() {
         let terms = TermReplacements("엘엘엠 → LLM\n에이피아이 -> API\n깃허브 = GitHub\n\nnot a rule\n → empty")
         #expect(terms.rules.count == 3)
+        #expect(TermReplacements("엘엘엠 => LLM\n깃허브 --> GitHub").apply("엘엘엠 깃허브") == "LLM GitHub")
     }
 
     @Test func keepsKoreanParticles() {

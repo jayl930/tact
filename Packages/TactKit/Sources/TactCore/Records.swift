@@ -62,10 +62,10 @@ public struct Person: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         isMe && AppLanguage.allCases.contains { Self.defaultMeName($0) == name }
     }
 
-    /// One character for avatars: first letter of the name.
     /// How many avatar colors there are, besides the grey one for "Me".
     public static let colorCount = 7
 
+    /// One character for avatars: first letter of the name.
     public var initial: String { name.first.map { String($0) } ?? "?" }
 }
 
@@ -224,6 +224,12 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.status = .recording
         self.attempts = 0
     }
+
+    static let fileErrorPrefix = "Couldn't save the file: "
+    static let againErrorPrefix = "Couldn't transcribe again: "
+
+    /// It has a transcript, but the file of it is missing or out of date. `lastError` says why.
+    public var fileNotSaved: Bool { status == .done && lastError?.hasPrefix(Self.fileErrorPrefix) == true }
 
     public var micURL: URL { URL(fileURLWithPath: audioDirectory).appendingPathComponent(micFileName) }
     /// The system track uses the mic track's file type.

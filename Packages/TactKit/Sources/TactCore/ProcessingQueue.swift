@@ -40,7 +40,7 @@ public final class ProcessingQueue {
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
     @ObservationIgnored public var appLanguage: AppLanguage = .english
-    @ObservationIgnored private let library: Library
+    @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
     /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
@@ -70,17 +70,17 @@ public final class ProcessingQueue {
     }
 
     public var waitingCount: Int {
-        library.recordings.filter { $0.status == .queued || $0.status == .waiting }.count
+        library.recordings.filter { $0.status == .queued }.count
     }
 
-    /// Call once at launch.
+    /// Call once at launch. Starting the Mac again counts as a return, like waking it.
     public func start() throws {
         for recording in library.recordings {
             if let recovered = QueuePolicy.recoverAfterLaunch(recording) {
                 try library.save(recovered)
             }
         }
-        kick()
+        macDidWake()
     }
 
     /// The Mac woke from sleep: run everything that waited for "On return".
@@ -101,7 +101,8 @@ public final class ProcessingQueue {
             return
         }
         try? library.update(id) {
-            guard $0.status == .queued else {
+            // Processing without a worker: its end couldn't be saved, say on a full disk.
+            guard $0.status == .queued || $0.status == .processing else {
                 return
             }
             Self.markStopped(&$0)
@@ -119,7 +120,7 @@ public final class ProcessingQueue {
         }
         try library.delete(recording)
         removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
-        if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+        if let path = recording.exportPath, !files(besides: id).contains(path), FileManager.default.fileExists(atPath: path) {
             removeFile(URL(fileURLWithPath: path))
         }
     }
@@ -138,14 +139,25 @@ public final class ProcessingQueue {
             let name = FileNaming.fileName(title: title, date: recording.startedAt)
             if name != old.lastPathComponent {
                 let folder = old.deletingLastPathComponent()
+                let taken = files(besides: id)
                 let target = name.lowercased() == old.lastPathComponent.lowercased()
                     ? folder.appendingPathComponent(name)
-                    : FileNaming.unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) }
-                try FileManager.default.moveItem(at: old, to: target)
+                    : FileNaming.unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path) }
+                do {
+                    try FileManager.default.moveItem(at: old, to: target)
+                } catch {
+                    note(error, on: id)
+                    return true
+                }
                 try library.update(id) { $0.exportPath = target.path }
             }
         }
-        return try export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName, force: false)
+    }
+
+    /// The files of all other transcripts, even ones moved away in Finder: no two may share one.
+    private func files(besides id: Recording.ID) -> Set<String> {
+        Set(library.recordings.lazy.filter { $0.id != id }.compactMap(\.exportPath))
     }
 
     /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
@@ -166,9 +178,7 @@ public final class ProcessingQueue {
                 $0.status = .queued
                 $0.waitReason = nil
                 $0.nextAttemptAt = nil
-                if $0.attempts >= QueuePolicy.maxAttempts {
-                    $0.attempts = 0
-                }
+                $0.attempts = 0
             }
         }
         kick()
@@ -185,9 +195,24 @@ public final class ProcessingQueue {
         }
         working = next.id
         worker = Task { [weak self] in
-            await self?.process(next.id, context: context)
+            let saved = await self?.process(next.id, context: context) ?? false
             self?.worker = nil
             self?.working = nil
+            if saved {
+                self?.kick()
+            } else {
+                self?.kick(after: 30)
+            }
+        }
+    }
+
+    private func kick(after seconds: Double) {
+        retryTimer?.cancel()
+        retryTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else {
+                return
+            }
             self?.kick()
         }
     }
@@ -198,16 +223,14 @@ public final class ProcessingQueue {
         guard let due else {
             return
         }
-        let delay = max(1, due.timeIntervalSince(now()))
-        retryTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            self?.kick()
-        }
+        kick(after: max(1, due.timeIntervalSince(now())))
     }
 
-    private func process(_ id: Recording.ID, context: Context) async {
+    /// False when the library couldn't be written (a full disk, say): the same recording is still next
+    /// then, so the queue has to wait a little.
+    private func process(_ id: Recording.ID, context: Context) async -> Bool {
         guard let recording = library.recording(id) else {
-            return
+            return true
         }
         do {
             try library.update(id) {
@@ -217,18 +240,19 @@ public final class ProcessingQueue {
             }
         } catch {
             logger.error("Could not mark processing: \(error.localizedDescription, privacy: .public)")
-            return
+            return false
         }
         current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
 
+        let named = namedVoices(in: recording)
+        let expected = library.expectedPeople(in: recording)
         let job = EngineJob.transcribeMeeting(MeetingJob(
-            id: id,
             tracks: recording.tracks,
             language: recording.language,
             modelID: context.modelID,
             modelDirectory: context.modelDirectory,
-            voiceprints: library.voiceprints,
-            expectedPeople: library.expectedPeople(in: recording),
+            voiceprints: library.voiceprints + named,
+            expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
             hotwords: context.usesHotwords ? hotwords(for: recording) : []
         ))
 
@@ -244,20 +268,41 @@ public final class ProcessingQueue {
                     self?.current?.progress = progress
                 }
             }
-            guard case .meeting(let meeting) = result else {
+            guard case .meeting(var meeting) = result else {
                 throw EngineError.failed("Unexpected engine result.")
+            }
+            for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
+                meeting.speakers[index].named = true
             }
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
         } catch is CancellationError {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch EngineError.cancelled {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
+        } catch where Task.isCancelled {
+            // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
+            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch {
             logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
-            if let latest = library.recording(id) {
-                let final = (error as? EngineError) == .unreadableAudio
-                try? library.save(QueuePolicy.afterFailure(latest, error: error.localizedDescription, final: final, now: now()))
+            let final = (error as? EngineError) == .unreadableAudio
+            let now = now()
+            try? library.update(id) {
+                $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
             }
+        }
+        return true
+    }
+
+    /// The voices the user named in the transcript being replaced, so transcribing again keeps the names.
+    private func namedVoices(in recording: Recording) -> [Voiceprint] {
+        guard let result = recording.result else {
+            return []
+        }
+        return result.speakers.compactMap { speaker in
+            guard speaker.named == true, let person = speaker.personID, library.person(person) != nil else {
+                return nil
+            }
+            return Voiceprint(personID: person, embedding: speaker.embedding, embeddingModelID: result.embeddingModelID)
         }
     }
 
@@ -272,36 +317,31 @@ public final class ProcessingQueue {
         }
     }
 
-    /// Saves the transcript, then its file. A file that can't be written doesn't undo the transcript:
-    /// it is noted on the recording and written again on the next rename or relabel.
+    /// Saves the transcript, then its file.
     private func finish(_ id: Recording.ID, with result: MeetingResult, languageName: String) throws {
         try library.update(id) {
             $0.result = result
             $0.modelUsed = result.modelID
             $0.status = .done
+            $0.attempts = 0
             $0.nextAttemptAt = nil
             $0.lastError = nil
         }
-        do {
-            if try !export(id, languageName: languageName, force: false) {
-                // Transcribed again over a file the user edited: keep theirs, give the new one its own file.
-                try library.update(id) {
-                    $0.exportPath = nil
-                    $0.exportHash = nil
-                }
-                try export(id, languageName: languageName, force: false)
+        if !export(id, languageName: languageName, force: false) {
+            // Transcribed again over a file the user edited: keep theirs, give the new one its own file.
+            try library.update(id) {
+                $0.exportPath = nil
+                $0.exportHash = nil
             }
-        } catch {
-            logger.error("Could not write the transcript file: \(error.localizedDescription, privacy: .public)")
-            try? library.update(id) { $0.lastError = "Couldn't save the file: \(error.localizedDescription)" }
+            export(id, languageName: languageName, force: false)
         }
     }
 
-    /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the user edited the file.
+    /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the user edited the
+    /// file. One that can't be written is noted on the recording, and tried again by `saveMissingFiles`.
     @discardableResult
-    public func export(_ id: Recording.ID, languageName: String, force: Bool) throws -> Bool {
-        guard let recording = library.recording(id), let result = recording.result,
-              let folder = library.folder(recording.folderID) else {
+    public func export(_ id: Recording.ID, languageName: String, force: Bool) -> Bool {
+        guard let recording = library.recording(id), let result = recording.result else {
             return true
         }
         let markdown = TranscriptRenderer.markdown(
@@ -311,16 +351,54 @@ public final class ProcessingQueue {
             languageName: languageName,
             language: appLanguage
         )
-        switch try exporter.export(markdown: markdown, recording: recording, folder: folder.url, force: force) {
-        case .written(let path, let hash):
+        do {
+            let outcome = try exporter.export(
+                markdown: markdown,
+                recording: recording,
+                folder: library.folder(recording.folderID)?.url,
+                taken: files(besides: id),
+                force: force
+            )
+            guard case .written(let path, let hash) = outcome else {
+                return false
+            }
             try library.update(id) {
                 $0.exportPath = path
                 $0.exportHash = hash
                 $0.lastError = nil
             }
-            return true
-        case .editedByUser:
-            return false
+        } catch {
+            note(error, on: id)
+        }
+        return true
+    }
+
+    /// The system's message has the meeting's title in it, so it stays private in the log.
+    private func note(_ error: any Error, on id: Recording.ID) {
+        logger.error("Could not write the transcript file: \(error.localizedDescription, privacy: .private)")
+        try? library.update(id) { $0.lastError = Recording.fileErrorPrefix + error.localizedDescription }
+    }
+
+    /// Writes the files that couldn't be written before: the drive may be back, or a folder was added.
+    public func saveMissingFiles(languageName: (String) -> String) {
+        for recording in library.recordings where recording.fileNotSaved {
+            export(recording.id, languageName: languageName(recording.language), force: false)
+        }
+    }
+
+    /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
+    /// the app stays smooth. Files the user edited or removed are left alone.
+    public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
+        let ids = library.recordings.filter { recording in
+            recording.result?.speakers.contains { $0.personID == person } == true
+        }.map(\.id)
+        Task {
+            for id in ids {
+                if let recording = library.recording(id), let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+                    export(id, languageName: languageName(recording.language), force: false)
+                }
+                await Task.yield()
+            }
         }
     }
 
@@ -333,9 +411,10 @@ public final class ProcessingQueue {
                 return
             }
             result.speakers[position].personID = person
+            result.speakers[position].named = true
             recording.result = result
         }
-        return try export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName, force: false)
     }
 
     /// Replaces the text of some lines (a paragraph) in one transcript and rewrites its file.
@@ -351,6 +430,6 @@ public final class ProcessingQueue {
             return true
         }
         try library.update(id) { $0.result = edited }
-        return try export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName, force: false)
     }
 }

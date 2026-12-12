@@ -36,14 +36,18 @@ public enum QueuePolicy {
             .min { $0.startedAt < $1.startedAt }
     }
 
-    /// After a failed attempt: retry with backoff, or give up and wait for the user.
+    /// After a failed attempt: retry with backoff, or give up and wait for the user. One that already
+    /// had a transcript keeps it and is simply done again.
     /// `final` errors (audio that can't be read) fail at once: another try would fail the same way.
     public static func afterFailure(_ recording: Recording, error: String, final: Bool = false, now: Date) -> Recording {
         var copy = recording
         copy.lastError = error
         if final || recording.attempts >= maxAttempts {
-            copy.status = .failed
+            copy.status = recording.result == nil ? .failed : .done
             copy.nextAttemptAt = nil
+            if recording.result != nil {
+                copy.lastError = Recording.againErrorPrefix + error
+            }
         } else {
             copy.status = .queued
             copy.nextAttemptAt = now.addingTimeInterval(30 * pow(4, Double(recording.attempts - 1)))
@@ -73,12 +77,18 @@ public enum QueuePolicy {
 }
 
 public enum RetentionPolicy {
-    /// Recordings whose audio should be deleted now. Audio is kept until a transcript exists.
-    public static func expiredAudio(in recordings: [Recording], keepDays: Int?, now: Date) -> [Recording] {
+    /// Recordings whose audio should be deleted now. Audio is kept until a transcript exists. An
+    /// uploaded file counts from when it was added, not from when it was recorded.
+    public static func expiredAudio(
+        in recordings: [Recording],
+        keepDays: Int?,
+        now: Date,
+        addedAt: (Recording) -> Date? = { _ in nil }
+    ) -> [Recording] {
         guard let keepDays else {
             return []
         }
         let cutoff = now.addingTimeInterval(-Double(keepDays) * 86_400)
-        return recordings.filter { !$0.audioDeleted && $0.status == .done && $0.startedAt < cutoff }
+        return recordings.filter { !$0.audioDeleted && $0.status == .done && max($0.startedAt, addedAt($0) ?? $0.startedAt) < cutoff }
     }
 }

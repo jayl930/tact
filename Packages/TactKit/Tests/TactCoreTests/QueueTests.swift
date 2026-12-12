@@ -9,6 +9,10 @@ private struct FakeEngine: Engine {
     var text = "hello"
     /// Seconds to "transcribe" for, so a test can stop it midway.
     var delay: Double = 0
+    /// Stopping kills it instead of ending it cleanly.
+    var crashesWhenStopped = false
+    var embedding: [Float] = []
+    var jobs = Box<[MeetingJob]>([])
     func run(_ job: EngineJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
         if fail {
             throw EngineError.crashed
@@ -17,12 +21,19 @@ private struct FakeEngine: Engine {
             throw EngineError.unreadableAudio
         }
         progress(EngineProgress(stage: .transcribing, fraction: 0.5))
+        if case .transcribeMeeting(let meeting) = job {
+            jobs.value.append(meeting)
+        }
         if delay > 0 {
-            try await Task.sleep(for: .seconds(delay))
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                throw crashesWhenStopped ? EngineError.crashed : error
+            }
         }
         return .meeting(MeetingResult(
             segments: [Segment(start: 0, end: 1, text: text, speaker: 0, track: .mic)],
-            speakers: [Speaker(index: 0, personID: nil, unknownNumber: 1, embedding: [], talkTime: 1)],
+            speakers: [Speaker(index: 0, personID: nil, unknownNumber: 1, embedding: embedding, talkTime: 1)],
             modelID: "fake",
             embeddingModelID: "fake"
         ))
@@ -41,6 +52,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     func makeLibrary() throws -> (Library, URL) {
         let library = try Library(db: AppDatabase.inMemory())
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try library.seedIfEmpty()
         try library.save(Folder(name: "Transcripts", path: folder.path, position: 0))
         return (library, folder)
@@ -140,9 +152,127 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let done = try #require(library.recording(r.id))
         #expect(done.status == .done)
         #expect(done.result != nil)
-        #expect(done.attempts == 1)
         #expect(done.exportPath == nil)
-        #expect(done.lastError != nil)
+        #expect(done.fileNotSaved)
+    }
+
+    /// A folder renamed in Finder isn't made again; once it is back, the file is written.
+    @Test func aMissingFolderIsReportedAndTriedAgain() async throws {
+        let (library, folder) = try makeLibrary()
+        let away = folder.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: folder, to: away)
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(library.recording(r.id)?.fileNotSaved == true)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        try FileManager.default.moveItem(at: away, to: folder)
+        queue.saveMissingFiles { $0 }
+        #expect(library.recording(r.id)?.fileNotSaved == false)
+        #expect(library.recording(r.id)?.exportPath?.hasPrefix(folder.path) == true)
+    }
+
+    /// A transcript whose file was moved away in Finder keeps its name; the next one gets another.
+    @Test func twoTranscriptsNeverShareAFile() async throws {
+        let (library, folder) = try makeLibrary()
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        let first = try queuedRecording(in: library)
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        let path = try #require(library.recording(first.id)?.exportPath)
+        try FileManager.default.moveItem(atPath: path, toPath: folder.appendingPathComponent("elsewhere.md").path)
+        let second = try queuedRecording(in: library)
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(library.recording(second.id)?.exportPath != path)
+    }
+
+    /// The names a user gave survive transcribing again, and a failure leaves the old transcript done.
+    @Test func transcribingAgainKeepsNamesAndSurvivesFailure() async throws {
+        let (library, _) = try makeLibrary()
+        let jisoo = Person(name: "지수", colorIndex: 1)
+        try library.save(jisoo)
+        let r = try queuedRecording(in: library)
+        let engine = FakeEngine(embedding: [1, 0])
+        let queue = ProcessingQueue(library: library, engine: engine) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        try queue.relabel(r.id, speaker: 0, as: jisoo.id, languageName: "English")
+        queue.transcribeNow(r.id)
+        await waitUntilIdle(queue, library: library)
+        #expect(engine.jobs.value.last?.voiceprints == [Voiceprint(personID: jisoo.id, embedding: [1, 0], embeddingModelID: "fake")])
+
+        let broken = ProcessingQueue(library: library, engine: FakeEngine(unreadable: true)) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        broken.transcribeNow(r.id)
+        await waitUntilIdle(broken, library: library)
+        let kept = try #require(library.recording(r.id))
+        #expect(kept.status == .done)
+        #expect(kept.result?.segments.count == 1)
+        #expect(kept.lastError == "Couldn't transcribe again: Tact can't read audio from this file.")
+        #expect(!kept.fileNotSaved)
+    }
+
+    /// Stop is a stop, even when the engine had to be killed for it.
+    @Test func stopNeverStartsAgain() async throws {
+        let (library, _) = try makeLibrary()
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine(delay: 30, crashesWhenStopped: true)) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        for _ in 0..<100 where library.recording(r.id)?.status != .processing {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        queue.stop(r.id)
+        await waitUntilIdle(queue, library: library)
+        let stopped = try #require(library.recording(r.id))
+        #expect(stopped.status == .waiting)
+        #expect(stopped.attempts == 0)
+        #expect(stopped.lastError == nil)
+    }
+
+    /// "On return" after a night switched off: there is no wake to wait for.
+    @Test func onReturnRunsAfterLaunch() async throws {
+        let (library, _) = try makeLibrary()
+        var r = try queuedRecording(in: library)
+        r.status = .waiting
+        r.waitReason = .onReturn
+        try library.save(r)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        try queue.start()
+        await waitUntilIdle(queue, library: library)
+        #expect(library.recording(r.id)?.status == .done)
+    }
+
+    /// Changing a person's name changes it in the files that have it.
+    @Test func renamingAPersonRewritesTheirFiles() async throws {
+        let (library, _) = try makeLibrary()
+        var jisoo = Person(name: "Jiso", colorIndex: 1)
+        try library.save(jisoo)
+        let r = try queuedRecording(in: library)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        try queue.relabel(r.id, speaker: 0, as: jisoo.id, languageName: "English")
+        jisoo.name = "Jisoo"
+        try library.update(jisoo)
+        queue.rewriteFiles(naming: jisoo.id) { $0 }
+        try await Task.sleep(for: .milliseconds(50))
+        let path = try #require(library.recording(r.id)?.exportPath)
+        #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**Jisoo**: hello"))
     }
 
     @Test func transcribeAgainRunsAFinishedTranscript() async throws {
@@ -304,6 +434,24 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
 @MainActor
 @Suite struct LibraryTests {
+    /// Recordings change one at a time; the list must still match what is on disk.
+    @Test func recordingsStayNewestFirst() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        let recordings = [20.0, 30, 10].map {
+            Recording(title: "\($0)", meetingID: nil, startedAt: Date(timeIntervalSince1970: $0), mode: .online, language: "ko",
+                      folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+        }
+        for recording in recordings {
+            try library.save(recording)
+        }
+        try library.update(recordings[0].id) { $0.title = "renamed" }
+        #expect(library.recordings.map(\.title) == ["30.0", "renamed", "10.0"])
+        try library.delete(recordings[1])
+        #expect(library.recordings.map(\.title) == ["renamed", "10.0"])
+        #expect(Library(db: db).recordings == library.recordings)
+    }
+
     @Test func editorSaveAfterDeleteDoesNotBringItBack() throws {
         let library = try Library(db: AppDatabase.inMemory())
         var person = Person(name: "Dana", colorIndex: 1)

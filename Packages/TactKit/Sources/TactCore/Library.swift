@@ -5,8 +5,8 @@ import os
 import TactEngineKit
 
 /// The app's single store. Every write goes through here on the main actor, then the table it touched
-/// reloads. Data is small (people, presets, a few hundred recordings), so reload-after-write keeps it
-/// simple; only recordings carry transcripts, so the other tables never reload them.
+/// reloads, which keeps it simple for small tables. Recordings carry their transcripts: reading all of
+/// them takes a second or more in a full library, so those change one at a time.
 @MainActor
 @Observable
 public final class Library {
@@ -85,7 +85,11 @@ public final class Library {
 
     public func save<Record: PersistableRecord>(_ record: Record) throws {
         try db.write { try record.save($0) }
-        reload(Record.databaseTableName)
+        if let recording = record as? Recording {
+            show(recording)
+        } else {
+            reload(Record.databaseTableName)
+        }
     }
 
     /// Saves changes to a record that still exists; does nothing once it was deleted. Editors use
@@ -122,8 +126,14 @@ public final class Library {
                 }
             }
         }
-        reload(Record.databaseTableName)
         reload(Favorite.databaseTableName)
+        if let recording = record as? Recording {
+            recordings.removeAll { $0.id == recording.id }
+            // Voices learned from it stay, without the link to it.
+            reload(VoiceClip.databaseTableName)
+            return
+        }
+        reload(Record.databaseTableName)
         switch Record.databaseTableName {
         case Folder.databaseTableName:
             reload(Meeting.databaseTableName)
@@ -138,14 +148,27 @@ public final class Library {
     }
 
     public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
-        try db.write { db in
+        let changed = try db.write { db -> Recording? in
             guard var recording = try Recording.fetchOne(db, key: id) else {
-                return
+                return nil
             }
             change(&recording)
             try recording.update(db)
+            return recording
         }
-        reload(Recording.databaseTableName)
+        if let changed {
+            show(changed)
+        }
+    }
+
+    /// Puts one saved recording in its place in the list.
+    private func show(_ recording: Recording) {
+        if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
+            recordings[index] = recording
+        } else {
+            let index = recordings.firstIndex { $0.startedAt < recording.startedAt } ?? recordings.endIndex
+            recordings.insert(recording, at: index)
+        }
     }
 
     /// Order matters: it is the order in the popover.
@@ -194,15 +217,15 @@ public final class Library {
         voiceClips.contains { $0.personID == person && $0.recordingID == recording }
     }
 
-    /// One voiceprint per person and embedding model: the mean of their clips.
+    /// One voiceprint per person and embedding model: the mean of their clips, longer ones counting more.
     public var voiceprints: [Voiceprint] {
         let grouped = Dictionary(grouping: voiceClips) { "\($0.personID)|\($0.embeddingModelID)" }
         return grouped.values.compactMap { clips in
             guard let first = clips.first,
-                  let centroid = VoiceMatching.centroid(clips.map(\.embedding)) else {
+                  let mean = VoiceMatching.weightedMean(clips.map(\.embedding), weights: clips.map(\.duration)) else {
                 return nil
             }
-            return Voiceprint(personID: first.personID, embedding: centroid, embeddingModelID: first.embeddingModelID)
+            return Voiceprint(personID: first.personID, embedding: mean, embeddingModelID: first.embeddingModelID)
         }
     }
 }

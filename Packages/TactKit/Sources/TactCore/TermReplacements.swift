@@ -2,7 +2,7 @@ import Foundation
 import TactEngineKit
 
 /// Fixes words the model spells its own way, e.g. "엘엘엠" → "LLM", after transcription.
-/// Written by the user one rule per line: `엘엘엠 → LLM` (`->` and `=` work too).
+/// Written by the user one rule per line: `엘엘엠 → LLM` (`->`, `=>` and `=` work too).
 public struct TermReplacements: Sendable, Equatable {
     public struct Rule: Sendable, Equatable {
         public var from: String
@@ -27,7 +27,7 @@ public struct TermReplacements: Sendable, Equatable {
     public var isEmpty: Bool { rules.isEmpty }
 
     private static func parse(_ line: String) -> Rule? {
-        for arrow in ["→", "->", "="] {
+        for arrow in ["→", "=>", "-->", "->", "="] {
             guard let range = line.range(of: arrow) else {
                 continue
             }

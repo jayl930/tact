@@ -35,7 +35,7 @@ public enum TranscriptRenderer {
         names: [UUID: String],
         languageName: String,
         language: AppLanguage = .english,
-        calendar: Calendar = .current
+        calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> String {
         var lines: [String] = []
         lines.append("# \(recording.title)")
@@ -58,7 +58,7 @@ public enum TranscriptRenderer {
         }
         lines.append("")
 
-        for paragraph in Transcript.paragraphs(result.segments) {
+        for paragraph in Transcript.paragraphs(result) {
             let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
             let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
             lines.append("[\(timestamp(paragraph.start))] **\(name)**: \(text)")
@@ -83,7 +83,7 @@ public enum TranscriptRenderer {
 
 public enum FileNaming {
     /// "2026-12-08 Daily standup.md", made safe for the file system.
-    public static func fileName(title: String, date: Date, calendar: Calendar = .current) -> String {
+    public static func fileName(title: String, date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let day = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
         var safe = title

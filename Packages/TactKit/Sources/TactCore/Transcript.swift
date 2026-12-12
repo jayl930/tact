@@ -21,18 +21,29 @@ public struct TranscriptWord: Hashable, Sendable {
 
 /// Reading, following and correcting a finished transcript.
 public enum Transcript {
-    public static func paragraphs(_ segments: [Segment]) -> [TranscriptParagraph] {
-        var result: [TranscriptParagraph] = []
-        for (index, segment) in segments.enumerated() where !trimmed(segment).isEmpty {
-            if var last = result.last, last.speaker == segment.speaker {
+    /// Two voices named as the same person (Tact split them) read as one speaker.
+    public static func paragraphs(_ result: MeetingResult) -> [TranscriptParagraph] {
+        let people = Dictionary(result.speakers.map { ($0.index, $0.personID) }) { first, _ in first }
+        func same(_ a: Int, _ b: Int) -> Bool {
+            if a == b {
+                return true
+            }
+            guard let person = people[a] ?? nil else {
+                return false
+            }
+            return people[b] == person
+        }
+        var paragraphs: [TranscriptParagraph] = []
+        for (index, segment) in result.segments.enumerated() where !trimmed(segment).isEmpty {
+            if var last = paragraphs.last, same(last.speaker, segment.speaker) {
                 last.lines.append(index)
                 last.end = max(last.end, segment.end)
-                result[result.count - 1] = last
+                paragraphs[paragraphs.count - 1] = last
             } else {
-                result.append(TranscriptParagraph(lines: [index], speaker: segment.speaker, start: segment.start, end: segment.end))
+                paragraphs.append(TranscriptParagraph(lines: [index], speaker: segment.speaker, start: segment.start, end: segment.end))
             }
         }
-        return result
+        return paragraphs
     }
 
     /// What goes between two words or lines in this language.

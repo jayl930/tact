@@ -10,20 +10,46 @@ public struct TranscriptExporter: Sendable {
         case editedByUser(path: String)
     }
 
+    public enum Failure: LocalizedError {
+        case noFolder
+        case missingFolder(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .noFolder: "Add a folder first."
+            case .missingFolder(let name): "Tact can't find the folder: \(name)"
+            }
+        }
+    }
+
     public init() {}
 
-    public func export(markdown: String, recording: Recording, folder: URL, force: Bool = false) throws -> Outcome {
+    /// `taken`: files that belong to other transcripts, even ones moved away in Finder.
+    public func export(
+        markdown: String,
+        recording: Recording,
+        folder: URL?,
+        taken: Set<String> = [],
+        force: Bool = false
+    ) throws -> Outcome {
         let fileManager = FileManager.default
         let url: URL
         if let existing = recording.exportPath, fileManager.fileExists(atPath: existing) {
             url = URL(fileURLWithPath: existing)
-            if !force, let onDisk = try? Data(contentsOf: url), Self.hash(onDisk) != recording.exportHash {
+            // A file that can't be read (not downloaded from iCloud, say) may hold edits: that throws.
+            if !force, Self.hash(try Data(contentsOf: url)) != recording.exportHash {
                 return .editedByUser(path: existing)
             }
         } else {
-            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard let folder else {
+                throw Failure.noFolder
+            }
+            // Renamed or moved in Finder, or on a drive that is away. Making a new one would hide that.
+            guard fileManager.fileExists(atPath: folder.path) else {
+                throw Failure.missingFolder(folder.lastPathComponent)
+            }
             let name = FileNaming.fileName(title: recording.title, date: recording.startedAt)
-            url = FileNaming.unique(name, in: folder) { fileManager.fileExists(atPath: $0.path) }
+            url = FileNaming.unique(name, in: folder) { fileManager.fileExists(atPath: $0.path) || taken.contains($0.path) }
         }
         let data = Data(markdown.utf8)
         try data.write(to: url, options: .atomic)

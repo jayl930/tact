@@ -16,11 +16,21 @@ private func result(_ segments: [Segment]) -> MeetingResult {
     /// However long the pause, the same speaker goes on in the same paragraph.
     @Test func mergesLinesUntilTheSpeakerChanges() {
         let segments = [line(0, 2, "one"), line(60, 62, "two"), line(62, 63, " "), line(63, 64, "three", speaker: 1), line(65, 66, "four")]
-        let paragraphs = Transcript.paragraphs(segments)
+        let paragraphs = Transcript.paragraphs(result(segments))
         #expect(paragraphs.map(\.lines) == [[0, 1], [3], [4]])
         #expect(paragraphs.map(\.start) == [0, 63, 65])
         #expect(Transcript.text(of: paragraphs[0], in: segments, language: "ko") == "one two")
         #expect(Transcript.text(of: paragraphs[0], in: segments, language: "ja") == "onetwo")
+    }
+
+    /// Tact heard one person as two voices; named as the same person, they read as one.
+    @Test func mergesVoicesNamedAsTheSamePerson() {
+        let jisoo = UUID()
+        var split = result([line(0, 1, "one"), line(1, 2, "two", speaker: 1), line(2, 3, "three", speaker: 2)])
+        split.speakers = [(0, jisoo), (1, jisoo), (2, nil)].map {
+            Speaker(index: $0.0, personID: $0.1, unknownNumber: nil, embedding: [], talkTime: 1)
+        }
+        #expect(Transcript.paragraphs(split).map(\.lines) == [[0, 1], [2]])
     }
 
     @Test func wordTimesFallBackToAnEstimate() {
