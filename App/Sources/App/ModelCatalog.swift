@@ -18,7 +18,8 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
     let usesHotwords: Bool
 
     var url: URL {
-        ModelCatalog.repository.appendingPathComponent("resolve/main/\(file)")
+        // One fixed revision, so a later change in the repo can't break the check against `sha256`.
+        ModelCatalog.repository.appendingPathComponent("resolve/943fb874e70bb41db5c71fc56df53d3ec7dac328/\(file)")
     }
 }
 

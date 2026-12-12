@@ -8,7 +8,10 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "1.0.0"
+    # Sparkle compares this one. Raise it for every release.
     CURRENT_PROJECT_VERSION: "1"
+    # The engine library is built for Apple Silicon only.
+    ARCHS: arm64
     ENABLE_HARDENED_RUNTIME: NO
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
@@ -18,7 +21,7 @@ packages:
     path: Packages/TactKit
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: "2.6.0"
+    exactVersion: "2.10.1"
   FluidAudio:
     url: https://github.com/FluidInference/FluidAudio
     exactVersion: "0.18.6"
@@ -33,6 +36,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Tact
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
         NSMicrophoneUsageDescription: Tact records meetings with your microphone. Audio stays on this Mac.
@@ -45,6 +50,8 @@ targets:
       path: App/Tact.entitlements
       properties:
         com.apple.security.device.audio-input: true
+        # Presentation Mode asks System Events to hide the menu bar. Only needed with the hardened runtime.
+        com.apple.security.automation.apple-events: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: Kryptic.Tact
