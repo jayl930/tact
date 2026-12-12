@@ -15,6 +15,7 @@ struct TranscriptCursor: Equatable {
 struct TranscriptDetail: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Navigation.self) private var navigation
     let recording: Recording
     @State private var player = TrackPlayer()
     /// Nil until something was played.
@@ -107,7 +108,7 @@ struct TranscriptDetail: View {
             }
         }
         .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
-            Button(tr("Overwrite", "덮어쓰기")) {
+            Button(tr("Overwrite", "덮어쓰기"), role: .destructive) {
                 queue.export(recording.id, languageName: languageName, force: true)
             }
             Button(tr("Keep my edits", "파일 유지"), role: .cancel) {}
@@ -117,7 +118,7 @@ struct TranscriptDetail: View {
         }
         .confirmationDialog(tr("Delete \"\(recording.title)\"?", "\"\(recording.title)\" 회의록을 삭제할까요?"), isPresented: $confirmingDelete) {
             Button(tr("Delete", "삭제"), role: .destructive) {
-                try? queue.delete(recording.id)
+                delete()
             }
             Button(tr("Cancel", "취소"), role: .cancel) {}
         } message: {
@@ -198,6 +199,18 @@ struct TranscriptDetail: View {
     private func checkFile(_ written: Bool?) {
         if written == false {
             fileWasEdited = true
+        }
+    }
+
+    /// Goes on to the next one in the list, not back to the top.
+    private func delete() {
+        let listed = library.recordings.filter(navigation.filter.matches)
+        let next = listed.firstIndex { $0.id == recording.id }.flatMap { index in
+            listed.dropFirst(index + 1).first ?? listed.prefix(index).last
+        }
+        try? queue.delete(recording.id)
+        if library.recording(recording.id) == nil {
+            navigation.transcript = next?.id
         }
     }
 
