@@ -27,6 +27,8 @@ public final class TrackWriter: @unchecked Sendable {
     private var converterInputRate: Double = 0
     private var stats = Stats(secondsWritten: 0, silencePadded: 0)
     private var failed = false
+    /// After `finish`: a buffer still in flight from a capture thread is dropped, not written.
+    private var closed = false
     private let logger: Logger
 
     public init(url: URL, name: String) throws {
@@ -77,17 +79,21 @@ public final class TrackWriter: @unchecked Sendable {
     /// Pads the end to the shared length and closes the file.
     public func finish(atHostSeconds time: Double) -> Stats {
         queue.sync {
+            guard !closed else {
+                return stats
+            }
             let missing = timeline.finalPadding(atHostSeconds: time)
             writeSilence(missing)
             stats.silencePadded += Double(missing) / Self.sampleRate
             stats.secondsWritten = timeline.secondsWritten
             file.close()
+            closed = true
             return stats
         }
     }
 
     private func write(_ chunk: AudioChunk) {
-        guard !failed, let converted = convert(chunk.buffer) else {
+        guard !failed, !closed, let converted = convert(chunk.buffer) else {
             return
         }
         stats.lastChunkHostSeconds = chunk.hostSeconds

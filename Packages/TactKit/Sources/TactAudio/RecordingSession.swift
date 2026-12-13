@@ -133,7 +133,7 @@ public final class RecordingSession: @unchecked Sendable {
     /// only once it hears something keeps the first words someone says after pressing Record. A mic
     /// that stays silent is reported by the watchdog.
     private func untilMicHearsSomething() async {
-        let deadline = HostClock.now + 2
+        let deadline = HostClock.now + Watch.firstSoundWait
         while micWriter.currentStats.lastSoundHostSeconds == nil, HostClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -157,6 +157,8 @@ public final class RecordingSession: @unchecked Sendable {
         stopped.withLock { $0 = true }
         watchdog?.cancel()
         watchdog = nil
+        // Cancelling doesn't wait for a check that is already running; let it finish first.
+        watchdogQueue.sync {}
         mic.stop()
         await system?.stop()
         let end = HostClock.now
@@ -174,9 +176,25 @@ public final class RecordingSession: @unchecked Sendable {
 
     // MARK: Watchdog
 
+    /// Watchdog timings, in seconds.
+    private enum Watch {
+        /// How long Record waits for the mic's first sound.
+        static let firstSoundWait = 2.0
+        /// No callback for this long is a stall, and the first check waits as long.
+        static let stall = 5.0
+        /// Digital silence for this long: a closed lid or a muted input.
+        static let micOff = 5.0
+        /// Nothing loud for this long is worth a warning. A remote side can be quiet before a meeting starts.
+        static let quietMicrophone = 30.0
+        static let quietSystemAudio = 120.0
+        static let restartsBeforeLost = 3
+        static let restartBackoff = 3.0
+        static let maxRestartDelay = 30.0
+    }
+
     private func startWatchdog() {
         let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
-        timer.schedule(deadline: .now() + 5, repeating: 1)
+        timer.schedule(deadline: .now() + Watch.stall, repeating: 1)
         timer.setEventHandler { [weak self] in
             self?.check()
         }
@@ -188,7 +206,7 @@ public final class RecordingSession: @unchecked Sendable {
     /// Silence is not failure: only a missing callback counts as a stall.
     private func check() {
         let pause = pausing.withLock { $0 }
-        guard !pause.isPaused else {
+        guard !pause.isPaused, !stopped.withLock({ $0 }) else {
             return
         }
         let now = HostClock.now
@@ -212,21 +230,20 @@ public final class RecordingSession: @unchecked Sendable {
     }
 
     private func check(_ source: Source, _ stats: TrackWriter.Stats, since: Double, now: Double, restart: () -> Void) {
-        // A remote side can be quiet for a while before a meeting starts.
-        let quiet: Double = source == .microphone ? 30 : 120
+        let quiet = source == .microphone ? Watch.quietMicrophone : Watch.quietSystemAudio
         if now - max(stats.lastLoudHostSeconds ?? 0, since) > quiet, warnedSilent.insert(source).inserted {
             onEvent?(.sourceSilent(source))
         }
         // Never a quiet room, so it is reported sooner, and again if it comes back and goes.
         if source == .microphone {
-            let off = now - max(stats.lastSoundHostSeconds ?? 0, since) > 5
+            let off = now - max(stats.lastSoundHostSeconds ?? 0, since) > Watch.micOff
             if off != micOff {
                 micOff = off
                 onEvent?(.micOff(off))
             }
         }
 
-        guard now - max(stats.lastChunkHostSeconds ?? 0, since) > 5 else {
+        guard now - max(stats.lastChunkHostSeconds ?? 0, since) > Watch.stall else {
             health[source] = nil
             return
         }
@@ -234,7 +251,7 @@ public final class RecordingSession: @unchecked Sendable {
         guard now >= state.nextRestart else {
             return
         }
-        if state.restarts == 3, !state.lost {
+        if state.restarts == Watch.restartsBeforeLost, !state.lost {
             state.lost = true
             report(lost: source)
         }
@@ -242,7 +259,7 @@ public final class RecordingSession: @unchecked Sendable {
         logger.warning("No audio from \(source == .microphone ? "microphone" : "system", privacy: .public); restart \(state.restarts)")
         restart()
         // Counted from after the restart, which can take seconds itself.
-        state.nextRestart = HostClock.now + min(30, 3 * Double(state.restarts))
+        state.nextRestart = HostClock.now + min(Watch.maxRestartDelay, Watch.restartBackoff * Double(state.restarts))
         health[source] = state
     }
 

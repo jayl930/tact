@@ -18,6 +18,9 @@ public final class MicCapture: @unchecked Sendable {
     private var generation = 0
     private var observer: (any NSObjectProtocol)?
     private var pendingRestart: DispatchWorkItem?
+    /// Set by `stop`, so a watchdog restart or a route change that is already on its way can't
+    /// turn the microphone back on.
+    private var stopped = false
 
     public init() {}
 
@@ -26,17 +29,26 @@ public final class MicCapture: @unchecked Sendable {
         try queue.sync {
             self.voiceProcessing = voiceProcessing
             self.microphoneID = microphoneID
+            stopped = false
             try build()
         }
     }
 
     public func stop() {
-        queue.sync { teardown() }
+        queue.sync {
+            stopped = true
+            teardown()
+        }
     }
 
     /// Rebuilds the engine (used by the watchdog when callbacks stop).
     public func restart() throws {
-        try queue.sync { try build() }
+        try queue.sync {
+            guard !stopped else {
+                return
+            }
+            try build()
+        }
     }
 
     /// True while the Mac's default microphone records because the chosen one isn't connected. Goes back
@@ -148,7 +160,7 @@ public final class MicCapture: @unchecked Sendable {
             }
             pendingRestart?.cancel()
             let work = DispatchWorkItem { [weak self] in
-                guard let self else {
+                guard let self, !stopped else {
                     return
                 }
                 if onlyIfStopped, engine?.isRunning == true {
