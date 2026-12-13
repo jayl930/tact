@@ -33,8 +33,9 @@ Unit tests: `swift test --package-path Packages/TactKit`.
 Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, write the version's notes in `CHANGELOG.md`, then:
 
 ```sh
+scripts/make-signing-cert.sh   # once per Mac: the "Tact Signing" certificate; back up the folder it names
 scripts/release.sh             # build/release: the disk image and appcast.xml, signed for updates
-scripts/release.sh --dry-run   # the same without the update key
+scripts/release.sh --dry-run   # the same, ad hoc and without the update key
 ```
 
 It uploads nothing. Publish both files as the assets of release `v<version>` here; the app reads `appcast.xml` from the latest release. With a Developer ID certificate in the keychain the image is also notarized. The top of the script lists what it needs.

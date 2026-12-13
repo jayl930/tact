@@ -2,18 +2,17 @@
 # Makes the files for a release in build/release: Tact-v<version>.dmg and appcast.xml.
 # Uploads, pushes and publishes nothing; it prints what is left to do at the end.
 #
-#   scripts/release.sh              signed for updates; notarized when a Developer ID certificate is here
-#   scripts/release.sh --dry-run    no update signature
+#   scripts/release.sh              signed with "Tact Signing" (or Developer ID, notarized), and for updates
+#   scripts/release.sh --dry-run    ad hoc, no update signature
 #
 # Once per Mac, for a real release:
+#   - scripts/make-signing-cert.sh, or a "Developer ID Application" certificate (paid Apple Developer
+#     account) and xcrun notarytool store-credentials tact
 #   - Sparkle's private key in the keychain, the one that goes with SUPublicEDKey in project.yml
-#   - to notarize: a "Developer ID Application" certificate (paid Apple Developer account) and
-#     xcrun notarytool store-credentials tact
 #
-# Without Developer ID the app is signed ad hoc, or with TACT_IDENTITY="name" if that is set. Only
-# Developer ID is notarized; with anything else people allow Tact in System Settings > Privacy &
-# Security the first time. An ad hoc app also asks for the microphone and screen recording again
-# after each update, because macOS knows it by its exact build; a certificate of your own keeps them.
+# Every release must be signed with the same certificate: macOS keeps the microphone and screen
+# recording permissions for the certificate. Only Developer ID is notarized; with "Tact Signing"
+# people allow Tact in System Settings > Privacy & Security the first time.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,9 +37,15 @@ if [ -n "$dry" ]; then
 else
     [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
     identity=${TACT_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
-    identity=${identity:--}
 fi
 sign=(codesign --force --sign "$identity")
+own="$HOME/Library/Application Support/Tact Signing"
+if [ -z "$identity" ]; then
+    [ -e "$own/signing.keychain-db" ] || fail "no certificate to sign with. Run scripts/make-signing-cert.sh"
+    identity="Tact Signing"
+    security unlock-keychain -p "$(cat "$own/password")" "$own/signing.keychain-db"
+    sign=(codesign --force --sign "$identity" --keychain "$own/signing.keychain-db")
+fi
 notarize=
 case $identity in "Developer ID Application"*)
     notarize=1
