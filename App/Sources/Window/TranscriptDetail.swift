@@ -16,6 +16,7 @@ struct TranscriptDetail: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Navigation.self) private var navigation
+    @Environment(RecorderController.self) private var recorder
     let recording: Recording
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
@@ -103,6 +104,12 @@ struct TranscriptDetail: View {
             // The transcript is about to be replaced.
             saveEdit()
             openSpeaker = nil
+        }
+        // The mic would record it.
+        .onChange(of: recorder.isRecording) { _, now in
+            if now {
+                player.pause()
+            }
         }
         .onChange(of: player.rate) { _, now in rate = Double(now) }
         .onChange(of: player.isPlaying) { _, now in

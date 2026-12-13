@@ -87,8 +87,12 @@ final class AppModel {
 
     func launch() {
         presentation.restoreAfterCrash()
-        recorder.onActiveChange = { [presentation] active in
+        recorder.onActiveChange = { [presentation, voices] active in
             presentation.recordingChanged(active)
+            // The mic would record it.
+            if active {
+                voices.stopPlaying()
+            }
         }
         try? queue.start()
         queue.saveMissingFiles { Languages.name($0) }
