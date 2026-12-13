@@ -15,15 +15,16 @@
 ## Conventions
 
 - Swift 6 language mode with strict concurrency.
-- UI-facing services are `@MainActor @Observable` and injected through the SwiftUI environment. No view
-  models.
+- UI-facing services are `@MainActor @Observable` and injected through the SwiftUI environment. Views
+  read them directly instead of going through per-view view models; `PopoverModel` only holds what the
+  popover is about to record.
 - Audio callbacks never touch the main actor or Swift concurrency: copy the buffer and hand it to the
   writer's serial queue.
 - The database is the source of truth. Markdown files are rendered exports.
 - No force unwraps. Prefer `if let x` / `guard let x`, with `return` on its own line in a guard.
 - Unknown speakers are "Speaker N".
 - Keep it lean: no speculative options.
-- `swiftlint` runs with `.swiftlint.yml`.
+- Lint with `swiftlint` (configured in `.swiftlint.yml`).
 
 ## Building and testing
 

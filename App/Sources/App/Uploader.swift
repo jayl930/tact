@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import TactCore
+import TactEngineKit
 import UniformTypeIdentifiers
 
 /// The Upload page's one file, from picking it to its transcript. Lives outside the page, so going to
@@ -164,11 +165,11 @@ struct AudioFile: Equatable, Sendable {
     /// Nil when there is no audio Tact can read in it.
     init?(url: URL) {
         guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .audio) || type.conforms(to: .movie),
-              let file = try? AVAudioFile(forReading: url), file.length > 0, file.processingFormat.sampleRate > 0 else {
+              let file = try? AVAudioFile(forReading: url), file.seconds > 0 else {
             return nil
         }
         self.url = url
-        duration = Double(file.length) / file.processingFormat.sampleRate
+        duration = file.seconds
         recordedAt = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
     }
 }

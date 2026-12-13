@@ -76,3 +76,16 @@ public struct AudioFileLoader: AudioLoading {
         return output
     }
 }
+
+extension AVAudioFile {
+    /// The file's length in seconds; 0 when it holds no audio.
+    public var seconds: TimeInterval {
+        let rate = processingFormat.sampleRate
+        return rate > 0 ? Double(length) / rate : 0
+    }
+
+    /// The length of the audio at `url` in seconds, or 0 when it can't be read.
+    public static func duration(of url: URL) -> TimeInterval {
+        (try? AVAudioFile(forReading: url))?.seconds ?? 0
+    }
+}

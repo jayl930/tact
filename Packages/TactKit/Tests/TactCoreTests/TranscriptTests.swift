@@ -86,10 +86,10 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         try library.nameMe(.korean)
         #expect(library.people.map(\.name) == ["나"])
         var me = try #require(library.people.first)
-        me.name = "Jay"
+        me.name = "Alex"
         try library.save(me)
         try library.nameMe(.english)
-        #expect(library.people.map(\.name) == ["Jay"])
+        #expect(library.people.map(\.name) == ["Alex"])
     }
 
     @Test func lengths() {

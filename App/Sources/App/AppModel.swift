@@ -124,7 +124,7 @@ final class AppModel {
             let url = recording.micURL
             Task {
                 let seconds = await Task.detached(priority: .utility) {
-                    (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
+                    AVAudioFile.duration(of: url)
                 }.value
                 guard seconds > 0 else {
                     return
@@ -167,16 +167,5 @@ final class AppModel {
         for name in ["Voice Clips", "Voice Sources"] {
             try? FileManager.default.removeItem(at: Self.support.appendingPathComponent(name, isDirectory: true))
         }
-    }
-}
-
-/// Copies audio off the main thread (a long WAV can be gigabytes) and returns its length in seconds.
-enum FileCopy {
-    static func copy(_ source: URL, to target: URL) async throws -> Double {
-        try await Task.detached(priority: .userInitiated) {
-            try FileManager.default.copyItem(at: source, to: target)
-            let file = try? AVAudioFile(forReading: target)
-            return file.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
-        }.value
     }
 }

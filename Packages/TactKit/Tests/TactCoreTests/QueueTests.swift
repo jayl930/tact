@@ -298,7 +298,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(try String(contentsOfFile: path, encoding: .utf8).contains("second"))
     }
 
-    /// Transcribe again never overwrites a file Jay edited: the new transcript gets a file of its own.
+    /// Transcribe again never overwrites a file the user edited: the new transcript gets a file of its own.
     @Test func transcribeAgainKeepsAnEditedFile() async throws {
         let (library, _) = try makeLibrary()
         let r = try queuedRecording(in: library)

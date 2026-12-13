@@ -14,7 +14,7 @@ struct LauncherView: View {
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
-    /// into the recorder (`folded`). Stop runs them in reverse. Overlapping them looked messy.
+    /// into the recorder (`folded`). Stop runs them in reverse, so the two never overlap.
     @State private var faded = false
     @State private var folded = false
     /// What was recorded, kept while the recorder folds away after Stop.
@@ -217,7 +217,7 @@ struct LauncherView: View {
         }
     }
 
-    /// "Outline D" Record button that becomes the recorder: same box, filled, taller.
+    /// Shown instead of Record until the models are installed.
     private var setupPrompt: some View {
         VStack(spacing: 8) {
             PlainButton(tr("Set up Tact", "시작하기")) { actions.openWindow() }
@@ -229,6 +229,7 @@ struct LauncherView: View {
         .padding(.vertical, 6)
     }
 
+    /// The Record button that becomes the recorder: the same box, filled and taller.
     private var control: some View {
         let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
         return ZStack {

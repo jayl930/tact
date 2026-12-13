@@ -118,7 +118,7 @@ func seed(home: String, manifestPath: String) throws {
         )
         recording.status = item.status ?? .queued
         if recording.status != .recording {
-            recording.duration = (try? AVAudioFile(forReading: target)).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
+            recording.duration = AVAudioFile.duration(of: target)
         }
         try library.save(recording)
     }

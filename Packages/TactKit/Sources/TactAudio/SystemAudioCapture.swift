@@ -3,7 +3,7 @@ import os
 import ScreenCaptureKit
 
 /// Everything the Mac plays, via ScreenCaptureKit audio. Chosen over Core Audio process taps because taps go
-/// silent when the mic uses voice processing in the same process; ScreenCaptureKit was verified to keep working.
+/// silent when the mic uses voice processing in the same process; ScreenCaptureKit keeps working.
 public final class SystemAudioCapture: NSObject, SCStreamOutput, @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
     /// The stream stopped on its own (display unplugged, system error), or the user stopped it from

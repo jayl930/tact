@@ -3,7 +3,7 @@ import os
 import TactEngineKit
 import transcribe2
 
-/// Cohere Transcribe 2 through transcribe2kr.cpp (our transcribe2.cpp fork). The audio is cut at
+/// Cohere Transcribe 2 through transcribe2kr.cpp (a fork of transcribe2.cpp). The audio is cut at
 /// speaker turns when there are any, else Silero VAD picks the speech, so silence is never decoded.
 /// The loop guard repairs repetition loops, hotwords (the attendees' names) fix near misses, and
 /// words are grouped into sentence-sized utterances that never cross a chunk.
