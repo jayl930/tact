@@ -349,7 +349,7 @@ struct SidebarRow: View {
                 Text(title)
                     .fontWeight(selected ? .semibold : .regular)
                 Spacer()
-                if let count {
+                if let count, count > 0 {
                     Text("\(count)")
                         .font(.system(size: 11))
                         .monospacedDigit()
