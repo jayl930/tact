@@ -129,7 +129,7 @@ struct PeoplePage: View {
             .overlay(Capsule(style: .circular).strokeBorder(Palette.outline, lineWidth: 1.5))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
@@ -151,8 +151,9 @@ struct PeoplePage: View {
                         .frame(height: 28)
                         .foregroundStyle(Palette.buttonForeground)
                         .background(Palette.buttonBackground, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .padding(.top, 6)
             }
             .padding(.horizontal, 24)
@@ -183,7 +184,7 @@ struct PeoplePage: View {
                         )
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressableRow)
                     .padding(.top, 6)
                 }
                 .padding(.horizontal, 8)
@@ -269,32 +270,32 @@ private struct PersonDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
-                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 52, ring: .clear)
-                    EditableTitle(name: person.name, size: 20, editing: $renaming) { name in
-                        do {
-                            try library.rename(person, to: name)
-                            queue.rewriteFiles(naming: person.id) { Languages.name($0) }
-                        } catch {
-                            nameTaken = error is Library.NameTaken
-                        }
-                    }
-                    Spacer()
-                    MoreMenu {
-                        Button(tr("Rename", "이름 변경")) { renaming = true }
-                        if !person.isMe {
-                            Divider()
-                            Button(tr("Delete", "삭제"), role: .destructive) { confirmingDelete = true }
+                // While a name is typed it stays one view, so the field keeps what is typed.
+                Group {
+                    if renaming {
+                        header(compact: false)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            header(compact: false)
+                            header(compact: true)
                         }
                     }
                 }
-                .padding(.bottom, nameTaken ? 6 : 18)
+                .padding(.bottom, nameTaken || confirmingDelete ? 10 : 18)
                 if nameTaken {
                     Text(tr("Someone already has this name.", "이미 있는 이름이에요."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.warning)
                         .padding(.leading, 66)
                         .padding(.bottom, 14)
+                }
+                if confirmingDelete {
+                    InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name) 님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
+                                  cancel: { confirmingDelete = false }, confirm: {
+                        try? library.delete(person)
+                        queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                    })
+                    .padding(.bottom, 18)
                 }
                 groups
                 voice
@@ -305,18 +306,42 @@ private struct PersonDetail: View {
         .onChange(of: renaming) { _, now in
             if now {
                 nameTaken = false
+                confirmingDelete = false
             }
         }
-        .onChange(of: person.id) { nameTaken = false }
-        .confirmationDialog(tr("Delete \(person.name)?", "\(person.name) 님을 삭제할까요?"), isPresented: $confirmingDelete) {
-            Button(tr("Delete", "삭제"), role: .destructive) {
-                try? library.delete(person)
-                queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+        .onChange(of: person.id) {
+            nameTaken = false
+            confirmingDelete = false
+        }
+    }
+
+    /// Avatar, name, and Change name and Delete beside it. `compact` keeps only their icons, for a
+    /// narrow window; the name never pushes them out.
+    private func header(compact: Bool) -> some View {
+        HStack(spacing: 14) {
+            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 52, ring: .clear)
+            EditableTitle(name: person.name, size: 20, editing: $renaming) { name in
+                do {
+                    try library.rename(person, to: name)
+                    queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                } catch {
+                    nameTaken = error is Library.NameTaken
+                }
             }
-            Button(tr("Cancel", "취소"), role: .cancel) {}
-        } message: {
-            Text(tr("Their voice is deleted too. Transcripts show them as an unknown speaker again.",
-                    "학습한 목소리도 함께 삭제되고, 회의록에는 모르는 참석자로 표시돼요."))
+            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .opacity(confirmingDelete ? 0.5 : 1)
+            if !renaming {
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                    if !person.isMe {
+                        HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                            confirmingDelete = true
+                        }
+                    }
+                }
+                .fixedSize()
+            }
         }
     }
 
@@ -391,6 +416,7 @@ private struct GroupDetail: View {
     @Environment(Library.self) private var library
     let group: PersonGroup
     @State private var renaming: Bool
+    @State private var confirmingDelete = false
 
     init(group: PersonGroup, naming: Bool) {
         self.group = group
@@ -401,22 +427,24 @@ private struct GroupDetail: View {
         let members = library.members(of: group)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        EditableTitle(name: group.name, size: 20, editing: $renaming) { name in
-                            var group = group
-                            group.name = name
-                            try? library.update(group)
+                Group {
+                    if renaming {
+                        header(members.count, compact: false)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            header(members.count, compact: false)
+                            header(members.count, compact: true)
                         }
-                        Text(subtitle(members.count)).font(.system(size: 12)).foregroundStyle(Palette.secondary)
-                    }
-                    Spacer()
-                    PlainButton(tr("Rename", "이름 변경")) { renaming = true }
-                    MoreMenu {
-                        Button(tr("Delete", "삭제"), role: .destructive) { try? library.delete(group) }
                     }
                 }
-                .padding(.bottom, 18)
+                .padding(.bottom, confirmingDelete ? 10 : 18)
+                if confirmingDelete {
+                    InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
+                                  cancel: { confirmingDelete = false }, confirm: {
+                        try? library.delete(group)
+                    })
+                    .padding(.bottom, 18)
+                }
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.bottom, 14)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(members) { person in
@@ -443,6 +471,34 @@ private struct GroupDetail: View {
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
+        }
+    }
+
+    private func header(_ members: Int, compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                EditableTitle(name: group.name, size: 20, editing: $renaming) { name in
+                    var group = group
+                    group.name = name
+                    try? library.update(group)
+                }
+                .fixedSize(horizontal: !compact && !renaming, vertical: false)
+                .opacity(confirmingDelete ? 0.5 : 1)
+                Text(subtitle(members)).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
+            }
+            if !renaming {
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
+                        confirmingDelete = false
+                        renaming = true
+                    }
+                    HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                        confirmingDelete = true
+                    }
+                }
+                .fixedSize()
+            }
         }
     }
 
