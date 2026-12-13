@@ -93,8 +93,9 @@ private func result(_ segments: [Segment]) -> MeetingResult {
     }
 
     @Test func lengths() {
-        #expect([12, 18 * 60, 62 * 60, 7200].map(AppLanguage.english.length) == ["12 s", "18 min", "1 h 2 min", "2 h"])
-        #expect([12, 18 * 60, 62 * 60, 7200].map(AppLanguage.korean.length) == ["12초", "18분", "1시간 2분", "2시간"])
+        let seconds: [Double] = [12, 18 * 60, 62 * 60, 7200]
+        #expect(seconds.map(AppLanguage.english.length) == ["12 s", "18 min", "1 h 2 min", "2 h"])
+        #expect(seconds.map(AppLanguage.korean.length) == ["12초", "18분", "1시간 2분", "2시간"])
         #expect(AppLanguage.english.length(59.7) == "1 min")
         #expect(AppLanguage.korean.secondsLength(100) == "1분 40초")
     }

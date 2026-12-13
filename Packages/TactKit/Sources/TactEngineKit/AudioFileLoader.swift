@@ -19,22 +19,11 @@ public struct AudioFileLoader: AudioLoading {
         let chunk: AVAudioFrameCount = 65_536
         var samples: [Float] = []
         samples.reserveCapacity(Int(Double(file.length) * AudioSamples.sampleRate / source.sampleRate))
-        var reachedEnd = false
+        let reader = FileReader(file: file, mono: mono)
 
         while let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: chunk) {
             let status = converter.convert(to: output, error: nil) { frames, inputStatus in
-                // Reading at the end of a file throws eofErr, so stop before that. A file cut off in
-                // the middle throws too: what was read up to there still counts.
-                guard !reachedEnd, file.framePosition < file.length,
-                      let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames),
-                      (try? file.read(into: input, frameCount: frames)) != nil || input.frameLength > 0,
-                      let mixed = Self.mixdown(input, to: mono) else {
-                    reachedEnd = true
-                    inputStatus.pointee = .endOfStream
-                    return nil
-                }
-                inputStatus.pointee = .haveData
-                return mixed
+                reader.next(frames, status: inputStatus)
             }
             if let channel = output.floatChannelData?[0], output.frameLength > 0 {
                 samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(output.frameLength)))
@@ -54,7 +43,7 @@ public struct AudioFileLoader: AudioLoading {
     }
 
     /// The average of all channels. Nil for an empty buffer.
-    private static func mixdown(_ input: AVAudioPCMBuffer, to mono: AVAudioFormat) -> AVAudioPCMBuffer? {
+    fileprivate static func mixdown(_ input: AVAudioPCMBuffer, to mono: AVAudioFormat) -> AVAudioPCMBuffer? {
         guard input.frameLength > 0, let channels = input.floatChannelData else {
             return nil
         }
@@ -74,6 +63,34 @@ public struct AudioFileLoader: AudioLoading {
             vDSP_vsdiv(mixed, 1, &divisor, mixed, 1, frames)
         }
         return output
+    }
+}
+
+/// Feeds the converter from the file, one block at a time, mixed down to mono. The converter calls its
+/// input block synchronously inside `convert`, so nothing here runs concurrently.
+private final class FileReader: @unchecked Sendable {
+    private let file: AVAudioFile
+    private let mono: AVAudioFormat
+    private var reachedEnd = false
+
+    init(file: AVAudioFile, mono: AVAudioFormat) {
+        self.file = file
+        self.mono = mono
+    }
+
+    func next(_ frames: AVAudioPacketCount, status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        // Reading at the end of a file throws eofErr, so stop before that. A file cut off in the middle
+        // throws too: what was read up to there still counts.
+        guard !reachedEnd, file.framePosition < file.length,
+              let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
+              (try? file.read(into: input, frameCount: frames)) != nil || input.frameLength > 0,
+              let mixed = AudioFileLoader.mixdown(input, to: mono) else {
+            reachedEnd = true
+            status.pointee = .endOfStream
+            return nil
+        }
+        status.pointee = .haveData
+        return mixed
     }
 }
 

@@ -140,16 +140,10 @@ public final class TrackWriter: @unchecked Sendable {
         guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else {
             return nil
         }
-        var consumed = false
+        let feed = OneBuffer(input)
         var error: NSError?
         converter.convert(to: output, error: &error) { _, status in
-            if consumed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            status.pointee = .haveData
-            return input
+            feed.next(status)
         }
         if let error {
             logger.error("Convert failed: \(error.localizedDescription, privacy: .public)")
@@ -213,5 +207,25 @@ public enum CaptureError: LocalizedError, Sendable {
             "Online and hybrid meetings need Screen & System Audio Recording. Allow Tact in System Settings › Privacy & Security."
         case .noDisplay: "No display found for system audio capture."
         }
+    }
+}
+
+/// Hands the converter one buffer, then says there is no more for now. The converter calls its input
+/// block synchronously inside `convert`, so nothing here runs concurrently.
+private final class OneBuffer: @unchecked Sendable {
+    private var buffer: AVAudioPCMBuffer?
+
+    init(_ buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
+    }
+
+    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        guard let buffer else {
+            status.pointee = .noDataNow
+            return nil
+        }
+        self.buffer = nil
+        status.pointee = .haveData
+        return buffer
     }
 }
