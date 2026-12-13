@@ -19,6 +19,7 @@ struct SpeakerChip: View {
                     .font(.system(size: 12))
                     .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                     .lineLimit(1)
+                    .contentTransition(.identity)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(Palette.secondary)

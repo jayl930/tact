@@ -35,6 +35,9 @@ struct ParagraphView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                         .lineLimit(1)
+                        // Named as the speaker menu closes: the new name replaces the old one
+                        // instead of the two fading through each other.
+                        .contentTransition(.identity)
                     Text(PlayerBar.clock(paragraph.start))
                         .font(.system(size: 11))
                         .monospacedDigit()
