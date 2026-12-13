@@ -26,8 +26,8 @@ public struct AudioChunk: @unchecked Sendable {
             let scale = 1 / Float(count)
             for i in 0..<frames {
                 var sum: Float = 0
-                for c in 0..<count {
-                    sum += channels[c][i]
+                for channel in 0..<count {
+                    sum += channels[channel][i]
                 }
                 out[i] = sum * scale
             }

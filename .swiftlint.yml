@@ -9,8 +9,20 @@ disabled_rules:
 opt_in_rules:
   - force_unwrapping
   - implicitly_unwrapped_optional
+# Room for one sentence of UI text and its call on a line.
 line_length:
-  warning: 140
+  warning: 150
   ignores_comments: true
 identifier_name:
-  excluded: [id, db, at, to, i, x, y]
+  # Words in their own right (a toggle being on, the "me" person) and the operands of a binary function.
+  excluded: [id, db, at, to, on, me, i, x, y, a, b]
+# SwiftUI keeps a view and its small subviews together; a split by line count would scatter them.
+file_length:
+  warning: 600
+type_body_length:
+  warning: 400
+  error: 500
+function_body_length:
+  warning: 60
+cyclomatic_complexity:
+  ignores_case_statements: true

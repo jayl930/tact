@@ -19,8 +19,8 @@ struct Loudness: Sendable {
             // About the loudness 16-bit silence has, so digital silence is quiet instead of minus infinity.
             return 10 * log10(energy / Float(size) + 1e-9)
         }
-        levels = frames.indices.map { n in
-            let near = frames[max(0, n - 2)...min(frames.count - 1, n + 2)]
+        levels = frames.indices.map { index in
+            let near = frames[max(0, index - 2)...min(frames.count - 1, index + 2)]
             return near.reduce(0, +) / Float(near.count)
         }
     }

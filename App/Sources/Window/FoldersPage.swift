@@ -40,7 +40,8 @@ struct FoldersPage: View {
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(Palette.secondary)
                     Text(tr("No folders yet", "아직 폴더가 없어요")).font(.system(size: 15, weight: .semibold))
-                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.", "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
+                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
+                            "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                         .multilineTextAlignment(.center)
@@ -60,7 +61,8 @@ struct FoldersPage: View {
                                 }
                             }
                         }
-                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.", "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
+                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.",
+                                "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

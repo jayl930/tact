@@ -64,11 +64,12 @@ public enum VoiceParts {
                 let over = others.first { other in
                     min(line.end, other.end) - max(line.start, other.start) > 0.5
                 }
+                let range = TimeRange(start: line.start, end: line.end, quality: line.quality)
                 return VoicePart(
                     id: position,
-                    range: TimeRange(start: line.start, end: line.end, quality: line.quality),
+                    range: range,
                     text: line.text,
-                    problem: problem(TimeRange(start: line.start, end: line.end, quality: line.quality), overlapping: over.map { label($0.speaker) })
+                    problem: problem(range, overlapping: over.map { label($0.speaker) })
                 )
             }
     }

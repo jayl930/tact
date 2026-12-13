@@ -72,7 +72,7 @@ struct TranscriptDetail: View {
                 unfinished
             }
         }
-        .floatingMenu(width: 208, close: { openSpeaker = nil }) { height in
+        .floatingMenu(width: 208, close: { openSpeaker = nil }, content: { height in
             if let result = recording.result, let speaker = result.speakers.first(where: { $0.index == openSpeaker }) {
                 SpeakerMenu(recording: recording, result: result, speaker: speaker, height: height) { person in
                     openSpeaker = nil
@@ -80,7 +80,7 @@ struct TranscriptDetail: View {
                 }
                 .id(speaker.index)
             }
-        }
+        })
         .background {
             if let segments = recording.result?.segments {
                 CursorTracker(player: player, segments: segments, language: recording.language, cursor: $cursor)
@@ -241,7 +241,8 @@ struct TranscriptDetail: View {
             // This view is gone by now, so not a SwiftUI alert.
             let alert = NSAlert()
             alert.messageText = tr("The Markdown file is still there", "Markdown 파일은 남아 있어요")
-            alert.informativeText = tr("It couldn't be moved to the Trash. You can delete it in Finder.", "휴지통으로 옮기지 못했어요. Finder에서 직접 삭제할 수 있어요.")
+            alert.informativeText = tr("It couldn't be moved to the Trash. You can delete it in Finder.",
+                                       "휴지통으로 옮기지 못했어요. Finder에서 직접 삭제할 수 있어요.")
             alert.addButton(withTitle: tr("Show in Finder", "Finder에서 보기"))
             alert.addButton(withTitle: tr("Close", "닫기"))
             if alert.runModal() == .alertFirstButtonReturn {
@@ -277,7 +278,8 @@ struct TranscriptDetail: View {
 
     private func stretches(_ paragraphs: [TranscriptParagraph], in result: MeetingResult) -> [PlayerBar.Stretch] {
         let colors = Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
-            (speaker.index, speaker.personID.flatMap(library.person).map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane(speaker.index))
+            let person = speaker.personID.flatMap(library.person)
+            return (speaker.index, person.map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane(speaker.index))
         })
         return paragraphs.map { .init(start: $0.start, end: $0.end, color: colors[$0.speaker] ?? Palette.unnamedLane) }
     }
@@ -484,7 +486,8 @@ struct PlayerBar: View {
                         for stretch in stretches {
                             let x = stretch.start / duration * size.width
                             let width = max(1, (stretch.end - stretch.start) / duration * size.width)
-                            context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(stretch.color.opacity(0.85)))
+                            let rect = CGRect(x: x, y: 0, width: width, height: size.height)
+                            context.fill(Path(rect), with: .color(stretch.color.opacity(0.85)))
                         }
                     }
                     .background(Palette.track)

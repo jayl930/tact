@@ -413,6 +413,11 @@ struct TranscriptRow: View {
     let selected: Bool
     let pick: () -> Void
 
+    /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
+    private var failed: Bool {
+        recording.status == .failed || recording.lastError != nil && recording.status == .done
+    }
+
     var body: some View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 2) {
@@ -422,7 +427,7 @@ struct TranscriptRow: View {
                 Text(recording.statusText(queue) ?? time)
                     .font(.system(size: 11))
                     .monospacedDigit()
-                    .foregroundStyle(recording.status == .failed || recording.lastError != nil && recording.status == .done ? Palette.failed : Palette.secondary)
+                    .foregroundStyle(failed ? Palette.failed : Palette.secondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)

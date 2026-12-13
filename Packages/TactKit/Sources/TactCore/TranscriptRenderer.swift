@@ -4,7 +4,12 @@ import TactEngineKit
 /// Renders a finished recording as Markdown. The database stays the source of truth; this is the export.
 public enum TranscriptRenderer {
     /// The person's name, or "Speaker N".
-    public static func label(for speaker: Speaker, in result: MeetingResult, names: [UUID: String], language: AppLanguage = .english) -> String {
+    public static func label(
+        for speaker: Speaker,
+        in result: MeetingResult,
+        names: [UUID: String],
+        language: AppLanguage = .english
+    ) -> String {
         if let id = speaker.personID, let name = names[id] {
             return name
         }
@@ -47,7 +52,9 @@ public enum TranscriptRenderer {
             languageName,
         ].joined(separator: " · "))
 
-        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { ($0.index, label(for: $0, in: result, names: names, language: language)) })
+        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
+            (speaker.index, label(for: speaker, in: result, names: names, language: language))
+        })
         let speakingOrder = result.segments.reduce(into: [String]()) { order, segment in
             if let name = labels[segment.speaker], !order.contains(name) {
                 order.append(name)
@@ -103,10 +110,10 @@ public enum FileNaming {
         let base = (name as NSString).deletingPathExtension
         let ext = (name as NSString).pathExtension
         var candidate = folder.appendingPathComponent(name)
-        var n = 2
+        var number = 2
         while exists(candidate) {
-            candidate = folder.appendingPathComponent("\(base) \(n).\(ext)")
-            n += 1
+            candidate = folder.appendingPathComponent("\(base) \(number).\(ext)")
+            number += 1
         }
         return candidate
     }

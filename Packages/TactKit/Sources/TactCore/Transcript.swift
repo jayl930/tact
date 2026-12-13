@@ -77,48 +77,14 @@ public enum Transcript {
     /// Replaces the text of some lines (a paragraph) with the user's correction. Words they left alone
     /// keep their line and time; new words take those of the words they replace. Empty text changes nothing.
     public static func edit(_ result: MeetingResult, lines: [Int], text: String, language: String) -> MeetingResult {
-        struct Placed {
-            var text: String
-            var start: Double
-            var line: Int
-        }
         let old = lines.flatMap { line in
-            words(of: result.segments[line], language: language).map { Placed(text: $0.text, start: $0.start, line: line) }
+            words(of: result.segments[line], language: language).map { PlacedWord(text: $0.text, start: $0.start, line: line) }
         }
         let new = split(text, language: language)
         guard !new.isEmpty, !old.isEmpty, new != old.map(\.text) else {
             return result
         }
-
-        var removed = Set<Int>()
-        var inserted = Set<Int>()
-        for change in new.difference(from: old.map(\.text)) {
-            switch change {
-            case .remove(let offset, _, _): removed.insert(offset)
-            case .insert(let offset, _, _): inserted.insert(offset)
-            }
-        }
-        var placed: [Placed] = []
-        var (i, j) = (0, 0)
-        while j < new.count {
-            let (firstOld, firstNew) = (i, j)
-            while removed.contains(i) {
-                i += 1
-            }
-            while inserted.contains(j) {
-                j += 1
-            }
-            let (gone, added) = (i - firstOld, j - firstNew)
-            for k in 0..<added {
-                let source = gone > 0 ? old[firstOld + k * gone / added] : old[max(0, firstOld - 1)]
-                placed.append(Placed(text: new[firstNew + k], start: source.start, line: source.line))
-            }
-            if j < new.count, i < old.count {
-                placed.append(old[i])
-                i += 1
-                j += 1
-            }
-        }
+        let placed = place(new, over: old)
 
         var copy = result
         let byLine = Dictionary(grouping: placed, by: \.line)
@@ -131,6 +97,47 @@ public enum Transcript {
         copy.segments = copy.segments.enumerated().filter { !emptied.contains($0.offset) }.map(\.element)
         copy.edited = true
         return copy
+    }
+
+    private struct PlacedWord {
+        var text: String
+        var start: Double
+        var line: Int
+    }
+
+    /// Lines the corrected words up with the old ones. A word left alone keeps its line and time; new words
+    /// take those of the words they replace, or of the word before them.
+    private static func place(_ new: [String], over old: [PlacedWord]) -> [PlacedWord] {
+        var removed = Set<Int>()
+        var inserted = Set<Int>()
+        for change in new.difference(from: old.map(\.text)) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        var placed: [PlacedWord] = []
+        var (oldIndex, newIndex) = (0, 0)
+        while newIndex < new.count {
+            let (firstOld, firstNew) = (oldIndex, newIndex)
+            while removed.contains(oldIndex) {
+                oldIndex += 1
+            }
+            while inserted.contains(newIndex) {
+                newIndex += 1
+            }
+            let (gone, added) = (oldIndex - firstOld, newIndex - firstNew)
+            for offset in 0..<added {
+                let source = gone > 0 ? old[firstOld + offset * gone / added] : old[max(0, firstOld - 1)]
+                placed.append(PlacedWord(text: new[firstNew + offset], start: source.start, line: source.line))
+            }
+            if newIndex < new.count, oldIndex < old.count {
+                placed.append(old[oldIndex])
+                oldIndex += 1
+                newIndex += 1
+            }
+        }
+        return placed
     }
 
     private static func trimmed(_ segment: Segment) -> String {

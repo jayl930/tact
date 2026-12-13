@@ -30,7 +30,15 @@ struct PeoplePicker: View {
             .frame(height: 28)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
 
-            Segmented(selection: $tab, options: Tab.allCases, track: Palette.background, thumb: Palette.control, height: 22, fontSize: 11.5, fills: true) {
+            Segmented(
+                selection: $tab,
+                options: Tab.allCases,
+                track: Palette.background,
+                thumb: Palette.control,
+                height: 22,
+                fontSize: 11.5,
+                fills: true
+            ) {
                 switch $0 {
                 case .people: tr("People", "사람") + " \(people.count)"
                 case .groups: tr("Groups", "그룹") + (library.groups.isEmpty ? "" : " \(library.groups.count)")
@@ -221,7 +229,14 @@ struct FlowLayout: Layout {
         }
     }
 
-    private func arrange(width: CGFloat, subviews: Subviews) -> (points: [CGPoint], sizes: [CGSize], width: CGFloat, height: CGFloat) {
+    private struct Arrangement {
+        var points: [CGPoint]
+        var sizes: [CGSize]
+        var width: CGFloat
+        var height: CGFloat
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> Arrangement {
         var points: [CGPoint] = []
         var sizes: [CGSize] = []
         var x: CGFloat = 0
@@ -245,6 +260,6 @@ struct FlowLayout: Layout {
             rowHeight = max(rowHeight, size.height)
             maxWidth = max(maxWidth, x - spacing)
         }
-        return (points, sizes, maxWidth, y + rowHeight)
+        return Arrangement(points: points, sizes: sizes, width: maxWidth, height: y + rowHeight)
     }
 }

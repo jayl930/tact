@@ -177,7 +177,10 @@ struct PeoplePage: View {
                         .foregroundStyle(Palette.secondary)
                         .padding(.horizontal, 10)
                         .frame(height: 34)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

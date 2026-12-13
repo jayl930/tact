@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import CoreGraphics
 import DesignSystem
 import ServiceManagement
@@ -36,7 +37,11 @@ struct SettingsPage: View {
                         Toggle(tr("Open at login", "로그인 시 열기"), isOn: $openAtLogin)
                             .toggleStyle(PlainSwitch())
                             .onChange(of: openAtLogin) { _, on in
-                                try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                                if on {
+                                    try? SMAppService.mainApp.register()
+                                } else {
+                                    try? SMAppService.mainApp.unregister()
+                                }
                                 // Shows what macOS did, not what was asked: registering can be refused.
                                 openAtLogin = SMAppService.mainApp.status == .enabled
                             }
@@ -83,8 +88,12 @@ struct SettingsPage: View {
         }
         .onAppear(perform: findMicrophones)
         // Microphones come and go while the page is open.
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification).receive(on: RunLoop.main)) { _ in findMicrophones() }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification).receive(on: RunLoop.main)) { _ in findMicrophones() }
+        .onReceive(Self.deviceChanges(AVCaptureDevice.wasConnectedNotification)) { _ in findMicrophones() }
+        .onReceive(Self.deviceChanges(AVCaptureDevice.wasDisconnectedNotification)) { _ in findMicrophones() }
+    }
+
+    private static func deviceChanges(_ name: Notification.Name) -> some Publisher<Notification, Never> {
+        NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main)
     }
 
     /// macOS asks only once. After that the switch is in System Settings.
@@ -152,7 +161,9 @@ struct SettingsPage: View {
             }
         } else if models.stopped[model.id] != nil {
             HStack(spacing: 10) {
-                Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요.")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.secondary)
                 PlainButton(tr("Retry", "다시 시도")) { models.download(model) }
             }
         } else {

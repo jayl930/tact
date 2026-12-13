@@ -113,7 +113,11 @@ import Testing
         try db.write { db in
             try person.insert(db)
             try db.execute(
-                sql: "INSERT INTO voiceClip (id, personID, source, audioPath, duration, embedding, embeddingModelID, createdAt, parts) VALUES (?, ?, 'Standup', '/clips/a.m4a', 14, '[1,0]', 'm', ?, 3)",
+                sql: """
+                    INSERT INTO voiceClip
+                        (id, personID, source, audioPath, duration, embedding, embeddingModelID, createdAt, parts)
+                    VALUES (?, ?, 'Standup', '/clips/a.m4a', 14, '[1,0]', 'm', ?, 3)
+                    """,
                 arguments: [UUID(), person.id, Date(timeIntervalSince1970: 0)]
             )
         }

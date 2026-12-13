@@ -12,8 +12,8 @@ struct FakeLoader: AudioLoading {
 struct FakeTranscriber: Transcriber {
     let modelID = "fake"
     var lines: [Utterance]
-    var seenTurns: Box<[SpeakerTurn]>? = nil
-    var seenHotwords: Box<[String]>? = nil
+    var seenTurns: Box<[SpeakerTurn]>?
+    var seenHotwords: Box<[String]>?
     func transcribe(
         _ audio: AudioSamples,
         language: String,
@@ -288,12 +288,12 @@ struct FakeDiarizer: Diarizer {
     @Test func dropsMicLinesThatSoundLikeTheSystemTrack() {
         let remote = speech(seconds: 8, seed: 1), answer = speech(seconds: 8, seed: 2)
         var room = [Float](repeating: 0, count: 16 * 16_000)
-        for n in remote.indices {
-            room[n + 960] += remote[n] * 0.2
-            room[n + 8 * 16_000 - 1] += answer[n] * 0.2
+        for index in remote.indices {
+            room[index + 960] += remote[index] * 0.2
+            room[index + 8 * 16_000 - 1] += answer[index] * 0.2
         }
-        for n in room.indices {
-            room[n] += n.isMultiple(of: 2) ? 0.0005 : -0.0005
+        for index in room.indices {
+            room[index] += index.isMultiple(of: 2) ? 0.0005 : -0.0005
         }
         let mic = [
             Utterance(start: 0.1, end: 7.9, text: "다른 말로 잘못 들린 에코"),
@@ -313,12 +313,12 @@ struct FakeDiarizer: Diarizer {
     @Test func dropsTheQuietEchoNoiseSuppressionLeaves() {
         let remote = speech(seconds: 8, seed: 1), answer = speech(seconds: 8, seed: 2), other = speech(seconds: 8, seed: 4)
         var room = [Float](repeating: 0, count: 16 * 16_000)
-        for n in remote.indices {
-            room[n + 960] += remote[n] * 0.01 + other[n] * 0.006
-            room[n + 8 * 16_000 - 1] += answer[n] * 0.2
+        for index in remote.indices {
+            room[index + 960] += remote[index] * 0.01 + other[index] * 0.006
+            room[index + 8 * 16_000 - 1] += answer[index] * 0.2
         }
-        for n in room.indices {
-            room[n] += n.isMultiple(of: 2) ? 0.0005 : -0.0005
+        for index in room.indices {
+            room[index] += index.isMultiple(of: 2) ? 0.0005 : -0.0005
         }
         let mic = [
             Utterance(start: 0.1, end: 7.9, text: "다른 말로 잘못 들린 에코"),

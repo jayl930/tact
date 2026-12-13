@@ -170,7 +170,8 @@ public final class RecordingSession: @unchecked Sendable {
             systemSeconds: systemStats.map { $0.secondsWritten - $0.silencePadded },
             silencePadded: micStats.silencePadded
         )
-        logger.info("Stopped: \(summary.duration, format: .fixed(precision: 1)) s, mic audio \(summary.micSeconds, format: .fixed(precision: 1)) s")
+        let (duration, micSeconds) = (summary.duration, summary.micSeconds)
+        logger.info("Stopped: \(duration, format: .fixed(precision: 1)) s, mic audio \(micSeconds, format: .fixed(precision: 1)) s")
         return summary
     }
 

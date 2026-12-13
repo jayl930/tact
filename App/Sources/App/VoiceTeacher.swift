@@ -84,7 +84,8 @@ final class VoiceTeacher {
         }
         recordingID = recording.id
         title = recording.title
-        subtitle = AppLanguage.current.dayAndTime(recording.startedAt) + " · " + Self.summary(recording.duration, voices: result.speakers.count)
+        subtitle = AppLanguage.current.dayAndTime(recording.startedAt)
+            + " · " + Self.summary(recording.duration, voices: result.speakers.count)
         let names = library.names
         let label = { (index: Int) -> String in
             guard let speaker = result.speakers.first(where: { $0.index == index }) else {
@@ -289,7 +290,10 @@ final class VoiceTeacher {
         }
         let names = library.names
         let parts = VoiceParts.parts(of: index, in: result) { other in
-            result.speakers.first { $0.index == other }.map { TranscriptRenderer.label(for: $0, in: result, names: names, language: .current) } ?? tr("someone", "다른 사람")
+            guard let speaker = result.speakers.first(where: { $0.index == other }) else {
+                return tr("someone", "다른 사람")
+            }
+            return TranscriptRenderer.label(for: speaker, in: result, names: names, language: .current)
         }
         .filter(\.isClear)
         guard VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn else {
@@ -311,7 +315,13 @@ final class VoiceTeacher {
     }
 
     @discardableResult
-    private func learn(_ parts: [VoicePart], audioPath: String, person: UUID, source: String, recordingID: UUID?) async throws -> VoiceClip {
+    private func learn(
+        _ parts: [VoicePart],
+        audioPath: String,
+        person: UUID,
+        source: String,
+        recordingID: UUID?
+    ) async throws -> VoiceClip {
         let result = try await engine.run(.embedParts(PartsJob(path: audioPath, parts: parts.map(\.range)))) { _ in }
         guard case .voice(let voice) = result else {
             throw EngineError.failed("Unexpected engine result.")

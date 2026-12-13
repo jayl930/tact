@@ -41,18 +41,11 @@ public struct EnginePipeline: Sendable {
         guard let transcriber else {
             throw EngineError.failed("No transcriber for this job.")
         }
-        struct TrackOutput {
-            var kind: TrackKind
-            var utterances: [Utterance]
-            var diarization: Diarization
-            var loudness: Loudness
-        }
-
         var outputs: [TrackOutput] = []
         var speakersFailed = false
         let share = 1.0 / Double(max(job.tracks.count, 1))
-        for (n, track) in job.tracks.enumerated() {
-            let base = Double(n) * share
+        for (number, track) in job.tracks.enumerated() {
+            let base = Double(number) * share
             progress(EngineProgress(stage: .loading, fraction: base))
             let audio: AudioSamples
             do {
@@ -61,61 +54,107 @@ public struct EnginePipeline: Sendable {
                 // Half a meeting is better than none: a crash can leave one of the files empty.
                 continue
             }
-            try Task.checkCancellation()
-            // Speakers first: their turns become the transcription chunks.
-            let diarization: Diarization
-            do {
-                diarization = try await diarizer.diarize(audio) { fraction in
-                    progress(EngineProgress(stage: .findingSpeakers, fraction: base + share * 0.15 * fraction))
-                }
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // No speakers is better than no transcript.
-                onDiarizerError(error)
-                speakersFailed = true
-                diarization = Diarization(turns: [], embeddings: [:])
-            }
-            try Task.checkCancellation()
-            let utterances = try await transcriber.transcribe(
+            let output = try await process(
                 audio,
-                language: job.language,
-                turns: diarization.turns,
-                hotwords: job.hotwords
-            ) { fraction in
-                progress(EngineProgress(stage: .transcribing, fraction: base + share * (0.15 + 0.85 * fraction)))
-            }
-            outputs.append(TrackOutput(
-                kind: track.kind,
-                utterances: utterances,
-                diarization: diarization,
-                loudness: Loudness(audio)
-            ))
+                track: track,
+                job: job,
+                transcriber: transcriber,
+                progress: { progress(EngineProgress(stage: $0, fraction: base + share * $1)) }
+            )
+            speakersFailed = speakersFailed || output.speakersFailed
+            outputs.append(output)
         }
 
         guard !outputs.isEmpty else {
             throw EngineError.unreadableAudio
         }
-
-        if let system = outputs.firstIndex(where: { $0.kind == .system }),
-           let mic = outputs.firstIndex(where: { $0.kind == .mic }) {
-            outputs[mic].utterances = EchoFilter.dropEchoes(
-                mic: outputs[mic].utterances,
-                system: outputs[system].utterances
-            )
-            outputs[mic].utterances = EchoFilter.dropEchoes(
-                mic: outputs[mic].utterances,
-                micLoudness: outputs[mic].loudness,
-                systemLoudness: outputs[system].loudness
-            )
-        }
+        Self.dropEchoes(in: &outputs)
 
         let eligible = job.voiceprints.filter { print in
             print.embeddingModelID == diarizer.embeddingModelID
                 && (job.expectedPeople.isEmpty || job.expectedPeople.contains(print.personID))
         }
+        let merged = merge(outputs, voiceprints: eligible)
+        progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
+        var result = MeetingResult(
+            segments: merged.segments,
+            speakers: merged.speakers,
+            modelID: transcriber.modelID,
+            embeddingModelID: diarizer.embeddingModelID
+        )
+        result.speakersFailed = speakersFailed ? true : nil
+        return result
+    }
 
-        // Give every (track, local speaker) a global index.
+    /// One track's transcript, with the speaker turns it was cut at.
+    private struct TrackOutput {
+        var kind: TrackKind
+        var utterances: [Utterance]
+        var diarization: Diarization
+        var loudness: Loudness
+        var speakersFailed: Bool
+    }
+
+    /// Finds the speakers of one track, then transcribes it turn by turn. `progress` gets the fraction of
+    /// this track alone.
+    private func process(
+        _ audio: AudioSamples,
+        track: Track,
+        job: MeetingJob,
+        transcriber: any Transcriber,
+        progress: @escaping @Sendable (EngineProgress.Stage, Double) -> Void
+    ) async throws -> TrackOutput {
+        try Task.checkCancellation()
+        // Speakers first: their turns become the transcription chunks.
+        let diarization: Diarization
+        var speakersFailed = false
+        do {
+            diarization = try await diarizer.diarize(audio) { progress(.findingSpeakers, 0.15 * $0) }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // No speakers is better than no transcript.
+            onDiarizerError(error)
+            speakersFailed = true
+            diarization = Diarization(turns: [], embeddings: [:])
+        }
+        try Task.checkCancellation()
+        let utterances = try await transcriber.transcribe(
+            audio,
+            language: job.language,
+            turns: diarization.turns,
+            hotwords: job.hotwords
+        ) { progress(.transcribing, 0.15 + 0.85 * $0) }
+        return TrackOutput(
+            kind: track.kind,
+            utterances: utterances,
+            diarization: diarization,
+            loudness: Loudness(audio),
+            speakersFailed: speakersFailed
+        )
+    }
+
+    /// In a hybrid meeting the room microphone also hears the remote side; those lines are already in the
+    /// system track.
+    private static func dropEchoes(in outputs: inout [TrackOutput]) {
+        guard let system = outputs.firstIndex(where: { $0.kind == .system }),
+              let mic = outputs.firstIndex(where: { $0.kind == .mic }) else {
+            return
+        }
+        outputs[mic].utterances = EchoFilter.dropEchoes(
+            mic: outputs[mic].utterances,
+            system: outputs[system].utterances
+        )
+        outputs[mic].utterances = EchoFilter.dropEchoes(
+            mic: outputs[mic].utterances,
+            micLoudness: outputs[mic].loudness,
+            systemLoudness: outputs[system].loudness
+        )
+    }
+
+    /// Puts the tracks on one timeline and gives every (track, local speaker) a global index, matched
+    /// against the known voices.
+    private func merge(_ outputs: [TrackOutput], voiceprints: [Voiceprint]) -> (segments: [Segment], speakers: [Speaker]) {
         var matches: [Int: UUID] = [:]
         var segments: [Segment] = []
         var embeddings: [Int: [Float]] = [:]
@@ -149,17 +188,33 @@ public struct EnginePipeline: Sendable {
             }
             // Track by track: the same person can be heard in the room and through the speakers.
             let voices = embeddings.filter { globalIndex.values.contains($0.key) }
-            matches.merge(VoiceMatching.match(speakers: voices, voiceprints: eligible, threshold: matchThreshold)) { first, _ in first }
+            let found = VoiceMatching.match(speakers: voices, voiceprints: voiceprints, threshold: matchThreshold)
+            matches.merge(found) { first, _ in first }
         }
         segments.sort { $0.start < $1.start }
+        let speakers = Self.speakers(
+            in: segments,
+            matches: matches,
+            embeddings: embeddings,
+            talkTime: talkTime,
+            count: nextIndex
+        )
+        return (segments, speakers)
+    }
 
-        // Number unknown voices by first appearance.
+    /// Every speaker who says something. Unknown voices are numbered by when they first speak.
+    private static func speakers(
+        in segments: [Segment],
+        matches: [Int: UUID],
+        embeddings: [Int: [Float]],
+        talkTime: [Int: Double],
+        count: Int
+    ) -> [Speaker] {
         var unknownNumbers: [Int: Int] = [:]
         for segment in segments where matches[segment.speaker] == nil && unknownNumbers[segment.speaker] == nil {
             unknownNumbers[segment.speaker] = unknownNumbers.count + 1
         }
-
-        let speakers = (0..<nextIndex).compactMap { index -> Speaker? in
+        return (0..<count).compactMap { index -> Speaker? in
             guard let time = talkTime[index] else {
                 return nil
             }
@@ -171,15 +226,6 @@ public struct EnginePipeline: Sendable {
                 talkTime: time
             )
         }
-        progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
-        var result = MeetingResult(
-            segments: segments,
-            speakers: speakers,
-            modelID: transcriber.modelID,
-            embeddingModelID: diarizer.embeddingModelID
-        )
-        result.speakersFailed = speakersFailed ? true : nil
-        return result
     }
 
     func installSpeakerModels(progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {

@@ -23,12 +23,14 @@ struct T2Transcriber: Transcriber {
         let changes = TurnChunking.changePoints(turns)
         return try await withTaskCancellationHandler {
             try T2Runtime.shared.transcribe(
-                audio,
-                language: language,
-                speakerChanges: changes,
-                hotwords: hotwords,
-                modelPath: modelPath,
-                vadPath: vadPath,
+                T2Runtime.Request(
+                    audio: audio,
+                    language: language,
+                    speakerChanges: changes,
+                    hotwords: hotwords,
+                    modelPath: modelPath,
+                    vadPath: vadPath
+                ),
                 cancel: flag,
                 progress: progress
             )
@@ -70,96 +72,114 @@ final class T2Runtime: @unchecked Sendable {
         }
     }
 
-    func transcribe(
-        _ audio: AudioSamples,
-        language: String,
-        speakerChanges: [Double],
-        hotwords: [String],
-        modelPath: String,
-        vadPath: String?,
-        cancel: CancelFlag,
-        progress: @Sendable (Double) -> Void
-    ) throws -> [Utterance] {
+    struct Request {
+        var audio: AudioSamples
+        var language: String
+        /// Where the diarizer heard the speaker change, in seconds.
+        var speakerChanges: [Double]
+        var hotwords: [String]
+        var modelPath: String
+        var vadPath: String?
+    }
+
+    func transcribe(_ request: Request, cancel: CancelFlag, progress: @Sendable (Double) -> Void) throws -> [Utterance] {
         try lock.withLock {
-            guard FileManager.default.fileExists(atPath: modelPath) else {
+            guard FileManager.default.fileExists(atPath: request.modelPath) else {
                 throw EngineError.failed("The transcription model is not installed. Download it in Settings.")
             }
-            let ctx = try loadModel(modelPath)
+            let ctx = try loadModel(request.modelPath)
             if cancel.isSet {
                 throw CancellationError()
             }
-            let samples = audio.samples
-            let code = String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
-
-            // Speech chunks from Silero, cut where the speaker changes; no speech at all means an
-            // empty transcript. Speech the diarizer missed is still transcribed.
-            var chunks: [ClosedRange<Double>] = [0...audio.duration]
-            if let vad = loadVAD(vadPath) {
-                var found: UnsafeMutablePointer<Double>?
-                let n = samples.withUnsafeBufferPointer {
-                    t2_silero_chunks(vad, $0.baseAddress, Int32($0.count), t2_vad_default_params(), &found)
-                }
-                defer { t2_vad_free(found) }
-                if n == 0 {
-                    return []
-                }
-                if n < 0 {
-                    logger.error("Silero VAD failed; transcribing all audio")
-                } else if let found {
-                    chunks = (0..<Int(n)).map { found[2 * $0]...found[2 * $0 + 1] }
+            guard let chunks = speechChunks(request) else {
+                return []
+            }
+            let code = String(request.language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+            let status = withoutActuallyEscaping(progress) { progress in
+                let callbacks = CallbackBox(progress: progress, cancel: cancel)
+                // The C side holds the box unretained until t2_full returns.
+                return withExtendedLifetime(callbacks) {
+                    decode(ctx, request, language: code, chunks: chunks, callbacks: callbacks)
                 }
             }
-            chunks = TurnChunking.split(chunks, at: TurnChunking.snapToQuiet(speakerChanges, samples: samples))
-            let bounds = chunks.flatMap { [$0.lowerBound, $0.upperBound] }
-            let nBounds = Int32(chunks.count)
+            if status == T2_ERR_ABORTED || cancel.isSet {
+                throw CancellationError()
+            }
+            guard status == 0 else {
+                throw EngineError.failed("Transcription failed (\(status)).")
+            }
+            return utterances(ctx, joiner: ["ja", "zh"].contains(code) ? "" : " ")
+        }
+    }
 
-            return try withoutActuallyEscaping(progress) { progress in
-                let box = CallbackBox(progress: progress, cancel: cancel)
-                let user = Unmanaged.passUnretained(box).toOpaque()
-                // C strings for the hotwords, alive until t2_full returns.
-                let words = hotwords.map { strdup($0) }
-                defer { words.forEach { free($0) } }
-                let wordPointers: [UnsafePointer<CChar>?] = words.map { $0.map { UnsafePointer($0) } }
-                let rc: Int32 = code.withCString { lang in
-                    var p = t2_full_default_params()
-                    p.language = lang
-                    p.timestamps = T2_TIMESTAMPS_BOUNDARY
-                    p.loop_guard = true
-                    p.max_tokens_per_s = 8
-                    p.n_chunk_bounds = nBounds
-                    p.progress_callback = { _, percent, user in
-                        guard let user else {
-                            return
-                        }
-                        Unmanaged<CallbackBox>.fromOpaque(user).takeUnretainedValue().progress(Double(percent) / 100)
-                    }
-                    p.progress_user_data = user
-                    // Polled before every encoder run and decoder step, so cancel stops within one step.
-                    p.abort_callback = { user in
-                        guard let user else {
-                            return false
-                        }
-                        return Unmanaged<CallbackBox>.fromOpaque(user).takeUnretainedValue().cancel.isSet
-                    }
-                    p.abort_user_data = user
-                    return bounds.withUnsafeBufferPointer { chunkBounds in
-                        p.chunk_bounds = chunkBounds.baseAddress
-                        return wordPointers.withUnsafeBufferPointer { hot in
-                            p.hotwords = hot.isEmpty ? nil : hot.baseAddress
-                            p.n_hotwords = Int32(hot.count)
-                            return samples.withUnsafeBufferPointer {
-                                t2_full(ctx, p, $0.baseAddress, Int32($0.count))
-                            }
-                        }
+    /// Speech chunks from Silero, cut where the speaker changes; nil when there is no speech at all.
+    /// Speech the diarizer missed is still transcribed.
+    private func speechChunks(_ request: Request) -> [ClosedRange<Double>]? {
+        let samples = request.audio.samples
+        var chunks: [ClosedRange<Double>] = [0...request.audio.duration]
+        if let vad = loadVAD(request.vadPath) {
+            var found: UnsafeMutablePointer<Double>?
+            let count = samples.withUnsafeBufferPointer {
+                t2_silero_chunks(vad, $0.baseAddress, Int32($0.count), t2_vad_default_params(), &found)
+            }
+            defer { t2_vad_free(found) }
+            if count == 0 {
+                return nil
+            }
+            if count < 0 {
+                logger.error("Silero VAD failed; transcribing all audio")
+            } else if let found {
+                chunks = (0..<Int(count)).map { found[2 * $0]...found[2 * $0 + 1] }
+            }
+        }
+        return TurnChunking.split(chunks, at: TurnChunking.snapToQuiet(request.speakerChanges, samples: samples))
+    }
+
+    /// Runs the model over the chunks and returns transcribe2's status code.
+    private func decode(
+        _ ctx: OpaquePointer,
+        _ request: Request,
+        language: String,
+        chunks: [ClosedRange<Double>],
+        callbacks: CallbackBox
+    ) -> Int32 {
+        let user = Unmanaged.passUnretained(callbacks).toOpaque()
+        let bounds = chunks.flatMap { [$0.lowerBound, $0.upperBound] }
+        // C strings for the hotwords, alive until t2_full returns.
+        let words = request.hotwords.map { strdup($0) }
+        defer { words.forEach { free($0) } }
+        let wordPointers: [UnsafePointer<CChar>?] = words.map { $0.map { UnsafePointer($0) } }
+        return language.withCString { lang in
+            var params = t2_full_default_params()
+            params.language = lang
+            params.timestamps = T2_TIMESTAMPS_BOUNDARY
+            params.loop_guard = true
+            params.max_tokens_per_s = 8
+            params.n_chunk_bounds = Int32(chunks.count)
+            params.progress_callback = { _, percent, user in
+                guard let user else {
+                    return
+                }
+                Unmanaged<CallbackBox>.fromOpaque(user).takeUnretainedValue().progress(Double(percent) / 100)
+            }
+            params.progress_user_data = user
+            // Polled before every encoder run and decoder step, so cancel stops within one step.
+            params.abort_callback = { user in
+                guard let user else {
+                    return false
+                }
+                return Unmanaged<CallbackBox>.fromOpaque(user).takeUnretainedValue().cancel.isSet
+            }
+            params.abort_user_data = user
+            return bounds.withUnsafeBufferPointer { chunkBounds in
+                params.chunk_bounds = chunkBounds.baseAddress
+                return wordPointers.withUnsafeBufferPointer { hot in
+                    params.hotwords = hot.isEmpty ? nil : hot.baseAddress
+                    params.n_hotwords = Int32(hot.count)
+                    return request.audio.samples.withUnsafeBufferPointer {
+                        t2_full(ctx, params, $0.baseAddress, Int32($0.count))
                     }
                 }
-                if rc == T2_ERR_ABORTED || cancel.isSet {
-                    throw CancellationError()
-                }
-                guard rc == 0 else {
-                    throw EngineError.failed("Transcription failed (\(rc)).")
-                }
-                return utterances(ctx, joiner: ["ja", "zh"].contains(code) ? "" : " ")
             }
         }
     }
@@ -216,23 +236,23 @@ final class T2Runtime: @unchecked Sendable {
     private func utterances(_ ctx: OpaquePointer, joiner: String) -> [Utterance] {
         let nWords = t2_full_n_words(ctx)
         if nWords > 0 {
-            let words = (0..<nWords).map { i in
+            let words = (0..<nWords).map { index in
                 TimedWord(
-                    text: String(cString: t2_full_get_word_text(ctx, i)),
-                    start: t2_full_get_word_t0(ctx, i),
-                    end: t2_full_get_word_t1(ctx, i),
-                    chunk: Int(t2_full_get_word_segment(ctx, i))
+                    text: String(cString: t2_full_get_word_text(ctx, index)),
+                    start: t2_full_get_word_t0(ctx, index),
+                    end: t2_full_get_word_t1(ctx, index),
+                    chunk: Int(t2_full_get_word_segment(ctx, index))
                 )
             }
             return WordGrouping.utterances(words, joiner: joiner)
         }
         // No word times: one utterance per chunk.
-        return (0..<t2_full_n_segments(ctx)).compactMap { i in
-            let text = String(cString: t2_full_get_segment_text(ctx, i)).trimmingCharacters(in: .whitespaces)
+        return (0..<t2_full_n_segments(ctx)).compactMap { index in
+            let text = String(cString: t2_full_get_segment_text(ctx, index)).trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else {
                 return nil
             }
-            return Utterance(start: t2_full_get_segment_t0(ctx, i), end: t2_full_get_segment_t1(ctx, i), text: text)
+            return Utterance(start: t2_full_get_segment_t0(ctx, index), end: t2_full_get_segment_t1(ctx, index), text: text)
         }
     }
 }

@@ -27,8 +27,12 @@ struct RecorderRow: View {
                     }
                     Spacer()
                     HStack(spacing: 8) {
-                        RoundControl(systemImage: paused ? "play.fill" : "pause.fill", size: 10,
-                                     label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"), fill: paused ? Palette.off : Palette.control) {
+                        RoundControl(
+                            systemImage: paused ? "play.fill" : "pause.fill",
+                            size: 10,
+                            label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"),
+                            fill: paused ? Palette.off : Palette.control
+                        ) {
                             recorder.togglePause()
                         }
                         .disabled(busy)
@@ -56,12 +60,14 @@ struct RecorderRow: View {
         return 0.675 + 0.325 * cos(phase * 2 * .pi)
     }
 
-    static func format(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds)
-        let h = total / 3_600
-        let m = (total % 3_600) / 60
-        let s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    static func format(_ duration: TimeInterval) -> String {
+        let total = Int(duration)
+        let hours = total / 3_600
+        let minutes = (total % 3_600) / 60
+        let seconds = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
+            : String(format: "%02d:%02d", minutes, seconds)
     }
 }
 

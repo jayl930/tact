@@ -76,7 +76,7 @@ public struct TermReplacements: Sendable, Equatable {
         guard i + key.count <= chars.count, let first = key.first, let last = key.last else {
             return false
         }
-        for (offset, k) in key.enumerated() where Character(chars[i + offset].lowercased()) != k {
+        for (offset, wanted) in key.enumerated() where Character(chars[i + offset].lowercased()) != wanted {
             return false
         }
         if Self.isLatinWord(first), i > 0, Self.isLatinWord(chars[i - 1]) {
@@ -88,7 +88,7 @@ public struct TermReplacements: Sendable, Equatable {
         return true
     }
 
-    private static func isLatinWord(_ c: Character) -> Bool {
-        c.isASCII && (c.isLetter || c.isNumber)
+    private static func isLatinWord(_ char: Character) -> Bool {
+        char.isASCII && (char.isLetter || char.isNumber)
     }
 }

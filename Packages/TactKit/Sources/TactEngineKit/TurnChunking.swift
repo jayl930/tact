@@ -23,15 +23,15 @@ public enum TurnChunking {
             return points
         }
         return points.map { point in
-            let lo = max(0, Int((point - reach) * sampleRate))
-            let hi = min(samples.count - frame, Int((point + reach) * sampleRate))
-            guard lo < hi else {
+            let low = max(0, Int((point - reach) * sampleRate))
+            let high = min(samples.count - frame, Int((point + reach) * sampleRate))
+            guard low < high else {
                 return point
             }
             var best = point
             var bestEnergy = Float.infinity
-            var start = lo
-            while start <= hi {
+            var start = low
+            while start <= high {
                 var energy: Float = 0
                 for i in start..<(start + frame) {
                     energy += samples[i] * samples[i]

@@ -21,7 +21,8 @@ final class Hotkey: @unchecked Sendable {
             }
             return noErr
         }, 1, &spec, context, &handler)
-        RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x5441_4354), id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        let id = EventHotKeyID(signature: OSType(0x5441_4354), id: 1)  // "TACT"
+        RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &hotKey)
     }
 
     deinit {

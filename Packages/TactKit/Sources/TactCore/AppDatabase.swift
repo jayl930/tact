@@ -20,83 +20,83 @@ public enum AppDatabase {
         // v1 is the shipped schema: change it with a new migration, never by editing v1.
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1") { db in
-            try db.create(table: "folder") { t in
-                t.primaryKey("id", .text)
-                t.column("name", .text).notNull()
-                t.column("path", .text).notNull()
-                t.column("position", .integer).notNull()
+            try db.create(table: "folder") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("path", .text).notNull()
+                table.column("position", .integer).notNull()
             }
-            try db.create(table: "person") { t in
-                t.primaryKey("id", .text)
-                t.column("name", .text).notNull()
-                t.column("colorIndex", .integer).notNull()
-                t.column("isMe", .boolean).notNull().defaults(to: false)
+            try db.create(table: "person") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("colorIndex", .integer).notNull()
+                table.column("isMe", .boolean).notNull().defaults(to: false)
             }
-            try db.create(table: "personGroup") { t in
-                t.primaryKey("id", .text)
-                t.column("name", .text).notNull()
-                t.column("memberIDs", .jsonText).notNull()
+            try db.create(table: "personGroup") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("memberIDs", .jsonText).notNull()
             }
-            try db.create(table: "meeting") { t in
-                t.primaryKey("id", .text)
-                t.column("name", .text).notNull()
-                t.column("colorIndex", .integer).notNull()
-                t.column("mode", .text).notNull()
-                t.column("language", .text).notNull()
-                t.column("folderID", .text).references("folder", onDelete: .setNull)
-                t.column("attendeeIDs", .jsonText).notNull()
-                t.column("position", .integer).notNull()
+            try db.create(table: "meeting") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("colorIndex", .integer).notNull()
+                table.column("mode", .text).notNull()
+                table.column("language", .text).notNull()
+                table.column("folderID", .text).references("folder", onDelete: .setNull)
+                table.column("attendeeIDs", .jsonText).notNull()
+                table.column("position", .integer).notNull()
             }
-            try db.create(table: "voiceClip") { t in
-                t.primaryKey("id", .text)
-                t.column("personID", .text).notNull().indexed().references("person", onDelete: .cascade)
-                t.column("source", .text).notNull()
-                t.column("audioPath", .text).notNull()
-                t.column("duration", .double).notNull()
-                t.column("embedding", .jsonText).notNull()
-                t.column("embeddingModelID", .text).notNull()
-                t.column("createdAt", .datetime).notNull()
+            try db.create(table: "voiceClip") { table in
+                table.primaryKey("id", .text)
+                table.column("personID", .text).notNull().indexed().references("person", onDelete: .cascade)
+                table.column("source", .text).notNull()
+                table.column("audioPath", .text).notNull()
+                table.column("duration", .double).notNull()
+                table.column("embedding", .jsonText).notNull()
+                table.column("embeddingModelID", .text).notNull()
+                table.column("createdAt", .datetime).notNull()
             }
-            try db.create(table: "recording") { t in
-                t.primaryKey("id", .text)
-                t.column("title", .text).notNull()
-                t.column("meetingID", .text).indexed().references("meeting", onDelete: .setNull)
-                t.column("startedAt", .datetime).notNull().indexed()
-                t.column("duration", .double).notNull()
-                t.column("mode", .text).notNull()
-                t.column("language", .text).notNull()
-                t.column("folderID", .text).references("folder", onDelete: .setNull)
-                t.column("attendeeIDs", .jsonText).notNull()
-                t.column("audioDirectory", .text).notNull()
-                t.column("micFileName", .text).notNull()
-                t.column("hasSystemTrack", .boolean).notNull()
-                t.column("audioDeleted", .boolean).notNull()
-                t.column("status", .text).notNull().indexed()
-                t.column("waitReason", .text)
-                t.column("attempts", .integer).notNull()
-                t.column("lastError", .text)
-                t.column("nextAttemptAt", .datetime)
-                t.column("modelUsed", .text)
-                t.column("result", .jsonText)
-                t.column("exportPath", .text)
-                t.column("exportHash", .text)
+            try db.create(table: "recording") { table in
+                table.primaryKey("id", .text)
+                table.column("title", .text).notNull()
+                table.column("meetingID", .text).indexed().references("meeting", onDelete: .setNull)
+                table.column("startedAt", .datetime).notNull().indexed()
+                table.column("duration", .double).notNull()
+                table.column("mode", .text).notNull()
+                table.column("language", .text).notNull()
+                table.column("folderID", .text).references("folder", onDelete: .setNull)
+                table.column("attendeeIDs", .jsonText).notNull()
+                table.column("audioDirectory", .text).notNull()
+                table.column("micFileName", .text).notNull()
+                table.column("hasSystemTrack", .boolean).notNull()
+                table.column("audioDeleted", .boolean).notNull()
+                table.column("status", .text).notNull().indexed()
+                table.column("waitReason", .text)
+                table.column("attempts", .integer).notNull()
+                table.column("lastError", .text)
+                table.column("nextAttemptAt", .datetime)
+                table.column("modelUsed", .text)
+                table.column("result", .jsonText)
+                table.column("exportPath", .text)
+                table.column("exportHash", .text)
             }
         }
         migrator.registerMigration("v2-voice-parts") { db in
-            try db.alter(table: "voiceClip") { t in
-                t.add(column: "parts", .integer).notNull().defaults(to: 1)
-                t.add(column: "recordingID", .text).references("recording", onDelete: .setNull)
+            try db.alter(table: "voiceClip") { table in
+                table.add(column: "parts", .integer).notNull().defaults(to: 1)
+                table.add(column: "recordingID", .text).references("recording", onDelete: .setNull)
             }
         }
         migrator.registerMigration("v3-favorites") { db in
-            try db.create(table: "favorite") { t in
-                t.primaryKey("id", .text)
-                t.column("name", .text).notNull()
-                t.column("colorIndex", .integer).notNull()
-                t.column("personIDs", .jsonText).notNull()
-                t.column("folderID", .text).references("folder", onDelete: .setNull)
-                t.column("meetingID", .text).references("meeting", onDelete: .setNull)
-                t.column("position", .integer).notNull()
+            try db.create(table: "favorite") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("colorIndex", .integer).notNull()
+                table.column("personIDs", .jsonText).notNull()
+                table.column("folderID", .text).references("folder", onDelete: .setNull)
+                table.column("meetingID", .text).references("meeting", onDelete: .setNull)
+                table.column("position", .integer).notNull()
             }
             // Meetings were listed in the sidebar before favorites. Keep them there.
             for row in try Row.fetchAll(db, sql: "SELECT id, name, colorIndex, position FROM meeting") {
@@ -109,8 +109,8 @@ public enum AppDatabase {
         }
         // A voice clip keeps its voice print only. AppModel deletes the sample files.
         migrator.registerMigration("v4-no-clip-audio") { db in
-            try db.alter(table: "voiceClip") { t in
-                t.drop(column: "audioPath")
+            try db.alter(table: "voiceClip") { table in
+                table.drop(column: "audioPath")
             }
         }
         return migrator

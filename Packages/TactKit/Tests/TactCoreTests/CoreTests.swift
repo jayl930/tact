@@ -3,8 +3,8 @@ import Testing
 import TactEngineKit
 @testable import TactCore
 
-private func recording(status: Recording.Status = .queued, startedAt: Date = Date(timeIntervalSince1970: 0)) -> Recording {
-    var r = Recording(
+private func makeRecording(status: Recording.Status = .queued, startedAt: Date = Date(timeIntervalSince1970: 0)) -> Recording {
+    var recording = Recording(
         title: "Daily standup",
         meetingID: nil,
         startedAt: startedAt,
@@ -15,15 +15,15 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         audioDirectory: "/tmp/x",
         hasSystemTrack: true
     )
-    r.status = status
-    return r
+    recording.status = status
+    return recording
 }
 
 @Suite struct QueuePolicyTests {
     @Test func picksOldestDueQueuedRecording() {
-        var later = recording(startedAt: Date(timeIntervalSince1970: 100))
-        let older = recording(startedAt: Date(timeIntervalSince1970: 50))
-        var notDue = recording(startedAt: Date(timeIntervalSince1970: 10))
+        var later = makeRecording(startedAt: Date(timeIntervalSince1970: 100))
+        let older = makeRecording(startedAt: Date(timeIntervalSince1970: 50))
+        var notDue = makeRecording(startedAt: Date(timeIntervalSince1970: 10))
         notDue.nextAttemptAt = Date(timeIntervalSince1970: 1_000)
         later.title = "later"
         let next = QueuePolicy.next(in: [later, older, notDue], now: Date(timeIntervalSince1970: 500))
@@ -31,32 +31,32 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
     }
 
     @Test func retriesWithBackoffThenFails() {
-        var r = recording(status: .processing)
-        r.attempts = 1
-        let first = QueuePolicy.afterFailure(r, error: "x", now: Date(timeIntervalSince1970: 0))
+        var recording = makeRecording(status: .processing)
+        recording.attempts = 1
+        let first = QueuePolicy.afterFailure(recording, error: "x", now: Date(timeIntervalSince1970: 0))
         #expect(first.status == .queued)
         #expect(first.nextAttemptAt == Date(timeIntervalSince1970: 30))
-        r.attempts = QueuePolicy.maxAttempts
-        #expect(QueuePolicy.afterFailure(r, error: "x", now: Date()).status == .failed)
+        recording.attempts = QueuePolicy.maxAttempts
+        #expect(QueuePolicy.afterFailure(recording, error: "x", now: Date()).status == .failed)
     }
 
     @Test func recoversInterruptedWork() {
-        #expect(QueuePolicy.recoverAfterLaunch(recording(status: .processing))?.status == .queued)
-        #expect(QueuePolicy.recoverAfterLaunch(recording(status: .recording))?.status == .waiting)
-        #expect(QueuePolicy.recoverAfterLaunch(recording(status: .done)) == nil)
+        #expect(QueuePolicy.recoverAfterLaunch(makeRecording(status: .processing))?.status == .queued)
+        #expect(QueuePolicy.recoverAfterLaunch(makeRecording(status: .recording))?.status == .waiting)
+        #expect(QueuePolicy.recoverAfterLaunch(makeRecording(status: .done)) == nil)
     }
 
     /// Quitting Tact mid-transcription isn't a failure, so it doesn't use up a retry.
     @Test func interruptedAttemptDoesNotCount() {
-        var r = recording(status: .processing)
-        r.attempts = QueuePolicy.maxAttempts
-        #expect(QueuePolicy.recoverAfterLaunch(r)?.attempts == QueuePolicy.maxAttempts - 1)
+        var recording = makeRecording(status: .processing)
+        recording.attempts = QueuePolicy.maxAttempts
+        #expect(QueuePolicy.recoverAfterLaunch(recording)?.attempts == QueuePolicy.maxAttempts - 1)
     }
 
     @Test func retentionKeepsUntranscribedAudio() {
         let now = Date(timeIntervalSince1970: 40 * 86_400)
-        let oldDone = recording(status: .done, startedAt: Date(timeIntervalSince1970: 0))
-        let oldFailed = recording(status: .failed, startedAt: Date(timeIntervalSince1970: 0))
+        let oldDone = makeRecording(status: .done, startedAt: Date(timeIntervalSince1970: 0))
+        let oldFailed = makeRecording(status: .failed, startedAt: Date(timeIntervalSince1970: 0))
         let expired = RetentionPolicy.expiredAudio(in: [oldDone, oldFailed], keepDays: 30, now: now)
         #expect(expired.map(\.id) == [oldDone.id])
         #expect(RetentionPolicy.expiredAudio(in: [oldDone], keepDays: nil, now: now).isEmpty)
@@ -65,7 +65,7 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
     }
 
     @Test func findsAudioFoldersNoRecordingUses() {
-        var kept = recording(status: .done)
+        var kept = makeRecording(status: .done)
         kept.audioDirectory = "/Audio/\(kept.id.uuidString)"
         let orphan = UUID().uuidString
         let found = RetentionPolicy.unusedAudioFolders([kept.id.uuidString, orphan, ".DS_Store", "Notes"], recordings: [kept])
@@ -103,8 +103,8 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
 @Suite struct TranscriptRendererTests {
     @Test func rendersNamesUnknownSpeakersAndMergesLines() {
         let ana = UUID()
-        var r = recording(status: .done)
-        r.duration = 18 * 60
+        var recording = makeRecording(status: .done)
+        recording.duration = 18 * 60
         let result = MeetingResult(
             segments: [
                 Segment(start: 4, end: 6, text: "다들 들어오셨죠?", speaker: 0, track: .mic),
@@ -120,12 +120,18 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         )
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        let md = TranscriptRenderer.markdown(for: r, result: result, names: [ana: "지수"], languageName: "한국어", calendar: calendar)
-        #expect(md.contains("# Daily standup"))
-        #expect(md.contains("1970-01-01 00:00 · 18 min · Hybrid · 한국어"))
-        #expect(md.contains("People: 지수, Speaker 1"))
-        #expect(md.contains("[00:00:04] **지수**: 다들 들어오셨죠? 시작할게요."))
-        #expect(md.contains("[00:00:12] **Speaker 1**: 네."))
+        let markdown = TranscriptRenderer.markdown(
+            for: recording,
+            result: result,
+            names: [ana: "지수"],
+            languageName: "한국어",
+            calendar: calendar
+        )
+        #expect(markdown.contains("# Daily standup"))
+        #expect(markdown.contains("1970-01-01 00:00 · 18 min · Hybrid · 한국어"))
+        #expect(markdown.contains("People: 지수, Speaker 1"))
+        #expect(markdown.contains("[00:00:04] **지수**: 다들 들어오셨죠? 시작할게요."))
+        #expect(markdown.contains("[00:00:12] **Speaker 1**: 네."))
     }
 
     /// A matched person who was later deleted becomes a new "Speaker N", never a number already used.
@@ -143,9 +149,9 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
             modelID: "m",
             embeddingModelID: "e"
         )
-        let md = TranscriptRenderer.markdown(for: recording(status: .done), result: result, names: [:], languageName: "한국어")
-        #expect(md.contains("People: Speaker 2, Speaker 1"))
-        #expect(md.contains("**Speaker 2**: 안녕하세요."))
+        let markdown = TranscriptRenderer.markdown(for: makeRecording(status: .done), result: result, names: [:], languageName: "한국어")
+        #expect(markdown.contains("People: Speaker 2, Speaker 1"))
+        #expect(markdown.contains("**Speaker 2**: 안녕하세요."))
         #expect(result.speakers.map { TranscriptRenderer.number(of: $0, in: result, names: [:]) } == [2, 1])
     }
 
@@ -173,18 +179,19 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
     @Test func doesNotOverwriteUserEdits() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var r = recording(status: .done)
+        var recording = makeRecording(status: .done)
         let exporter = TranscriptExporter()
-        guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: r, folder: folder) else {
+        guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: recording, folder: folder) else {
             Issue.record("expected a write")
             return
         }
-        r.exportPath = path
-        r.exportHash = hash
-        #expect(try exporter.export(markdown: "two", recording: r, folder: folder) == .written(path: path, hash: TranscriptExporter.hash(Data("two".utf8))))
+        recording.exportPath = path
+        recording.exportHash = hash
+        let rewritten = try exporter.export(markdown: "two", recording: recording, folder: folder)
+        #expect(rewritten == .written(path: path, hash: TranscriptExporter.hash(Data("two".utf8))))
         try "user edit".write(toFile: path, atomically: true, encoding: .utf8)
-        r.exportHash = TranscriptExporter.hash(Data("two".utf8))
-        #expect(try exporter.export(markdown: "three", recording: r, folder: folder) == .editedByUser(path: path))
+        recording.exportHash = TranscriptExporter.hash(Data("two".utf8))
+        #expect(try exporter.export(markdown: "three", recording: recording, folder: folder) == .editedByUser(path: path))
     }
 }
 

@@ -75,7 +75,7 @@ public struct SystemMenuBarSetting: MenuBarSetting {
     }
 
     private static func text(_ pipe: Pipe) -> String {
-        String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return (String(bytes: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

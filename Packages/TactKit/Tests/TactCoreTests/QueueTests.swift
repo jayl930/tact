@@ -59,23 +59,26 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     }
 
     func waitUntilIdle(_ queue: ProcessingQueue, library: Library) async {
-        for _ in 0..<200 where library.recordings.contains(where: { $0.status == .processing || ($0.status == .queued && $0.nextAttemptAt == nil) }) {
+        let busy = { (recording: Recording) in
+            recording.status == .processing || (recording.status == .queued && recording.nextAttemptAt == nil)
+        }
+        for _ in 0..<200 where library.recordings.contains(where: busy) {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
 
     @Test func transcribesAndExportsMarkdown() async throws {
         let (library, folder) = try makeLibrary()
-        var r = Recording(title: "Standup", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
+        var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
                           folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
-        r.status = .queued
-        try library.save(r)
+        recording.status = .queued
+        try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let done = try #require(library.recording(r.id))
+        let done = try #require(library.recording(recording.id))
         #expect(done.status == .done)
         let path = try #require(done.exportPath)
         #expect(path.hasPrefix(folder.path))
@@ -84,16 +87,16 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
     @Test func failedJobIsRetriedLater() async throws {
         let (library, _) = try makeLibrary()
-        var r = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
+        var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
                           folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
-        r.status = .queued
-        try library.save(r)
+        recording.status = .queued
+        try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: FakeEngine(fail: true)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let failed = try #require(library.recording(r.id))
+        let failed = try #require(library.recording(recording.id))
         #expect(failed.status == .queued)
         #expect(failed.attempts == 1)
         #expect(failed.nextAttemptAt != nil)
@@ -101,55 +104,55 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
     @Test func editingTextRewritesTheFileInTheAppLanguage() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
         queue.appLanguage = .korean
-        #expect(try queue.edit(r.id, lines: [0], text: "goodbye", languageName: "English"))
-        let path = try #require(library.recording(r.id)?.exportPath)
+        #expect(try queue.edit(recording.id, lines: [0], text: "goodbye", languageName: "English"))
+        let path = try #require(library.recording(recording.id)?.exportPath)
         #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**참석자 1**: goodbye"))
         try "mine".write(toFile: path, atomically: true, encoding: .utf8)
-        #expect(try !queue.edit(r.id, lines: [0], text: "again", languageName: "English"))
-        #expect(library.recording(r.id)?.result?.segments.map(\.text) == ["again"])
+        #expect(try !queue.edit(recording.id, lines: [0], text: "again", languageName: "English"))
+        #expect(library.recording(recording.id)?.result?.segments.map(\.text) == ["again"])
     }
 
     /// A file Tact can't read fails once, with a plain reason, instead of retrying.
     @Test func unreadableAudioFailsAtOnce() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine(unreadable: true)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let failed = try #require(library.recording(r.id))
+        let failed = try #require(library.recording(recording.id))
         #expect(failed.status == .failed)
         #expect(failed.attempts == 1)
         #expect(failed.lastError == "Tact can't read audio from this file.")
     }
 
     func queuedRecording(in library: Library, title: String = "Standup") throws -> Recording {
-        var r = Recording(title: title, meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
+        var recording = Recording(title: title, meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
                           folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
-        r.status = .queued
-        try library.save(r)
-        return r
+        recording.status = .queued
+        try library.save(recording)
+        return recording
     }
 
     /// A transcript that worked is kept even when its file can't be written, and isn't transcribed again.
     @Test func unwritableFolderKeepsTheTranscript() async throws {
         let library = try Library(db: AppDatabase.inMemory())
         try library.save(Folder(name: "Gone", path: "/dev/null/Transcripts", position: 0))
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let done = try #require(library.recording(r.id))
+        let done = try #require(library.recording(recording.id))
         #expect(done.status == .done)
         #expect(done.result != nil)
         #expect(done.exportPath == nil)
@@ -161,18 +164,18 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let (library, folder) = try makeLibrary()
         let away = folder.appendingPathExtension("away")
         try FileManager.default.moveItem(at: folder, to: away)
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        #expect(library.recording(r.id)?.fileNotSaved == true)
+        #expect(library.recording(recording.id)?.fileNotSaved == true)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
         try FileManager.default.moveItem(at: away, to: folder)
         queue.saveMissingFiles { $0 }
-        #expect(library.recording(r.id)?.fileNotSaved == false)
-        #expect(library.recording(r.id)?.exportPath?.hasPrefix(folder.path) == true)
+        #expect(library.recording(recording.id)?.fileNotSaved == false)
+        #expect(library.recording(recording.id)?.exportPath?.hasPrefix(folder.path) == true)
     }
 
     /// A transcript whose file was moved away in Finder keeps its name; the next one gets another.
@@ -197,24 +200,24 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let (library, _) = try makeLibrary()
         let jisoo = Person(name: "지수", colorIndex: 1)
         try library.save(jisoo)
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let engine = FakeEngine(embedding: [1, 0])
         let queue = ProcessingQueue(library: library, engine: engine) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        try queue.relabel(r.id, speaker: 0, as: jisoo.id, languageName: "English")
-        queue.transcribeNow(r.id)
+        try queue.relabel(recording.id, speaker: 0, as: jisoo.id, languageName: "English")
+        queue.transcribeNow(recording.id)
         await waitUntilIdle(queue, library: library)
         #expect(engine.jobs.value.last?.voiceprints == [Voiceprint(personID: jisoo.id, embedding: [1, 0], embeddingModelID: "fake")])
 
         let broken = ProcessingQueue(library: library, engine: FakeEngine(unreadable: true)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        broken.transcribeNow(r.id)
+        broken.transcribeNow(recording.id)
         await waitUntilIdle(broken, library: library)
-        let kept = try #require(library.recording(r.id))
+        let kept = try #require(library.recording(recording.id))
         #expect(kept.status == .done)
         #expect(kept.result?.segments.count == 1)
         #expect(kept.lastError == "Couldn't transcribe again: Tact can't read audio from this file.")
@@ -224,17 +227,17 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     /// Stop is a stop, even when the engine had to be killed for it.
     @Test func stopNeverStartsAgain() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine(delay: 30, crashesWhenStopped: true)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
-        for _ in 0..<100 where library.recording(r.id)?.status != .processing {
+        for _ in 0..<100 where library.recording(recording.id)?.status != .processing {
             try await Task.sleep(for: .milliseconds(10))
         }
-        queue.stop(r.id)
+        queue.stop(recording.id)
         await waitUntilIdle(queue, library: library)
-        let stopped = try #require(library.recording(r.id))
+        let stopped = try #require(library.recording(recording.id))
         #expect(stopped.status == .waiting)
         #expect(stopped.attempts == 0)
         #expect(stopped.lastError == nil)
@@ -243,16 +246,16 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     /// "On return" after a night switched off: there is no wake to wait for.
     @Test func onReturnRunsAfterLaunch() async throws {
         let (library, _) = try makeLibrary()
-        var r = try queuedRecording(in: library)
-        r.status = .waiting
-        r.waitReason = .onReturn
-        try library.save(r)
+        var recording = try queuedRecording(in: library)
+        recording.status = .waiting
+        recording.waitReason = .onReturn
+        try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         try queue.start()
         await waitUntilIdle(queue, library: library)
-        #expect(library.recording(r.id)?.status == .done)
+        #expect(library.recording(recording.id)?.status == .done)
     }
 
     /// Changing a person's name changes it in the files that have it.
@@ -260,38 +263,38 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let (library, _) = try makeLibrary()
         var jisoo = Person(name: "Jiso", colorIndex: 1)
         try library.save(jisoo)
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        try queue.relabel(r.id, speaker: 0, as: jisoo.id, languageName: "English")
+        try queue.relabel(recording.id, speaker: 0, as: jisoo.id, languageName: "English")
         jisoo.name = "Jisoo"
         try library.update(jisoo)
         queue.rewriteFiles(naming: jisoo.id) { $0 }
         try await Task.sleep(for: .milliseconds(50))
-        let path = try #require(library.recording(r.id)?.exportPath)
+        let path = try #require(library.recording(recording.id)?.exportPath)
         #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**Jisoo**: hello"))
     }
 
     @Test func transcribeAgainRunsAFinishedTranscript() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         var engine = FakeEngine()
         let queue = ProcessingQueue(library: library, engine: engine) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        #expect(library.recording(r.id)?.status == .done)
+        #expect(library.recording(recording.id)?.status == .done)
         engine.text = "second"
         let again = ProcessingQueue(library: library, engine: engine) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        again.transcribeNow(r.id)
+        again.transcribeNow(recording.id)
         await waitUntilIdle(again, library: library)
-        let done = try #require(library.recording(r.id))
+        let done = try #require(library.recording(recording.id))
         #expect(done.status == .done)
         #expect(done.result?.segments.first?.text == "second")
         let path = try #require(done.exportPath)
@@ -301,20 +304,20 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     /// Transcribe again never overwrites a file the user edited: the new transcript gets a file of its own.
     @Test func transcribeAgainKeepsAnEditedFile() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let first = try #require(library.recording(r.id)?.exportPath)
+        let first = try #require(library.recording(recording.id)?.exportPath)
         try "my notes".write(toFile: first, atomically: true, encoding: .utf8)
         let again = ProcessingQueue(library: library, engine: FakeEngine(text: "second")) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        again.transcribeNow(r.id)
+        again.transcribeNow(recording.id)
         await waitUntilIdle(again, library: library)
-        let second = try #require(library.recording(r.id)?.exportPath)
+        let second = try #require(library.recording(recording.id)?.exportPath)
         #expect(second != first)
         #expect(try String(contentsOfFile: first, encoding: .utf8) == "my notes")
         #expect(try String(contentsOfFile: second, encoding: .utf8).contains("second"))
@@ -322,17 +325,17 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
     @Test func stopEndsARunningTranscription() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine(delay: 30)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
-        for _ in 0..<100 where library.recording(r.id)?.status != .processing {
+        for _ in 0..<100 where library.recording(recording.id)?.status != .processing {
             try await Task.sleep(for: .milliseconds(10))
         }
-        queue.stop(r.id)
+        queue.stop(recording.id)
         await waitUntilIdle(queue, library: library)
-        let stopped = try #require(library.recording(r.id))
+        let stopped = try #require(library.recording(recording.id))
         #expect(stopped.status == .waiting)
         #expect(stopped.waitReason == .manual)
         #expect(stopped.result == nil)
@@ -342,92 +345,98 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     /// With no model on disk, recordings wait in the queue instead of failing, and run once one is back.
     @Test func noModelKeepsRecordingsQueued() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let ready = Box(false)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             ready.value ? .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 }) : nil
         }
         queue.kick()
         try await Task.sleep(for: .milliseconds(50))
-        #expect(library.recording(r.id)?.status == .queued)
-        #expect(library.recording(r.id)?.attempts == 0)
+        #expect(library.recording(recording.id)?.status == .queued)
+        #expect(library.recording(recording.id)?.attempts == 0)
         ready.value = true
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        #expect(library.recording(r.id)?.status == .done)
+        #expect(library.recording(recording.id)?.status == .done)
     }
 
     @Test func stopKeepsAQueuedRecordingForLater() throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        queue.stop(r.id)
-        #expect(library.recording(r.id)?.status == .waiting)
+        queue.stop(recording.id)
+        #expect(library.recording(recording.id)?.status == .waiting)
     }
 
     @Test func deleteRemovesTheRecordingAndItsFiles() async throws {
         let (library, _) = try makeLibrary()
         let audio = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        var r = try queuedRecording(in: library)
-        r.audioDirectory = audio.path
-        try library.save(r)
+        var recording = try queuedRecording(in: library)
+        recording.audioDirectory = audio.path
+        try library.save(recording)
         let removed = Box<[String]>([])
-        let queue = ProcessingQueue(library: library, engine: FakeEngine(), removeFile: { url in removed.value.append(url.path) }) {
-            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
-        }
+        let queue = ProcessingQueue(
+            library: library,
+            engine: FakeEngine(),
+            removeFile: { url in removed.value.append(url.path) },
+            context: { .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 }) }
+        )
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let file = try #require(library.recording(r.id)?.exportPath)
-        try queue.delete(r.id)
-        #expect(library.recording(r.id) == nil)
+        let file = try #require(library.recording(recording.id)?.exportPath)
+        try queue.delete(recording.id)
+        #expect(library.recording(recording.id) == nil)
         #expect(removed.value.contains(audio.path))
         #expect(removed.value.contains(file))
     }
 
     @Test func deleteSaysWhenTheFileCouldNotGoToTheTrash() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
-        let queue = ProcessingQueue(library: library, engine: FakeEngine(), removeFile: { _ in throw CocoaError(.featureUnsupported) }) {
-            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
-        }
+        let recording = try queuedRecording(in: library)
+        let queue = ProcessingQueue(
+            library: library,
+            engine: FakeEngine(),
+            removeFile: { _ in throw CocoaError(.featureUnsupported) },
+            context: { .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 }) }
+        )
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let file = try #require(library.recording(r.id)?.exportPath)
-        #expect(try queue.delete(r.id)?.path == file)
-        #expect(library.recording(r.id) == nil)
+        let file = try #require(library.recording(recording.id)?.exportPath)
+        #expect(try queue.delete(recording.id)?.path == file)
+        #expect(library.recording(recording.id) == nil)
     }
 
     @Test func renameMovesAndRewritesTheFile() async throws {
         let (library, folder) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let old = try #require(library.recording(r.id)?.exportPath)
-        #expect(try queue.rename(r.id, to: "Design review", languageName: "en"))
-        let new = try #require(library.recording(r.id)?.exportPath)
+        let old = try #require(library.recording(recording.id)?.exportPath)
+        #expect(try queue.rename(recording.id, to: "Design review", languageName: "en"))
+        let new = try #require(library.recording(recording.id)?.exportPath)
         #expect(new.hasPrefix(folder.path) && new.hasSuffix(" Design review.md"))
         #expect(!FileManager.default.fileExists(atPath: old))
         #expect(try String(contentsOfFile: new, encoding: .utf8).hasPrefix("# Design review"))
-        #expect(library.recording(r.id)?.title == "Design review")
+        #expect(library.recording(recording.id)?.title == "Design review")
     }
 
     @Test func renameKeepsAnEditedFilesText() async throws {
         let (library, _) = try makeLibrary()
-        let r = try queuedRecording(in: library)
+        let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         queue.kick()
         await waitUntilIdle(queue, library: library)
-        let old = try #require(library.recording(r.id)?.exportPath)
+        let old = try #require(library.recording(recording.id)?.exportPath)
         try "my notes".write(toFile: old, atomically: true, encoding: .utf8)
-        #expect(try !queue.rename(r.id, to: "Design review", languageName: "en"))
-        let new = try #require(library.recording(r.id)?.exportPath)
+        #expect(try !queue.rename(recording.id, to: "Design review", languageName: "en"))
+        let new = try #require(library.recording(recording.id)?.exportPath)
         #expect(try String(contentsOfFile: new, encoding: .utf8) == "my notes")
     }
 
@@ -439,9 +448,9 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        let r = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko",
+        let recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko",
                           folderID: nil, attendeeIDs: [me.id, minsu.id, UUID()], audioDirectory: "/tmp", hasSystemTrack: false)
-        #expect(queue.hotwords(for: r) == ["김민수"])
+        #expect(queue.hotwords(for: recording) == ["김민수"])
     }
 }
 

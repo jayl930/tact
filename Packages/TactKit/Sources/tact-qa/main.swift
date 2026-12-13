@@ -82,7 +82,8 @@ func seed(home: String, manifestPath: String) throws {
     if let existing = library.folders.first(where: { $0.path == manifest.folder }) {
         folder = existing
     } else {
-        folder = Folder(name: URL(fileURLWithPath: manifest.folder).lastPathComponent, path: manifest.folder, position: library.folders.count)
+        let name = URL(fileURLWithPath: manifest.folder).lastPathComponent
+        folder = Folder(name: name, path: manifest.folder, position: library.folders.count)
         try library.save(folder)
     }
     for (offset, item) in manifest.items.enumerated() {

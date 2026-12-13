@@ -76,11 +76,11 @@ public enum VoiceMatching {
             guard norm > 0 else {
                 continue
             }
-            let w = Float(weight)
+            let share = Float(weight)
             for i in sum.indices {
-                sum[i] += embedding[i] / norm * w
+                sum[i] += embedding[i] / norm * share
             }
-            total += w
+            total += share
         }
         guard total > 0 else {
             return nil
@@ -95,12 +95,17 @@ public enum VoiceMatching {
         voiceprints: [Voiceprint],
         threshold: Float = defaultThreshold
     ) -> [Int: UUID] {
-        var candidates: [(speaker: Int, person: UUID, score: Float)] = []
+        struct Candidate {
+            var speaker: Int
+            var person: UUID
+            var score: Float
+        }
+        var candidates: [Candidate] = []
         for (speaker, embedding) in speakers {
             for print in voiceprints {
                 let score = cosine(embedding, print.embedding)
                 if score >= threshold {
-                    candidates.append((speaker, print.personID, score))
+                    candidates.append(Candidate(speaker: speaker, person: print.personID, score: score))
                 }
             }
         }

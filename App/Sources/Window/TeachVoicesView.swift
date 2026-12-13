@@ -83,7 +83,8 @@ private struct TeachStart: View {
                         .font(.system(size: 20, weight: .semibold))
                         .kerning(-0.3)
                         .padding(.top, 8)
-                    Text(tr("Pick a recording to listen to. You choose which parts each voice learns from.", "녹음을 고르면 참석자별로 나눠서 보여드려요. 학습에 쓸 부분은 직접 선택해요."))
+                    Text(tr("Pick a recording to listen to. You choose which parts each voice learns from.",
+                            "녹음을 고르면 참석자별로 나눠서 보여드려요. 학습에 쓸 부분은 직접 선택해요."))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.secondary)
                         .padding(.top, 4)
@@ -114,7 +115,8 @@ private struct TeachStart: View {
                     }
                     .frame(height: 54)
                     Spacer(minLength: 26)
-                    Text(tr("Tact never adds to a voice by itself. It only learns from the parts you keep.", "선택한 부분으로만 학습해요. 자동으로 추가되지 않아요."))
+                    Text(tr("Tact never adds to a voice by itself. It only learns from the parts you keep.",
+                            "선택한 부분으로만 학습해요. 자동으로 추가되지 않아요."))
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.secondary)
                 }
@@ -329,7 +331,8 @@ private struct VoicePartsList: View {
                 Button(candidate.name.menuItem) { name(candidate.id) }
             }
         } label: {
-            Text(person.map { tr("Not \($0.name.menuItem)?", "\($0.name.menuItem) 님이 아닌가요?") } ?? tr("Pick a person", "사람 선택")).font(.system(size: 12))
+            Text(person.map { tr("Not \($0.name.menuItem)?", "\($0.name.menuItem) 님이 아닌가요?") } ?? tr("Pick a person", "사람 선택"))
+                .font(.system(size: 12))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -409,6 +412,16 @@ private struct VoicePartsList: View {
         }
     }
 
+    private func addLabel(person: Person?, added: Bool, adding: Bool) -> String {
+        if added {
+            return tr("Added", "학습 완료")
+        }
+        if adding {
+            return tr("Adding…", "학습 중…")
+        }
+        return person.map { tr("Add to \($0.name)’s voice", "\($0.name) 목소리 학습") } ?? tr("Add to voice", "목소리 학습")
+    }
+
     private func footer(person: Person?, kept: [VoicePart]) -> some View {
         let seconds = VoiceParts.seconds(kept)
         let added = teacher.added[voice.id] != nil
@@ -435,7 +448,7 @@ private struct VoicePartsList: View {
                     if added {
                         Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
                     }
-                    Text(added ? tr("Added", "학습 완료") : adding ? tr("Adding…", "학습 중…") : person.map { tr("Add to \($0.name)’s voice", "\($0.name) 목소리 학습") } ?? tr("Add to voice", "목소리 학습"))
+                    Text(addLabel(person: person, added: added, adding: adding))
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .padding(.horizontal, 18)

@@ -10,8 +10,7 @@ struct MeetingsPage: View {
     @State private var selection: UUID?
     /// Just added, so it opens with its name ready to type.
     @State private var added: UUID?
-    /// The row being dragged: where it started, how far it has moved, and where it would land.
-    @State private var drag: (from: Int, distance: CGFloat, to: Int)?
+    @State private var drag: RowDrag?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -82,7 +81,12 @@ struct MeetingsPage: View {
                     Text(subtitle(meeting)).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                PeopleAvatars(ids: library.attendees(of: meeting).map(\.id), limit: 3, size: 18, ring: on ? Palette.tile : Palette.background)
+                PeopleAvatars(
+                    ids: library.attendees(of: meeting).map(\.id),
+                    limit: 3,
+                    size: 18,
+                    ring: on ? Palette.tile : Palette.background
+                )
             }
             .padding(.horizontal, 8)
             .frame(height: Self.rowHeight - 2)
@@ -141,7 +145,7 @@ struct MeetingsPage: View {
             .onChanged { value in
                 let (first, last) = (-CGFloat(index), CGFloat(library.meetings.count - 1 - index))
                 let rows = min(max(value.translation.height / Self.rowHeight, first), last)
-                drag = (index, rows * Self.rowHeight, index + Int(rows.rounded()))
+                drag = RowDrag(from: index, distance: rows * Self.rowHeight, to: index + Int(rows.rounded()))
             }
             .onEnded { _ in
                 withAnimation(.easeOut(duration: 0.15)) {
@@ -163,6 +167,13 @@ struct MeetingsPage: View {
         ids.insert(ids.remove(at: from), at: to)
         try? library.reorderMeetings(ids)
     }
+}
+
+/// The row being dragged: where it started, how far it has moved, and where it would land.
+private struct RowDrag {
+    var from: Int
+    var distance: CGFloat
+    var to: Int
 }
 
 /// Six dots: this row can be dragged.

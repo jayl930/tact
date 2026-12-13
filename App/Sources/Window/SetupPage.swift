@@ -30,7 +30,10 @@ struct SetupPage: View {
                 .padding(.top, 26)
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.top, 10).padding(.bottom, 4)
 
-                row(title: tr("Speaker models", "참석자 구분 모델"), note: tr("Tell voices apart. Always installed.", "참석자 목소리를 구분할 때 필요해요 (필수)")) {
+                row(
+                    title: tr("Speaker models", "참석자 구분 모델"),
+                    note: tr("Tell voices apart. Always installed.", "참석자 목소리를 구분할 때 필요해요 (필수)")
+                ) {
                     Image(systemName: "person.2").font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 } trailing: {
                     state(

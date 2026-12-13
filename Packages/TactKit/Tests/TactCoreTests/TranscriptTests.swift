@@ -115,21 +115,25 @@ private func result(_ segments: [Segment]) -> MeetingResult {
 
 @MainActor
 @Suite struct FavoriteTests {
-    private func recording(folder: UUID? = nil, meeting: UUID? = nil, people: [UUID] = []) -> Recording {
+    private func makeRecording(folder: UUID? = nil, meeting: UUID? = nil, people: [UUID] = []) -> Recording {
         Recording(title: "t", meetingID: meeting, startedAt: Date(), mode: .inPerson, language: "ko",
                   folderID: folder, attendeeIDs: people, audioDirectory: "/tmp", hasSystemTrack: false)
     }
 
     @Test func everythingPickedHasToMatch() {
         let (ana, ben, design) = (UUID(), UUID(), UUID())
-        var r = recording(folder: design, people: [ana])
-        #expect(TranscriptFilter().matches(r))
-        #expect(TranscriptFilter(personIDs: [ana], folderID: design).matches(r))
-        #expect(!TranscriptFilter(personIDs: [ana], folderID: UUID()).matches(r))
-        #expect(!TranscriptFilter(personIDs: [ana, ben]).matches(r))
-        r.result = MeetingResult(segments: [], speakers: [Speaker(index: 0, personID: ben, unknownNumber: nil, embedding: [], talkTime: 1)],
-                                 modelID: "m", embeddingModelID: "e")
-        #expect(TranscriptFilter(personIDs: [ana, ben]).matches(r))
+        var recording = makeRecording(folder: design, people: [ana])
+        #expect(TranscriptFilter().matches(recording))
+        #expect(TranscriptFilter(personIDs: [ana], folderID: design).matches(recording))
+        #expect(!TranscriptFilter(personIDs: [ana], folderID: UUID()).matches(recording))
+        #expect(!TranscriptFilter(personIDs: [ana, ben]).matches(recording))
+        recording.result = MeetingResult(
+            segments: [],
+            speakers: [Speaker(index: 0, personID: ben, unknownNumber: nil, embedding: [], talkTime: 1)],
+            modelID: "m",
+            embeddingModelID: "e"
+        )
+        #expect(TranscriptFilter(personIDs: [ana, ben]).matches(recording))
     }
 
     /// Deleting something a favorite filters by drops that part, then the favorite once nothing is left.
@@ -154,7 +158,7 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         let folder = Folder(name: "Design", path: "/d", position: 0)
         try library.save(folder)
         try library.save(Meeting(name: "Daily", colorIndex: 0, mode: .online, language: "ko", folderID: folder.id, position: 0))
-        try library.save(recording(folder: folder.id, people: []))
+        try library.save(makeRecording(folder: folder.id, people: []))
         try library.delete(folder)
         #expect(library.meetings.map(\.folderID) == [nil])
         #expect(library.recordings.map(\.folderID) == [nil])
