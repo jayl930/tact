@@ -167,12 +167,13 @@ public enum EchoFilter {
     /// room talks as well follows the system track less closely and stays. Set high on purpose: a leftover
     /// echo is clutter, a lost "네" is a lost answer.
     /// With noise suppression on, macOS takes most of the echo out and what is left follows the system
-    /// track only loosely, but it stays far quieter than anyone talking in the room.
+    /// track only loosely, but it stays far quieter than anyone talking in the room. 20 dB keeps a quiet
+    /// "네" said over the other side: at 15 dB one in five of those went.
     static func dropEchoes(mic: [Utterance], micLoudness: Loudness, systemLoudness: Loudness) -> [Utterance] {
         mic.filter { line in
             let similarity = micLoudness.similarity(to: systemLoudness, from: line.start, to: line.end)
             let quieter = systemLoudness.level(from: line.start, to: line.end) - micLoudness.level(from: line.start, to: line.end)
-            return similarity < 0.95 && !(similarity >= 0.3 && quieter >= 15)
+            return similarity < 0.95 && !(similarity >= 0.3 && quieter >= 20)
         }
     }
 
