@@ -96,9 +96,16 @@ struct MeetingsPage: View {
             .joined(separator: " · ")
     }
 
+    /// A "New meeting" nobody renamed yet is opened again instead of a second one, like People.
     private func addMeeting() {
+        let name = tr("New meeting", "새 회의")
+        if let unnamed = library.meetings.first(where: { $0.name == name }) {
+            selection = unnamed.id
+            added = unnamed.id
+            return
+        }
         let meeting = Meeting(
-            name: tr("New meeting", "새 회의"),
+            name: name,
             colorIndex: library.meetings.count % Person.colorCount,
             mode: .inPerson,
             language: Languages.supported[0],
