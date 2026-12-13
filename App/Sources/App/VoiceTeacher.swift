@@ -31,6 +31,9 @@ final class VoiceTeacher {
     }
 
     private(set) var phase: Phase = .idle
+    /// Speakers "Learn voice" is working on, kept here so a menu closed and opened again can't start
+    /// a second one.
+    private(set) var learning: Set<SpeakerKey> = []
     private(set) var title = ""
     private(set) var subtitle = ""
     private(set) var voices: [Voice] = []
@@ -43,7 +46,8 @@ final class VoiceTeacher {
     private(set) var added: [Int: VoiceClip] = [:]
     /// The voice being added right now.
     private(set) var adding: Int?
-    private(set) var addError: String?
+    /// Why adding a voice, or moving it to another person, didn't work, by voice.
+    private(set) var addErrors: [Int: String] = [:]
     /// (voice, part) playing, if any.
     private(set) var playing: PartID?
 
@@ -175,7 +179,7 @@ final class VoiceTeacher {
                 try library.update(clip)
                 added[voice] = clip
             } catch {
-                addError = error.localizedDescription
+                addErrors[voice] = error.localizedDescription
             }
         }
     }
@@ -237,7 +241,7 @@ final class VoiceTeacher {
             return
         }
         adding = voice.id
-        addError = nil
+        addErrors[voice.id] = nil
         stopPlaying()
         let session = session
         Task {
@@ -253,9 +257,18 @@ final class VoiceTeacher {
                 return
             }
             adding = nil
-            addError = problem
+            addErrors[voice.id] = problem
             added[voice.id] = clip
         }
+    }
+
+    struct SpeakerKey: Hashable {
+        let recording: UUID
+        let speaker: Int
+    }
+
+    func isLearning(_ recording: UUID, speaker: Int) -> Bool {
+        learning.contains(SpeakerKey(recording: recording, speaker: speaker))
     }
 
     enum LearnOutcome {
@@ -266,6 +279,11 @@ final class VoiceTeacher {
 
     /// "Learn voice" in a transcript: all of the speaker's clear parts, at once.
     func learnAll(from recording: Recording, speaker index: Int, person: UUID) async throws -> LearnOutcome {
+        let key = SpeakerKey(recording: recording.id, speaker: index)
+        guard learning.insert(key).inserted else {
+            throw CancellationError()
+        }
+        defer { learning.remove(key) }
         guard let result = recording.result, !recording.audioDeleted else {
             return .unclear
         }
@@ -329,7 +347,7 @@ final class VoiceTeacher {
         kept = [:]
         added = [:]
         adding = nil
-        addError = nil
+        addErrors = [:]
         session = UUID()
     }
 }

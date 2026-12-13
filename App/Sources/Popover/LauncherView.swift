@@ -46,6 +46,17 @@ struct LauncherView: View {
             } else {
                 setupPrompt
             }
+            // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
+            if folded, recording, recorder.micSilent {
+                Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.warning)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, -6)
+                    .transition(.opacity)
+            }
             if let note, !folded {
                 Text(note)
                     .font(.system(size: 11))
@@ -64,6 +75,7 @@ struct LauncherView: View {
             folded = recording
         }
         .onChange(of: recording) { _, now in follow(now) }
+        .animation(Self.fold, value: recorder.micSilent)
     }
 
     /// The meeting being recorded, or the one Record would start.
@@ -82,6 +94,8 @@ struct LauncherView: View {
     private func follow(_ now: Bool) {
         if now {
             recorded = recorder.active
+            // The button turns into the recorder under a still pointer, which reports no exit.
+            hoveringRecord = false
             withAnimation(.easeOut(duration: 0.15)) { faded = true } completion: {
                 guard recorder.isRecording else {
                     return

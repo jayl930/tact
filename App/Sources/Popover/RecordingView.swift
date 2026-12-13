@@ -13,7 +13,7 @@ struct RecorderRow: View {
         let paused = recorder.isPaused
         let stopped = recorder.state == .stopping || !recorder.isRecording
         let busy = recorder.state == .starting || recorder.state == .stopping
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
                 HStack {
                     HStack(spacing: 12) {
@@ -38,12 +38,6 @@ struct RecorderRow: View {
                         .disabled(recorder.state == .stopping)
                     }
                 }
-            }
-            if recorder.micSilent, !stopped {
-                Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.warning)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: paused)

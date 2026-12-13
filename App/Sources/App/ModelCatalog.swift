@@ -255,6 +255,7 @@ private final class FileDownload: NSObject, URLSessionDownloadDelegate, Sendable
     private struct State {
         var continuation: CheckedContinuation<URL, any Error>?
         var file: Result<URL, any Error>?
+        var lastReport: ContinuousClock.Instant?
     }
 
     private let state = Mutex(State())
@@ -279,7 +280,19 @@ private final class FileDownload: NSObject, URLSessionDownloadDelegate, Sendable
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
-        if totalBytesExpectedToWrite > 0 {
+        guard totalBytesExpectedToWrite > 0 else {
+            return
+        }
+        // URLSession calls this for every few kilobytes; ten updates a second are plenty for the bar.
+        let now = ContinuousClock.now
+        let due = state.withLock { state in
+            guard state.lastReport.map({ now - $0 >= .milliseconds(100) }) ?? true else {
+                return false
+            }
+            state.lastReport = now
+            return true
+        }
+        if due || totalBytesWritten == totalBytesExpectedToWrite {
             progress(totalBytesWritten, totalBytesExpectedToWrite)
         }
     }

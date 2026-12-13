@@ -372,7 +372,11 @@ private struct AttendeeChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(action: remove) {
+            Button {
+                if RemoveGuard.allows() {
+                    remove()
+                }
+            } label: {
                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 18, ring: .clear)
                     .opacity(hovering ? 0 : 1)
                     .overlay {

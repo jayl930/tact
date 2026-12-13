@@ -22,8 +22,17 @@ public final class TrackPlayer {
     @ObservationIgnored private var origin: Double = 0
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var outputChanges: Task<Void, Never>?
+    @ObservationIgnored private var wired = false
 
-    public init() {
+    /// Cheap: SwiftUI may make a player every time a view is rebuilt. The audio graph, which
+    /// reaches the output device, is only set up by the first `load`.
+    public init() {}
+
+    private func wire() {
+        guard !wired else {
+            return
+        }
+        wired = true
         engine.attach(mixer)
         engine.attach(speed)
         engine.connect(mixer, to: speed, format: nil)
@@ -38,6 +47,7 @@ public final class TrackPlayer {
     /// Opens the tracks off the main thread; finding the length of a long one takes a moment.
     /// Tracks that can't be read are left out.
     public func load(_ urls: [URL]) async {
+        wire()
         unload()
         let opened = await Task.detached(priority: .userInitiated) {
             let files = urls.compactMap { try? AVAudioFile(forReading: $0) }.filter { $0.length > 0 }

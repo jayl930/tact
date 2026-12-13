@@ -335,6 +335,8 @@ private struct VoicePartsList: View {
         .buttonStyle(.plain)
         .foregroundStyle(Palette.secondary)
         .fixedSize()
+        // While adding, the clip would land on the person it started with.
+        .disabled(teacher.adding == voice.id)
     }
 
     /// Names the voice here and, for a transcript, in the transcript too.
@@ -411,17 +413,19 @@ private struct VoicePartsList: View {
         let seconds = VoiceParts.seconds(kept)
         let added = teacher.added[voice.id] != nil
         let adding = teacher.adding == voice.id
-        let off = person == nil || kept.isEmpty || adding
+        let addError = teacher.addErrors[voice.id]
+        // One voice is added at a time.
+        let off = person == nil || kept.isEmpty || teacher.adding != nil
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tr("\(kept.count) of \(voice.parts.count) parts kept", "\(voice.parts.count)개 중 \(kept.count)개 선택")
                     + " · \(AppLanguage.current.secondsLength(seconds))")
                     .font(.system(size: 12))
-                Text(teacher.addError.map(ErrorText.show) ?? (seconds < VoiceParts.recommended
+                Text(addError.map(ErrorText.show) ?? (seconds < VoiceParts.recommended
                     ? tr("Keep at least 20 s for a reliable voice.", "20초 이상 선택하면 목소리를 더 정확하게 구분해요.")
                     : tr("Parts marked too short, noisy or overlapping start unticked.", "너무 짧거나 잡음이 많거나 겹치는 부분은 선택되어 있지 않아요.")))
                     .font(.system(size: 11))
-                    .foregroundStyle(teacher.addError == nil ? Palette.secondary : Palette.warning)
+                    .foregroundStyle(addError == nil ? Palette.secondary : Palette.warning)
             }
             Spacer()
             Button {

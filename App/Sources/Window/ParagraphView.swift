@@ -110,7 +110,11 @@ struct ParagraphView: View {
                     // TextEditor insets its text by 5 pt; take that back so nothing shifts.
                     .padding(.horizontal, -5)
                     .typing($focused)
-                    .onExitCommand(perform: cancel)
+                    // A text view turns Esc into word completion before it reaches onExitCommand.
+                    .onKeyPress(.escape) {
+                        cancel()
+                        return .handled
+                    }
                     .accessibilityLabel(tr("Text", "내용"))
             }
             .padding(.horizontal, 12)

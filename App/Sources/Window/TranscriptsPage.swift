@@ -238,7 +238,11 @@ private struct FilterChip: View {
         HStack(spacing: 4) {
             Text(kind).foregroundStyle(Palette.secondary)
             Text(name).lineLimit(1).frame(maxWidth: 130).fixedSize()
-            Button(action: remove) {
+            Button {
+                if RemoveGuard.allows() {
+                    remove()
+                }
+            } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(Palette.secondary)
@@ -267,7 +271,8 @@ private struct FilterMenu: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 title(Page.people.title)
-                ForEach(library.people) { person in
+                // You are in every meeting, so you are nothing to filter by.
+                ForEach(library.people.filter { !$0.isMe }) { person in
                     let on = navigation.filter.personIDs.contains(person.id)
                     row(person.name, on: on) {
                         if on {

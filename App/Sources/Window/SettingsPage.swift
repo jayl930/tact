@@ -37,6 +37,8 @@ struct SettingsPage: View {
                             .toggleStyle(PlainSwitch())
                             .onChange(of: openAtLogin) { _, on in
                                 try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                                // Shows what macOS did, not what was asked: registering can be refused.
+                                openAtLogin = SMAppService.mainApp.status == .enabled
                             }
                     }
                 }

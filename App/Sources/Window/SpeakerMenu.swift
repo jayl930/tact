@@ -73,7 +73,6 @@ struct SpeakerMenu: View {
     /// Nil makes it an unknown speaker again.
     let pick: (UUID?) -> Void
     @State private var changing = false
-    @State private var learning = false
     @State private var unclear = false
     /// The engine stopped, so it is worth another try.
     @State private var failed = false
@@ -189,6 +188,7 @@ struct SpeakerMenu: View {
 
     private func learnRow(_ person: Person) -> some View {
         let learned = library.learnedVoice(of: person.id, from: recording.id)
+        let learning = teacher.isLearning(recording.id, speaker: speaker.index)
         let tooUnclear = !learned && (unclear || !teacher.canLearn(from: recording, speaker: speaker.index))
         let title = learned ? tr("Voice learned", "학습 완료")
             : learning ? tr("Learning…", "학습 중…")
@@ -196,16 +196,16 @@ struct SpeakerMenu: View {
             : failed ? tr("Didn't work. Try again", "학습하지 못했어요. 다시 시도")
             : tr("Learn voice", "목소리 학습")
         return MenuRow(title: title, muted: learned || tooUnclear || learning) {
-            learning = true
             Task {
                 do {
                     unclear = try await teacher.learnAll(from: recording, speaker: speaker.index, person: person.id) == .unclear
                     failed = false
+                } catch is CancellationError {
+                    // Already learning from this speaker.
                 } catch {
                     failed = error as? EngineError == .crashed
                     unclear = !failed
                 }
-                learning = false
             }
         } icon: {
             Image(systemName: learned ? "checkmark" : "waveform").font(.system(size: 11)).frame(width: 14)

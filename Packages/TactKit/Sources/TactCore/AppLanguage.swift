@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The language Tact's own text is in: the windows, the popover and the transcript files.
 /// Every string is written in both languages where it is used.
@@ -80,12 +81,23 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return pick("\(total / 60) min \(total % 60) s", "\(total / 60)분 \(total % 60)초")
     }
 
+    /// Lists format a date per row on every redraw, so formatters are made once and kept.
+    private static let formatters = Mutex<[String: DateFormatter]>([:])
+
     private func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: pick("en_US_POSIX", "ko_KR"))
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
+        let locale = pick("en_US_POSIX", "ko_KR")
+        let key = "\(locale)|\(calendar.identifier)|\(calendar.timeZone.identifier)|\(pattern)"
+        return Self.formatters.withLock { cache in
+            if let formatter = cache[key] {
+                return formatter.string(from: date)
+            }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: locale)
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = pattern
+            cache[key] = formatter
+            return formatter.string(from: date)
+        }
     }
 }

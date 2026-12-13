@@ -55,8 +55,13 @@ final class Uploader {
             guard !Task.isCancelled, !isRunning else {
                 return
             }
-            file = opened
-            error = opened == nil ? "Tact can't read audio from this file." : nil
+            // A file that can't be read leaves the one already picked in place.
+            if let opened {
+                file = opened
+                error = nil
+            } else {
+                error = "Tact can't read audio from this file."
+            }
         }
     }
 

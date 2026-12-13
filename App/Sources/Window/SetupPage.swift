@@ -102,7 +102,13 @@ struct SetupPage: View {
 
     /// Downloading or stopped halfway: the choice is made, so the Download button and the other model step back.
     private var started: Bool {
-        failed || models.speakerProgress != nil || models.downloading[settings.modelID] != nil
+        failed || downloading
+    }
+
+    /// Only a download in progress holds the choice; after one stops (say, for lack of space) the
+    /// other model can still be picked.
+    private var downloading: Bool {
+        models.speakerProgress != nil || models.downloading[settings.modelID] != nil
     }
 
     private var downloadButton: some View {
@@ -137,7 +143,7 @@ struct SetupPage: View {
             ) { models.download(model) }
         }
         .contentShape(Rectangle())
-        .opacity(started && !chosen ? 0.35 : 1)
+        .opacity(downloading && !chosen ? 0.35 : 1)
         .onTapGesture { pick(model) }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(chosen ? [.isSelected, .isButton] : .isButton)
@@ -152,7 +158,7 @@ struct SetupPage: View {
     }
 
     private func pick(_ model: ModelInfo) {
-        guard !started else {
+        guard !downloading else {
             return
         }
         settings.modelID = model.id

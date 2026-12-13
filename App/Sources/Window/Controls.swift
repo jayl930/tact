@@ -136,6 +136,22 @@ struct AddMenu<Content: View>: View {
     }
 }
 
+/// Rows close up as soon as one is removed, so the second click of a double-click would land on the
+/// next row's ×. Removals closer together than this are one click.
+@MainActor
+enum RemoveGuard {
+    private static var last = ContinuousClock.now - .seconds(1)
+
+    static func allows() -> Bool {
+        let now = ContinuousClock.now
+        guard now - last > .milliseconds(400) else {
+            return false
+        }
+        last = now
+        return true
+    }
+}
+
 /// A small × that takes something off a list.
 struct RemoveButton: View {
     let label: String
@@ -150,7 +166,11 @@ struct RemoveButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if RemoveGuard.allows() {
+                action()
+            }
+        } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(hovering ? Palette.text : Palette.secondary)
