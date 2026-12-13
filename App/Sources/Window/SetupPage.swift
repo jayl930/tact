@@ -1,5 +1,6 @@
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// First launch: installs the speaker models and one transcription model, next to a dimmed sidebar.
 /// The rest of the window opens once both are installed.
