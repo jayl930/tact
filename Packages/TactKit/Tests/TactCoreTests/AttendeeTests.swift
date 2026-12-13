@@ -94,6 +94,18 @@ import Testing
         #expect(library.people.last?.isMe == true)
     }
 
+    @Test func twoPeopleNeverShareAName() throws {
+        let kim = try library.addPerson(named: "Kim")
+        let second = try library.addPerson(named: "kim")
+        let third = try library.addPerson(named: "Kim")
+        #expect(second.name == "kim 2")
+        #expect(third.name == "Kim 3")
+        try library.rename(third, to: "Kim")
+        #expect(library.person(third.id)?.name == "Kim 3")
+        try library.rename(kim, to: "Kim")
+        #expect(library.person(kim.id)?.name == "Kim")
+    }
+
     /// Voices learned before clips stopped keeping audio stay learned.
     @Test func migrationKeepsVoicePrintsWithoutAudio() throws {
         let db = try DatabaseQueue()

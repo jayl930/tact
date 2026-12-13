@@ -262,9 +262,7 @@ private struct PersonDetail: View {
                 HStack(spacing: 14) {
                     Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 52, ring: .clear)
                     EditableTitle(name: person.name, size: 20, editing: $renaming) { name in
-                        var person = person
-                        person.name = name
-                        try? library.update(person)
+                        try? library.rename(person, to: name)
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     }
                     Spacer()
@@ -312,7 +310,7 @@ private struct PersonDetail: View {
                 }
                 AddMenu(title: tr("Add to group", "그룹에 추가"), plus: true, height: 30, fontSize: 12.5) {
                     ForEach(library.groups.filter { group in !mine.contains { $0.id == group.id } }) { group in
-                        Button(group.name) { set(in: group, true) }
+                        Button(group.name.menuItem) { set(in: group, true) }
                     }
                     Divider()
                     Button(tr("New group", "새 그룹"), action: addGroup)
@@ -409,7 +407,7 @@ private struct GroupDetail: View {
                     if !others.isEmpty {
                         AddMenu(title: tr("Add person", "사람 추가")) {
                             ForEach(others) { person in
-                                Button(person.name) { set(group.memberIDs + [person.id]) }
+                                Button(person.name.menuItem) { set(group.memberIDs + [person.id]) }
                             }
                         }
                         .padding(.top, members.isEmpty ? 0 : 8)

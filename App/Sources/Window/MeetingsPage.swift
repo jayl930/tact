@@ -245,7 +245,7 @@ struct MeetingEditor: View {
                 AddMenu(title: tr("Add person or group", "사람 또는 그룹 추가")) {
                     ForEach(library.groups) { group in
                         let members = library.members(of: group).filter { !$0.isMe }.map(\.id)
-                        Button(group.name) { set(ids + members.filter { !ids.contains($0) }) }
+                        Button(group.name.menuItem) { set(ids + members.filter { !ids.contains($0) }) }
                             .disabled(Set(members).isSubset(of: ids) || !AttendeeLimit.fits(members, with: ids))
                     }
                     if !library.groups.isEmpty {
@@ -255,7 +255,7 @@ struct MeetingEditor: View {
                         Button(tr("Add people first…", "사람 먼저 추가하기…")) { navigation.page = .people }
                     }
                     ForEach(library.people.filter { !$0.isMe && !ids.contains($0.id) }) { person in
-                        Button(person.name) { set(ids + [person.id]) }
+                        Button(person.name.menuItem) { set(ids + [person.id]) }
                             .disabled(!AttendeeLimit.fits([person.id], with: ids))
                     }
                 }
@@ -300,7 +300,7 @@ struct MeetingEditor: View {
                 }
                 tile(tr("Save to", "저장 위치"), value: library.folder(meeting.folderID)?.name ?? tr("Add folder", "폴더 추가")) {
                     ForEach(library.folders) { folder in
-                        Button(folder.name) { change { $0.folderID = folder.id } }
+                        Button(folder.name.menuItem) { change { $0.folderID = folder.id } }
                     }
                     if library.folders.isEmpty {
                         Button(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }

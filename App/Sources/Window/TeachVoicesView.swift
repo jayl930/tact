@@ -326,10 +326,10 @@ private struct VoicePartsList: View {
     private func personMenu(_ person: Person?) -> some View {
         Menu {
             ForEach(library.people) { candidate in
-                Button(candidate.name) { name(candidate.id) }
+                Button(candidate.name.menuItem) { name(candidate.id) }
             }
         } label: {
-            Text(person.map { tr("Not \($0.name)?", "\($0.name) 님이 아닌가요?") } ?? tr("Pick a person", "사람 선택")).font(.system(size: 12))
+            Text(person.map { tr("Not \($0.name.menuItem)?", "\($0.name.menuItem) 님이 아닌가요?") } ?? tr("Pick a person", "사람 선택")).font(.system(size: 12))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

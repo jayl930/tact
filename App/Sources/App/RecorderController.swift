@@ -23,6 +23,8 @@ final class RecorderController {
     private(set) var active: LaunchDraft?
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
+    /// The mic has given nothing since it started, shown under the timer.
+    private(set) var micSilent = false
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
     private var startedAt: Double?
     private var pausedTotal: Double = 0
@@ -115,6 +117,7 @@ final class RecorderController {
             lastError = message
             Notifier.post(title: "Tact", body: ErrorText.show(message))
         case .finishRecording:
+            micSilent = false
             active = nil
             startedAt = nil
             pausedTotal = 0
@@ -260,10 +263,28 @@ final class RecorderController {
                 title: tr("Your microphone isn't connected", "선택한 마이크가 연결되어 있지 않아요"),
                 body: tr("Tact is recording with the Mac's default microphone.", "Mac 기본 마이크로 녹음하고 있어요.")
             )
-        case .sourceSilent(let source):
-            let name = source == .microphone ? tr("Microphone", "마이크") : tr("System audio", "시스템 오디오")
+        case .sourceSilent(.microphone):
+            // Already told, when it gives no sound at all.
+            guard !micSilent else {
+                return
+            }
             Notifier.post(
-                title: tr("\(name) is silent", "\(name) 소리가 들리지 않아요"),
+                title: tr("Microphone is silent", "마이크 소리가 들리지 않아요"),
+                body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
+                         "녹음하고 있지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
+            )
+        case .micOff(let off):
+            micSilent = off
+            if off {
+                Notifier.post(
+                    title: tr("Microphone is silent", "마이크 소리가 들리지 않아요"),
+                    body: tr("Tact is recording but hears nothing. Check that the mic isn't muted and the MacBook's lid is open.",
+                             "녹음하고 있지만 소리가 들어오지 않아요. 마이크가 음소거되어 있거나 맥북 덮개가 닫혀 있는지 확인해 주세요.")
+                )
+            }
+        case .sourceSilent(.systemAudio):
+            Notifier.post(
+                title: tr("System audio is silent", "시스템 오디오 소리가 들리지 않아요"),
                 body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
                          "녹음하고 있지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
             )

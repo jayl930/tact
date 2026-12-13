@@ -91,4 +91,11 @@ public enum RetentionPolicy {
         let cutoff = now.addingTimeInterval(-Double(keepDays) * 86_400)
         return recordings.filter { !$0.audioDeleted && $0.status == .done && max($0.startedAt, addedAt($0) ?? $0.startedAt) < cutoff }
     }
+
+    /// Audio folders no recording points to: left by a crash in the second between the devices
+    /// starting and the recording being saved, or during an upload's copy.
+    public static func unusedAudioFolders(_ names: [String], recordings: [Recording]) -> [String] {
+        let used = Set(recordings.map { URL(fileURLWithPath: $0.audioDirectory).lastPathComponent })
+        return names.filter { UUID(uuidString: $0) != nil && !used.contains($0) }
+    }
 }

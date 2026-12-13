@@ -29,6 +29,9 @@ public final class RecordingSession: @unchecked Sendable {
         case sourceLost(Source, nothingLeft: Bool)
         /// A source delivers only silence (muted mic, nothing playing, missing permission).
         case sourceSilent(Source)
+        /// The mic gives digital silence, not even room noise: it is off (a closed MacBook lid, say).
+        /// `false` once it gives sound again.
+        case micOff(Bool)
         /// The chosen microphone isn't connected, so the Mac's default records until it is.
         case usingDefaultMicrophone
         /// The audio can't be written to disk any more.
@@ -57,6 +60,7 @@ public final class RecordingSession: @unchecked Sendable {
     /// How each source is doing. Only touched on `watchdogQueue`.
     private var health: [Source: Health] = [:]
     private var warnedSilent: Set<Source> = []
+    private var micOff = false
     private var warnedDefaultMicrophone = false
     /// The user stopped system audio from macOS's own screen recording menu: their choice for the rest
     /// of the meeting, so it isn't restarted.
@@ -108,6 +112,7 @@ public final class RecordingSession: @unchecked Sendable {
         let micWriter = micWriter
         mic.onChunk = { micWriter.append($0) }
         try mic.start(voiceProcessing: options.voiceProcessing, microphoneID: options.microphoneID)
+        await untilMicHearsSomething()
 
         if let system, let systemWriter {
             system.onChunk = { systemWriter.append($0) }
@@ -122,6 +127,16 @@ public final class RecordingSession: @unchecked Sendable {
             }
         }
         startWatchdog()
+    }
+
+    /// A mic gives digital silence for its first second or so (longer with voice processing). Starting
+    /// only once it hears something keeps the first words someone says after pressing Record. A mic
+    /// that stays silent is reported by the watchdog.
+    private func untilMicHearsSomething() async {
+        let deadline = HostClock.now + 2
+        while micWriter.currentStats.lastSoundHostSeconds == nil, HostClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     public func pause() {
@@ -201,6 +216,14 @@ public final class RecordingSession: @unchecked Sendable {
         let quiet: Double = source == .microphone ? 30 : 120
         if now - max(stats.lastLoudHostSeconds ?? 0, since) > quiet, warnedSilent.insert(source).inserted {
             onEvent?(.sourceSilent(source))
+        }
+        // Never a quiet room, so it is reported sooner, and again if it comes back and goes.
+        if source == .microphone {
+            let off = now - max(stats.lastSoundHostSeconds ?? 0, since) > 5
+            if off != micOff {
+                micOff = off
+                onEvent?(.micOff(off))
+            }
         }
 
         guard now - max(stats.lastChunkHostSeconds ?? 0, since) > 5 else {

@@ -63,6 +63,14 @@ private func recording(status: Recording.Status = .queued, startedAt: Date = Dat
         // Recorded long ago, uploaded yesterday.
         #expect(RetentionPolicy.expiredAudio(in: [oldDone], keepDays: 30, now: now) { _ in now.addingTimeInterval(-86_400) }.isEmpty)
     }
+
+    @Test func findsAudioFoldersNoRecordingUses() {
+        var kept = recording(status: .done)
+        kept.audioDirectory = "/Audio/\(kept.id.uuidString)"
+        let orphan = UUID().uuidString
+        let found = RetentionPolicy.unusedAudioFolders([kept.id.uuidString, orphan, ".DS_Store", "Notes"], recordings: [kept])
+        #expect(found == [orphan])
+    }
 }
 
 @Suite struct RecordingFlowTests {

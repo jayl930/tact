@@ -15,7 +15,7 @@ struct PopoverRoot: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.hairline, lineWidth: 1)
+                    .strokeBorder(Palette.popoverEdge, lineWidth: 1)
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }

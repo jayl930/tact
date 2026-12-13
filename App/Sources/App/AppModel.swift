@@ -98,6 +98,7 @@ final class AppModel {
         queue.saveMissingFiles { Languages.name($0) }
         measureRecoveredAudio()
         deleteVoiceAudio()
+        deleteUnusedAudio()
         Task {
             // Tact can stay open for weeks.
             while true {
@@ -148,6 +149,15 @@ final class AppModel {
             if !FileManager.default.fileExists(atPath: recording.audioDirectory) {
                 try? library.update(recording.id) { $0.audioDeleted = true }
             }
+        }
+    }
+
+    /// Runs at launch only, before any recording or upload can be starting.
+    private func deleteUnusedAudio() {
+        let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: audio.path)) ?? []
+        for name in RetentionPolicy.unusedAudioFolders(names, recordings: library.recordings) {
+            try? FileManager.default.removeItem(at: audio.appendingPathComponent(name, isDirectory: true))
         }
     }
 

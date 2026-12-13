@@ -47,9 +47,29 @@ extension Library {
     /// Adds someone new, in the next avatar color.
     @discardableResult
     public func addPerson(named name: String) throws -> Person {
-        let person = Person(name: name, colorIndex: people.filter { !$0.isMe }.count % Person.colorCount)
+        let person = Person(name: uniqueName(name), colorIndex: people.filter { !$0.isMe }.count % Person.colorCount)
         try save(person)
         return person
+    }
+
+    /// Renames someone. A name that is taken gets a number, so two people never look the same in a list.
+    public func rename(_ person: Person, to name: String) throws {
+        var person = person
+        person.name = uniqueName(name, except: person.id)
+        try update(person)
+    }
+
+    /// The name, or the name with the first free number after it: "Kim", "Kim 2", "Kim 3".
+    func uniqueName(_ name: String, except id: UUID? = nil) -> String {
+        let taken = Set(people.filter { $0.id != id }.map { $0.name.lowercased() })
+        guard taken.contains(name.lowercased()) else {
+            return name
+        }
+        var number = 2
+        while taken.contains("\(name) \(number)".lowercased()) {
+            number += 1
+        }
+        return "\(name) \(number)"
     }
 
     /// Whose voices to look for: the people listed and the user. Nobody listed means everyone.

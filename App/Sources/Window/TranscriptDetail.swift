@@ -156,11 +156,20 @@ struct TranscriptDetail: View {
             EditableTitle(name: recording.title, size: 18, editing: $renaming) { title in
                 checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
             }
-            HStack(spacing: 8) {
-                Text(meta).lineLimit(1)
-                if let path = recording.exportPath {
-                    Text("·").foregroundStyle(Palette.off)
-                    FolderLink(file: URL(fileURLWithPath: path))
+            // A narrow window puts the folder on its own line rather than cut the date and length.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(meta).fixedSize()
+                    if let path = recording.exportPath {
+                        Text("·").foregroundStyle(Palette.off)
+                        FolderLink(file: URL(fileURLWithPath: path)).fixedSize()
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(meta).lineLimit(1)
+                    if let path = recording.exportPath {
+                        FolderLink(file: URL(fileURLWithPath: path))
+                    }
                 }
             }
             .font(.system(size: 12))
@@ -268,7 +277,7 @@ struct TranscriptDetail: View {
 
     private func stretches(_ paragraphs: [TranscriptParagraph], in result: MeetingResult) -> [PlayerBar.Stretch] {
         let colors = Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
-            (speaker.index, speaker.personID.flatMap(library.person).map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane)
+            (speaker.index, speaker.personID.flatMap(library.person).map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane(speaker.index))
         })
         return paragraphs.map { .init(start: $0.start, end: $0.end, color: colors[$0.speaker] ?? Palette.unnamedLane) }
     }

@@ -13,29 +13,37 @@ struct RecorderRow: View {
         let paused = recorder.isPaused
         let stopped = recorder.state == .stopping || !recorder.isRecording
         let busy = recorder.state == .starting || recorder.state == .stopping
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
-            HStack {
-                HStack(spacing: 12) {
-                    LevelBars(date: context.date, running: !paused && !stopped)
-                    Text(Self.format(stopped ? stoppedAt : recorder.elapsed))
-                        .font(.system(size: 26, weight: .light))
-                        .kerning(-0.5)
-                        .monospacedDigit()
-                        .foregroundStyle(paused ? Palette.dim : Palette.text)
-                        .opacity(paused ? Self.blink(context.date) : 1)
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    RoundControl(systemImage: paused ? "play.fill" : "pause.fill", size: 10,
-                                 label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"), fill: paused ? Palette.off : Palette.control) {
-                        recorder.togglePause()
+        VStack(alignment: .leading, spacing: 8) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
+                HStack {
+                    HStack(spacing: 12) {
+                        LevelBars(date: context.date, running: !paused && !stopped)
+                        Text(Self.format(stopped ? stoppedAt : recorder.elapsed))
+                            .font(.system(size: 26, weight: .light))
+                            .kerning(-0.5)
+                            .monospacedDigit()
+                            .foregroundStyle(paused ? Palette.dim : Palette.text)
+                            .opacity(paused ? Self.blink(context.date) : 1)
                     }
-                    .disabled(busy)
-                    RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "정지하고 저장"), fill: Palette.control) {
-                        recorder.stop()
+                    Spacer()
+                    HStack(spacing: 8) {
+                        RoundControl(systemImage: paused ? "play.fill" : "pause.fill", size: 10,
+                                     label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"), fill: paused ? Palette.off : Palette.control) {
+                            recorder.togglePause()
+                        }
+                        .disabled(busy)
+                        RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "정지하고 저장"), fill: Palette.control) {
+                            recorder.stop()
+                        }
+                        .disabled(recorder.state == .stopping)
                     }
-                    .disabled(recorder.state == .stopping)
                 }
+            }
+            if recorder.micSilent, !stopped {
+                Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: paused)

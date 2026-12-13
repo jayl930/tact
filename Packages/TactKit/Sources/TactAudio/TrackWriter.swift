@@ -12,6 +12,8 @@ public final class TrackWriter: @unchecked Sendable {
         public var silencePadded: Double
         public var lastChunkHostSeconds: Double?
         public var lastLoudHostSeconds: Double?
+        /// Anything above digital silence. A mic that gives none is off: a closed MacBook lid, say.
+        public var lastSoundHostSeconds: Double?
     }
 
     /// The audio can't be written any more (a full disk, say). Called once.
@@ -89,8 +91,12 @@ public final class TrackWriter: @unchecked Sendable {
             return
         }
         stats.lastChunkHostSeconds = chunk.hostSeconds
-        if chunk.peak > 0.0005 {
+        let peak = chunk.peak
+        if peak > 0.0005 {
             stats.lastLoudHostSeconds = chunk.hostSeconds
+        }
+        if peak > 0.00001 {
+            stats.lastSoundHostSeconds = chunk.hostSeconds
         }
         let frames = Int(converted.frameLength)
         switch timeline.place(frames: frames, atHostSeconds: chunk.hostSeconds) {

@@ -19,6 +19,10 @@ public enum Palette {
     public static let hairline = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.isDark ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 0, alpha: 0.07)
     })
+    /// The popover's edge: stronger than a hairline, so it stands apart from a Tact window behind it.
+    public static let popoverEdge = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.isDark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.1)
+    })
     /// Record button ("Outline D"): a 1.5 pt outline over a barely-there fill.
     public static let outline = translucent(light: 0.22, dark: 0.28)
     public static let outlineHover = Color(nsColor: NSColor(srgbRed: 127 / 255, green: 127 / 255, blue: 135 / 255, alpha: 0.85))
@@ -53,6 +57,12 @@ public enum Palette {
     public static let lanes: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0x8FA9B0, 0xC47A8A, 0xA3B06A, 0x8E8E96]
         .map { Color(hex: $0) }
     public static let unnamedLane = Color(hex: 0xB9B27A)
+
+    /// Unknown speakers share one hue, in shades that tell them apart on the player bar.
+    public static func unnamedLane(_ index: Int) -> Color {
+        let shades: [Double] = [1, 0.55, 0.8, 0.35, 0.65]
+        return unnamedLane.opacity(shades[((index % shades.count) + shades.count) % shades.count])
+    }
 
     public static func lane(_ index: Int) -> Color {
         lanes[((index % lanes.count) + lanes.count) % lanes.count]
