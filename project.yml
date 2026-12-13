@@ -46,7 +46,7 @@ targets:
         NSScreenCaptureUsageDescription: Tact records what your Mac plays during online and hybrid meetings. Nothing is uploaded.
         NSAppleEventsUsageDescription: Presentation Mode hides the menu bar while you record, then puts your setting back.
         SUFeedURL: https://github.com/jayl930/tact/releases/latest/download/appcast.xml
-        SUPublicEDKey: F5/lg/CzW6aQs7m46bBwchhNTqJk2JWWC8eQSoW4QWc=
+        SUPublicEDKey: 6nUrh7VneelupWTncwVIELIHqllQfv57Z7OEZ5g4OmA=
         SUEnableAutomaticChecks: true
     entitlements:
       path: App/Tact.entitlements
