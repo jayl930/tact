@@ -201,20 +201,30 @@ private struct TeachStart: View {
     }
 }
 
-/// Every part of one voice: hear it, keep it or leave it out, then add the kept parts.
+/// Every part of one voice: hear it, keep it or leave it out, then add the kept parts. Who a voice is
+/// gets picked in the list on the left, from the same grid of people as the popover.
 private struct TeachParts: View {
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
+    /// The voice whose picker is open under it.
+    @State private var picking: Int?
 
     var body: some View {
         HStack(spacing: 0) {
             voiceList
-                .frame(width: 236)
+                .frame(width: 250)
             Rectangle().fill(Palette.hairline).frame(width: 1)
             if let voice = teacher.voices.first(where: { $0.id == teacher.selected }) {
                 VoicePartsList(voice: voice).id(voice.id)
             } else {
                 Spacer()
+            }
+        }
+        .onAppear {
+            // Someone has to be picked before anything can be added.
+            if let voice = teacher.voices.first(where: { $0.id == teacher.selected }), voice.personID == nil {
+                picking = voice.id
             }
         }
     }
@@ -232,54 +242,90 @@ private struct TeachParts: View {
                 .foregroundStyle(Palette.secondary)
                 .padding(EdgeInsets(top: 0, leading: 8, bottom: 14, trailing: 8))
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(teacher.voices, content: voiceRow)
+                VStack(spacing: 2) {
+                    ForEach(teacher.voices) { voice in
+                        voiceRow(voice)
+                        if picking == voice.id {
+                            VoicePersonPicker(current: voice.personID, taken: taken(besides: voice), pick: { person in
+                                name(voice, as: person)
+                                picking = nil
+                            }, cancel: { picking = nil })
+                            .padding(.top, 2)
+                            .padding(.bottom, 6)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
                 }
+                .padding(.bottom, 12)
+                .animation(.easeOut(duration: 0.18), value: picking)
             }
+            .scrollIndicators(.never)
         }
         .padding(.horizontal, 10)
         .padding(.top, 18)
     }
 
+    /// A click selects the voice; on the selected one it opens or closes "who is this".
     private func voiceRow(_ voice: VoiceTeacher.Voice) -> some View {
         let person = voice.personID.flatMap(library.person)
         let selected = teacher.selected == voice.id
+        let open = picking == voice.id
         return HoverRow(radius: 8, selected: selected) {
-            teacher.stopPlaying()
-            teacher.selected = voice.id
+            if selected {
+                picking = open ? nil : voice.id
+            } else {
+                teacher.stopPlaying()
+                teacher.selected = voice.id
+                picking = person == nil ? voice.id : nil
+            }
         } content: {
             HStack(spacing: 10) {
-                SpeakerAvatar(person: person, number: voice.number, size: 24, background: selected ? Palette.control : Palette.tile)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(voice.label).font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    if let sub = sub(voice) {
+                SpeakerAvatar(person: person, number: voice.number, size: 26, background: selected ? Palette.control : Palette.tile)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(person?.name ?? voice.label)
+                            .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Palette.secondary)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                            .opacity(selected || open || person == nil ? 1 : 0)
+                    }
+                    if let sub = sub(voice, person: person) {
                         Text(sub).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                     }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(person.map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane)
-                    .frame(width: 8, height: 8)
             }
             .padding(.horizontal, 8)
             .frame(height: 48)
         }
+        .help(selected ? tr("Choose who this is", "누구인지 선택") : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Nothing for someone whose voice Tact hasn't learned.
-    private func sub(_ voice: VoiceTeacher.Voice) -> String? {
+    /// Only what helps: who still needs picking, a first voice, and what was just added.
+    private func sub(_ voice: VoiceTeacher.Voice, person: Person?) -> String? {
         if teacher.added[voice.id] != nil {
-            return tr("Added to voice", "학습 완료")
+            return "✓ " + tr("Added to voice", "학습 완료")
         }
-        guard let person = voice.personID else {
-            return tr("Who is this?", "누구인지 선택해 주세요")
+        guard let person else {
+            return tr("Pick who this is", "누구인지 선택")
         }
-        switch library.voiceStrength(of: person) {
-        case .none: return nil
-        case .strong: return tr("Voice is strong", "학습 충분")
-        default: return tr("Voice known", "등록된 목소리")
+        return library.voiceStrength(of: person.id) == .none ? tr("New voice", "새 목소리") : nil
+    }
+
+    private func taken(besides voice: VoiceTeacher.Voice) -> Set<UUID> {
+        Set(teacher.voices.filter { $0.id != voice.id }.compactMap(\.personID))
+    }
+
+    /// Names the voice here and, for a transcript, in the transcript too.
+    private func name(_ voice: VoiceTeacher.Voice, as person: UUID) {
+        teacher.setPerson(person, for: voice.id)
+        if let id = teacher.recordingID, let recording = library.recordings.first(where: { $0.id == id }) {
+            _ = try? queue.relabel(id, speaker: voice.id, as: person, languageName: Languages.name(recording.language))
         }
     }
 }
@@ -287,7 +333,6 @@ private struct TeachParts: View {
 private struct VoicePartsList: View {
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(Library.self) private var library
-    @Environment(ProcessingQueue.self) private var queue
     let voice: VoiceTeacher.Voice
 
     var body: some View {
@@ -303,20 +348,25 @@ private struct VoicePartsList: View {
                     }
                 }
                 Spacer()
-                personMenu(person)
             }
-            .padding(EdgeInsets(top: 18, leading: 24, bottom: 12, trailing: 24))
-            Text(tr("Keep the parts where only \(person?.name ?? "this person") is talking, clearly. Press play to hear a part.",
-                    "\(person?.name ?? "이 사람") 혼자 또렷하게 말하는 부분만 선택해 주세요. 재생 버튼을 누르면 들을 수 있어요."))
-                .font(.system(size: 11))
-                .foregroundStyle(Palette.secondary)
-                .padding(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 24))
+            .padding(EdgeInsets(top: 18, leading: 24, bottom: 14, trailing: 24))
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(voice.parts, content: partRow)
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
+                .opacity(person == nil ? 0.35 : 1)
+                .disabled(person == nil)
+            }
+            .overlay {
+                if person == nil {
+                    Text(tr("Pick who this is in the list first", "왼쪽 목록에서 누구인지 먼저 선택해 주세요"))
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(Palette.tile, in: Capsule())
+                }
             }
             Rectangle().fill(Palette.hairline).frame(height: 1)
             footer(person: person, kept: kept)
@@ -325,39 +375,17 @@ private struct VoicePartsList: View {
         }
     }
 
-    private func personMenu(_ person: Person?) -> some View {
-        Menu {
-            ForEach(library.people) { candidate in
-                Button(candidate.name.menuItem) { name(candidate.id) }
-            }
-        } label: {
-            Text(person.map { tr("Not \($0.name.menuItem)?", "\($0.name.menuItem) 님이 아닌가요?") } ?? tr("Pick a person", "사람 선택"))
-                .font(.system(size: 12))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .foregroundStyle(Palette.secondary)
-        .fixedSize()
-        // While adding, the clip would land on the person it started with.
-        .disabled(teacher.adding == voice.id)
-    }
-
-    /// Names the voice here and, for a transcript, in the transcript too.
-    private func name(_ person: UUID) {
-        teacher.setPerson(person, for: voice.id)
-        if let id = teacher.recordingID, let recording = library.recordings.first(where: { $0.id == id }) {
-            _ = try? queue.relabel(id, speaker: voice.id, as: person, languageName: Languages.name(recording.language))
-        }
-    }
-
     private func voiceLine(_ person: Person?) -> String? {
         guard let person else {
-            return tr("Pick who this is first.", "먼저 누구인지 선택해 주세요.")
+            return tr("Pick who this is", "누구인지 선택")
+        }
+        if teacher.added[voice.id] != nil {
+            return "✓ " + tr("Added to voice", "학습 완료")
         }
         let samples = library.clips(of: person.id).count
         let count = AppLanguage.clips(samples)
         switch library.voiceStrength(of: person.id) {
-        case .none: return nil
+        case .none: return tr("New voice", "새 목소리")
         case .strong: return tr("Voice is strong · \(count). More is optional.", "학습 충분 · \(count). 더 추가하지 않아도 돼요.")
         default: return tr("Voice known · \(count)", "등록된 목소리 · \(count)")
         }
@@ -434,11 +462,15 @@ private struct VoicePartsList: View {
                 Text(tr("\(kept.count) of \(voice.parts.count) parts kept", "\(voice.parts.count)개 중 \(kept.count)개 선택")
                     + " · \(AppLanguage.current.secondsLength(seconds))")
                     .font(.system(size: 12))
-                Text(addError.map(ErrorText.show) ?? (seconds < VoiceParts.recommended
-                    ? tr("Keep at least 20 s for a reliable voice.", "20초 이상 선택하면 목소리를 더 정확하게 구분해요.")
-                    : tr("Parts marked too short, noisy or overlapping start unticked.", "너무 짧거나 잡음이 많거나 겹치는 부분은 선택되어 있지 않아요.")))
-                    .font(.system(size: 11))
-                    .foregroundStyle(addError == nil ? Palette.secondary : Palette.warning)
+                if let addError {
+                    Text(ErrorText.show(addError))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.warning)
+                } else if seconds < VoiceParts.recommended, !kept.isEmpty {
+                    Text(tr("20 s or more is more reliable.", "20초 이상이면 더 정확해요."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.secondary)
+                }
             }
             Spacer()
             Button {
@@ -455,8 +487,9 @@ private struct VoicePartsList: View {
                 .frame(height: 32)
                 .foregroundStyle(off ? Palette.secondary : Palette.buttonForeground)
                 .background(off ? Palette.tile : Palette.buttonBackground, in: Capsule())
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .disabled(off || added)
         }
     }
