@@ -3,8 +3,8 @@ import os
 
 /// The Mac's microphone via AVAudioEngine.
 ///
-/// Lessons this follows: build a fresh engine on every (re)start, never reuse one; with voice processing the
-/// input is a multichannel layout, so take channel 0 only; route-change notifications come in bursts, so debounce.
+/// Every (re)start builds a fresh engine; one is never reused. With voice processing the input is a
+/// multichannel layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
 public final class MicCapture: @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
 

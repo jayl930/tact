@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// The popover (final design): one meeting at a time, three centred tiles and the Record button.
+/// The popover: one meeting at a time, three centred tiles and the Record button.
 /// On Record the tiles fold away and the same box grows into the recorder.
 struct LauncherView: View {
     @Environment(PopoverModel.self) private var model

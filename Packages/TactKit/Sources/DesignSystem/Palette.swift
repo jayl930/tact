@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Colors from the approved designs (graphite dark, clean light). One accent: no loud red, no badges.
+/// Graphite dark and clean light themes. One accent: no loud red, no badges.
 public enum Palette {
     public static let background = dynamic(light: 0xFFFFFF, dark: 0x1C1C1F)
     public static let sidebar = dynamic(light: 0xEEEEF1, dark: 0x131315)
