@@ -45,7 +45,8 @@ start)
     ;;
 stop)
     p=$(pid)
-    [ -z "$p" ] || { kill "$p"; sleep 2; }
+    # shellcheck disable=SC2086
+    [ -z "$p" ] || { kill $p; sleep 2; }
     echo "stopped"
     ;;
 run)

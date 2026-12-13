@@ -17,7 +17,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dry=
-[ "${1:-}" != --dry-run ] || dry=1
+case "${1:-}" in
+    "") ;;
+    --dry-run) dry=1 ;;
+    *) echo "usage: scripts/release.sh [--dry-run]" >&2; exit 1 ;;
+esac
 out=build/release
 dd=build/release-dd
 app=$out/Tact.app
@@ -38,18 +42,20 @@ else
     [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
     identity=${TACT_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
 fi
-sign=(codesign --force --sign "$identity")
+# The hardened runtime keeps other processes from injecting code into Tact and recording with its
+# microphone and screen recording permissions.
+sign=(codesign --force --options runtime --sign "$identity")
 own="$HOME/Library/Application Support/Tact Signing"
 if [ -z "$identity" ]; then
     [ -e "$own/signing.keychain-db" ] || fail "no certificate to sign with. Run scripts/make-signing-cert.sh"
     identity="Tact Signing"
     security unlock-keychain -p "$(cat "$own/password")" "$own/signing.keychain-db"
-    sign=(codesign --force --sign "$identity" --keychain "$own/signing.keychain-db")
+    sign=(codesign --force --options runtime --sign "$identity" --keychain "$own/signing.keychain-db")
 fi
 notarize=
 case $identity in "Developer ID Application"*)
     notarize=1
-    sign+=(--options runtime --timestamp)
+    sign+=(--timestamp)
     xcrun notarytool history --keychain-profile "$profile" >/dev/null || fail "notarytool can't sign in with the profile \"$profile\""
     ;;
 esac
@@ -86,6 +92,9 @@ info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
 for binary in "$app/Contents/MacOS/Tact" "$app/Contents/XPCServices/TactEngine.xpc/Contents/MacOS/TactEngine"; do
     [ "$(lipo -archs "$binary")" = arm64 ] || fail "$binary is not arm64"
     ! codesign -d --entitlements - "$binary" 2>/dev/null | grep get-task-allow >/dev/null || fail "$binary lets debuggers attach"
+    # Read first: with pipefail, grep -q closing the pipe early would fail codesign.
+    details=$(codesign -dv "$binary" 2>&1)
+    [[ $details == *"flags="*"runtime"* ]] || fail "$binary is not signed with the hardened runtime"
 done
 
 submit() { xcrun notarytool submit "$1" --keychain-profile "$profile" --wait; }

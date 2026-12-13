@@ -54,6 +54,9 @@ targets:
         com.apple.security.device.audio-input: true
         # Presentation Mode asks System Events to hide the menu bar. Only needed with the hardened runtime.
         com.apple.security.automation.apple-events: true
+        # Releases run with the hardened runtime. A certificate of our own has no Team ID, so library
+        # validation would refuse Sparkle.framework, which is signed with the same certificate.
+        com.apple.security.cs.disable-library-validation: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: Kryptic.Tact

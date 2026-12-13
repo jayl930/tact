@@ -33,15 +33,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -subj "/CN=$name" \
 
 # A keychain of its own keeps the login keychain out of it; it stays off the search list, so no other
 # app ever asks to open it.
-searched=$(security list-keychains -d user | tr -d '"')
+searched=()
+while IFS= read -r line; do
+    line=${line#*\"}
+    searched+=("${line%\"*}")
+done < <(security list-keychains -d user)
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings "$keychain"
 security unlock-keychain -p "$password" "$keychain"
 security import "$tmp/key.pem" -k "$keychain" -T /usr/bin/codesign >/dev/null
 security import "$tmp/cert.pem" -k "$keychain" >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-# shellcheck disable=SC2086
-security list-keychains -d user -s $searched
+security list-keychains -d user -s "${searched[@]}"
 
 security find-identity -p codesigning "$keychain" | grep -q "\"$name\"" || { echo "error: $name is not usable for signing" >&2; exit 1; }
 echo "Made $name in $dir. Back that folder up."
