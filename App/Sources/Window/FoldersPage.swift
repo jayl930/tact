@@ -9,6 +9,8 @@ struct FoldersPage: View {
     @Environment(ProcessingQueue.self) private var queue
     /// Asks first when transcripts are still on their way to it.
     @State private var removing: Folder?
+    /// Asks in the row itself otherwise.
+    @State private var confirming: Folder.ID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -29,8 +31,9 @@ struct FoldersPage: View {
                     .frame(height: 28)
                     .foregroundStyle(Palette.buttonForeground)
                     .background(Palette.buttonBackground, in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
             .padding(.bottom, 16)
 
@@ -53,13 +56,25 @@ struct FoldersPage: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(library.folders) { folder in
-                            FolderRow(folder: folder, transcripts: library.recordings.filter { $0.folderID == folder.id }.count) {
-                                if unsaved(in: folder) > 0 {
-                                    removing = folder
-                                } else {
+                            FolderRow(
+                                folder: folder,
+                                transcripts: library.recordings.filter { $0.folderID == folder.id }.count,
+                                confirming: confirming == folder.id,
+                                ask: {
+                                    // Transcripts still on their way here need more than a line to explain.
+                                    if unsaved(in: folder) > 0 {
+                                        removing = folder
+                                    } else {
+                                        confirming = folder.id
+                                    }
+                                },
+                                cancel: { confirming = nil },
+                                remove: {
+                                    confirming = nil
                                     try? library.delete(folder)
-                                }
-                            }
+                                },
+                                locate: { locate(folder) }
+                            )
                         }
                         Text(tr("Removing a folder only takes it off this list. Files stay where they are.",
                                 "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
@@ -95,6 +110,24 @@ struct FoldersPage: View {
         }
     }
 
+    /// A folder that was moved or renamed: point Tact at where it is now.
+    private func locate(_ folder: Folder) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = tr("Use This Folder", "이 폴더 사용")
+        panel.directoryURL = folder.url.deletingLastPathComponent()
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        var moved = folder
+        moved.path = url.path
+        moved.name = url.lastPathComponent
+        try? library.update(moved)
+        queue.saveMissingFiles { Languages.name($0) }
+    }
+
     /// Recordings that would still save their transcript here.
     private func unsaved(in folder: Folder) -> Int {
         library.recordings.filter { $0.folderID == folder.id && $0.exportPath == nil }.count
@@ -104,42 +137,65 @@ struct FoldersPage: View {
 private struct FolderRow: View {
     let folder: Folder
     let transcripts: Int
+    let confirming: Bool
+    let ask: () -> Void
+    let cancel: () -> Void
     let remove: () -> Void
+    let locate: () -> Void
     @State private var hovering = false
 
     var body: some View {
+        let missing = !FileManager.default.fileExists(atPath: folder.path)
         HStack(spacing: 12) {
             Image(systemName: "folder")
                 .font(.system(size: 16, weight: .light))
                 .foregroundStyle(Palette.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(folder.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                Text(missing ? tr("Can’t find this folder. It may have been moved or renamed.", "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(missing ? Palette.warning : Palette.secondary)
+                    .lineLimit(missing ? 2 : 1)
             }
-            Spacer()
-            HStack(spacing: 18) {
-                TextAction(title: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-                TextAction(title: tr("Remove", "제거"), action: remove)
-                    .accessibilityLabel(tr("Remove \(folder.name)", "\(folder.name) 제거"))
+            Spacer(minLength: 8)
+            if confirming {
+                HStack(spacing: 8) {
+                    Text(tr("Remove from Tact? Files stay.", "목록에서 제거할까요? 파일은 그대로 남아요."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
+                    HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
+                    HeaderButton(tr("Remove", "제거"), style: .destructive, action: remove)
+                }
+                .fixedSize()
+            } else if missing {
+                HStack(spacing: 6) {
+                    OutlineButton(tr("Locate…", "위치 찾기…"), action: locate)
+                    OutlineButton(tr("Remove", "제거"), action: ask)
+                }
+                .fixedSize()
+            } else {
+                HStack(spacing: 18) {
+                    TextAction(title: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                    TextAction(title: tr("Remove", "제거"), action: ask)
+                        .accessibilityLabel(tr("Remove \(folder.name)", "\(folder.name) 제거"))
+                }
+                .opacity(hovering ? 1 : 0)
             }
-            .opacity(hovering ? 1 : 0)
         }
         // The highlight has real inset; the list sits 14 pt wider so icon and text line up with the header.
         .padding(.horizontal, 14)
         .frame(height: 54)
-        .background(hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(hovering && !confirming ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         // The buttons are invisible until hover, which also hides them from VoiceOver.
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityAction(named: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-        .accessibilityAction(named: tr("Remove", "제거")) { remove() }
+        .accessibilityAction(named: tr("Remove", "제거")) { ask() }
     }
 
     private var subtitle: String {
-        guard FileManager.default.fileExists(atPath: folder.path) else {
-            return tr("Can't find this folder", "폴더를 찾을 수 없어요")
-        }
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
         let count = transcripts == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts)
         return tr("In \(parent)", "\(parent) 안") + " · \(count)"
@@ -154,9 +210,9 @@ private struct TextAction: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12))
+            Text(title).font(.system(size: 12)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .foregroundStyle(hovering ? Palette.text : Palette.secondary)
         .onHover { hovering = $0 }
     }

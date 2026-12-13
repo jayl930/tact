@@ -15,6 +15,8 @@ final class Uploader {
     /// Set from Transcribe until the transcript is done, stopped or failed.
     private(set) var recordingID: UUID?
     private(set) var error: String?
+    /// A file that was dropped or chosen but has no audio Tact can read.
+    private(set) var unreadable: URL?
     var choice = Choice()
 
     /// What was picked for the file: a saved meeting, or a new one with a name and people.
@@ -48,6 +50,7 @@ final class Uploader {
             return
         }
         error = nil
+        unreadable = nil
         opening?.cancel()
         // Finding the length of a long file takes a moment.
         opening = Task {
@@ -60,7 +63,7 @@ final class Uploader {
                 file = opened
                 error = nil
             } else {
-                error = "Tact can't read audio from this file."
+                unreadable = url
             }
         }
     }
@@ -72,6 +75,7 @@ final class Uploader {
         opening?.cancel()
         file = nil
         error = nil
+        unreadable = nil
     }
 
     /// Copies the file into the library, then queues it like a recording.
