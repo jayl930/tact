@@ -266,6 +266,23 @@ struct FakeDiarizer: Diarizer {
         #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
     }
 
+    /// With word times, the other side's words at the start of such a line go and the room's stay.
+    @Test func dropsTheOtherSidesWordsAtTheStartOfALine() {
+        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다")]
+        let words = ["금요일에", "다시", "확인하겠습니다", "그럼", "제가", "회의실을", "잡아", "둘게요"]
+        let starts = [2.0, 2.8, 3.2, 5.0, 5.4, 5.8, 6.4, 6.8]
+        let mic = [Utterance(start: 2, end: 7.5, text: words.joined(separator: " "), wordStarts: starts)]
+        let kept = EchoFilter.dropEchoes(mic: mic, system: system)
+        #expect(kept == [Utterance(start: 5, end: 7.5, text: "그럼 제가 회의실을 잡아 둘게요", wordStarts: [5, 5.4, 5.8, 6.4, 6.8])])
+    }
+
+    /// Someone in the room who talks over the other side with other words keeps every word.
+    @Test func keepsOtherWordsSaidOverTheOtherSide() {
+        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다")]
+        let mic = [Utterance(start: 2, end: 7.5, text: "잠깐만요 그건 제가 정리해서 보내 드릴게요", wordStarts: [2, 2.6, 3.1, 5, 5.8, 6.5])]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
+    }
+
     /// The speakers' sound comes back 60 ms later, quieter and over room noise. The words may come out
     /// wrong, so only the sound gives the echo away. Someone answering in the room stays.
     @Test func dropsMicLinesThatSoundLikeTheSystemTrack() {
@@ -281,6 +298,30 @@ struct FakeDiarizer: Diarizer {
         let mic = [
             Utterance(start: 0.1, end: 7.9, text: "다른 말로 잘못 들린 에코"),
             Utterance(start: 3, end: 3.4, text: "네."),
+            Utterance(start: 8, end: 15.9, text: "방에서 한 대답"),
+        ]
+        let kept = EchoFilter.dropEchoes(
+            mic: mic,
+            micLoudness: Loudness(AudioSamples(samples: room)),
+            systemLoudness: Loudness(AudioSamples(samples: remote + speech(seconds: 8, seed: 3)))
+        )
+        #expect(kept.map(\.text) == ["방에서 한 대답"])
+    }
+
+    /// With noise suppression on, what is left of the echo is far quieter and follows the system track
+    /// only loosely. Someone answering in the room is as loud as ever.
+    @Test func dropsTheQuietEchoNoiseSuppressionLeaves() {
+        let remote = speech(seconds: 8, seed: 1), answer = speech(seconds: 8, seed: 2), other = speech(seconds: 8, seed: 4)
+        var room = [Float](repeating: 0, count: 16 * 16_000)
+        for n in remote.indices {
+            room[n + 960] += remote[n] * 0.01 + other[n] * 0.006
+            room[n + 8 * 16_000 - 1] += answer[n] * 0.2
+        }
+        for n in room.indices {
+            room[n] += n.isMultiple(of: 2) ? 0.0005 : -0.0005
+        }
+        let mic = [
+            Utterance(start: 0.1, end: 7.9, text: "다른 말로 잘못 들린 에코"),
             Utterance(start: 8, end: 15.9, text: "방에서 한 대답"),
         ]
         let kept = EchoFilter.dropEchoes(

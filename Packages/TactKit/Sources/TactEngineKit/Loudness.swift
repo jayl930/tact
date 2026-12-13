@@ -40,6 +40,16 @@ struct Loudness: Sendable {
         }.max() ?? 0
     }
 
+    /// The average loudness between two times, in dB.
+    func level(from start: Double, to end: Double) -> Float {
+        let first = max(0, Int(start * Self.rate))
+        let last = min(levels.count, Int(end * Self.rate))
+        guard last > first else {
+            return -90
+        }
+        return levels[first..<last].reduce(0, +) / Float(last - first)
+    }
+
     private static func correlation(_ a: ArraySlice<Float>, _ b: ArraySlice<Float>) -> Float {
         let meanA = a.reduce(0, +) / Float(a.count)
         let meanB = b.reduce(0, +) / Float(b.count)

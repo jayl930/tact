@@ -119,8 +119,8 @@ public enum VoiceMatching {
 /// Only used when a meeting has both a mic and a system track.
 public enum EchoFilter {
     public static func dropEchoes(mic: [Utterance], system: [Utterance], slack: Double = 1.5) -> [Utterance] {
-        mic.filter { line in
-            // Cutting a long line for the echo at its start would lose what the room said after it.
+        mic.compactMap { dropEchoedWords($0, system: system) }.filter { line in
+            // Dropping a long line for the echo at its start would lose what the room said after it.
             let heard = system.reduce(0) { sum, remote in
                 sum + max(0, min(line.end, remote.end + slack) - max(line.start, remote.start - slack))
             }
@@ -128,11 +128,52 @@ public enum EchoFilter {
         }
     }
 
+    /// A line can start with the other side's last words and go on with what the room said once they
+    /// stopped. The words said while the other side spoke, and that match it, go; the rest stays.
+    /// Without word times the line is kept whole.
+    static func dropEchoedWords(_ line: Utterance, system: [Utterance]) -> Utterance? {
+        let words = line.text.split(separator: " ").map(String.init)
+        guard let starts = line.wordStarts, starts.count == words.count else {
+            return line
+        }
+        var dropped = Array(repeating: false, count: words.count)
+        for remote in system {
+            let during = words.indices.filter { starts[$0] >= remote.start - 0.3 && starts[$0] < remote.end + 0.3 }
+            let grams = bigrams(during.map { words[$0] }.joined())
+            // Fewer than five letters can't tell an echo from someone in the room saying the same "네".
+            guard grams.count >= 4, Double(shared(grams, bigrams(remote.text))) / Double(grams.count) >= 0.6 else {
+                continue
+            }
+            for i in during {
+                dropped[i] = true
+            }
+        }
+        let kept = words.indices.filter { !dropped[$0] }
+        guard let first = kept.first, let last = kept.last else {
+            return nil
+        }
+        guard kept.count < words.count else {
+            return line
+        }
+        return Utterance(
+            start: starts[first],
+            end: last == words.count - 1 ? line.end : starts[last + 1],
+            text: kept.map { words[$0] }.joined(separator: " "),
+            wordStarts: kept.map { starts[$0] }
+        )
+    }
+
     /// An echo can come out as other words, so what it sounds like counts too. A line where someone in the
     /// room talks as well follows the system track less closely and stays. Set high on purpose: a leftover
     /// echo is clutter, a lost "네" is a lost answer.
+    /// With noise suppression on, macOS takes most of the echo out and what is left follows the system
+    /// track only loosely, but it stays far quieter than anyone talking in the room.
     static func dropEchoes(mic: [Utterance], micLoudness: Loudness, systemLoudness: Loudness) -> [Utterance] {
-        mic.filter { micLoudness.similarity(to: systemLoudness, from: $0.start, to: $0.end) < 0.95 }
+        mic.filter { line in
+            let similarity = micLoudness.similarity(to: systemLoudness, from: line.start, to: line.end)
+            let quieter = systemLoudness.level(from: line.start, to: line.end) - micLoudness.level(from: line.start, to: line.end)
+            return similarity < 0.95 && !(similarity >= 0.3 && quieter >= 15)
+        }
     }
 
     private static func isEcho(_ line: Utterance, of remote: Utterance, slack: Double) -> Bool {
