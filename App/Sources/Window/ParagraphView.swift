@@ -30,7 +30,8 @@ struct ParagraphView: View {
         HStack(alignment: .top, spacing: 14) {
             SpeakerAvatar(person: person, number: number, size: 26)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // The play and edit buttons sit at the end of this line, clear of the text below.
+                HStack(spacing: 8) {
                     Text(name)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
@@ -42,13 +43,19 @@ struct ParagraphView: View {
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
+                    Spacer(minLength: 8)
+                    actions.opacity(hovering || draft != nil ? 1 : 0)
                 }
+                .frame(height: 24)
+                .padding(.top, -4)
+                .padding(.bottom, -2)
                 if let draft {
                     editor(draft)
                 } else {
-                    Text(attributed)
+                    transcript
                         .font(.system(size: 14))
                         .lineSpacing(7)
+                        .textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .environment(\.openURL, OpenURLAction { url in
@@ -69,11 +76,6 @@ struct ParagraphView: View {
                 }
             }
         }
-        .overlay(alignment: .topTrailing) {
-            actions
-                .opacity(hovering || draft != nil ? 1 : 0)
-                .offset(x: 8, y: -4)
-        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
@@ -92,8 +94,6 @@ struct ParagraphView: View {
                 }
             }
         }
-        .padding(1)
-        .background(Palette.background, in: Capsule())
     }
 
     /// The box grows with the text: the same text, laid out invisibly, gives it its height.
@@ -137,43 +137,79 @@ struct ParagraphView: View {
         Transcript.text(of: paragraph, in: result.segments, language: recording.language)
     }
 
-    /// Every sentence is a link to its time. While playing, what is still to come is dimmed.
-    private var attributed: AttributedString {
+    /// Every sentence is a link to its time. While playing, what is still to come is dimmed, and the
+    /// sentence being played and its word are marked for `HighlightRenderer`.
+    private var transcript: Text {
         let gap = Transcript.separator(language: recording.language)
-        var text = AttributedString()
+        var text = Text(verbatim: "")
         for line in paragraph.lines {
-            var sentence = AttributedString()
+            let upcoming = playing && line > (cursor?.line ?? -1)
+            let color = upcoming ? Palette.upcoming : Palette.text
+            var sentence: Text
             if let cursor, cursor.line == line {
+                sentence = Text(verbatim: "")
                 for (index, word) in Transcript.words(of: result.segments[line], language: recording.language).enumerated() {
                     if index > 0 {
-                        sentence += AttributedString(gap)
+                        sentence = Text("\(sentence)\(piece(gap, line: line, color: color).customAttribute(PlayHighlight(word: false)))")
                     }
-                    var part = AttributedString(word.text)
-                    if index == cursor.word {
-                        part[background] = Palette.word
-                    }
-                    sentence += part
-                }
-                for run in sentence.runs where run[background] == nil {
-                    sentence[run.range][background] = Palette.sentence
+                    let part = piece(word.text, line: line, color: color).customAttribute(PlayHighlight(word: index == cursor.word))
+                    sentence = Text("\(sentence)\(part)")
                 }
             } else {
-                sentence = AttributedString(result.segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            let upcoming = playing && line > (cursor?.line ?? -1)
-            sentence[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = upcoming ? Palette.upcoming : Palette.text
-            if canPlay {
-                sentence.link = URL(string: "tact://line/\(line)")
+                sentence = piece(result.segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines), line: line, color: color)
             }
             if line != paragraph.lines.first {
-                text += AttributedString(gap)
+                text = Text("\(text)\(Text(verbatim: gap))")
             }
-            text += sentence
+            text = Text("\(text)\(sentence)")
         }
         return text
     }
 
-    private var background: AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.Type {
-        AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self
+    /// Part of a sentence, linked to the sentence's time.
+    private func piece(_ string: String, line: Int, color: Color) -> Text {
+        var part = AttributedString(string)
+        part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = color
+        if canPlay {
+            part.link = URL(string: "tact://line/\(line)")
+        }
+        return Text(part)
+    }
+}
+
+/// Marks the sentence being played, and in it the word.
+struct PlayHighlight: TextAttribute {
+    let word: Bool
+}
+
+/// Draws the highlight behind the sentence being played, with the same room above and below its text
+/// on every line it wraps to. A background color in the text itself also covers the line spacing under
+/// it, which left more room below than above.
+struct HighlightRenderer: TextRenderer {
+    let sentence: Color
+    let word: Color
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            var marked: CGRect?
+            var words: [CGRect] = []
+            for run in line {
+                guard let mark = run[PlayHighlight.self] else {
+                    continue
+                }
+                let bounds = run.typographicBounds.rect
+                marked = marked.map { $0.union(bounds) } ?? bounds
+                if mark.word {
+                    words.append(bounds)
+                }
+            }
+            if let marked {
+                context.fill(RoundedRectangle(cornerRadius: 5).path(in: marked.insetBy(dx: -2, dy: -3)), with: .color(sentence))
+            }
+            for bounds in words {
+                context.fill(RoundedRectangle(cornerRadius: 4).path(in: bounds.insetBy(dx: -1, dy: -1)), with: .color(word))
+            }
+            context.draw(line)
+        }
     }
 }
