@@ -219,8 +219,14 @@ struct PeoplePage: View {
         added = nil
     }
 
+    /// A "New person" nobody named yet is opened again instead of a second one.
     private func addPerson() {
-        guard let person = try? library.addPerson(named: tr("New person", "새 사람")) else {
+        let name = tr("New person", "새 사람")
+        if let unnamed = library.person(named: name) {
+            show(.people, unnamed.id)
+            return
+        }
+        guard let person = try? library.addPerson(named: name) else {
             return
         }
         show(.people, person.id)
@@ -249,6 +255,7 @@ private struct PersonDetail: View {
     let addGroup: () -> Void
     @State private var renaming: Bool
     @State private var confirmingDelete = false
+    @State private var nameTaken = false
 
     init(person: Person, naming: Bool, addGroup: @escaping () -> Void) {
         self.person = person
@@ -262,8 +269,12 @@ private struct PersonDetail: View {
                 HStack(spacing: 14) {
                     Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 52, ring: .clear)
                     EditableTitle(name: person.name, size: 20, editing: $renaming) { name in
-                        try? library.rename(person, to: name)
-                        queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                        do {
+                            try library.rename(person, to: name)
+                            queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                        } catch {
+                            nameTaken = error is Library.NameTaken
+                        }
                     }
                     Spacer()
                     MoreMenu {
@@ -274,13 +285,26 @@ private struct PersonDetail: View {
                         }
                     }
                 }
-                .padding(.bottom, 18)
+                .padding(.bottom, nameTaken ? 6 : 18)
+                if nameTaken {
+                    Text(tr("Someone already has this name.", "이미 있는 이름이에요."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.warning)
+                        .padding(.leading, 66)
+                        .padding(.bottom, 14)
+                }
                 groups
                 voice
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
         }
+        .onChange(of: renaming) { _, now in
+            if now {
+                nameTaken = false
+            }
+        }
+        .onChange(of: person.id) { nameTaken = false }
         .confirmationDialog(tr("Delete \(person.name)?", "\(person.name) 님을 삭제할까요?"), isPresented: $confirmingDelete) {
             Button(tr("Delete", "삭제"), role: .destructive) {
                 try? library.delete(person)

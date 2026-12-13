@@ -12,9 +12,10 @@ Requires macOS 15 on Apple Silicon. The models (speaker models, and the 2.3 GB o
 
 ## Install
 
-1. Download `Tact-v….dmg` from the [latest release](https://github.com/jayl930/tact-releases/releases/latest), open it and drag Tact to Applications.
-2. Open Tact. Its window downloads the models; after that Tact lives in the menu bar.
-3. macOS asks for the microphone at the first recording. Online and Hybrid meetings also need Tact switched on in System Settings > Privacy & Security > Screen & System Audio Recording.
+1. Download `Tact-v….dmg` from the [latest release](https://github.com/jayl930/tact/releases/latest), open it and drag Tact to Applications.
+2. Open Tact. It isn't notarized yet, so the first time macOS refuses: open System Settings > Privacy & Security and click Open Anyway.
+3. Tact's window downloads the models; after that Tact lives in the menu bar.
+4. macOS asks for the microphone at the first recording. Online and Hybrid meetings also need Tact switched on in System Settings > Privacy & Security > Screen & System Audio Recording.
 
 ## Build
 
@@ -32,11 +33,11 @@ Unit tests: `swift test --package-path Packages/TactKit`.
 Raise `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`, write the version's notes in `CHANGELOG.md`, then:
 
 ```sh
-scripts/release.sh             # build/release: a signed and notarized disk image, and the appcast entry
-scripts/release.sh --dry-run   # the same without certificates
+scripts/release.sh             # build/release: the disk image and appcast.xml, signed for updates
+scripts/release.sh --dry-run   # the same without the update key
 ```
 
-It uploads nothing. The top of the script lists what it needs in the keychain.
+It uploads nothing. Publish both files as the assets of release `v<version>` here; the app reads `appcast.xml` from the latest release. With a Developer ID certificate in the keychain the image is also notarized. The top of the script lists what it needs.
 
 ## QA
 
@@ -51,3 +52,7 @@ scripts/qa/score.py cer /tmp/tactqa/result.json refs.json           # or: speake
 ```
 
 `make_joined.py` builds files with known speaker turns from a public set such as Zeroth-Korean.
+
+## License
+
+[MIT](LICENSE)

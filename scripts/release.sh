@@ -1,17 +1,19 @@
 #!/bin/bash
-# Makes the files for a release in build/release: Tact-v<version>.dmg and appcast-item.xml.
+# Makes the files for a release in build/release: Tact-v<version>.dmg and appcast.xml.
 # Uploads, pushes and publishes nothing; it prints what is left to do at the end.
 #
-#   scripts/release.sh              Developer ID signature, notarized by Apple
-#   scripts/release.sh --dry-run    ad hoc signature, no notarization, no update signature
+#   scripts/release.sh              signed for updates; notarized when a Developer ID certificate is here
+#   scripts/release.sh --dry-run    no update signature
 #
 # Once per Mac, for a real release:
-#   - a "Developer ID Application" certificate in the keychain (paid Apple Developer account)
-#   - xcrun notarytool store-credentials tact
 #   - Sparkle's private key in the keychain, the one that goes with SUPublicEDKey in project.yml
+#   - to notarize: a "Developer ID Application" certificate (paid Apple Developer account) and
+#     xcrun notarytool store-credentials tact
 #
-# TACT_IDENTITY="name" signs with another certificate. Only Developer ID is notarized; with anything
-# else people have to allow Tact in System Settings > Privacy & Security the first time.
+# Without Developer ID the app is signed ad hoc, or with TACT_IDENTITY="name" if that is set. Only
+# Developer ID is notarized; with anything else people allow Tact in System Settings > Privacy &
+# Security the first time. An ad hoc app also asks for the microphone and screen recording again
+# after each update, because macOS knows it by its exact build; a certificate of your own keeps them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,7 +38,7 @@ if [ -n "$dry" ]; then
 else
     [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
     identity=${TACT_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
-    [ -n "$identity" ] || fail "no valid Developer ID Application certificate in the keychain"
+    identity=${identity:--}
 fi
 sign=(codesign --force --sign "$identity")
 notarize=
@@ -112,7 +114,12 @@ html=$(sed -E -e 's/&/\&amp;/g' -e 's/</\&lt;/g' <<<"$notes" | awk '
     /^### / { print "<h3>" substr($0, 5) "</h3>"; next }
     NF    { print "<p>" $0 "</p>" }
     END   { if (list) print "</ul>" }')
-cat >"$out/appcast-item.xml" <<XML
+# Only the newest version: the app reads this from the latest release.
+cat >"$out/appcast.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Tact</title>
     <item>
       <title>Version $version</title>
       <pubDate>$(LC_ALL=C date '+%a, %d %b %Y %H:%M:%S %z')</pubDate>
@@ -124,21 +131,22 @@ cat >"$out/appcast-item.xml" <<XML
 $html
       ]]></description>
       <enclosure
-        url="https://github.com/jayl930/tact-releases/releases/download/v$version/Tact-v$version.dmg"
+        url="https://github.com/jayl930/tact/releases/download/v$version/Tact-v$version.dmg"
         length="$(stat -f %z "$dmg")"
         type="application/octet-stream"
         sparkle:edSignature="$signature"
       />
     </item>
+  </channel>
+</rss>
 XML
 
 cat <<DONE
 
-Made $dmg and $out/appcast-item.xml
+Made $dmg and $out/appcast.xml
 Left to do:
   1. Open the disk image on a Mac that never had Tact, and record once.
-  2. Publish $dmg as release v$version of jayl930/tact-releases.
-  3. Put appcast-item.xml first in appcast.xml there, after the download works.
+  2. Publish release v$version of jayl930/tact with both files, marked as the latest release.
 DONE
 [ -z "$notarize" ] || exit 0
 echo "Not notarized: macOS blocks the first launch until it is allowed in System Settings."

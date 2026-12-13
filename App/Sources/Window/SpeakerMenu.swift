@@ -137,18 +137,20 @@ struct SpeakerMenu: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(CGFloat(matches.count) * 30, 210, max(60, height - 80)))
-            if !matches.isEmpty {
+            if !matches.isEmpty, library.person(named: typed) == nil {
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 2).padding(.vertical, 4)
             }
-            MenuRow(title: typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\""), muted: true) {
-                if typed.isEmpty {
-                    naming = true
-                    focused = true
-                } else {
-                    addPerson()
+            if library.person(named: typed) == nil {
+                MenuRow(title: typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\""), muted: true) {
+                    if typed.isEmpty {
+                        naming = true
+                        focused = true
+                    } else {
+                        addPerson()
+                    }
+                } icon: {
+                    Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18)
                 }
-            } icon: {
-                Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18)
             }
         }
     }
@@ -174,8 +176,11 @@ struct SpeakerMenu: View {
         }
     }
 
+    /// A name someone already has picks that person: two people never share a name.
     private func addPerson() {
-        if let person = try? library.addPerson(named: typed) {
+        if let existing = library.person(named: typed) {
+            pick(existing.id)
+        } else if let person = try? library.addPerson(named: typed) {
             pick(person.id)
         }
     }

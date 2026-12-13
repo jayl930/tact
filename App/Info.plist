@@ -38,7 +38,7 @@
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/jayl930/tact-releases/main/appcast.xml</string>
+	<string>https://github.com/jayl930/tact/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>F5/lg/CzW6aQs7m46bBwchhNTqJk2JWWC8eQSoW4QWc=</string>
 </dict>

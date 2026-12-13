@@ -96,14 +96,13 @@ import Testing
 
     @Test func twoPeopleNeverShareAName() throws {
         let kim = try library.addPerson(named: "Kim")
-        let second = try library.addPerson(named: "kim")
-        let third = try library.addPerson(named: "Kim")
-        #expect(second.name == "kim 2")
-        #expect(third.name == "Kim 3")
-        try library.rename(third, to: "Kim")
-        #expect(library.person(third.id)?.name == "Kim 3")
-        try library.rename(kim, to: "Kim")
-        #expect(library.person(kim.id)?.name == "Kim")
+        let lee = try library.addPerson(named: "Lee")
+        #expect(throws: Library.NameTaken.self) { try library.addPerson(named: " kim") }
+        #expect(throws: Library.NameTaken.self) { try library.rename(lee, to: "KIM") }
+        #expect(library.people.filter { $0.name.lowercased() == "kim" }.count == 1)
+        #expect(library.person(lee.id)?.name == "Lee")
+        try library.rename(kim, to: "kim")
+        #expect(library.person(kim.id)?.name == "kim")
     }
 
     /// Voices learned before clips stopped keeping audio stay learned.

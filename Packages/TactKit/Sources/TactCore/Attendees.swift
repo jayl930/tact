@@ -44,32 +44,34 @@ extension Library {
         return members.isEmpty ? [] : meetings.filter { members.isSubset(of: $0.attendeeIDs) }
     }
 
-    /// Adds someone new, in the next avatar color.
+    /// Adding or renaming someone to a name another person already has.
+    public struct NameTaken: Error {}
+
+    /// Adds someone new, in the next avatar color. Two people never share a name, so a taken one is refused.
     @discardableResult
     public func addPerson(named name: String) throws -> Person {
-        let person = Person(name: uniqueName(name), colorIndex: people.filter { !$0.isMe }.count % Person.colorCount)
+        guard person(named: name) == nil else {
+            throw NameTaken()
+        }
+        let person = Person(name: name, colorIndex: people.filter { !$0.isMe }.count % Person.colorCount)
         try save(person)
         return person
     }
 
-    /// Renames someone. A name that is taken gets a number, so two people never look the same in a list.
+    /// Renames someone. A name another person has is refused.
     public func rename(_ person: Person, to name: String) throws {
+        if let other = self.person(named: name), other.id != person.id {
+            throw NameTaken()
+        }
         var person = person
-        person.name = uniqueName(name, except: person.id)
+        person.name = name
         try update(person)
     }
 
-    /// The name, or the name with the first free number after it: "Kim", "Kim 2", "Kim 3".
-    func uniqueName(_ name: String, except id: UUID? = nil) -> String {
-        let taken = Set(people.filter { $0.id != id }.map { $0.name.lowercased() })
-        guard taken.contains(name.lowercased()) else {
-            return name
-        }
-        var number = 2
-        while taken.contains("\(name) \(number)".lowercased()) {
-            number += 1
-        }
-        return "\(name) \(number)"
+    /// Whoever has this name, whatever its case and the spaces around it.
+    public func person(named name: String) -> Person? {
+        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        return people.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == key }
     }
 
     /// Whose voices to look for: the people listed and the user. Nobody listed means everyone.
