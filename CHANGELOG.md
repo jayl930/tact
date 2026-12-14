@@ -8,6 +8,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Every button shows when it is pressed.
 - Buttons come in five kinds that look the same on every page, with a ring for keyboard focus. Adding is always a + in the list header or a "+ Add" button, never a dashed outline.
 - Segmented choices slide to the one you pick.
+- Every menu in the window looks the same, fades in, opens upward when there is no room below, and VoiceOver can reach its items.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.

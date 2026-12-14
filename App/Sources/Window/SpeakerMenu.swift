@@ -136,12 +136,13 @@ struct SpeakerMenu: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(matches.count) * 30, 210, max(60, height - 80)))
+            .frame(height: min(CGFloat(matches.count) * Metrics.control, 210, max(60, height - 80)))
             if !matches.isEmpty, library.person(named: typed) == nil {
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 2).padding(.vertical, 4)
             }
             if library.person(named: typed) == nil {
-                MenuRow(title: typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\""), muted: true) {
+                let newPerson = typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\"")
+                MenuRow(title: newPerson, muted: true, stays: typed.isEmpty) {
                     if typed.isEmpty {
                         naming = true
                         focused = true
@@ -196,7 +197,7 @@ struct SpeakerMenu: View {
             : tooUnclear ? tr("Too unclear to learn", "또렷한 말소리가 부족해요")
             : failed ? tr("Didn't work. Try again", "학습하지 못했어요. 다시 시도")
             : tr("Learn voice", "목소리 학습")
-        return MenuRow(title: title, muted: learned || tooUnclear || learning) {
+        return MenuRow(title: title, muted: learned || tooUnclear || learning, stays: true) {
             Task {
                 do {
                     unclear = try await teacher.learnAll(from: recording, speaker: speaker.index, person: person.id) == .unclear

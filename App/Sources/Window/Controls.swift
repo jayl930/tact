@@ -308,41 +308,36 @@ extension View {
     }
 }
 
-/// "…": what else can be done with the item shown.
+/// "⋯": what else can be done with the item shown, in the window's menu.
 struct MoreMenu<Content: View>: View {
+    var width: CGFloat = 200
     @ViewBuilder let content: () -> Content
+    @State private var open = false
 
     var body: some View {
-        Menu(content: content) {
-            Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(ActionStyle(kind: .quiet, square: true))
-        .focusEffectDisabled()
-        .fixedSize()
-        .help(tr("More", "더 보기"))
-        .accessibilityLabel(tr("More", "더 보기"))
+        ActionButton(tr("More", "더 보기"), systemImage: "ellipsis", kind: .quiet, iconOnly: true) { open.toggle() }
+            .tactMenu(isPresented: $open, width: width) { _ in content() }
     }
 }
 
-/// "+ Add …": a secondary button that opens a menu of things to add to what the page shows.
+/// "+ Add …": a secondary button that opens the window's menu of things to add to what the page shows.
 struct AddMenu<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
+    @State private var open = false
 
     var body: some View {
-        Menu(content: content) {
-            HStack(spacing: 6) {
-                Image(systemName: "plus").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
-                Text(title)
+        ActionButton(title, systemImage: "plus") { open.toggle() }
+            .tactMenu(isPresented: $open) { height in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        content()
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: min(320, height))
+                .fixedSize(horizontal: false, vertical: true)
             }
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(ActionStyle(kind: .secondary))
-        .focusEffectDisabled()
-        .fixedSize()
     }
 }
 

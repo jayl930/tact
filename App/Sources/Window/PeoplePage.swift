@@ -335,10 +335,12 @@ private struct PersonDetail: View {
                 }
                 AddMenu(title: tr("Add to group", "그룹에 추가")) {
                     ForEach(library.groups.filter { group in !mine.contains { $0.id == group.id } }) { group in
-                        Button(group.name.menuItem) { set(in: group, true) }
+                        MenuRow(group.name) { set(in: group, true) }
                     }
-                    Divider()
-                    Button(tr("New group", "새 그룹"), action: addGroup)
+                    if !library.groups.isEmpty {
+                        MenuDivider()
+                    }
+                    MenuRow(tr("New group", "새 그룹"), action: addGroup)
                 }
             }
             .padding(.bottom, 4)
@@ -441,7 +443,7 @@ private struct GroupDetail: View {
                         if !others.isEmpty {
                             AddMenu(title: tr("Add person", "사람 추가")) {
                                 ForEach(others) { person in
-                                    Button(person.name.menuItem) { set(group.memberIDs + [person.id]) }
+                                    MenuRow(person.name) { set(group.memberIDs + [person.id]) }
                                 }
                             }
                             .padding(.top, members.isEmpty ? 0 : 8)

@@ -15,6 +15,7 @@ struct SettingsPage: View {
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
+    @State private var choosingMicrophone = false
     @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
 
     var body: some View {
@@ -106,24 +107,23 @@ struct SettingsPage: View {
     /// The first choice follows System Settings › Sound.
     private var microphoneMenu: some View {
         let chosen = microphones.first { $0.id == settings.microphoneID }
-        return Menu {
+        return Button { choosingMicrophone.toggle() } label: {
+            value((chosen ?? systemMicrophone)?.name ?? tr("None", "없음"))
+        }
+        .buttonStyle(.pressable)
+        .fixedSize()
+        .tactMenu(isPresented: $choosingMicrophone, width: 240) { _ in
             choice(tr("Same as the Mac", "Mac 설정과 동일"), on: chosen == nil) { settings.microphoneID = nil }
-            Divider()
+            MenuDivider()
             ForEach(microphones) { microphone in
                 choice(microphone.name, on: microphone.id == chosen?.id) { settings.microphoneID = microphone.id }
             }
-        } label: {
-            value((chosen ?? systemMicrophone)?.name ?? tr("None", "없음"))
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
         .accessibilityLabel(tr("Microphone", "마이크"))
     }
 
     private func choice(_ title: String, on: Bool, pick: @escaping () -> Void) -> some View {
-        Toggle(title, isOn: Binding(get: { on }, set: { _ in pick() }))
+        MenuRow(title, trailing: on ? "checkmark" : nil, action: pick)
     }
 
     private func findMicrophones() {

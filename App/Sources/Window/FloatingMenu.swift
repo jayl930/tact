@@ -22,22 +22,116 @@ extension View {
                         Button(action: close) { Color.clear.contentShape(Rectangle()) }
                             .buttonStyle(.plain)
                             .accessibilityHidden(true)
-                        content(space.size.height - frame.maxY - 20)
-                            .frame(width: width)
-                            .background(Palette.menu, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
-                            .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-                            .offset(x: max(8, min(frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
+                        MenuPanel(width: width, padded: false, close: close) {
+                            content(space.size.height - frame.maxY - 20)
+                        }
+                        .offset(x: max(8, min(frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
                     }
-                }
-                .background {
-                    // Esc closes it too.
-                    Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
                 }
             }
         }
         // A menu further out must not open for this one's anchor.
         .transformPreference(MenuAnchorKey.self) { $0 = nil }
+    }
+}
+
+/// The window's one menu, opened from any view with `tactMenu` and drawn by `menuHost` at the root of
+/// the window, over everything and outside any clipping.
+struct MenuPresentation {
+    let anchor: Anchor<CGRect>
+    let width: CGFloat
+    let close: () -> Void
+    let content: (_ height: CGFloat) -> AnyView
+}
+
+private struct MenuPresentationKey: PreferenceKey {
+    static var defaultValue: MenuPresentation? { nil }
+
+    static func reduce(value: inout MenuPresentation?, nextValue: () -> MenuPresentation?) {
+        value = value ?? nextValue()
+    }
+}
+
+extension View {
+    /// While `isPresented`, the window's menu hangs from this view. Picking a `MenuRow` closes it, as
+    /// do a click elsewhere and Esc.
+    func tactMenu(isPresented: Binding<Bool>, width: CGFloat = 220,
+                  @ViewBuilder content: @escaping (_ height: CGFloat) -> some View) -> some View {
+        anchorPreference(key: MenuPresentationKey.self, value: .bounds) { anchor in
+            guard isPresented.wrappedValue else {
+                return nil
+            }
+            return MenuPresentation(anchor: anchor, width: width, close: { isPresented.wrappedValue = false }) { height in
+                AnyView(content(height))
+            }
+        }
+    }
+
+    /// Draws the menu that is open somewhere below. Goes once, at the root of the window.
+    func menuHost() -> some View {
+        overlayPreferenceValue(MenuPresentationKey.self, alignment: .topLeading) { menu in
+            GeometryReader { space in
+                ZStack(alignment: .topLeading) {
+                    if let menu {
+                        let frame = space[menu.anchor]
+                        // Below the view, or above it when there is no room below.
+                        let below = space.size.height - frame.maxY - 20
+                        let up = below < 160 && frame.minY > below
+                        Button(action: menu.close) { Color.clear.contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityHidden(true)
+                        MenuPanel(width: menu.width, close: menu.close) {
+                            menu.content(up ? frame.minY - 20 : below)
+                        }
+                        .padding(.leading, max(8, min(frame.minX, space.size.width - menu.width - 8)))
+                        .frame(width: space.size.width, height: max(0, up ? frame.minY - 6 : space.size.height - frame.maxY - 6),
+                               alignment: up ? .bottomLeading : .topLeading)
+                        .offset(y: up ? 0 : frame.maxY + 6)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: up ? .bottom : .top)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.12), value: menu != nil)
+            }
+        }
+    }
+}
+
+/// How every menu looks (R1Controls): radius 10, one shadow, rows of 28. VoiceOver stays inside it
+/// while it is open; Esc closes it.
+struct MenuPanel<Content: View>: View {
+    let width: CGFloat
+    /// Off for content that sets its own inner margin.
+    var padded = true
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .padding(padded ? Space.tight : 0)
+        .frame(width: width, alignment: .leading)
+        .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+        .environment(\.closeMenu, close)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .background {
+            Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Closes the menu a row is in. Nothing outside a menu.
+    @Entry var closeMenu: (() -> Void)?
+}
+
+/// A line between groups of menu rows.
+struct MenuDivider: View {
+    var body: some View {
+        Hairline().padding(.vertical, Space.tight).padding(.horizontal, Space.tight)
     }
 }
 
@@ -50,32 +144,52 @@ private struct MenuAnchorKey: PreferenceKey {
     }
 }
 
-/// One line of a floating menu.
+/// One line of a menu. Picking it closes the menu it is in.
 struct MenuRow<Icon: View>: View {
     let title: String
     var muted = false
     /// A small symbol at the end: what is picked, or that more follows.
     var trailing: String?
+    /// Keeps the menu open: the row changes in place or opens more of the same menu.
+    var stays = false
+    /// Delete and the like, in the warning color.
+    var danger = false
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
+    @Environment(\.closeMenu) private var closeMenu
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        HoverRow(radius: 6, selected: false, action: action) {
+        HoverRow(radius: 6, selected: false) {
+            if !stays, trailing != "chevron.right" {
+                closeMenu?()
+            }
+            action()
+        } content: {
             HStack(spacing: 9) {
                 icon().foregroundStyle(Palette.secondary)
                 Text(title)
                     .textRole(.body)
-                    .foregroundStyle(muted ? Palette.secondary : Palette.text)
+                    .foregroundStyle(danger ? Palette.warning : muted || !enabled ? Palette.secondary : Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing {
                     Image(systemName: trailing)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Palette.secondary)
+                        .accessibilityHidden(trailing == "chevron.right")
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 30)
+            .padding(.horizontal, Space.small)
+            .frame(height: Metrics.control)
         }
+        .accessibilityAddTraits(trailing == "checkmark" ? .isSelected : [])
+    }
+}
+
+extension MenuRow where Icon == EmptyView {
+    init(_ title: String, muted: Bool = false, trailing: String? = nil, stays: Bool = false, danger: Bool = false,
+         action: @escaping () -> Void) {
+        self.init(title: title, muted: muted, trailing: trailing, stays: stays, danger: danger, action: action) { EmptyView() }
     }
 }
