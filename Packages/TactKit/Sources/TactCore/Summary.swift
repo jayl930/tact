@@ -98,8 +98,13 @@ public final class Summarizer {
 
     /// The language of the words Tact adds to a summary's file.
     @ObservationIgnored public var appLanguage: AppLanguage = .english
-    /// The folder summaries go to; nil puts each beside its transcript.
-    @ObservationIgnored public var folderID: Folder.ID?
+    /// The rule for recordings without a meeting, with the plugin and the folder every rule falls back
+    /// to: the ones in Settings.
+    @ObservationIgnored public var defaultRule: @MainActor () -> SummaryRule = { SummaryRule(place: .besideTranscript) }
+    /// False while plugins are switched off: no rule asks for anything then.
+    @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
+    /// The name of a recording's language, from its code.
+    @ObservationIgnored public var languageName: @MainActor (String) -> String = { $0 }
     /// The name a recording's transcript file gets while it has none.
     @ObservationIgnored public var transcriptFileName: (@MainActor (Recording, String) -> String)?
     @ObservationIgnored private let library: Library
@@ -129,10 +134,11 @@ public final class Summarizer {
         guard plugin.isReady, running[id] == nil, let recording = library.recording(id), let result = recording.result else {
             return
         }
-        let meeting = recording.meetingID.flatMap { id in library.meetings.first { $0.id == id } }
         let values = SummaryRenderer.values(for: recording, result: result, names: library.names, languageName: languageName,
-                                            meetingName: meeting?.name, language: appLanguage)
+                                            meetingName: meeting(of: recording)?.name, language: appLanguage)
         let keys = secrets.values(of: plugin.id)
+        // Asked for now, by its rule or by hand: the rule has nothing left to wait for.
+        stopWaiting(id)
         states[id] = .making(plugin.name)
         running[id] = Task { [send] in
             let answer = await send(plugin.connection, keys, values)
@@ -247,16 +253,109 @@ public final class Summarizer {
         return SummaryRenderer.fileName(forTranscript: transcript, language: appLanguage)
     }
 
-    /// The chosen folder, or the one its transcript is in. A chosen folder that was taken off the list
+    /// The folder its rule names, or the one its transcript is in. A folder that was taken off the list
     /// counts as none: `Library.folder` would answer with the first one instead.
     private func folder(for recording: Recording) -> URL? {
-        if let folder = library.folders.first(where: { $0.id == folderID }) {
+        if case .folder(let id) = rule(for: recording).place, let folder = library.folders.first(where: { $0.id == id }) {
             return folder.url
         }
         if let path = recording.exportPath {
             return URL(fileURLWithPath: path).deletingLastPathComponent()
         }
         return library.folder(recording.folderID)?.url
+    }
+
+    // MARK: Rules
+
+    private func meeting(of recording: Recording) -> Meeting? {
+        recording.meetingID.flatMap { id in library.meetings.first { $0.id == id } }
+    }
+
+    /// The rule a recording follows: its meeting's, or the one for recordings without a meeting. What
+    /// a meeting leaves to Settings is filled in from there.
+    public func rule(for recording: Recording) -> SummaryRule {
+        let standard = defaultRule()
+        guard let meeting = meeting(of: recording) else {
+            return standard
+        }
+        var rule = meeting.summaryRule ?? SummaryRule()
+        // A plugin that was deleted since is no choice any more.
+        if !library.plugins.contains(where: { $0.id == rule.pluginID }) {
+            rule.pluginID = standard.pluginID
+        }
+        if rule.place == .standard {
+            rule.place = standard.place
+        }
+        return rule
+    }
+
+    /// The plugin its rule names, if that passed its test and is on. A meeting's own plugin that is off
+    /// is never replaced by another one: that would send the meeting where it wasn't meant to go.
+    public func plugin(for recording: Recording) -> Plugin? {
+        let ready = library.plugins.filter(\.isReady)
+        if let chosen = meeting(of: recording)?.summaryRule?.pluginID, let plugin = library.plugins.first(where: { $0.id == chosen }) {
+            return plugin.isReady ? plugin : nil
+        }
+        return ready.first { $0.id == defaultRule().pluginID } ?? ready.first
+    }
+
+    /// What a recording still lacks before "when ready" asks for its summary.
+    public func needs(of recording: Recording) -> [SummaryNeed] {
+        SummaryNeed.needs(of: recording, wait: rule(for: recording).wait, names: library.names)
+    }
+
+    /// A recording got its first transcript: from now on its rule may ask for the summary. Nothing
+    /// starts to wait while plugins are off or no plugin could be asked, so switching plugins on later
+    /// never sends old meetings anywhere.
+    public func transcribed(_ id: Recording.ID) {
+        guard isEnabled(), let recording = library.recording(id), recording.summary == nil,
+              rule(for: recording).auto != .manual, plugin(for: recording) != nil else {
+            return
+        }
+        try? library.update(id) { $0.summaryWaiting = true }
+        check(id)
+    }
+
+    /// Asks for the summary of a recording that waits for it, once nothing it waits for is missing.
+    /// Each recording is asked about once: making it again is up to the user.
+    public func check(_ id: Recording.ID) {
+        guard let recording = library.recording(id), recording.summaryWaiting == true else {
+            return
+        }
+        let rule = rule(for: recording)
+        guard recording.summary == nil, recording.result != nil, rule.auto != .manual else {
+            stopWaiting(id)
+            return
+        }
+        guard isEnabled(), running[id] == nil, let plugin = plugin(for: recording) else {
+            return
+        }
+        if rule.auto == .whenReady, !needs(of: recording).isEmpty {
+            return
+        }
+        summarize(id, with: plugin, languageName: languageName(recording.language))
+    }
+
+    /// After a rule changed, or at launch: every recording that waits is looked at again.
+    public func checkWaiting() {
+        for recording in library.recordings where recording.summaryWaiting == true {
+            check(recording.id)
+        }
+    }
+
+    /// The user doesn't want this one summarized by itself after all.
+    public func stopWaiting(_ id: Recording.ID) {
+        if library.recording(id)?.summaryWaiting == true {
+            try? library.update(id) { $0.summaryWaiting = nil }
+        }
+    }
+
+    /// Plugins were switched off: nothing waits for a summary any more, and switching them on again
+    /// doesn't bring that back.
+    public func stopAllWaiting() {
+        for recording in library.recordings where recording.summaryWaiting == true {
+            stopWaiting(recording.id)
+        }
     }
 
     /// Every other file Tact wrote, transcripts and summaries: no two may share one.

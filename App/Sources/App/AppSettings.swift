@@ -94,17 +94,40 @@ final class AppSettings {
     }
     @ObservationIgnored var onFileNameChange: ((FileNameTemplate) -> Void)?
     /// Off at first. Until it is on, Tact shows nothing about plugins or summaries.
-    var pluginsEnabled: Bool { didSet { defaults.set(pluginsEnabled, forKey: "pluginsEnabled") } }
+    var pluginsEnabled: Bool {
+        didSet {
+            defaults.set(pluginsEnabled, forKey: "pluginsEnabled")
+            onPluginsChange?(pluginsEnabled)
+        }
+    }
+    @ObservationIgnored var onPluginsChange: ((Bool) -> Void)?
     /// The plugin a new summary is made with; nil, or one that is gone, is the first that is ready.
     var summaryPluginID: UUID? { didSet { defaults.set(summaryPluginID?.uuidString, forKey: "summaryPluginID") } }
     /// The folder summaries are saved in; nil, or one that is gone, puts each beside its transcript.
-    var summaryFolderID: UUID? {
+    var summaryFolderID: UUID? { didSet { defaults.set(summaryFolderID?.uuidString, forKey: "summaryFolderID") } }
+    /// Whether recordings made without a meeting get their summary by themselves, and what that waits
+    /// for. By hand at first: a summary costs money. Each meeting has its own on the Meetings page.
+    var summaryAuto: SummaryAuto {
         didSet {
-            defaults.set(summaryFolderID?.uuidString, forKey: "summaryFolderID")
-            onSummaryFolderChange?(summaryFolderID)
+            defaults.set(summaryAuto.rawValue, forKey: "summaryAuto")
+            onSummaryRuleChange?()
         }
     }
-    @ObservationIgnored var onSummaryFolderChange: ((UUID?) -> Void)?
+    var summaryWait: SummaryWait {
+        didSet {
+            defaults.set(summaryWait.rawValue, forKey: "summaryWait")
+            onSummaryRuleChange?()
+        }
+    }
+    /// A recording that waits for its summary may have what the new rule asks.
+    @ObservationIgnored var onSummaryRuleChange: (() -> Void)?
+
+    /// The rule for recordings without a meeting. A meeting's rule takes its plugin and its folder from
+    /// here when it names none.
+    var summaryRule: SummaryRule {
+        SummaryRule(auto: summaryAuto, wait: summaryWait, pluginID: summaryPluginID,
+                    place: summaryFolderID.map(SummaryPlace.folder) ?? .besideTranscript)
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -121,6 +144,8 @@ final class AppSettings {
         pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))
+        summaryAuto = SummaryAuto(rawValue: defaults.string(forKey: "summaryAuto") ?? "") ?? .manual
+        summaryWait = SummaryWait(rawValue: defaults.string(forKey: "summaryWait") ?? "") ?? .titleAndNames
         applyLanguage()
     }
 

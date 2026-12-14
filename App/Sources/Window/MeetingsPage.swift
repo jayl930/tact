@@ -344,6 +344,7 @@ struct MeetingEditor: View {
                 VStack(alignment: .leading, spacing: 0) {
                     people
                     settings
+                    MeetingSummarySection(meeting: meeting)
                 }
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
@@ -506,19 +507,8 @@ struct MeetingEditor: View {
         }
     }
 
-    /// A row with a line above it, except the first: the next section's own line closes the last one.
-    private func setting(_ title: String, first: Bool = false, @ViewBuilder value: () -> some View) -> some View {
-        HStack(spacing: Space.medium) {
-            Text(title).textRole(.body)
-            Spacer(minLength: 0)
-            value()
-        }
-        .frame(height: Metrics.formRow)
-        .overlay(alignment: .top) {
-            if !first {
-                Hairline()
-            }
-        }
+    private func setting(_ title: String, first: Bool = false, @ViewBuilder value: @escaping () -> some View) -> some View {
+        SettingRow(title: title, first: first, value: value)
     }
 
     /// The file name is one more setting: a row like the others, its pieces under it only when made by hand.

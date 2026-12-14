@@ -101,16 +101,37 @@ final class AppModel {
             try? library.nameMe(language)
         }
         summarizer.appLanguage = settings.appLanguage
-        summarizer.folderID = settings.summaryFolderID
-        settings.onSummaryFolderChange = { [weak summarizer] folder in
-            summarizer?.folderID = folder
-        }
+        summarizer.languageName = { Languages.name($0) }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
         }
         // A new title or a speaker's new name reaches the summary's file with the transcript's.
         queue.onExport = { [weak summarizer] id, languageName in
             summarizer?.follow(id, languageName: languageName)
+        }
+        connectSummaryRules()
+    }
+
+    /// Summaries that are asked for without the button: by a meeting's rule, or the one in Settings for
+    /// recordings without a meeting. Only while plugins are on.
+    private func connectSummaryRules() {
+        summarizer.defaultRule = { [settings] in settings.summaryRule }
+        summarizer.isEnabled = { [settings] in settings.pluginsEnabled }
+        settings.onSummaryRuleChange = { [weak summarizer] in
+            summarizer?.checkWaiting()
+        }
+        settings.onPluginsChange = { [weak summarizer] isOn in
+            if !isOn {
+                summarizer?.stopAllWaiting()
+            }
+        }
+        // A first transcript starts the rule; a new title or a speaker's name may be what it waited for.
+        queue.onChange = { [weak summarizer] id, first in
+            if first {
+                summarizer?.transcribed(id)
+            } else {
+                summarizer?.check(id)
+            }
         }
     }
 
@@ -125,6 +146,7 @@ final class AppModel {
         }
         try? queue.start()
         queue.saveMissingFiles { Languages.name($0) }
+        summarizer.checkWaiting()
         measureRecoveredAudio()
         deleteVoiceAudio()
         deleteUnusedAudio()

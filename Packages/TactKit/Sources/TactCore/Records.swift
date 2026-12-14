@@ -94,6 +94,9 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     public var position: Int
     /// Its transcripts' file name, as `FileNameTemplate.stored`; nil for the standard one.
     public var fileName: String?
+    /// How its recordings get their summaries; nil until that was changed: only when asked, with the
+    /// plugin and the folder from Settings.
+    public var summaryRule: SummaryRule?
 
     public init(
         id: UUID = UUID(),
@@ -203,6 +206,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var summary: MeetingSummary?
     public var summaryPath: String?
     public var summaryHash: String?
+    /// True while its rule will ask for the summary by itself: set when the transcript arrives, cleared
+    /// when the summary is asked for, by the rule or by hand, or when the user says not to.
+    public var summaryWaiting: Bool?
 
     public init(
         id: UUID = UUID(),

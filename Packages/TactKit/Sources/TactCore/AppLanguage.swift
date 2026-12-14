@@ -76,6 +76,14 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return pick("\(format(start, "d MMM", calendar)) \(part) meeting", "\(format(start, "M월 d일", calendar)) \(part) 회의")
     }
 
+    /// True for a title in the shape `untitledMeeting` gives, in either language: nobody named this
+    /// meeting yet. By shape, not by its start: the Mac's time zone may have changed since.
+    public static func isUntitledMeeting(_ title: String) -> Bool {
+        [#"^\d{1,2}월 \d{1,2}일 (오전|오후|저녁) 회의$"#, #"^\d{1,2} \p{L}+ (morning|afternoon|evening) meeting$"#].contains { shape in
+            title.range(of: shape, options: .regularExpression) != nil
+        }
+    }
+
     /// "Today 10:02"
     public func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         "\(day(date, now: now, calendar: calendar)) \(time(date, calendar: calendar))"

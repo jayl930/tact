@@ -3,15 +3,15 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// The Summary side of a transcript: none yet, being made, failed, or the summary itself. Nothing is
-/// sent until the user presses the button, and the line under it says what goes where.
+/// The Summary side of a transcript: none yet, waiting for its rule, being made, failed, or the summary
+/// itself. Nothing is sent until the user presses the button or the rule they set says so, and a line
+/// says what goes where.
 struct SummaryView: View {
     @Environment(Library.self) private var library
     @Environment(Summarizer.self) private var summarizer
-    @Environment(AppSettings.self) private var settings
     @Environment(Navigation.self) private var navigation
     let recording: Recording
-    /// The plugin picked here, for this transcript; nil is the one from Settings.
+    /// The plugin picked here, for this transcript; nil is the one its meeting or Settings names.
     @State private var pickedID: Plugin.ID?
     @State private var fileWasEdited = false
     @State private var copied = false
@@ -22,7 +22,7 @@ struct SummaryView: View {
     private var ready: [Plugin] { library.plugins.filter(\.isReady) }
 
     private var plugin: Plugin? {
-        ready.first { $0.id == pickedID } ?? ready.first { $0.id == settings.summaryPluginID } ?? ready.first
+        ready.first { $0.id == pickedID } ?? summarizer.plugin(for: recording) ?? ready.first
     }
 
     var body: some View {
@@ -35,6 +35,8 @@ struct SummaryView: View {
             case nil:
                 if let summary = recording.summary {
                     done(summary)
+                } else if recording.summaryWaiting == true, let asked = summarizer.plugin(for: recording) {
+                    centered { waiting(for: asked) }
                 } else {
                     centered { none }
                 }
@@ -68,12 +70,53 @@ struct SummaryView: View {
                 pluginPicker(plugin)
                 ActionButton(tr("Summarize", "요약 만들기"), systemImage: "sparkles", kind: .primary) { make(with: plugin) }
             }
-            Label(sendingLine(plugin), systemImage: "cloud")
-                .textRole(.secondary)
-                .foregroundStyle(Palette.warning)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 420)
+            sendingNote(plugin)
+        }
+    }
+
+    /// What leaves the Mac and where to, under every button that sends it.
+    private func sendingNote(_ plugin: Plugin) -> some View {
+        Label(sendingLine(plugin), systemImage: "cloud")
+            .textRole(.secondary)
+            .foregroundStyle(Palette.warning)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 420)
+    }
+
+    /// Its rule will ask this plugin once the recording has what is listed. Asking now, or never by
+    /// itself, is one press away.
+    @ViewBuilder
+    private func waiting(for plugin: Plugin) -> some View {
+        let needs = summarizer.needs(of: recording)
+        Label(tr("Summarizes with \(plugin.name) when ready", "준비되면 \(plugin.name)에서 요약해요"), systemImage: "clock")
+            .textRole(.section)
+        if !needs.isEmpty {
+            VStack(alignment: .leading, spacing: Space.small) {
+                ForEach(needs, id: \.self) { need in
+                    HStack(spacing: Space.small) {
+                        Image(systemName: "circle").foregroundStyle(Palette.secondary)
+                        Text(title(of: need))
+                    }
+                    .textRole(.body)
+                }
+            }
+            .padding(.horizontal, Space.medium)
+            .padding(.vertical, 12)
+            .frame(minWidth: 280, alignment: .leading)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
+        }
+        HStack(spacing: Space.small) {
+            ActionButton(tr("Summarize now", "지금 만들기"), systemImage: "sparkles") { make(with: plugin) }
+            ActionButton(tr("Turn off automatic summary", "자동 요약 끄기"), kind: .quiet) { summarizer.stopWaiting(recording.id) }
+        }
+        sendingNote(plugin)
+    }
+
+    private func title(of need: SummaryNeed) -> String {
+        switch need {
+        case .title: tr("Give it a title", "제목 정하기")
+        case .names(let count): tr(count == 1 ? "Name 1 attendee" : "Name \(count) attendees", "참석자 \(count)명 이름 정하기")
         }
     }
 

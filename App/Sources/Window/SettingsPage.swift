@@ -184,6 +184,19 @@ struct SettingsPage: View {
         let ready = library.plugins.filter(\.isReady)
         if settings.pluginsEnabled, let first = ready.first {
             let plugin = ready.first { $0.id == settings.summaryPluginID } ?? first
+            row(tr("Automatic summary", "자동 요약"),
+                note: tr("For recordings without a meeting. A meeting can have its own.", "회의를 고르지 않은 녹음에 써요. 회의마다 따로 정할 수 있어요.")) {
+                Segmented(selection: $settings.summaryAuto, options: SummaryAuto.allCases) { $0.title(.current) }
+            }
+            if settings.summaryAuto == .whenReady {
+                row(tr("Wait for", "기다릴 것")) {
+                    PopUpValue(label: tr("Wait for", "기다릴 것"), value: settings.summaryWait.title(.current), width: 220) {
+                        ForEach(SummaryWait.allCases, id: \.self) { wait in
+                            choice(wait.title(.current), on: wait == settings.summaryWait) { settings.summaryWait = wait }
+                        }
+                    }
+                }
+            }
             row(tr("Summary plugin", "요약 플러그인"),
                 note: tr("Makes the summary. A transcript can use another one.", "요약을 만들 때 써요. 회의록에서 다른 것을 고를 수도 있어요.")) {
                 PopUpValue(label: tr("Summary plugin", "요약 플러그인"), value: plugin.name, width: 220) {
