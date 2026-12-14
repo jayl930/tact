@@ -101,6 +101,12 @@ struct MeetingsPage: View {
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
                         .accessibilityAction(named: tr("Move down", "아래로 이동")) { move(index, to: index + 1) }
                 }
+            } else if shown.isEmpty {
+                Text(tr("No match", "결과 없음"))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
             } else {
                 ForEach(shown) { row($0, movable: false) }
             }
