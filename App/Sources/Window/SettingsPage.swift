@@ -15,7 +15,9 @@ struct SettingsPage: View {
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
-    @State private var choosingMicrophone = false
+    @State private var systemAudioAllowed = CGPreflightScreenCaptureAccess()
+    /// The model whose delete is being asked about.
+    @State private var deletingModel: String?
     @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
 
     var body: some View {
@@ -30,7 +32,8 @@ struct SettingsPage: View {
                         Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases) { $0.title }
                     }
                     row(tr("Record shortcut", "녹음 단축키")) {
-                        value("⌥⇧R", kerning: 1)
+                        // Fixed for now, so it reads as text, not as a control.
+                        Text("⌥⇧R").textRole(.secondary).kerning(1).foregroundStyle(Palette.secondary)
                     }
                     row(tr("Open at login", "로그인 시 열기")) {
                         Toggle(tr("Open at login", "로그인 시 열기"), isOn: $openAtLogin)
@@ -50,12 +53,18 @@ struct SettingsPage: View {
                 section(tr("Recording", "녹음")) {
                     row(tr("Microphone", "마이크")) { microphoneMenu }
                     row(tr("Clean up voice", "소음 억제"),
-                        note: tr("For noisy rooms. Other apps get quieter.", "시끄러운 곳에서만 켜세요. 다른 앱 소리가 작아져요.")) {
-                        Segmented(selection: $settings.voiceCleanup, options: AppSettings.VoiceCleanup.allCases) { $0.title }
+                        note: tr("Only for in-person and hybrid meetings. Other apps get quieter.",
+                                 "대면·하이브리드 회의에서만 써요. 다른 앱 소리가 작아져요.")) {
+                        Toggle(tr("Clean up voice", "소음 억제"), isOn: Binding(
+                            get: { settings.voiceCleanup != .off },
+                            set: { settings.voiceCleanup = $0 ? .inPersonAndHybrid : .off }))
+                            .toggleStyle(PlainSwitch())
                     }
                     row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
-                        if CGPreflightScreenCaptureAccess() {
-                            Text(tr("Allowed", "허용됨")).textRole(.secondary).foregroundStyle(Palette.secondary)
+                        if systemAudioAllowed {
+                            // Where to turn it off again.
+                            ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { openScreenCaptureSettings() }
+                                .help(tr("Open System Settings", "시스템 설정 열기"))
                         } else {
                             ActionButton(tr("Allow…", "허용…"), action: allowSystemAudio)
                         }
@@ -66,14 +75,27 @@ struct SettingsPage: View {
                     fileNameRow($settings.fileName)
                 }
 
-                section(tr("Transcription", "텍스트 변환")) {
+                ReplaceWordsEditor(text: $settings.termReplacements)
+
+                section(tr("Transcription model", "텍스트 변환 모델")) {
                     ForEach(ModelCatalog.all) { model in
-                        row(model.name, detail: " · \(model.size)", note: note(model)) {
+                        row(model.name, detail: detail(model)) {
                             modelControl(model)
                         }
+                        if deletingModel == model.id {
+                            InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(model.size) again.",
+                                                       "\(model.name)을 지울까요? 다시 쓰려면 \(model.size)를 다시 받아야 해요."),
+                                          cancel: { deletingModel = nil },
+                                          confirm: {
+                                              models.delete(model.id)
+                                              deletingModel = nil
+                                          })
+                                .padding(.bottom, Space.small)
+                                .transition(Motion.reveal)
+                        }
                     }
-                    replaceWords($settings.termReplacements)
                 }
+                .animation(Motion.row, value: deletingModel)
 
                 section(tr("About", "정보")) {
                     row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
@@ -83,6 +105,10 @@ struct SettingsPage: View {
             }
         }
         .onAppear(perform: findMicrophones)
+        // Allowed in System Settings, then back here.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            systemAudioAllowed = CGPreflightScreenCaptureAccess()
+        }
         // Microphones come and go while the page is open.
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasConnectedNotification)) { _ in findMicrophones() }
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasDisconnectedNotification)) { _ in findMicrophones() }
@@ -94,12 +120,17 @@ struct SettingsPage: View {
 
     /// macOS asks only once. After that the switch is in System Settings.
     private func allowSystemAudio() {
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-        if askedForSystemAudio, let url {
-            NSWorkspace.shared.open(url)
+        if askedForSystemAudio {
+            openScreenCaptureSettings()
         } else {
             askedForSystemAudio = true
-            CGRequestScreenCaptureAccess()
+            systemAudioAllowed = CGRequestScreenCaptureAccess()
+        }
+    }
+
+    private func openScreenCaptureSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -108,19 +139,14 @@ struct SettingsPage: View {
     /// The first choice follows System Settings › Sound.
     private var microphoneMenu: some View {
         let chosen = microphones.first { $0.id == settings.microphoneID }
-        return Button { choosingMicrophone.toggle() } label: {
-            value((chosen ?? systemMicrophone)?.name ?? tr("None", "없음"))
-        }
-        .buttonStyle(.pressable)
-        .fixedSize()
-        .tactMenu(isPresented: $choosingMicrophone, width: 240) { _ in
+        return PopUpValue(label: tr("Microphone", "마이크"), value: (chosen ?? systemMicrophone)?.name ?? tr("None", "없음"),
+                          width: 240) {
             choice(tr("Same as the Mac", "Mac 설정과 동일"), on: chosen == nil) { settings.microphoneID = nil }
             MenuDivider()
             ForEach(microphones) { microphone in
                 choice(microphone.name, on: microphone.id == chosen?.id) { settings.microphoneID = microphone.id }
             }
         }
-        .accessibilityLabel(tr("Microphone", "마이크"))
     }
 
     private func choice(_ title: String, on: Bool, pick: @escaping () -> Void) -> some View {
@@ -134,26 +160,36 @@ struct SettingsPage: View {
 
     // MARK: Transcription
 
-    private func note(_ model: ModelInfo) -> String {
-        model.isRecommended
-            ? tr("Recommended. Most accurate.", "가장 정확해요 (권장)")
-            : tr("Fastest. Less accurate.", "더 가볍고 빨라요. 정확도는 조금 낮아요.")
+    /// " · 2.3 GB · Recommended"
+    private func detail(_ model: ModelInfo) -> String {
+        " · \(model.size)" + (model.isRecommended ? tr(" · Recommended", " · 권장") : "")
     }
 
     @ViewBuilder
     private func modelControl(_ model: ModelInfo) -> some View {
         if settings.modelID == model.id {
             HStack(spacing: 6) {
-                Circle().fill(Palette.on).frame(width: 8, height: 8)
-                Text(tr("In use", "사용 중")).textRole(.secondary)
+                Circle().fill(Palette.on).frame(width: 6, height: 6)
+                Text(tr("In use", "사용 중")).textRole(.secondary).foregroundStyle(Palette.secondary)
             }
+            .frame(height: Metrics.control)
         } else if models.isInstalled(model.id) {
-            ActionButton(tr("Use", "사용")) { settings.modelID = model.id }
-        } else if let download = models.downloading[model.id] {
-            VStack(alignment: .trailing, spacing: 5) {
-                Text("\(Int(download.fraction * 100))%").textRole(.secondary).monospacedDigit().foregroundStyle(Palette.secondary)
-                ProgressBar(fraction: download.fraction).frame(width: 120)
+            HStack(spacing: Space.tight) {
+                ActionButton(tr("Use", "사용")) { settings.modelID = model.id }
+                MoreMenu {
+                    MenuRow(tr("Delete (frees \(model.size))", "삭제 (\(model.size) 확보)"), danger: true) { deletingModel = model.id }
+                }
             }
+        } else if let download = models.downloading[model.id] {
+            HStack(spacing: Space.small) {
+                ProgressBar(fraction: download.fraction).frame(width: 120)
+                Text("\(Int(download.fraction * 100))%")
+                    .textRole(.secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 34, alignment: .trailing)
+            }
+            .frame(height: Metrics.control)
         } else if models.stopped[model.id] != nil {
             HStack(spacing: 10) {
                 Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요."))
@@ -164,26 +200,6 @@ struct SettingsPage: View {
         } else {
             ActionButton(tr("Download", "다운로드")) { models.download(model) }
         }
-    }
-
-    private func replaceWords(_ text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(tr("Replace words", "단어 바꾸기")).textRole(.body)
-            Text(tr("One per line, like 엘엘엠 → LLM. Applied to new transcripts.", "한 줄에 하나씩 입력해 주세요. 예: 엘엘엠 → LLM. 새 회의록부터 적용돼요."))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-            TextEditor(text: text)
-                .textRole(.secondary)
-                .scrollContentBackground(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
-                .padding(6)
-                .frame(height: 96)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
-                .padding(.top, 8)
-                .accessibilityLabel(tr("Replace words", "단어 바꾸기"))
-        }
-        .padding(.vertical, 12)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
     // MARK: Layout
@@ -227,17 +243,6 @@ struct SettingsPage: View {
         }
         .padding(.vertical, Space.medium)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-    }
-
-    private func value(_ text: String, kerning: CGFloat = 0) -> some View {
-        Text(text)
-            .textRole(.secondary)
-            .kerning(kerning)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
     }
 }
 

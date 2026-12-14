@@ -23,6 +23,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Transcripts: the filter is a button beside the search, and its chips take a line only while a filter is set. The speakers above the text stay on one line, with "+2" for the rest, so a speaker's menu no longer covers a second row.
 - Transcripts: deleting one asks in place, like everywhere else, instead of in a sheet. ⋯ has Copy text and Open Markdown file.
 - Player: one plain bar instead of a stripe of speaker colors. The button at its end opens a thin lane for each speaker above it, most talk first with their minutes, the one speaking lit; click a lane to play from there. Tact remembers whether the lanes are open. Past five speakers, the rest share one lane.
+- Settings: every control in a row is the same height. Clean up voice is one switch, used for in-person and hybrid meetings. System audio shows "Allowed ✓" once allowed, which opens System Settings. The record shortcut reads as text, not as a button.
+- Settings: Replace words is a list of rows, "엘엘엠 → LLM", with + Add and a × on each; Return goes to the next row. Rules already written are kept.
+- Settings: a downloaded model that isn't in use can be deleted from its ⋯, asked in place, and shows the space it frees. "Recommended" sits beside the size instead of a note under each model.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
