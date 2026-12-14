@@ -78,6 +78,29 @@ struct TranscriptsPage: View {
 
     // MARK: List
 
+    /// The search, with the filter as a button beside it; its chips take a line only once one is set.
+    private var searchAndFilter: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.tight) {
+                SearchField(text: $search, prompt: tr("Search", "검색"))
+                if !library.recordings.isEmpty {
+                    ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
+                        savingFavorite = false
+                        navigation.choosingFilter.toggle()
+                    }
+                    .menuAnchor(navigation.choosingFilter)
+                }
+            }
+            if !navigation.filter.isEmpty {
+                filterChips
+                    .transition(Motion.reveal)
+            }
+        }
+        .animation(Motion.row, value: navigation.filter.isEmpty)
+        .padding(.horizontal, Metrics.listInset)
+        .padding(.bottom, Space.small)
+    }
+
     private func list(_ shown: [Recording], selected: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand(inset: Metrics.listInset) {
@@ -91,26 +114,7 @@ struct TranscriptsPage: View {
                 }
             }
             .menuAnchor(savingFavorite && canSave)
-            VStack(alignment: .leading, spacing: Space.small) {
-                HStack(spacing: Space.tight) {
-                    SearchField(text: $search, prompt: tr("Search", "검색"))
-                    if !library.recordings.isEmpty {
-                        // The filter is a button beside the search; its chips take a line only once one is set.
-                        ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
-                            savingFavorite = false
-                            navigation.choosingFilter.toggle()
-                        }
-                        .menuAnchor(navigation.choosingFilter)
-                    }
-                }
-                if !navigation.filter.isEmpty {
-                    filterChips
-                        .transition(Motion.reveal)
-                }
-            }
-            .animation(Motion.row, value: navigation.filter.isEmpty)
-            .padding(.horizontal, Metrics.listInset)
-            .padding(.bottom, Space.small)
+            searchAndFilter
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
