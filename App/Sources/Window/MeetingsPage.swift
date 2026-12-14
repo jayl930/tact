@@ -15,7 +15,6 @@ struct MeetingsPage: View {
     @State private var search = ""
     @Namespace private var selectionSpace
 
-
     var body: some View {
         if library.meetings.isEmpty {
             // Nothing to list: the + in the header and one note across the whole page.
