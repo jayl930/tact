@@ -90,7 +90,7 @@ struct PluginsPage: View {
                 PluginMark(name: plugin.name)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(plugin.name).textRole(.section).lineLimit(1)
-                    Text(plugin.kind.title).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Text("\(plugin.kind.title) · \(plugin.state)").textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -103,10 +103,21 @@ struct PluginsPage: View {
     /// A new plugin is named after its kind until the user names it.
     private func add(_ kind: Plugin.Kind) {
         let plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
-                            position: (library.plugins.map(\.position).max() ?? -1) + 1)
+                            position: (library.plugins.map(\.position).max() ?? -1) + 1,
+                            connection: APIConnection(text: PluginTemplate.standardText(.current)))
         try? library.save(plugin)
         navigation.plugin = plugin.id
         adding = false
+    }
+}
+
+extension Plugin {
+    /// Where it stands, in a word: it can't be used before its test, and then it is on or off.
+    @MainActor var state: String {
+        if testedAt == nil {
+            return tr("Not tested", "테스트 전")
+        }
+        return isOn ? tr("In use", "사용 중") : tr("Off", "꺼짐")
     }
 }
 
@@ -237,95 +248,5 @@ private struct AddPluginPanel: View {
                 .accessibilityLabel(tr("Add \(kind.title)", "\(kind.title) 추가"))
         }
         .padding(.vertical, Space.medium)
-    }
-}
-
-/// One plugin: its name, and what kind of connection it is.
-private struct PluginDetail: View {
-    @Environment(Library.self) private var library
-    let plugin: Plugin
-    @State private var renaming = false
-    @State private var confirmingDelete = false
-    @State private var saved = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HeaderBand {
-                header
-            }
-            if confirmingDelete {
-                InlineConfirm(question: tr("Delete this plugin?", "이 플러그인을 삭제할까요?"),
-                              cancel: { confirmingDelete = false }, confirm: { try? library.delete(plugin) })
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.bottom, Space.medium)
-                    .transition(Motion.reveal)
-            }
-            Hairline()
-            ScrollView {
-                DetailSection(title: tr("Connection", "연결"), rule: false) {
-                    HStack(spacing: Space.medium) {
-                        Text(tr("Kind", "종류")).textRole(.body)
-                        Spacer(minLength: Space.medium)
-                        Text(plugin.kind.title).textRole(.secondary).foregroundStyle(Palette.secondary).lineLimit(1)
-                    }
-                    .frame(height: Metrics.formRow)
-                }
-                .padding(.horizontal, Metrics.inset)
-                .padding(.bottom, Space.large)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .animation(Motion.row, value: confirmingDelete)
-        .onRequest([.rename, .delete]) { command in
-            if command == .rename {
-                renaming = true
-            } else {
-                confirmingDelete = true
-            }
-        }
-        .onChange(of: renaming) { _, now in
-            if now {
-                confirmingDelete = false
-            }
-        }
-    }
-
-    /// Mark, name, and the buttons beside it, which shrink to icons before the name is cut.
-    private var header: some View {
-        HStack(spacing: 6) {
-            PluginMark(name: plugin.name, size: Metrics.titleAvatar)
-                .padding(.trailing, 6)
-            EditableTitle(name: plugin.name, size: TextRole.title.size, editing: $renaming) { name in
-                var renamed = plugin
-                renamed.name = name
-                try? library.update(renamed)
-                saved = true
-            }
-            .layoutPriority(1)
-            .opacity(confirmingDelete ? 0.5 : 1)
-            if !renaming {
-                Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirmingDelete ? 0.5 : 1)
-                .fadesIn()
-            }
-        }
-        .frame(minHeight: 28)
-    }
-
-    private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
-            HStack(spacing: 6) {
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                    confirmingDelete = true
-                }
-            }
-        }
-        .fixedSize()
     }
 }

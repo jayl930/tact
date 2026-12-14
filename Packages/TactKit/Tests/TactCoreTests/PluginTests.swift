@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import TactCore
+
+@Suite struct PluginTemplateTests {
+    @Test func showsValuesByNameAndReadsEitherLanguage() {
+        let stored = "제목: {{title}}\n{{transcript}}"
+        #expect(PluginTemplate.shown(stored, in: .korean) == "제목: [제목]\n[회의록 글]")
+        #expect(PluginTemplate.shown(stored, in: .english) == "제목: [Title]\n[Transcript]")
+        #expect(PluginTemplate.stored("제목: [제목]\n[Transcript] [메모]") == "제목: {{title}}\n{{transcript}} [메모]")
+        // The text to send is a value only in a body.
+        #expect(PluginTemplate.stored("[보낼 글]") == "[보낼 글]")
+        #expect(PluginTemplate.stored("{ \"text\": [보낼 글] }", body: true) == "{ \"text\": {{text}} }")
+        #expect(PluginTemplate.shown(PluginTemplate.standardBody, in: .english, body: true) == "{ \"text\": [Text to send] }")
+    }
+
+    @Test func findsTheValuesToDraw() {
+        let shown = "[제목] 그리고 [참석자], [없는 값]"
+        let found = PluginTemplate.valueRanges(in: shown, language: .korean).map { String(shown[$0]) }
+        #expect(found == ["[제목]", "[참석자]"])
+    }
+
+    @Test func fillsOnceSoATranscriptIsNotFilledAgain() {
+        let text = PluginTemplate.fill("{{title}}: {{transcript}} {{nothing}} {{date}}",
+                                       with: [.title: "주간 회의", .transcript: "{{title}}이라고 말했다"])
+        #expect(text == "주간 회의: {{title}}이라고 말했다 {{nothing}} ")
+    }
+
+    @Test func standardTextNamesItsLinesInTheLanguage() {
+        #expect(PluginTemplate.standardText(.korean) == "제목: {{title}}\n참석자: {{attendees}}\n날짜: {{date}}\n회의록:\n{{transcript}}")
+        #expect(PluginTemplate.standardText(.english).hasPrefix("Title: {{title}}\nAttendees: {{attendees}}"))
+    }
+
+    @Test func bodyTakesTokensWithOrWithoutQuotes() throws {
+        let text = "첫 줄\n\"둘째\" 줄"
+        for body in ["{ \"inputs\": { \"input\": {{text}} }, \"mode\": \"sync\" }",
+                     "{ \"inputs\": { \"input\": \"{{text}}\" }, \"mode\": \"sync\" }"] {
+            let data = try #require(PluginTemplate.body(body, text: text, values: [:]))
+            let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect((json["inputs"] as? [String: String])?["input"] == text)
+            #expect(json["mode"] as? String == "sync")
+        }
+    }
+
+    @Test func bodyCanSendValuesOnTheirOwn() throws {
+        let data = try #require(PluginTemplate.body("{ \"title\": {{title}}, \"who\": {{attendees}}, \"text\": {{text}} }",
+                                                    text: "글", values: [.title: "주간 회의"]))
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+        #expect(json == ["title": "주간 회의", "who": "", "text": "글"])
+    }
+
+    @Test func bodyThatIsNotJSONIsRefused() {
+        #expect(PluginTemplate.body("{ \"text\": {{text}}", text: "글", values: [:]) == nil)
+        #expect(PluginTemplate.body("text={{text}}", text: "글", values: [:]) == nil)
+    }
+}
+
+@Suite struct ResultPathTests {
+    private let answer = Data("""
+    { "result": { "choices": [ { "message": "  요약이에요.  " }, { "message": "" } ], "lines": ["하나", "둘"], "count": 3 } }
+    """.utf8)
+
+    @Test func readsKeysAndIndexes() throws {
+        #expect(try #require(ResultPath("result.choices[0].message")).summary(in: answer) == "요약이에요.")
+        #expect(try #require(ResultPath("$.result.choices[0].message")).summary(in: answer) == "요약이에요.")
+        #expect(try #require(ResultPath("result.lines")).summary(in: answer) == "하나\n둘")
+    }
+
+    @Test func nothingThereIsNoSummary() throws {
+        for path in ["result.choices[1].message", "result.choices[2].message", "result.count", "result", "summary", ""] {
+            #expect(try #require(ResultPath(path)).summary(in: answer) == nil)
+        }
+    }
+
+    @Test func anAnswerThatIsTextIsTheSummary() throws {
+        let path = try #require(ResultPath(""))
+        #expect(path.summary(in: Data("그냥 글".utf8)) == "그냥 글")
+        #expect(path.summary(in: Data("\"따옴표 안의 글\"".utf8)) == "따옴표 안의 글")
+        #expect(try #require(ResultPath("a")).summary(in: Data("그냥 글".utf8)) == nil)
+    }
+
+    @Test func pathsThatCannotBeReadAreRefused() {
+        for path in ["a..b", "a[b]", "a[", "a]", "a[-1]", "a[0]b", ".", "a."] {
+            #expect(ResultPath(path) == nil, "\(path)")
+        }
+    }
+}
+
+@Suite struct PluginClientTests {
+    private func connection(_ url: String) -> APIConnection {
+        APIConnection(url: url, headers: ["API-KEY", "X-Empty", " "], text: PluginTemplate.standardText(.korean),
+                      body: "{ \"inputs\": { \"input\": {{text}} }, \"mode\": \"sync\" }", resultPath: "result.choices[0].message")
+    }
+
+    @Test func makesTheRequestTheUserDescribed() throws {
+        let made = PluginClient.request(connection(" https://backend.example.com/webapi/apps/abc/run "),
+                                        secrets: ["API-KEY": "secret", "X-Empty": "", "Other": "not sent"],
+                                        values: PluginSample.values(.korean), timeout: 30)
+        let request = try made.get()
+        #expect(request.url?.absoluteString == "https://backend.example.com/webapi/apps/abc/run")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "API-KEY") == "secret")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "X-Empty") == nil)
+        #expect(request.value(forHTTPHeaderField: "Other") == nil)
+        let json = try #require(JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any])
+        let input = try #require((json["inputs"] as? [String: String])?["input"])
+        #expect(input.hasPrefix("제목: 주간 회의 (샘플)\n참석자: 민지, 준호\n날짜: 2026-01-05\n회의록:\n민지: "))
+    }
+
+    @Test func plainHTTPIsOnlyForThisMac() {
+        func failure(_ url: String) -> PluginFailure? {
+            if case .failure(let failure) = PluginClient.request(connection(url), secrets: [:], values: [:], timeout: 30) {
+                return failure
+            }
+            return nil
+        }
+        #expect(failure("http://backend.example.com/run") == .insecureAddress)
+        #expect(failure("http://localhost:11434/api") == nil)
+        #expect(failure("http://127.0.0.1:8080/run") == nil)
+        #expect(failure("") == .invalidAddress)
+        #expect(failure("backend.example.com/run") == .invalidAddress)
+        #expect(failure("ftp://backend.example.com/run") == .invalidAddress)
+        #expect(failure("file:///etc/passwd") == .invalidAddress)
+    }
+
+    @Test func refusesWhatItCannotSend() {
+        var bad = connection("https://backend.example.com/run")
+        bad.body = "{ \"text\": "
+        #expect(PluginClient.request(bad, secrets: [:], values: [:], timeout: 30) == .failure(.invalidBody))
+        bad = connection("https://backend.example.com/run")
+        bad.resultPath = "a..b"
+        #expect(PluginClient.request(bad, secrets: [:], values: [:], timeout: 30) == .failure(.invalidResultPath))
+    }
+
+    @Test func readsWhatAnAnswerMeans() {
+        let good = Data("{ \"result\": { \"choices\": [ { \"message\": \"요약\" } ] } }".utf8)
+        let path = "result.choices[0].message"
+        #expect(PluginClient.summary(status: 200, answer: good, resultPath: path) == .success("요약"))
+        #expect(PluginClient.summary(status: 200, answer: Data("{\"ok\":true}".utf8), resultPath: path) == .failure(.noSummary("{\"ok\":true}")))
+        #expect(PluginClient.summary(status: 401, answer: good, resultPath: path) == .failure(.refused))
+        #expect(PluginClient.summary(status: 403, answer: good, resultPath: path) == .failure(.refused))
+        #expect(PluginClient.summary(status: 404, answer: good, resultPath: path) == .failure(.notFound))
+        #expect(PluginClient.summary(status: 302, answer: good, resultPath: path) == .failure(.redirected))
+        #expect(PluginClient.summary(status: 500, answer: good, resultPath: path) == .failure(.status(500)))
+    }
+
+    @Test func onlyAChangeToWhereOrHowItSendsNeedsANewTest() {
+        let old = connection("https://backend.example.com/run")
+        var new = old
+        new.text = "다른 글 {{transcript}}"
+        #expect(!new.needsTest(after: old))
+        new.url = "https://other.example.com/run"
+        #expect(new.needsTest(after: old))
+        new = old
+        new.headers.append("Authorization")
+        #expect(new.needsTest(after: old))
+        new = old
+        new.resultPath = "summary"
+        #expect(new.needsTest(after: old))
+    }
+
+    @Test func aFileWithPartsMissingGetsTheStandardOnes() throws {
+        let connection = try JSONDecoder().decode(APIConnection.self, from: Data("{ \"url\": \"https://a.example.com\" }".utf8))
+        #expect(connection == APIConnection(url: "https://a.example.com"))
+        #expect(connection.body == PluginTemplate.standardBody)
+    }
+}
+
+@MainActor
+@Suite struct PluginLibraryTests {
+    @Test func keepsItsConnectionSwitchAndTest() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Alli", kind: .api, position: 0,
+                            connection: APIConnection(url: "https://backend.example.com/run", headers: ["API-KEY"], text: "{{transcript}}"))
+        try library.save(plugin)
+        #expect(!library.plugins[0].isReady)
+        plugin.isOn = true
+        try library.update(plugin)
+        #expect(!library.plugins[0].isReady)
+        plugin.testedAt = Date(timeIntervalSince1970: 1_000)
+        try library.update(plugin)
+        #expect(Library(db: db).plugins == [plugin])
+        #expect(library.plugins[0].isReady)
+    }
+
+    @Test func secretsAreKeptApartFromThePlugin() {
+        let secrets = MemoryPluginSecrets()
+        let (first, second) = (UUID(), UUID())
+        secrets.set(["API-KEY": "one", "Empty": ""], of: first)
+        #expect(secrets.values(of: first) == ["API-KEY": "one"])
+        #expect(secrets.values(of: second).isEmpty)
+        secrets.set([:], of: first)
+        #expect(secrets.values(of: first).isEmpty)
+    }
+}

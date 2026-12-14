@@ -1,0 +1,214 @@
+import Foundation
+
+/// What an API connection needs to ask for a summary. Header values are secrets: they are in the
+/// Keychain (`PluginSecrets`), never here, so this can be saved, shown and shared as it is.
+public struct APIConnection: Codable, Sendable, Hashable {
+    public enum Method: String, Codable, Sendable, CaseIterable {
+        case post = "POST"
+        case put = "PUT"
+    }
+
+    public var method: Method
+    /// The whole address, with whatever the service puts after its server's name.
+    public var url: String
+    /// Header names, in the order shown.
+    public var headers: [String]
+    /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
+    public var text: String
+    /// The JSON to send, with `{{text}}` where the text goes.
+    public var body: String
+    /// Where the summary is in the answer. See `ResultPath`.
+    public var resultPath: String
+
+    public init(method: Method = .post, url: String = "", headers: [String] = [], text: String = "",
+                body: String = PluginTemplate.standardBody, resultPath: String = "") {
+        self.method = method
+        self.url = url
+        self.headers = headers
+        self.text = text
+        self.body = body
+        self.resultPath = resultPath
+    }
+
+    /// A part that is missing, as in a plugin's file written by hand, is the one a new connection has.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        method = try values.decodeIfPresent(Method.self, forKey: .method) ?? .post
+        url = try values.decodeIfPresent(String.self, forKey: .url) ?? ""
+        headers = try values.decodeIfPresent([String].self, forKey: .headers) ?? []
+        text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
+        body = try values.decodeIfPresent(String.self, forKey: .body) ?? PluginTemplate.standardBody
+        resultPath = try values.decodeIfPresent(String.self, forKey: .resultPath) ?? ""
+    }
+
+    /// Whether a change from `old` means the connection has to pass its test again. The text to send
+    /// can change freely: it goes to the same place in the same way.
+    public func needsTest(after old: APIConnection) -> Bool {
+        var same = old
+        same.text = text
+        return same != self
+    }
+}
+
+/// Why a plugin gave no summary.
+public enum PluginFailure: Error, Equatable, Sendable {
+    /// The address is empty or can't be read.
+    case invalidAddress
+    /// Not https, and not this Mac.
+    case insecureAddress
+    /// What is sent is not JSON once the values are in.
+    case invalidBody
+    /// The place of the summary can't be read.
+    case invalidResultPath
+    /// 401 or 403: the key is wrong or missing.
+    case refused
+    /// 404.
+    case notFound
+    /// Another status that isn't a success.
+    case status(Int)
+    /// It sent Tact on to another server, which Tact doesn't follow.
+    case redirected
+    case timedOut
+    /// No connection, or it broke. The system's own words.
+    case network(String)
+    /// It answered, but there is no text where the summary should be. Holds the start of the answer.
+    case noSummary(String)
+}
+
+/// Asks an API connection for a summary. It talks to the one server the user named and no other.
+public enum PluginClient {
+    /// How long a test may take, and a summary of a real meeting.
+    public static let testTimeout: TimeInterval = 30
+    public static let summaryTimeout: TimeInterval = 300
+
+    /// The request for one meeting, or why it can't be made. `secrets` are the header values, by name.
+    public static func request(_ connection: APIConnection, secrets: [String: String], values: [PluginValue: String],
+                               timeout: TimeInterval) -> Result<URLRequest, PluginFailure> {
+        let address = connection.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: address), let scheme = parts.scheme?.lowercased(),
+              let host = parts.host?.lowercased(), !host.isEmpty, let url = parts.url else {
+            return .failure(.invalidAddress)
+        }
+        guard scheme == "https" || scheme == "http" && isThisMac(host) else {
+            return .failure(scheme == "http" ? .insecureAddress : .invalidAddress)
+        }
+        guard ResultPath(connection.resultPath) != nil else {
+            return .failure(.invalidResultPath)
+        }
+        let text = PluginTemplate.fill(connection.text, with: values)
+        guard let body = PluginTemplate.body(connection.body, text: text, values: values) else {
+            return .failure(.invalidBody)
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
+        request.httpMethod = connection.method.rawValue
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for name in connection.headers {
+            let name = name.trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty, let value = secrets[name], !value.isEmpty {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
+        }
+        return .success(request)
+    }
+
+    /// Plain http is only for a server on this Mac.
+    static func isThisMac(_ host: String) -> Bool {
+        host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" || host.hasSuffix(".localhost")
+    }
+
+    /// What an answer means: the summary, or why there is none.
+    public static func summary(status: Int, answer: Data, resultPath: String) -> Result<String, PluginFailure> {
+        switch status {
+        case 200..<300:
+            guard let path = ResultPath(resultPath) else {
+                return .failure(.invalidResultPath)
+            }
+            if let summary = path.summary(in: answer) {
+                return .success(summary)
+            }
+            return .failure(.noSummary(String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")))
+        case 300..<400: return .failure(.redirected)
+        case 401, 403: return .failure(.refused)
+        case 404: return .failure(.notFound)
+        default: return .failure(.status(status))
+        }
+    }
+
+    /// Sends the request and reads the summary out of the answer. Nothing is kept: no cookies, no cache.
+    public static func send(_ request: URLRequest, resultPath: String) async -> Result<String, PluginFailure> {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The whole answer has this long, not only each part of it.
+        configuration.timeoutIntervalForResource = request.timeoutInterval
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (data, response) = try await session.data(for: request, delegate: SameServer())
+            guard let status = (response as? HTTPURLResponse)?.statusCode else {
+                return .failure(.network("No HTTP answer"))
+            }
+            return summary(status: status, answer: data, resultPath: resultPath)
+        } catch let error as URLError where error.code == .timedOut {
+            return .failure(.timedOut)
+        } catch {
+            return .failure(.network(error.localizedDescription))
+        }
+    }
+
+    /// Makes the request for one meeting and sends it.
+    public static func summarize(_ connection: APIConnection, secrets: [String: String], values: [PluginValue: String],
+                                 timeout: TimeInterval = summaryTimeout) async -> Result<String, PluginFailure> {
+        switch request(connection, secrets: secrets, values: values, timeout: timeout) {
+        case .success(let request): return await send(request, resultPath: connection.resultPath)
+        case .failure(let failure): return .failure(failure)
+        }
+    }
+}
+
+/// Follows a redirect only to the server the request was for. Sent elsewhere, the request stops and
+/// the redirect itself is the answer, so a transcript and its key never reach a server the user didn't name.
+private final class SameServer: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        guard let from = task.originalRequest?.url, let to = request.url,
+              from.scheme == to.scheme, from.host == to.host, from.port == to.port else {
+            return nil
+        }
+        return request
+    }
+}
+
+/// A made-up meeting for testing a connection, so a test never sends a real one.
+public enum PluginSample {
+    private struct Line {
+        let time: String
+        let name: String
+        let text: String
+    }
+
+    public static func values(_ language: AppLanguage) -> [PluginValue: String] {
+        let (mina, joon) = (language.pick("Mina", "민지"), language.pick("Joon", "준호"))
+        let lines = [
+            Line(time: "00:00:04", name: mina,
+                 text: language.pick("I'll share the draft of the new sign-up screen by Thursday.", "새 가입 화면 시안은 목요일까지 공유할게요.")),
+            Line(time: "00:00:11", name: joon,
+                 text: language.pick("Good. I have three user interviews on Friday and will write them up on Monday.",
+                                     "좋아요. 저는 금요일에 사용자 인터뷰 세 건을 하고 월요일에 정리해서 올릴게요.")),
+            Line(time: "00:00:21", name: mina,
+                 text: language.pick("We found what caused the payment error. The fix goes out with the next release.",
+                                     "결제 오류는 원인을 찾았고, 다음 배포에 수정이 들어가요.")),
+            Line(time: "00:00:29", name: joon,
+                 text: language.pick("Then let's meet again next Tuesday at 10.", "그럼 다음 회의는 다음 주 화요일 10시에 하죠.")),
+        ]
+        return [
+            .transcript: lines.map { "\($0.name): \($0.text)" }.joined(separator: "\n"),
+            .timedTranscript: lines.map { "[\($0.time)] \($0.name): \($0.text)" }.joined(separator: "\n"),
+            .title: language.pick("Weekly meeting (sample)", "주간 회의 (샘플)"),
+            .date: "2026-01-05",
+            .time: "10:00~10:30",
+            .attendees: language.pick("Mina, Joon", "민지, 준호"),
+            .language: language.pick("English", "한국어"),
+            .meeting: language.pick("Weekly meeting", "주간 회의"),
+        ]
+    }
+}

@@ -50,6 +50,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Upload, meetings and folders: a clear message for a file Tact can't read, a New meeting button when there are none, and Locate… for a folder that moved.
 - Popover: before setup it only shows what's missing and the download progress; after Stop it shows the saved recording and how its transcript is coming.
 - Plugins, which are off until you turn them on: Settings › Plugins has a Use plugins switch. While it is off, Tact shows nothing about plugins or summaries. Turned on, a Plugins page shows in the sidebar under Folders, where a connection to a service that writes summaries can be added, named and deleted.
+- An API connection plugin can be set up: its address, its headers, the text it sends (with values such as the title, attendees and transcript put in), the JSON that text goes into, and where the summary is in the answer. Header values, such as an API key, are kept in the Mac's Keychain. A plugin has to pass a test before it can be switched on: the test sends a made-up sample meeting, never a real one, and has to get a summary back. Changing its address, headers, JSON or keys means testing it again. Tact sends only to https addresses (or to this Mac) and does not follow a redirect to another server.
 
 ## 1.0.0
 
