@@ -48,6 +48,8 @@ struct PluginsPage: View {
                     ActionButton(tr("Add plugin", "플러그인 추가"), systemImage: "plus") { adding = true }
                 }
             }
+            // Gone at once when the first plugin is added, so it never shows through the list.
+            .transition(.identity)
         } else {
             ListDetail {
                 ListColumn(title: Page.plugins.title) {
@@ -71,6 +73,7 @@ struct PluginsPage: View {
             .onChange(of: library.plugins.map(\.id)) { old, new in
                 navigation.plugin = rowAfterDeleting(navigation.plugin ?? old.first, from: old, to: new) ?? navigation.plugin
             }
+            .transition(.identity)
         }
     }
 
