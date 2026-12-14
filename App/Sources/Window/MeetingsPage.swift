@@ -397,7 +397,8 @@ struct MeetingEditor: View {
                 // The popover's People | Groups grid: one way to pick people everywhere.
                 PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { adding = false }
                     .frame(maxWidth: 320)
-                    .transition(Motion.reveal)
+                    // Gone at once on Done: fading out, it would sit over the rows moving up under it.
+                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
             }
             if let limit = AttendeeHint.limit(ids.count), !adding {
                 Text(limit)
@@ -424,7 +425,7 @@ struct MeetingEditor: View {
     private var settings: some View {
         DetailSection(title: tr("Recording settings", "녹음 설정")) {
             VStack(spacing: 0) {
-                setting(tr("Mode", "방식")) {
+                setting(tr("Mode", "방식"), first: true) {
                     PopUpValue(label: tr("Mode", "방식"), value: meeting.mode.title(.current)) {
                         ForEach(MeetingMode.allCases, id: \.self) { mode in
                             MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }
@@ -454,14 +455,19 @@ struct MeetingEditor: View {
         }
     }
 
-    private func setting(_ title: String, @ViewBuilder value: () -> some View) -> some View {
+    /// A row with a line above it, except the first: the next section's own line closes the last one.
+    private func setting(_ title: String, first: Bool = false, @ViewBuilder value: () -> some View) -> some View {
         HStack(spacing: Space.medium) {
             Text(title).textRole(.body)
             Spacer(minLength: 0)
             value()
         }
         .frame(height: Metrics.formRow)
-        .overlay(alignment: .bottom) { Hairline() }
+        .overlay(alignment: .top) {
+            if !first {
+                Hairline()
+            }
+        }
     }
 
     // MARK: File name

@@ -503,6 +503,8 @@ struct PopUpValue<Choices: View>: View {
     let label: String
     let value: String
     var width: CGFloat = 200
+    /// The menu's right edge lines up with the value's, as at the end of a row.
+    var trailing = true
     @ViewBuilder let choices: () -> Choices
     @State private var open = false
 
@@ -522,7 +524,7 @@ struct PopUpValue<Choices: View>: View {
         }
         .buttonStyle(.pressable)
         .fixedSize()
-        .tactMenu(isPresented: $open, width: width) { _ in choices() }
+        .tactMenu(isPresented: $open, width: width, trailing: trailing) { _ in choices() }
         .accessibilityLabel(label)
         .accessibilityValue(value)
     }
