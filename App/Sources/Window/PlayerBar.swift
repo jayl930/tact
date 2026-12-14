@@ -2,6 +2,7 @@ import DesignSystem
 import SwiftUI
 import TactAudio
 import TactCore
+import TactEngineKit
 
 /// Play, the time, and the speed, over one plain bar (R5Player, option E). The button at the end opens
 /// one thin lane per speaker above it: where each one spoke, and for how long. Whether the lanes are
@@ -216,13 +217,13 @@ struct PlayerBar: View {
 extension PlayerBar {
     /// A lane per speaker, most talk first. Past five, the rest share one "N others" lane. Speech
     /// shorter than 0.3 s isn't drawn.
-    static func lanes(_ result: MeetingResult, name: (Speaker) -> String, person: (Speaker) -> Person?,
+    static func makeLanes(_ result: MeetingResult, name: (Speaker) -> String, person: (Speaker) -> Person?,
                       number: (Speaker) -> Int) -> [Lane] {
         var parts: [Int: [ClosedRange<Double>]] = [:]
         for segment in result.segments where segment.end - segment.start >= 0.3 {
             parts[segment.speaker, default: []].append(segment.start...segment.end)
         }
-        let talk = { (stretches: [ClosedRange<Double>]) in stretches.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
+        let talk = { (stretches: [ClosedRange<Double>]) -> Double in stretches.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
         let lanes = result.speakers.compactMap { speaker -> Lane? in
             guard let stretches = parts[speaker.index] else { return nil }
             return Lane(id: speaker.index, name: name(speaker), person: person(speaker), number: number(speaker),
@@ -231,7 +232,7 @@ extension PlayerBar {
         .sorted { $0.talk > $1.talk }
         guard lanes.count > 5 else { return lanes }
         let rest = lanes.dropFirst(5)
-        let stretches = rest.flatMap(\.stretches).sorted { $0.lowerBound < $1.lowerBound }
+        let stretches = rest.flatMap { $0.stretches }.sorted { $0.lowerBound < $1.lowerBound }
         let others = Lane(id: -1, name: tr("\(rest.count) others", "그 외 \(rest.count)명"), person: nil, number: 0,
                           talk: talk(stretches), stretches: stretches)
         return Array(lanes.prefix(5)) + [others]

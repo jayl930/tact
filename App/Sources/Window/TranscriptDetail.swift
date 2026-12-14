@@ -310,8 +310,8 @@ struct TranscriptDetail: View {
     }
 
     private func lanes(_ result: MeetingResult) -> [PlayerBar.Lane] {
-        PlayerBar.lanes(result, name: { label($0, in: result) }, person: { $0.personID.flatMap(library.person) },
-                        number: { TranscriptRenderer.number(of: $0, in: result, names: library.names) })
+        PlayerBar.makeLanes(result, name: { label($0, in: result) }, person: { $0.personID.flatMap(library.person) },
+                            number: { TranscriptRenderer.number(of: $0, in: result, names: library.names) })
     }
 
     // MARK: Text
