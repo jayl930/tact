@@ -278,7 +278,6 @@ struct TranscriptDetail: View {
         TranscriptRenderer.label(for: speaker, in: result, names: library.names, language: .current)
     }
 
-    /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
     /// Asked in place, like every other delete, under the title, time and speakers it is about.
     @ViewBuilder private var deleteQuestion: some View {
         if confirmingDelete {
@@ -291,6 +290,7 @@ struct TranscriptDetail: View {
         }
     }
 
+    /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
     private func speakerChips(_ result: MeetingResult) -> some View {
         OneLineChips(items: result.speakers.sorted { $0.talkTime > $1.talkTime }.map(\.index)) { index, measuring in
             if let speaker = result.speakers.first(where: { $0.index == index }) {
