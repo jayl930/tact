@@ -478,7 +478,7 @@ struct HoverRow<Content: View>: View {
                 .background(selected ? Palette.tile : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: radius))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressableRow)
         .onHover { hovering = $0 }
     }
 }
@@ -502,6 +502,7 @@ struct PlainButton: View {
     let title: String
     let color: Color
     let action: () -> Void
+    @State private var hovering = false
 
     init(_ title: String, color: Color = Palette.text, action: @escaping () -> Void) {
         self.title = title
@@ -518,9 +519,11 @@ struct PlainButton: View {
                 .foregroundStyle(color)
                 .padding(.horizontal, 10)
                 .frame(height: 26)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
+                .background(hovering ? Palette.control : Palette.tile, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -542,7 +545,8 @@ struct FilledButton: View {
                 .frame(height: 30)
                 .foregroundStyle(Palette.buttonForeground)
                 .background(Palette.buttonBackground, in: Capsule())
+                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }

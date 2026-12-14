@@ -209,26 +209,23 @@ struct MeetingEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Palette.person(meeting.colorIndex))
-                        .frame(width: 14, height: 14)
-                        .padding(.trailing, 4)
-                    EditableTitle(name: meeting.name, size: 20, editing: $renaming) { name in
-                        change { $0.name = name }
-                    }
-                    Spacer()
-                    let count = library.recordings.filter { $0.meetingID == meeting.id }.count
-                    if count > 0 {
-                        PlainButton(AppLanguage.transcripts(count)) {
-                            navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                            navigation.page = .transcripts
+                Group {
+                    if renaming {
+                        header(compact: false)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            header(compact: false)
+                            header(compact: true)
                         }
                     }
-                    PlainButton(tr("Delete", "삭제"), color: Palette.warning) { confirmingDelete = true }
                 }
-                .frame(height: 28)
-                .padding(.bottom, 16)
+                .padding(.bottom, confirmingDelete ? 10 : 16)
+                if confirmingDelete {
+                    InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
+                        try? library.delete(meeting)
+                    })
+                    .padding(.bottom, 16)
+                }
                 people
                 defaults
                 fileName
@@ -236,12 +233,58 @@ struct MeetingEditor: View {
             .padding(.horizontal, 28)
             .padding(.vertical, 18)
         }
-        .confirmationDialog(tr("Delete \"\(meeting.name)\"?", "\"\(meeting.name)\" 회의를 삭제할까요?"), isPresented: $confirmingDelete) {
-            Button(tr("Delete", "삭제"), role: .destructive) { try? library.delete(meeting) }
-            Button(tr("Cancel", "취소"), role: .cancel) {}
-        } message: {
-            Text(tr("Its transcripts stay in Tact.", "이 회의의 회의록은 그대로 남아요."))
+        .onChange(of: renaming) { _, now in
+            if now {
+                confirmingDelete = false
+            }
         }
+    }
+
+    private var transcriptCount: Int {
+        library.recordings.filter { $0.meetingID == meeting.id }.count
+    }
+
+    private var deleteQuestion: String {
+        let count = transcriptCount
+        guard count > 0 else {
+            return tr("Delete this meeting?", "이 회의를 삭제할까요?")
+        }
+        return tr(count == 1 ? "Delete this meeting? Its transcript stays." : "Delete this meeting? Its \(count) transcripts stay.",
+                  "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
+    }
+
+    /// Color, name, the transcripts link, and Change name and Delete. `compact` keeps only the icons of
+    /// the last two, for a narrow window.
+    private func header(compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Palette.person(meeting.colorIndex))
+                .frame(width: 14, height: 14)
+                .padding(.trailing, 4)
+            EditableTitle(name: meeting.name, size: 20, editing: $renaming) { name in
+                change { $0.name = name }
+            }
+            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .opacity(confirmingDelete ? 0.5 : 1)
+            if !renaming {
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    let count = transcriptCount
+                    if count > 0 {
+                        PlainButton(AppLanguage.transcripts(count)) {
+                            navigation.filter = TranscriptFilter(meetingID: meeting.id)
+                            navigation.page = .transcripts
+                        }
+                    }
+                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                    HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                        confirmingDelete = true
+                    }
+                }
+                .fixedSize()
+            }
+        }
+        .frame(minHeight: 28)
     }
 
     private func change(_ edit: (inout Meeting) -> Void) {

@@ -2,6 +2,12 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
+## Unreleased
+
+- Every button shows when it is pressed.
+- People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
+  Clicking a name no longer starts renaming it.
+
 ## 1.0.0
 
 The first release.

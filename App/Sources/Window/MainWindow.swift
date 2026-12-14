@@ -326,7 +326,7 @@ struct SmallIconButton: View {
                 .background(hovering ? Palette.sentence : .clear, in: Circle())
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressableIcon)
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
@@ -349,7 +349,7 @@ struct SidebarRow: View {
                 Text(title)
                     .fontWeight(selected ? .semibold : .regular)
                 Spacer()
-                if let count {
+                if let count, count > 0 {
                     Text("\(count)")
                         .font(.system(size: 11))
                         .monospacedDigit()
@@ -363,7 +363,7 @@ struct SidebarRow: View {
             .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressableRow)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
