@@ -25,6 +25,24 @@ public struct Avatar: View {
     }
 }
 
+/// A group's mark, where a person has an avatar: two people in a circle, as in the popover's grid.
+public struct GroupIcon: View {
+    let size: CGFloat
+
+    public init(size: CGFloat = 20) {
+        self.size = size
+    }
+
+    public var body: some View {
+        Image(systemName: "person.2")
+            .font(.system(size: size * 0.38))
+            .foregroundStyle(Palette.text)
+            .frame(width: size, height: size)
+            .background(Palette.control, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
 /// A row of overlapping avatars.
 public struct AvatarStack: View {
     public struct Item: Identifiable, Hashable {

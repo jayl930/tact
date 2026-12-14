@@ -114,10 +114,7 @@ struct PeoplePicker: View {
             grid(columns: 3) {
                 ForEach(groups) { group in
                     cell(group.name, members: members(of: group)) {
-                        Image(systemName: "person.2")
-                            .font(.system(size: 11))
-                            .frame(width: 30, height: 30)
-                            .background(Palette.control, in: Circle())
+                        GroupIcon(size: 30)
                     }
                 }
             }
