@@ -22,6 +22,8 @@ final class RecorderController {
     private(set) var active: LaunchDraft?
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
+    /// The recording saved by the last Stop, until the next one starts. The popover shows how it's doing.
+    private(set) var lastSaved: UUID?
     /// The mic has given nothing since it started, shown under the timer.
     private(set) var micSilent = false
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
@@ -100,6 +102,7 @@ final class RecorderController {
         case .startCapture:
             let id = UUID()
             recordingID = id
+            lastSaved = nil
             Task { await startCapture(id) }
         case .pauseCapture:
             session?.pause()
@@ -207,6 +210,7 @@ final class RecorderController {
                 $0.status = status
                 $0.waitReason = reason
             }
+            lastSaved = id
         } catch {
             logger.error("Could not save recording: \(error.localizedDescription, privacy: .public)")
             Notifier.post(

@@ -25,6 +25,18 @@ struct LauncherView: View {
     static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
+        // Until the models are installed there is nothing to record with: the popover only says so.
+        if !model.isSetUp && !recording && !folded {
+            VStack(spacing: 14) {
+                SetupCard()
+                bottomRow
+            }
+        } else {
+            launcher
+        }
+    }
+
+    private var launcher: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
             meetingSlide
@@ -41,10 +53,11 @@ struct LauncherView: View {
                     .opacity(faded ? 0 : 1)
                     .transition(.opacity)
             }
-            if model.isSetUp || recording || folded {
-                control
-            } else {
-                setupPrompt
+            control
+            if !folded, !faded, let id = recorder.lastSaved, let saved = library.recording(id) {
+                SavedRow(recording: saved)
+                    .padding(.top, -4)
+                    .transition(.opacity)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             if folded, recording, recorder.micSilent {
@@ -231,18 +244,6 @@ struct LauncherView: View {
         }
     }
 
-    /// Shown instead of Record until the models are installed.
-    private var setupPrompt: some View {
-        VStack(spacing: 8) {
-            PlainButton(tr("Set up Tact", "시작하기")) { actions.openWindow() }
-            Text(tr("Download the models before your first recording.", "처음 녹음하기 전에 모델을 다운로드해 주세요."))
-                .font(.system(size: 11))
-                .foregroundStyle(Palette.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-    }
-
     /// The Record button that becomes the recorder: the same box, filled and taller.
     private var control: some View {
         let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
@@ -260,7 +261,7 @@ struct LauncherView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
             .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(!model.hasFolder || recording)
@@ -300,6 +301,9 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
+            // Nothing to transcribe with yet.
+            .opacity(model.isSetUp ? 1 : 0)
+            .allowsHitTesting(model.isSetUp)
             .help(tr("When transcription starts. Click to change.", "텍스트 변환 시점 (클릭해서 변경)"))
             .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title)
             .accessibilityHint(tr("Click for the next option", "눌러서 다음 항목으로 변경"))
