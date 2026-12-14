@@ -36,7 +36,15 @@ struct UploadPage: View {
                 } else {
                     dropArea
                 }
-                if let error = uploader.error {
+                if let unreadable = uploader.unreadable {
+                    Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
+                            "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 있는 동영상을 사용해 주세요."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.failed)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 12)
+                } else if let error = uploader.error {
                     Text(ErrorText.show(error))
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.failed)
@@ -68,21 +76,29 @@ struct UploadPage: View {
                 Image(systemName: "waveform.badge.plus")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(Palette.secondary)
-                Text(tr("Drop an audio file", "오디오 파일을 끌어다 놓으세요")).font(.system(size: 13, weight: .semibold))
+                Text(dropTargeted ? tr("Drop to add", "놓으면 추가돼요") : tr("Drop an audio file", "오디오 파일을 끌어다 놓으세요"))
+                    .font(.system(size: 13, weight: .semibold))
                 Text(tr("or click to choose · m4a, mp3, wav, video", "또는 클릭해서 선택 · m4a, mp3, wav, 동영상"))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.secondary)
+                    .opacity(dropTargeted ? 0 : 1)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 180)
             .background(dropTargeted ? Palette.tile : Palette.faint, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
+                // A file held over it: the dashes close into a solid line and the box leans in.
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(dropTargeted ? Palette.outlineHover : Palette.outline, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .strokeBorder(
+                        dropTargeted ? Palette.text : uploader.unreadable != nil ? Palette.failed : Palette.outline,
+                        style: StrokeStyle(lineWidth: 1.5, dash: dropTargeted ? [] : [5, 4])
+                    )
             }
+            .scaleEffect(dropTargeted ? 1.01 : 1)
+            .animation(.easeOut(duration: 0.15), value: dropTargeted)
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressableRow)
     }
 
     private func fileRow(_ file: AudioFile) -> some View {

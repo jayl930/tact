@@ -10,6 +10,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
 - Transcripts: the sentence being played is highlighted evenly, and play and edit sit on the speaker's line.
 - First-run setup lets you choose the app language.
+- Upload, meetings and folders: a clear message for a file Tact can't read, a New meeting button when there are none, and Locate… for a folder that moved.
 
 ## 1.0.0
 
