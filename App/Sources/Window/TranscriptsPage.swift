@@ -70,7 +70,7 @@ struct TranscriptsPage: View {
                 PageTitle(Page.transcripts.title)
                 Spacer(minLength: Space.small)
                 if canSave {
-                    LinkButton(tr("Add to favorites", "즐겨찾기에 추가")) {
+                    ActionButton(tr("Add to favorites", "즐겨찾기에 추가"), kind: .quiet) {
                         navigation.choosingFilter = false
                         savingFavorite = true
                     }
@@ -132,7 +132,7 @@ struct TranscriptsPage: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
             if firstRun {
-                FilledButton(tr("Add folder", "폴더 추가")) {
+                ActionButton(tr("Add folder", "폴더 추가"), kind: .primary) {
                     navigation.page = .folders
                     FolderChooser.choose(for: queue)
                 }
@@ -205,19 +205,10 @@ struct TranscriptsPage: View {
             if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
                 FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
             }
-            Button {
+            ActionButton(tr("Filter", "필터"), systemImage: "plus", kind: .quiet, size: Metrics.smallControl) {
                 savingFavorite = false
                 navigation.choosingFilter.toggle()
-            } label: {
-                Text(tr("+ Filter", "+ 필터"))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 9)
-                    .frame(height: 22)
-                    .overlay(Capsule().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                    .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -494,58 +485,5 @@ struct SearchField: View {
         .padding(.horizontal, 9)
         .frame(height: 28)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
-    }
-}
-
-struct PlainButton: View {
-    let title: String
-    let color: Color
-    let action: () -> Void
-    @State private var hovering = false
-
-    init(_ title: String, color: Color = Palette.text, action: @escaping () -> Void) {
-        self.title = title
-        self.color = color
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .textRole(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(color)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(hovering ? Palette.control : Palette.tile, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.pressable)
-        .onHover { hovering = $0 }
-    }
-}
-
-/// The one main action on an empty page.
-struct FilledButton: View {
-    let title: String
-    let action: () -> Void
-
-    init(_ title: String, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .textRole(.section)
-                .padding(.horizontal, 16)
-                .frame(height: 30)
-                .foregroundStyle(Palette.buttonForeground)
-                .background(Palette.buttonBackground, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressable)
     }
 }

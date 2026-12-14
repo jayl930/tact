@@ -100,7 +100,7 @@ struct UploadPage: View {
             }
             Spacer()
             if !uploader.isRunning {
-                LinkButton(tr("Replace", "바꾸기"), action: choose)
+                ActionButton(tr("Replace", "바꾸기"), kind: .quiet, action: choose)
             }
         }
         .frame(height: 52)
@@ -378,26 +378,5 @@ struct ProgressBar: View {
         .animation(.linear(duration: 0.3), value: fraction)
         .accessibilityElement()
         .accessibilityValue("\(Int(fraction * 100))%")
-    }
-}
-
-/// Small grey text that acts like a link.
-struct LinkButton: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    init(_ title: String, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).textRole(.secondary).underline(hovering).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Palette.secondary)
-        .onHover { hovering = $0 }
     }
 }

@@ -42,9 +42,9 @@ struct EditableTitle: View {
                     .background(Palette.faint, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.outline, lineWidth: 1.5))
                     .padding(.leading, -4)
-                HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
+                ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
                     .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in cancelling = true })
-                HeaderButton(tr("Save", "저장"), style: .filled, action: commit)
+                ActionButton(tr("Save", "저장"), kind: .primary, action: commit)
             }
         } else {
             Text(name)
@@ -114,77 +114,146 @@ extension ButtonStyle where Self == PressStyle {
     static var pressableIcon: PressStyle { PressStyle(scale: 0.92) }
 }
 
-/// A small button beside a page's title, such as "Change name" or "Delete". In a narrow window
-/// `iconOnly` keeps the icon and moves the title to the tooltip.
-struct HeaderButton: View {
-    enum Style {
-        /// On a tile.
-        case tile
-        /// On a tile, in the warning color: Delete.
-        case danger
-        /// Text only: Cancel.
-        case quiet
-        /// The main step: Save.
-        case filled
-        /// The red one that does it: Delete in a confirmation.
-        case destructive
+/// The kinds of button in the window (R1Controls). Each comes in one shape, `Metrics.control` tall, and
+/// shows hover, press, off and keyboard focus the same way.
+enum ButtonKind {
+    /// The one main step on a screen: Save, Transcribe, an empty page's first step.
+    case primary
+    /// Every other button: Change name, Download, Allow…, + Add.
+    case secondary
+    /// Text or an icon that gets a background on hover: Cancel, Filter, Add to favorites, ⋯.
+    case quiet
+    /// The first step of deleting, in the warning color.
+    case danger
+    /// The red Delete that confirms it.
+    case destructive
+}
+
+/// How every `ButtonKind` looks. Also for a `Menu` whose label should look like a button.
+struct ActionStyle: ButtonStyle {
+    var kind = ButtonKind.secondary
+    var size = Metrics.control
+    /// An icon alone: a square.
+    var square = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Look(label: configuration.label, pressed: configuration.isPressed, kind: kind, size: size, square: square)
     }
 
+    private struct Look: View {
+        let label: ButtonStyleConfiguration.Label
+        let pressed: Bool
+        let kind: ButtonKind
+        let size: CGFloat
+        let square: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+        @Environment(\.colorScheme) private var scheme
+        @State private var hovering = false
+
+        var body: some View {
+            let down = pressed && enabled
+            let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+            label
+                .font(.system(size: size < Metrics.control ? TextRole.secondary.size : TextRole.body.size, weight: weight))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(foreground)
+                .padding(.horizontal, square ? 0 : (size < Metrics.control ? Space.small + 2 : Space.medium))
+                .frame(minWidth: size, minHeight: size, maxHeight: size)
+                .background(background, in: shape)
+                .overlay {
+                    if focused {
+                        shape.strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                    }
+                }
+                .contentShape(shape)
+                .opacity(enabled ? 1 : 0.4)
+                .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
+                .scaleEffect(down ? (square ? 0.92 : 0.96) : 1)
+                .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .onHover { hovering = $0 }
+        }
+
+        private var hot: Bool { hovering && enabled }
+
+        private var weight: Font.Weight {
+            switch kind {
+            case .primary, .destructive: .semibold
+            case .secondary, .danger: .medium
+            case .quiet: .regular
+            }
+        }
+
+        private var foreground: Color {
+            switch kind {
+            case .primary: Palette.buttonForeground
+            case .secondary: Palette.text
+            case .quiet: hot ? Palette.text : Palette.secondary
+            case .danger: Palette.warning
+            // On the light red of dark mode, white is hard to read.
+            case .destructive: scheme == .dark ? Palette.buttonForeground : .white
+            }
+        }
+
+        private var background: Color {
+            switch kind {
+            case .primary: Palette.buttonBackground.opacity(hot ? 0.88 : 1)
+            case .secondary, .danger: hot ? Palette.control : Palette.tile
+            case .quiet: hot ? Palette.rowHover : .clear
+            case .destructive: Palette.failed.opacity(hot ? 0.88 : 1)
+            }
+        }
+    }
+}
+
+/// A button of one of the `ButtonKind`s, with a title, an icon, or both. `iconOnly` keeps the icon and
+/// moves the title to the tooltip and VoiceOver: a bare icon, or a header button in a narrow window.
+struct ActionButton: View {
     let title: String
     var systemImage: String?
-    var style = Style.tile
+    var kind = ButtonKind.secondary
     var iconOnly = false
+    var size = Metrics.control
     let action: () -> Void
-    @State private var hovering = false
 
-    init(_ title: String, systemImage: String? = nil, style: Style = .tile, iconOnly: Bool = false, action: @escaping () -> Void) {
+    init(_ title: String, systemImage: String? = nil, kind: ButtonKind = .secondary, iconOnly: Bool = false,
+         size: CGFloat = Metrics.control, action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
-        self.style = style
+        self.kind = kind
         self.iconOnly = iconOnly
+        self.size = size
         self.action = action
     }
 
+    private var bare: Bool { iconOnly && systemImage != nil }
+
     var body: some View {
+        if bare {
+            button.help(title)
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let systemImage {
-                    Image(systemName: systemImage).textRole(.small)
+                    Image(systemName: systemImage)
+                        .font(.system(size: size < Metrics.control ? 10 : 11, weight: .semibold))
+                        .accessibilityHidden(!bare)
                 }
-                if !iconOnly || systemImage == nil {
-                    Text(title).lineLimit(1).fixedSize()
+                if !bare {
+                    Text(title)
                 }
             }
-            .font(.system(size: 12, weight: style == .filled || style == .destructive ? .semibold : .regular))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, iconOnly && systemImage != nil ? 0 : 12)
-            .frame(minWidth: 28, minHeight: 28)
-            .background(background, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(RoundedRectangle(cornerRadius: 7))
         }
-        .buttonStyle(.pressable)
-        .onHover { hovering = $0 }
-        .help(title)
+        .buttonStyle(ActionStyle(kind: kind, size: size, square: bare))
+        .focusEffectDisabled()
         .accessibilityLabel(title)
-    }
-
-    private var foreground: Color {
-        switch style {
-        case .tile: Palette.text
-        case .danger: Palette.warning
-        case .quiet: hovering ? Palette.text : Palette.secondary
-        case .filled: Palette.buttonForeground
-        case .destructive: .white
-        }
-    }
-
-    private var background: Color {
-        switch style {
-        case .tile, .danger: hovering ? Palette.control : Palette.tile
-        case .quiet: hovering ? Palette.rowHover : .clear
-        case .filled: Palette.buttonBackground
-        case .destructive: Palette.failed
-        }
     }
 }
 
@@ -200,8 +269,8 @@ struct InlineConfirm: View {
                 .textRole(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
-            HeaderButton(tr("Delete", "삭제"), style: .destructive, action: confirm)
+            ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+            ActionButton(tr("Delete", "삭제"), kind: .destructive, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
@@ -245,45 +314,34 @@ struct MoreMenu<Content: View>: View {
 
     var body: some View {
         Menu(content: content) {
-            Image(systemName: "ellipsis")
-                .textRole(.body)
-                .foregroundStyle(Palette.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+            Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(ActionStyle(kind: .quiet, square: true))
+        .focusEffectDisabled()
         .fixedSize()
+        .help(tr("More", "더 보기"))
         .accessibilityLabel(tr("More", "더 보기"))
     }
 }
 
-/// A dashed pill that opens a menu of things to add.
+/// "+ Add …": a secondary button that opens a menu of things to add to what the page shows.
 struct AddMenu<Content: View>: View {
     let title: String
-    var plus = false
-    var height: CGFloat = 26
-    var fontSize: CGFloat = 12
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         Menu(content: content) {
             HStack(spacing: 6) {
-                if plus {
-                    Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
-                }
-                Text(title).font(.system(size: fontSize))
+                Image(systemName: "plus").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
+                Text(title)
             }
-            .foregroundStyle(Palette.secondary)
-            .padding(.horizontal, plus ? 12 : 10)
-            .frame(height: height)
-            .overlay(Capsule(style: .circular).strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-            .contentShape(Capsule())
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(ActionStyle(kind: .secondary))
+        .focusEffectDisabled()
         .fixedSize()
     }
 }
@@ -363,32 +421,6 @@ struct DetailSection<Content: View>: View {
                 Hairline()
             }
         }
-    }
-}
-
-/// A quiet rounded button for a page's next step.
-struct OutlineButton: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    init(_ title: String, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .textRole(.secondary, emphasized: true)
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .background(Palette.faint, in: Capsule())
-                .overlay(Capsule(style: .circular).strokeBorder(hovering ? Palette.outlineHover : Palette.outline, lineWidth: 1.5))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressable)
-        .onHover { hovering = $0 }
     }
 }
 

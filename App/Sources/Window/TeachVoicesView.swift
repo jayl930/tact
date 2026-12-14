@@ -77,7 +77,7 @@ private struct TeachStart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
-                SmallIconButton(systemImage: "chevron.left", label: tr("Back to People", "사람으로 돌아가기"), action: done)
+                ActionButton(tr("Back to People", "사람으로 돌아가기"), systemImage: "chevron.left", kind: .quiet, iconOnly: true, action: done)
                     .padding(.leading, -Space.tight)
                 PageTitle(tr("Teach voices", "목소리 학습"))
             }
@@ -99,7 +99,7 @@ private struct TeachStart: View {
                             transcriptRow(recording)
                         }
                         if transcripts.count > 4 && !showAll {
-                            LinkButton(tr("All transcripts", "모든 회의록")) { showAll = true }
+                            ActionButton(tr("All transcripts", "모든 회의록"), kind: .quiet) { showAll = true }
                                 .padding(.top, 8)
                         }
                         sectionTitle(tr("From an audio file", "오디오 파일에서"), note: tr("Any recording with these people", "이 사람들의 목소리가 담긴 녹음"))
@@ -111,7 +111,7 @@ private struct TeachStart: View {
                                     .foregroundStyle(Palette.secondary)
                             }
                             Spacer()
-                            OutlineButton(tr("Choose…", "선택…"), action: choose)
+                            ActionButton(tr("Choose…", "선택…"), action: choose)
                         }
                         .frame(height: 54)
                         Spacer(minLength: 26)
@@ -229,8 +229,10 @@ private struct TeachParts: View {
     private var voiceList: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand(inset: Metrics.listInset) {
-                SmallIconButton(systemImage: "chevron.left", label: tr("Back to Teach voices", "목소리 학습으로 돌아가기")) { teacher.reset() }
-                    .padding(.leading, -Space.tight)
+                ActionButton(tr("Back to Teach voices", "목소리 학습으로 돌아가기"), systemImage: "chevron.left", kind: .quiet, iconOnly: true) {
+                    teacher.reset()
+                }
+                .padding(.leading, -Space.tight)
                 PageTitle(teacher.title)
             }
             Text(teacher.subtitle)
@@ -476,23 +478,9 @@ private struct VoicePartsList: View {
                 }
             }
             Spacer()
-            Button {
+            ActionButton(addLabel(person: person, added: added, adding: adding), systemImage: added ? "checkmark" : nil, kind: .primary) {
                 teacher.add(voice)
-            } label: {
-                HStack(spacing: 5) {
-                    if added {
-                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-                    }
-                    Text(addLabel(person: person, added: added, adding: adding))
-                }
-                .textRole(.section)
-                .padding(.horizontal, 18)
-                .frame(height: 32)
-                .foregroundStyle(off ? Palette.secondary : Palette.buttonForeground)
-                .background(off ? Palette.tile : Palette.buttonBackground, in: Capsule())
-                .contentShape(Capsule())
             }
-            .buttonStyle(.pressable)
             .disabled(off || added)
         }
     }

@@ -59,7 +59,9 @@ struct PeoplePage: View {
                 PageTitle(Page.people.title)
                 Spacer(minLength: Space.small)
                 if tab == .people {
-                    SmallIconButton(systemImage: "plus", label: tr("New person", "새 사람"), action: addPerson)
+                    ActionButton(tr("New person", "새 사람"), systemImage: "plus", kind: .quiet, iconOnly: true, action: addPerson)
+                } else {
+                    ActionButton(tr("New group", "새 그룹"), systemImage: "plus", kind: .quiet, iconOnly: true) { addGroup() }
                 }
             }
             VStack(alignment: .leading, spacing: Space.small) {
@@ -136,28 +138,10 @@ struct PeoplePage: View {
     @ViewBuilder
     private var groupList: some View {
         if library.groups.isEmpty {
-            VStack(spacing: 8) {
-                Text(tr("No groups yet", "아직 그룹이 없어요")).textRole(.section)
-                Text(tr("A group adds a whole team to a meeting in one click.", "그룹을 만들면 팀 전체를 한 번에 회의에 추가할 수 있어요."))
-                    .textRole(.secondary)
-                    .lineSpacing(2)
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                Button { addGroup() } label: {
-                    Text(tr("New group", "새 그룹"))
-                        .textRole(.secondary, emphasized: true)
-                        .padding(.horizontal, 14)
-                        .frame(height: 28)
-                        .foregroundStyle(Palette.buttonForeground)
-                        .background(Palette.buttonBackground, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.pressable)
-                .padding(.top, 6)
+            EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
+                       note: tr("A group adds a whole team to a meeting in one click.", "그룹을 만들면 팀 전체를 한 번에 회의에 추가할 수 있어요.")) {
+                ActionButton(tr("New group", "새 그룹"), kind: .primary) { addGroup() }
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 60)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let selected = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
@@ -168,23 +152,6 @@ struct PeoplePage: View {
                     ForEach(groups) { group in
                         groupRow(group, selected: group.id == selected)
                     }
-                    Button { addGroup() } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
-                            Text(tr("New group", "새 그룹")).textRole(.secondary)
-                            Spacer()
-                        }
-                        .foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 34)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressableRow)
-                    .padding(.top, 6)
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
@@ -339,9 +306,9 @@ private struct PersonDetail: View {
             if !renaming {
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
-                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
                     if !person.isMe {
-                        HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                        ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
                             confirmingDelete = true
                         }
                     }
@@ -366,7 +333,7 @@ private struct PersonDetail: View {
                     .frame(height: 30)
                     .background(Palette.tile, in: Capsule())
                 }
-                AddMenu(title: tr("Add to group", "그룹에 추가"), plus: true, height: 30, fontSize: 12.5) {
+                AddMenu(title: tr("Add to group", "그룹에 추가")) {
                     ForEach(library.groups.filter { group in !mine.contains { $0.id == group.id } }) { group in
                         Button(group.name.menuItem) { set(in: group, true) }
                     }
@@ -502,11 +469,11 @@ private struct GroupDetail: View {
             if !renaming {
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
-                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
+                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
                         confirmingDelete = false
                         renaming = true
                     }
-                    HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
                         confirmingDelete = true
                     }
                 }

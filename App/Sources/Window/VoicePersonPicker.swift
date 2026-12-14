@@ -61,7 +61,7 @@ struct VoicePersonPicker: View {
             .padding(.horizontal, -6)
 
             HStack(spacing: 8) {
-                HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
+                ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
                 Spacer(minLength: 0)
                 Button(action: addNew) {
                     Text(typed.isEmpty ? tr("New person", "새 사람") : tr("Add “\(typed)”", "“\(typed)” 추가"))

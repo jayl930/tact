@@ -28,7 +28,7 @@ struct SetupCard: View {
             if let fraction {
                 ProgressBar(fraction: fraction).frame(width: 200).padding(.top, 6)
             }
-            OutlineButton(fraction == nil ? tr("Open setup", "설정 열기") : tr("Show progress", "진행 상황 보기")) { actions.openWindow() }
+            ActionButton(fraction == nil ? tr("Open setup", "설정 열기") : tr("Show progress", "진행 상황 보기")) { actions.openWindow() }
                 .padding(.top, 8)
         }
         .frame(maxWidth: .infinity)

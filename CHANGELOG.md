@@ -6,6 +6,8 @@ The notes of a version are also what people see when Tact offers the update.
 
 - Every page sits on the same frame: titles in one band at the same height, lists 280 pt wide, one-column pages start at the left, and text comes in six sizes.
 - Every button shows when it is pressed.
+- Buttons come in five kinds that look the same on every page, with a ring for keyboard focus. Adding is always a + in the list header or a "+ Add" button, never a dashed outline.
+- Segmented choices slide to the one you pick.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
