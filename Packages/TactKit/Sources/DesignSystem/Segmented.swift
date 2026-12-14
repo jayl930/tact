@@ -17,7 +17,7 @@ public struct Segmented<Value: Hashable>: View {
         options: [Value],
         track: Color = Palette.tile,
         thumb: Color = Palette.background,
-        height: CGFloat = 22,
+        height: CGFloat = 24,
         fontSize: CGFloat = 12,
         fills: Bool = false,
         title: @escaping (Value) -> String
@@ -31,6 +31,9 @@ public struct Segmented<Value: Hashable>: View {
         self.fills = fills
         self.title = title
     }
+
+    @Namespace private var thumbSpace
+    @State private var hovered: Value?
 
     public var body: some View {
         HStack(spacing: 2) {
@@ -47,15 +50,33 @@ public struct Segmented<Value: Hashable>: View {
                         .padding(.horizontal, fills ? 0 : 10)
                         .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: height)
-                        .foregroundStyle(on ? Palette.text : Palette.secondary)
-                        .background(on ? thumb : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(on || hovered == option ? Palette.text : Palette.secondary)
+                        .background {
+                            // One thumb that slides to the choice instead of jumping.
+                            if on {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(thumb)
+                                    .matchedGeometryEffect(id: "thumb", in: thumbSpace)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SegmentPress())
+                .onHover { hovered = $0 ? option : (hovered == option ? nil : hovered) }
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
         .background(track, in: RoundedRectangle(cornerRadius: 8))
+        .animation(.snappy(duration: 0.22), value: selection)
+    }
+}
+
+/// A choice dims a little while it is pressed.
+private struct SegmentPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.15), value: configuration.isPressed)
     }
 }

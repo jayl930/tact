@@ -23,7 +23,7 @@ struct MeetingsPage: View {
             } else {
                 EmptyState(title: tr("No meetings yet", "아직 회의가 없어요"),
                            note: tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요.")) {
-                    FilledButton(tr("New meeting", "새 회의")) { addMeeting() }
+                    ActionButton(tr("New meeting", "새 회의"), kind: .primary) { addMeeting() }
                 }
             }
         }
@@ -38,7 +38,7 @@ struct MeetingsPage: View {
             HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.meetings.title)
                 Spacer(minLength: Space.small)
-                PlainButton(tr("New meeting", "새 회의")) { addMeeting() }
+                ActionButton(tr("New meeting", "새 회의"), systemImage: "plus", kind: .quiet, iconOnly: true) { addMeeting() }
             }
             if library.meetings.count > 1 {
                 Text(tr("Drag to reorder. This is the order in the popover.", "끌어서 순서를 바꿀 수 있어요. 메뉴 막대에도 같은 순서로 보여요."))
@@ -277,13 +277,13 @@ struct MeetingEditor: View {
                 HStack(spacing: 6) {
                     let count = transcriptCount
                     if count > 0 {
-                        PlainButton(AppLanguage.transcripts(count)) {
+                        ActionButton(AppLanguage.transcripts(count)) {
                             navigation.filter = TranscriptFilter(meetingID: meeting.id)
                             navigation.page = .transcripts
                         }
                     }
-                    HeaderButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                    HeaderButton(tr("Delete", "삭제"), systemImage: "trash", style: .danger, iconOnly: compact) {
+                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
                         confirmingDelete = true
                     }
                 }

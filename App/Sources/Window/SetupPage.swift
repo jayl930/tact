@@ -126,7 +126,7 @@ struct SetupPage: View {
     }
 
     private var downloadButton: some View {
-        OutlineButton(tr("Download", "다운로드")) {
+        ActionButton(tr("Download", "다운로드")) {
             if !models.speakerModelsInstalled {
                 models.installSpeakerModels()
             }

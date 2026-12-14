@@ -180,7 +180,7 @@ struct TranscriptDetail: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(ErrorText.show(error)).foregroundStyle(Palette.failed).fixedSize(horizontal: false, vertical: true)
                     if recording.fileNotSaved {
-                        LinkButton(tr("Save again", "다시 저장")) {
+                        ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
                             checkFile(queue.export(recording.id, languageName: languageName, force: false))
                         }
                     }
@@ -402,9 +402,9 @@ private struct UnfinishedTranscript: View {
             }
             Group {
                 if running {
-                    OutlineButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
+                    ActionButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
                 } else if recording.status != .recording, !recording.audioDeleted {
-                    OutlineButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
+                    ActionButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
                         queue.transcribeNow(recording.id)
                     }
                 }

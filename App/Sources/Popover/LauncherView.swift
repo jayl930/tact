@@ -234,7 +234,7 @@ struct LauncherView: View {
     /// Shown instead of Record until the models are installed.
     private var setupPrompt: some View {
         VStack(spacing: 8) {
-            PlainButton(tr("Set up Tact", "시작하기")) { actions.openWindow() }
+            ActionButton(tr("Set up Tact", "시작하기")) { actions.openWindow() }
             Text(tr("Download the models before your first recording.", "처음 녹음하기 전에 모델을 다운로드해 주세요."))
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.secondary)

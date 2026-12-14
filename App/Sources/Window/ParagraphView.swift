@@ -84,13 +84,15 @@ struct ParagraphView: View {
     private var actions: some View {
         HStack(spacing: 2) {
             if draft != nil {
-                SmallIconButton(systemImage: "checkmark", label: tr("Save", "저장"), action: save)
+                ActionButton(tr("Save", "저장"), systemImage: "checkmark", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: save)
             } else {
                 if canPlay {
-                    SmallIconButton(systemImage: "play.fill", size: 9, label: tr("Play", "재생")) { play(paragraph.id) }
+                    ActionButton(tr("Play", "재생"), systemImage: "play.fill", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
+                        play(paragraph.id)
+                    }
                 }
                 if canEdit {
-                    SmallIconButton(systemImage: "pencil", label: tr("Edit", "수정"), action: edit)
+                    ActionButton(tr("Edit", "수정"), systemImage: "pencil", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: edit)
                 }
             }
         }

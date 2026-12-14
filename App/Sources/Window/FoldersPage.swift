@@ -16,18 +16,7 @@ struct FoldersPage: View {
         ColumnPage(title: tr("Folders", "폴더"),
                    subtitle: tr("Where Tact saves transcripts. These are the choices under Save to.",
                                 "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요.")) {
-            Button { FolderChooser.choose(for: queue) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                    Text(tr("Add folder", "폴더 추가")).textRole(.secondary, emphasized: true)
-                }
-                .padding(.horizontal, Space.medium)
-                .frame(height: Metrics.control)
-                .foregroundStyle(Palette.buttonForeground)
-                .background(Palette.buttonBackground, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.pressable)
+            ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
         } content: {
             VStack(alignment: .leading, spacing: 0) {
                 if library.folders.isEmpty {
@@ -153,20 +142,20 @@ private struct FolderRow: View {
                         .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
-                    HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
-                    HeaderButton(tr("Remove", "제거"), style: .destructive, action: remove)
+                    ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+                    ActionButton(tr("Remove", "제거"), kind: .destructive, action: remove)
                 }
                 .fixedSize()
             } else if missing {
                 HStack(spacing: 6) {
-                    OutlineButton(tr("Locate…", "위치 찾기…"), action: locate)
-                    OutlineButton(tr("Remove", "제거"), action: ask)
+                    ActionButton(tr("Locate…", "위치 찾기…"), action: locate)
+                    ActionButton(tr("Remove", "제거"), action: ask)
                 }
                 .fixedSize()
             } else {
                 HStack(spacing: 18) {
-                    TextAction(title: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-                    TextAction(title: tr("Remove", "제거"), action: ask)
+                    ActionButton(tr("Show in Finder", "Finder에서 보기"), kind: .quiet) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                    ActionButton(tr("Remove", "제거"), kind: .quiet, action: ask)
                         .accessibilityLabel(tr("Remove \(folder.name)", "\(folder.name) 제거"))
                 }
                 .opacity(hovering ? 1 : 0)
@@ -188,22 +177,6 @@ private struct FolderRow: View {
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
         let count = transcripts == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts)
         return tr("In \(parent)", "\(parent) 안") + " · \(count)"
-    }
-}
-
-/// Plain secondary-grey text button that turns primary on hover.
-private struct TextAction: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).textRole(.secondary).contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .foregroundStyle(hovering ? Palette.text : Palette.secondary)
-        .onHover { hovering = $0 }
     }
 }
 

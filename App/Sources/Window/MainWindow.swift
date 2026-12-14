@@ -177,7 +177,7 @@ struct Sidebar: View {
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
             Spacer()
-            SmallIconButton(systemImage: "plus", size: 9, label: tr("New favorite", "즐겨찾기 추가")) {
+            ActionButton(tr("New favorite", "즐겨찾기 추가"), systemImage: "plus", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
                 navigation.filter = TranscriptFilter()
                 navigation.page = .transcripts
                 navigation.choosingFilter = true
@@ -306,30 +306,6 @@ private struct FavoriteRow: View {
         var renamed = favorite
         renamed.name = name
         try? library.update(renamed)
-    }
-}
-
-/// A bare icon with a soft background on hover.
-struct SmallIconButton: View {
-    let systemImage: String
-    var size: CGFloat = 11
-    let label: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(width: 24, height: 24)
-                .background(hovering ? Palette.sentence : .clear, in: Circle())
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressableIcon)
-        .onHover { hovering = $0 }
-        .help(label)
-        .accessibilityLabel(label)
     }
 }
 

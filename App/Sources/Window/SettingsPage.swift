@@ -56,7 +56,7 @@ struct SettingsPage: View {
                         if CGPreflightScreenCaptureAccess() {
                             Text(tr("Allowed", "허용됨")).textRole(.secondary).foregroundStyle(Palette.secondary)
                         } else {
-                            PlainButton(tr("Allow…", "허용…"), action: allowSystemAudio)
+                            ActionButton(tr("Allow…", "허용…"), action: allowSystemAudio)
                         }
                     }
                     row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
@@ -75,7 +75,7 @@ struct SettingsPage: View {
 
                 section(tr("About", "정보")) {
                     row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
-                        PlainButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
+                        ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
                     }
                 }
             }
@@ -147,7 +147,7 @@ struct SettingsPage: View {
                 Text(tr("In use", "사용 중")).textRole(.secondary)
             }
         } else if models.isInstalled(model.id) {
-            PlainButton(tr("Use", "사용")) { settings.modelID = model.id }
+            ActionButton(tr("Use", "사용")) { settings.modelID = model.id }
         } else if let download = models.downloading[model.id] {
             VStack(alignment: .trailing, spacing: 5) {
                 Text("\(Int(download.fraction * 100))%").textRole(.secondary).monospacedDigit().foregroundStyle(Palette.secondary)
@@ -158,10 +158,10 @@ struct SettingsPage: View {
                 Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
-                PlainButton(tr("Retry", "다시 시도")) { models.download(model) }
+                ActionButton(tr("Retry", "다시 시도")) { models.download(model) }
             }
         } else {
-            PlainButton(tr("Download", "다운로드")) { models.download(model) }
+            ActionButton(tr("Download", "다운로드")) { models.download(model) }
         }
     }
 
