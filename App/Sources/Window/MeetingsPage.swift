@@ -12,6 +12,7 @@ struct MeetingsPage: View {
     /// Just added, so it opens with its name ready to type.
     @State private var added: UUID?
     @State private var drag: RowDrag?
+    @Namespace private var selectionSpace
 
     var body: some View {
         ListDetail {
@@ -20,12 +21,18 @@ struct MeetingsPage: View {
             if let meeting = library.meetings.first(where: { $0.id == selected }) {
                 MeetingEditor(meeting: meeting, naming: added == meeting.id)
                     .id(meeting.id)
+                    .transition(Motion.detailTransition)
             } else {
                 EmptyState(title: tr("No meetings yet", "아직 회의가 없어요"),
                            note: tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요.")) {
                     ActionButton(tr("New meeting", "새 회의"), kind: .primary) { addMeeting() }
                 }
             }
+        }
+        .animation(Motion.detail, value: selected)
+        // A deleted meeting's place goes to the one below it.
+        .onChange(of: library.meetings.map(\.id)) { old, new in
+            selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
         }
     }
 
@@ -48,23 +55,38 @@ struct MeetingsPage: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 10)
             }
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
-                        row(meeting)
-                            .offset(y: offset(of: index))
-                            .zIndex(drag?.from == index ? 1 : 0)
-                            .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
-                            // Ahead of the row's own click, which would hold the drag back until release.
-                            .highPriorityGesture(dragging(index))
-                            .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
-                            .accessibilityAction(named: tr("Move down", "아래로 이동")) { move(index, to: index + 1) }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    rows
+                        .environment(\.selectionSpace, selectionSpace)
+                        .animation(Motion.selection, value: selected)
+                        .animation(Motion.row, value: library.meetings.map(\.id))
+                }
+                // A new meeting is added at the end, which may be out of sight.
+                .onChange(of: added) { _, id in
+                    if let id {
+                        withAnimation(Motion.row) { scroll.scrollTo(id) }
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
             }
         }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
+                row(meeting)
+                    .offset(y: offset(of: index))
+                    .zIndex(drag?.from == index ? 1 : 0)
+                    .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
+                    // Ahead of the row's own click, which would hold the drag back until release.
+                    .highPriorityGesture(dragging(index))
+                    .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
+                    .accessibilityAction(named: tr("Move down", "아래로 이동")) { move(index, to: index + 1) }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
 
     private func row(_ meeting: Meeting) -> some View {
@@ -200,6 +222,7 @@ struct MeetingEditor: View {
     let meeting: Meeting
     @State private var renaming: Bool
     @State private var confirmingDelete = false
+    @State private var saved = false
     /// The default whose menu is open.
     @State private var openTile: String?
 
@@ -211,14 +234,7 @@ struct MeetingEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
-                if renaming {
-                    header(compact: false)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        header(compact: false)
-                        header(compact: true)
-                    }
-                }
+                header
             }
             if confirmingDelete {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
@@ -227,6 +243,7 @@ struct MeetingEditor: View {
                 .frame(maxWidth: Metrics.content)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
+                .transition(Motion.reveal)
             }
             Hairline()
             ScrollView {
@@ -241,6 +258,7 @@ struct MeetingEditor: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .animation(Motion.row, value: confirmingDelete)
         .onChange(of: renaming) { _, now in
             if now {
                 confirmingDelete = false
@@ -261,9 +279,8 @@ struct MeetingEditor: View {
                   "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
     }
 
-    /// Color, name, the transcripts link, and Change name and Delete. `compact` keeps only the icons of
-    /// the last two, for a narrow window.
-    private func header(compact: Bool) -> some View {
+    /// Color, name, and the buttons beside it, which shrink to icons before the name is cut.
+    private var header: some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 4)
                 .fill(Palette.person(meeting.colorIndex))
@@ -271,28 +288,42 @@ struct MeetingEditor: View {
                 .padding(.trailing, 4)
             EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming) { name in
                 change { $0.name = name }
+                saved = true
             }
-            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    let count = transcriptCount
-                    if count > 0 {
-                        ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
-                            navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                            navigation.page = .transcripts
-                        }
-                    }
-                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                        confirmingDelete = true
-                    }
+                ViewThatFits(in: .horizontal) {
+                    buttons(compact: false)
+                    buttons(compact: true)
                 }
-                .fixedSize()
+                .opacity(confirmingDelete ? 0.5 : 1)
+                .fadesIn()
             }
         }
         .frame(minHeight: 28)
+    }
+
+    /// The transcripts link, Change name and Delete. `compact` keeps only the icons of the last two,
+    /// for a narrow window.
+    private func buttons(compact: Bool) -> some View {
+        SavedInPlace(saved: $saved) {
+            HStack(spacing: 6) {
+                let count = transcriptCount
+                if count > 0 {
+                    ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
+                        navigation.filter = TranscriptFilter(meetingID: meeting.id)
+                        navigation.page = .transcripts
+                    }
+                }
+                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                    confirmingDelete = true
+                }
+            }
+        }
+        .fixedSize()
     }
 
     private func change(_ edit: (inout Meeting) -> Void) {
@@ -463,5 +494,6 @@ private struct AttendeeChip: View {
         .frame(height: 26)
         .background(Palette.tile, in: Capsule())
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
     }
 }

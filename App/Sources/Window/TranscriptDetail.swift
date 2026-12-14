@@ -33,6 +33,9 @@ struct TranscriptDetail: View {
     @State private var renaming = false
     /// The text scrolls along with playback, until the user scrolls it themselves.
     @State private var following = true
+    @State private var position = ScrollPosition(idType: TranscriptParagraph.ID.self)
+    /// Where the text is scrolled to and where its paragraphs are on screen, kept without redrawing.
+    @State private var layout = TextLayout()
     /// A sentence that was clicked is in view already, so the text stays where it is.
     @State private var clickedLine: Int?
     /// True once the player has looked at the audio, which may be gone from the disk.
@@ -326,10 +329,19 @@ struct TranscriptDetail: View {
                         .id(paragraph.id)
                         // While a speaker's menu is open, their own lines stand out.
                         .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
+                            layout.frames[paragraph.id] = frame
+                        }
+                        .onDisappear { layout.frames[paragraph.id] = nil }
                     }
                 }
                 .animation(.easeInOut(duration: 0.2), value: openSpeaker)
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
+            }
+            .coordinateSpace(.named(TextLayout.space))
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
+                layout.visible = visible
             }
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting {
@@ -340,24 +352,30 @@ struct TranscriptDetail: View {
                 let clicked = line == clickedLine
                 clickedLine = nil
                 if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        scroll.scrollTo(paragraph.id, anchor: anchor(of: line, in: paragraph, of: result))
-                    }
+                    follow(line, in: paragraph, of: result, scroll: scroll)
                 }
             }
         }
     }
 
-    /// Nil scrolls just enough to show the paragraph. One that may not fit on screen is lined up by
-    /// how far into it the line is, which keeps the line in view.
-    private func anchor(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> UnitPoint? {
-        let lengths = paragraph.lines.map { (line: $0, count: result.segments[$0].text.count) }
-        let total = lengths.reduce(0) { $0 + $1.count }
-        guard total > 300 else {
-            return nil
+    /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
+    /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
+    private func follow(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult, scroll: ScrollViewProxy) {
+        let height = layout.visible.height
+        guard let frame = layout.frames[paragraph.id], height > 0 else {
+            // Not laid out yet: far from what is on screen.
+            withAnimation(.easeInOut(duration: 0.25)) {
+                scroll.scrollTo(paragraph.id, anchor: TextLayout.anchor(of: line, in: paragraph, of: result))
+            }
+            return
         }
-        let before = lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }
-        return UnitPoint(x: 0, y: Double(before) / Double(total))
+        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
+        guard lineY < height * 0.3 || lineY > height * 0.7 else {
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * 0.3))
+        }
     }
 
     private func startEditing(_ paragraph: TranscriptParagraph, in result: MeetingResult) {

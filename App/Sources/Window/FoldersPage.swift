@@ -66,6 +66,7 @@ struct FoldersPage: View {
                     }
                     // The highlight has real inset; the rows sit 14 pt wider so their text lines up with the title.
                     .padding(.horizontal, -14)
+                    .animation(Motion.row, value: library.folders.map(\.id))
                 }
             }
         }
@@ -166,7 +167,8 @@ private struct FolderRow: View {
         .frame(height: 54)
         .background(hovering && !confirming ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(Motion.hover, value: hovering)
+        .animation(Motion.swap, value: confirming)
         // The buttons are invisible until hover, which also hides them from VoiceOver.
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }

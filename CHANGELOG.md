@@ -9,6 +9,11 @@ The notes of a version are also what people see when Tact offers the update.
 - Buttons come in five kinds that look the same on every page, with a ring for keyboard focus. Adding is always a + in the list header or a "+ Add" button, never a dashed outline.
 - Segmented choices slide to the one you pick.
 - Every menu in the window looks the same, fades in, opens upward when there is no room below, and VoiceOver can reach its items.
+- Things move the same way everywhere: pages fade in as you switch, the picked row's highlight slides to the next one, a new detail fades in, Teach voices slides in from the side, and delete questions, new rows and removed rows open and close in place. Menus and the popover fade in and out, and hover always takes the same short moment. With Reduce Motion on, things only fade.
+- After a name is changed, "Saved" shows for a moment where its buttons were.
+- Change name on a person, group or meeting keeps its field open when pressed with VoiceOver; it used to close at once.
+- A deleted person, group, meeting or transcript hands its place to the one below it.
+- While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.

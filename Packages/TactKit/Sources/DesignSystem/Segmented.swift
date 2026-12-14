@@ -56,9 +56,7 @@ public struct Segmented<Value: Hashable>: View {
                         .background {
                             // One thumb that slides to the choice instead of jumping.
                             if on {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(thumb)
-                                    .matchedGeometryEffect(id: "thumb", in: thumbSpace)
+                                SelectionBackground(thumb, radius: 6, id: "thumb")
                             }
                         }
                         .contentShape(Rectangle())
@@ -70,7 +68,8 @@ public struct Segmented<Value: Hashable>: View {
         }
         .padding(2)
         .background(track, in: RoundedRectangle(cornerRadius: 8))
-        .animation(.snappy(duration: 0.22), value: selection)
+        .environment(\.selectionSpace, thumbSpace)
+        .animation(Motion.segment, value: selection)
     }
 }
 

@@ -300,6 +300,7 @@ private struct TranscribeControl: View {
                 .buttonStyle(.plain)
                 .disabled(running || !ready)
                 .onHover { hovering = $0 }
+                .animation(Motion.hover, value: hovering)
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {

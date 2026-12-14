@@ -14,6 +14,8 @@ struct TranscriptsPage: View {
     /// a moment, so it happens once per search, off the main thread.
     @State private var said: Set<UUID> = []
     @State private var savingFavorite = false
+    @Namespace private var selectionSpace
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         let shown = filtered
@@ -22,17 +24,8 @@ struct TranscriptsPage: View {
         ListDetail {
             list(shown, selected: selected)
         } detail: {
-            if let recording = selected.flatMap(library.recording) {
-                TranscriptDetail(recording: recording)
-                    .id(recording.id)
-            } else if library.recordings.isEmpty {
-                emptyState
-            } else {
-                Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
-                    .textRole(.body)
-                    .foregroundStyle(Palette.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            detail(selected)
+                .animation(Motion.detail, value: selected)
         }
         .floatingMenu(width: 218, close: closeMenus) { height in
             if navigation.choosingFilter {
@@ -42,6 +35,11 @@ struct TranscriptsPage: View {
             }
         }
         .onDisappear { navigation.choosingFilter = false }
+        .onChange(of: shown.map(\.id)) { old, new in
+            if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.recording(navigation.transcript ?? next) == nil {
+                navigation.transcript = next
+            }
+        }
         .onChange(of: selected, initial: true) {
             // Keeps the one shown open when a new recording appears above it.
             if navigation.transcript.flatMap(library.recording) == nil {
@@ -59,6 +57,22 @@ struct TranscriptsPage: View {
                 query = text
                 said = found
             }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ selected: UUID?) -> some View {
+        if let recording = selected.flatMap(library.recording) {
+            TranscriptDetail(recording: recording)
+                .id(recording.id)
+                .transition(Motion.detailTransition)
+        } else if library.recordings.isEmpty {
+            emptyState
+        } else {
+            Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
+                .textRole(.body)
+                .foregroundStyle(Palette.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -105,6 +119,9 @@ struct TranscriptsPage: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 12)
+                    .environment(\.selectionSpace, selectionSpace)
+                    .animation(Motion.selection, value: selected)
+                    .animation(Motion.row, value: shown.map(\.id))
                 }
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
@@ -198,12 +215,15 @@ struct TranscriptsPage: View {
                 FilterChip(kind: tr("Person", "사람"), name: person.name) {
                     navigation.filter.personIDs.removeAll { $0 == person.id }
                 }
+                .transition(Motion.chip(reduced: reduced))
             }
             if let folder = library.folders.first(where: { $0.id == navigation.filter.folderID }) {
                 FilterChip(kind: tr("Folder", "폴더"), name: folder.name) { navigation.filter.folderID = nil }
+                .transition(Motion.chip(reduced: reduced))
             }
             if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
                 FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
+                .transition(Motion.chip(reduced: reduced))
             }
             ActionButton(tr("Filter", "필터"), systemImage: "plus", kind: .quiet, size: Metrics.smallControl) {
                 savingFavorite = false
@@ -211,6 +231,7 @@ struct TranscriptsPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Motion.chip, value: navigation.filter)
     }
 
     private func closeMenus() {
@@ -465,11 +486,28 @@ struct HoverRow<Content: View>: View {
     var body: some View {
         Button(action: action) {
             content()
-                .background(selected ? Palette.tile : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: radius))
+                .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+    }
+}
+
+/// A row's background: the picked one's, which moves from row to row, or the pointer's.
+struct RowBackground: View {
+    let selected: Bool
+    let hovering: Bool
+    let color: Color
+    let radius: CGFloat
+
+    var body: some View {
+        if selected {
+            SelectionBackground(color, radius: radius)
+        } else {
+            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
+        }
     }
 }
 

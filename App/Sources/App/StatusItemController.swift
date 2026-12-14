@@ -17,6 +17,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     private var closedAt = Date.distantPast
     /// The content's latest height, as the SwiftUI root reports it.
     private var contentHeight: CGFloat = 0
+    /// Fading out after `closePopover`; it is ordered out at the end.
+    private var fadingOut = false
 
     init(model: AppModel, popover popoverModel: PopoverModel, actions: AppActions) {
         self.model = model
@@ -80,6 +82,9 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        if fadingOut {
+            finishClosing()
+        }
         guard !panel.isVisible, let button = item.button, let buttonWindow = button.window else {
             return
         }
@@ -89,18 +94,45 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         pin(size: NSSize(width: 300, height: contentHeight > 0 ? contentHeight : panel.frame.height), screen: buttonWindow.screen)
         NSApp.activate()
+        // Fades in over 0.12 s and out over 0.15 s, like a system menu (R1Motion).
+        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
         startMonitors()
     }
 
     func closePopover() {
-        guard panel.isVisible else {
+        guard panel.isVisible, !fadingOut else {
             return
         }
         stopMonitors()
-        panel.orderOut(nil)
         closedAt = Date()
         model.recorder.clearError()
+        fadingOut = true
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                self?.finishClosing()
+            }
+        }
+    }
+
+    private func finishClosing() {
+        guard fadingOut else {
+            return
+        }
+        fadingOut = false
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
     }
 
     /// Keeps the panel hanging from the icon, inside the screen, whatever its height.
