@@ -53,21 +53,6 @@ public enum Palette {
         people[((index % people.count) + people.count) % people.count]
     }
 
-    /// Softer versions of `people`, for a speaker's stretches on the player. Unnamed speakers share one.
-    public static let lanes: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0x8FA9B0, 0xC47A8A, 0xA3B06A, 0x8E8E96]
-        .map { Color(hex: $0) }
-    public static let unnamedLane = Color(hex: 0xB9B27A)
-
-    /// Unknown speakers share one hue, in shades that tell them apart on the player bar.
-    public static func unnamedLane(_ index: Int) -> Color {
-        let shades: [Double] = [1, 0.55, 0.8, 0.35, 0.65]
-        return unnamedLane.opacity(shades[((index % shades.count) + shades.count) % shades.count])
-    }
-
-    public static func lane(_ index: Int) -> Color {
-        lanes[((index % lanes.count) + lanes.count) % lanes.count]
-    }
-
     /// The colors to pick from for a favorite.
     public static let favorites: [Color] = [0x7A93C2, 0xD08A5C, 0x6FAE8A, 0xA08CC8, 0xB9B27A, 0xC47A8A]
         .map { Color(hex: $0) }

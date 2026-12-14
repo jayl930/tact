@@ -22,6 +22,7 @@ The notes of a version are also what people see when Tact offers the update.
 - File names are made of pieces you pick: date, weekday, start, end, start~end, meeting name, language, mode and number of attendees, plus your own words. Each meeting has its own on the Meetings page; Settings › Recording has the one for recordings without a meeting. A preview shows the name it will give. Times are written 1105, since a file name can't hold ":". The standard name stays "date meeting name".
 - Transcripts: the filter is a button beside the search, and its chips take a line only while a filter is set. The speakers above the text stay on one line, with "+2" for the rest, so a speaker's menu no longer covers a second row.
 - Transcripts: deleting one asks in place, like everywhere else, instead of in a sheet. ⋯ has Copy text and Open Markdown file.
+- Player: one plain bar instead of a stripe of speaker colors. The button at its end opens a thin lane for each speaker above it, most talk first with their minutes, the one speaking lit; click a lane to play from there. Tact remembers whether the lanes are open. Past five speakers, the rest share one lane.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.

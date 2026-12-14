@@ -75,7 +75,7 @@ struct TranscriptDetail: View {
                     text(result, paragraphs: paragraphs)
                 }
                 if hasAudio, !loaded || player.duration > 0 {
-                    PlayerBar(player: player, length: recording.duration, stretches: stretches(paragraphs, in: result)) { following = true }
+                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result)) { following = true }
                 }
             } else {
                 deleteQuestion
@@ -309,12 +309,9 @@ struct TranscriptDetail: View {
         .disabled(!canEdit)
     }
 
-    private func stretches(_ paragraphs: [TranscriptParagraph], in result: MeetingResult) -> [PlayerBar.Stretch] {
-        let colors = Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
-            let person = speaker.personID.flatMap(library.person)
-            return (speaker.index, person.map { Palette.lane($0.colorIndex) } ?? Palette.unnamedLane(speaker.index))
-        })
-        return paragraphs.map { .init(start: $0.start, end: $0.end, color: colors[$0.speaker] ?? Palette.unnamedLane) }
+    private func lanes(_ result: MeetingResult) -> [PlayerBar.Lane] {
+        PlayerBar.lanes(result, name: { label($0, in: result) }, person: { $0.personID.flatMap(library.person) },
+                        number: { TranscriptRenderer.number(of: $0, in: result, names: library.names) })
     }
 
     // MARK: Text
