@@ -200,6 +200,8 @@ struct MeetingEditor: View {
     let meeting: Meeting
     @State private var renaming: Bool
     @State private var confirmingDelete = false
+    /// The default whose menu is open.
+    @State private var openTile: String?
 
     init(meeting: Meeting, naming: Bool) {
         self.meeting = meeting
@@ -312,17 +314,17 @@ struct MeetingEditor: View {
                 AddMenu(title: tr("Add person or group", "사람 또는 그룹 추가")) {
                     ForEach(library.groups) { group in
                         let members = library.members(of: group).filter { !$0.isMe }.map(\.id)
-                        Button(group.name.menuItem) { set(ids + members.filter { !ids.contains($0) }) }
+                        MenuRow(group.name) { set(ids + members.filter { !ids.contains($0) }) }
                             .disabled(Set(members).isSubset(of: ids) || !AttendeeLimit.fits(members, with: ids))
                     }
                     if !library.groups.isEmpty {
-                        Divider()
+                        MenuDivider()
                     }
                     if library.people.allSatisfy(\.isMe) {
-                        Button(tr("Add people first…", "사람 먼저 추가하기…")) { navigation.page = .people }
+                        MenuRow(tr("Add people first…", "사람 먼저 추가하기…")) { navigation.page = .people }
                     }
                     ForEach(library.people.filter { !$0.isMe && !ids.contains($0.id) }) { person in
-                        Button(person.name.menuItem) { set(ids + [person.id]) }
+                        MenuRow(person.name) { set(ids + [person.id]) }
                             .disabled(!AttendeeLimit.fits([person.id], with: ids))
                     }
                 }
@@ -357,20 +359,22 @@ struct MeetingEditor: View {
             HStack(spacing: 8) {
                 tile(tr("Mode", "방식"), value: meeting.mode.title(.current)) {
                     ForEach(MeetingMode.allCases, id: \.self) { mode in
-                        Button(mode.title(.current)) { change { $0.mode = mode } }
+                        MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }
                     }
                 }
                 tile(tr("Language", "언어"), value: Languages.name(Languages.offered(meeting.language))) {
                     ForEach(Languages.supported, id: \.self) { code in
-                        Button(Languages.name(code)) { change { $0.language = code } }
+                        MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
+                            change { $0.language = code }
+                        }
                     }
                 }
                 tile(tr("Save to", "저장 위치"), value: library.folder(meeting.folderID)?.name ?? tr("Add folder", "폴더 추가")) {
                     ForEach(library.folders) { folder in
-                        Button(folder.name.menuItem) { change { $0.folderID = folder.id } }
+                        MenuRow(folder.name, trailing: folder.id == meeting.folderID ? "checkmark" : nil) { change { $0.folderID = folder.id } }
                     }
                     if library.folders.isEmpty {
-                        Button(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
+                        MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
                     }
                 }
             }
@@ -383,8 +387,9 @@ struct MeetingEditor: View {
         }
     }
 
-    private func tile(_ label: String, value: String, @ViewBuilder choices: () -> some View) -> some View {
-        Menu(content: choices) {
+    private func tile(_ label: String, value: String, @ViewBuilder choices: @escaping () -> some View) -> some View {
+        let open = Binding(get: { openTile == label }, set: { openTile = $0 ? label : nil })
+        return Button { open.wrappedValue.toggle() } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).font(.system(size: 10)).foregroundStyle(Palette.secondary)
                 Text(value).textRole(.body).lineLimit(1)
@@ -395,9 +400,8 @@ struct MeetingEditor: View {
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
+        .tactMenu(isPresented: open, width: 200) { _ in choices() }
         .accessibilityLabel("\(label): \(value)")
     }
 

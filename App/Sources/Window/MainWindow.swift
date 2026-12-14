@@ -104,6 +104,7 @@ struct MainWindow: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
                 .padding([.top, .trailing, .bottom], 8)
         }
+        .menuHost()
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
         .ignoresSafeArea()

@@ -203,18 +203,18 @@ struct TranscriptDetail: View {
 
     private var moreMenu: some View {
         MoreMenu {
-            Button(tr("Rename", "이름 변경")) { renaming = true }
+            MenuRow(tr("Rename", "이름 변경")) { renaming = true }
             if let path = recording.exportPath {
-                Button(tr("Show in Finder", "Finder에서 보기")) {
+                MenuRow(tr("Show in Finder", "Finder에서 보기")) {
                     let file = URL(fileURLWithPath: path)
                     let shown = FileManager.default.fileExists(atPath: path) ? file : file.deletingLastPathComponent()
                     NSWorkspace.shared.activateFileViewerSelecting([shown])
                 }
             }
             if recording.status == .processing || recording.status == .queued {
-                Button(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
+                MenuRow(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
             } else if recording.result != nil, !recording.audioDeleted {
-                Button(tr("Transcribe again", "다시 변환")) {
+                MenuRow(tr("Transcribe again", "다시 변환")) {
                     if recording.result?.edited == true {
                         confirmingAgain = true
                     } else {
@@ -223,8 +223,8 @@ struct TranscriptDetail: View {
                 }
             }
             if recording.status != .recording {
-                Divider()
-                Button(tr("Delete", "삭제"), role: .destructive) { confirmingDelete = true }
+                MenuDivider()
+                MenuRow(tr("Delete", "삭제"), danger: true) { confirmingDelete = true }
             }
         }
     }
