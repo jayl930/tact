@@ -390,11 +390,14 @@ struct MoreMenu<Content: View>: View {
 /// "+ Add …": a secondary button that opens the window's menu of things to add to what the page shows.
 struct AddMenu<Content: View>: View {
     let title: String
+    /// What VoiceOver says, when the title alone is too short to tell.
+    var label: String?
     @ViewBuilder let content: () -> Content
     @State private var open = false
 
     var body: some View {
         ActionButton(title, systemImage: "plus") { open.toggle() }
+            .accessibilityLabel(label ?? title)
             .tactMenu(isPresented: $open) { height in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
