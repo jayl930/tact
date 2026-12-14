@@ -16,6 +16,13 @@ struct HeaderBand<Content: View>: View {
     }
 }
 
+/// The one-point line that separates parts of a page.
+struct Hairline: View {
+    var body: some View {
+        Rectangle().fill(Palette.hairline).frame(height: 1)
+    }
+}
+
 /// A page's title, as plain text.
 struct PageTitle: View {
     let text: String
@@ -53,6 +60,8 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 /// scrolls; both start at `Metrics.inset` and the content is at most `Metrics.content` wide.
 struct ColumnPage<Trailing: View, Content: View>: View {
     let title: String
+    /// One line under the title that stays put with it.
+    var subtitle: String?
     @ViewBuilder let trailing: Trailing
     @ViewBuilder let content: Content
 
@@ -64,6 +73,16 @@ struct ColumnPage<Trailing: View, Content: View>: View {
                 trailing
             }
             .frame(maxWidth: Metrics.content + 2 * Metrics.inset, alignment: .leading)
+            if let subtitle {
+                Text(subtitle)
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.top, -Space.small)
+                    .padding(.bottom, Space.standard)
+            }
             ScrollView {
                 content
                     .frame(maxWidth: Metrics.content, alignment: .leading)
@@ -78,8 +97,9 @@ struct ColumnPage<Trailing: View, Content: View>: View {
 }
 
 extension ColumnPage where Trailing == EmptyView {
-    init(title: String, @ViewBuilder content: () -> Content) {
+    init(title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.subtitle = subtitle
         self.trailing = EmptyView()
         self.content = content()
     }

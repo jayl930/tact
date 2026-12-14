@@ -16,13 +16,9 @@ struct UploadPage: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        ColumnPage(title: tr("Transcribe a file", "파일 업로드")) {
+        ColumnPage(title: tr("Transcribe a file", "파일 업로드"),
+                   subtitle: tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요.")) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요."))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.top, -Space.small)
-                    .padding(.bottom, Space.large)
                 if let file = uploader.file {
                     fileRow(file)
                     options(file)

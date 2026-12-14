@@ -88,7 +88,6 @@ private struct TeachStart: View {
                                 "녹음을 고르면 참석자별로 나눠서 보여드려요. 학습에 쓸 부분은 직접 선택해요."))
                             .textRole(.secondary)
                             .foregroundStyle(Palette.secondary)
-                            .padding(.top, -Space.small)
                         sectionTitle(tr("From a transcript", "회의록에서"), note: tr("Already split by voice", "참석자별로 이미 나뉘어 있어요"))
                         if transcripts.isEmpty {
                             Text(tr("No transcripts with audio yet.", "아직 오디오가 있는 회의록이 없어요."))

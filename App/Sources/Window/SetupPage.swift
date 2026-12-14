@@ -18,7 +18,6 @@ struct SetupPage: View {
                     .lineSpacing(3)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, -Space.small)
 
                 // Picked from the Mac's language at first launch; this is the first place to change it.
                 HStack {

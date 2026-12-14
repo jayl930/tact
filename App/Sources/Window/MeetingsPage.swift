@@ -226,6 +226,7 @@ struct MeetingEditor: View {
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
             }
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     people
@@ -303,7 +304,7 @@ struct MeetingEditor: View {
     private var people: some View {
         let attendees = library.attendees(of: meeting)
         let ids = attendees.map(\.id)
-        return DetailSection(title: Page.people.title) {
+        return DetailSection(title: Page.people.title, rule: false) {
             FlowLayout(spacing: 6) {
                 ForEach(attendees) { person in
                     AttendeeChip(person: person) { set(ids.filter { $0 != person.id }) }

@@ -13,7 +13,9 @@ struct FoldersPage: View {
     @State private var confirming: Folder.ID?
 
     var body: some View {
-        ColumnPage(title: tr("Folders", "폴더")) {
+        ColumnPage(title: tr("Folders", "폴더"),
+                   subtitle: tr("Where Tact saves transcripts. These are the choices under Save to.",
+                                "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요.")) {
             Button { FolderChooser.choose(for: queue) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 9, weight: .bold))
@@ -28,11 +30,6 @@ struct FoldersPage: View {
             .buttonStyle(.pressable)
         } content: {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요."))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.top, -Space.small)
-                    .padding(.bottom, Space.standard)
                 if library.folders.isEmpty {
                     VStack(spacing: Space.small) {
                         Image(systemName: "folder")

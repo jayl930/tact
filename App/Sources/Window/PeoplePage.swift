@@ -297,6 +297,7 @@ private struct PersonDetail: View {
             }
             .padding(.horizontal, Metrics.inset)
             .padding(.bottom, nameTaken || confirmingDelete ? Space.medium : 0)
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     groups
@@ -351,7 +352,7 @@ private struct PersonDetail: View {
     }
 
     private var groups: some View {
-        DetailSection(title: tr("Groups", "그룹")) {
+        DetailSection(title: tr("Groups", "그룹"), rule: false) {
             let mine = library.groups(of: person.id)
             FlowLayout(spacing: 8) {
                 ForEach(mine) { group in
@@ -454,20 +455,20 @@ private struct GroupDetail: View {
             .padding(.horizontal, Metrics.inset)
             .padding(.top, -Space.small)
             .padding(.bottom, Space.medium)
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Rectangle().fill(Palette.hairline).frame(height: 1).padding(.bottom, 14)
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(members) { person in
                             HStack(spacing: 10) {
-                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 26, ring: .clear)
+                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                                 Text(person.name).textRole(.body).lineLimit(1)
                                 Spacer()
                                 RemoveButton(tr("Remove from group", "그룹에서 빼기")) {
                                     set(group.memberIDs.filter { $0 != person.id })
                                 }
                             }
-                            .frame(height: 40)
+                            .frame(height: Metrics.row)
                         }
                         let others = library.people.filter { !$0.isMe && !group.memberIDs.contains($0.id) }
                         if !others.isEmpty {
@@ -482,6 +483,7 @@ private struct GroupDetail: View {
                 }
                 .frame(maxWidth: Metrics.content, alignment: .leading)
                 .padding(.horizontal, Metrics.inset)
+                .padding(.top, Space.standard)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

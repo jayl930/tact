@@ -342,6 +342,8 @@ struct DetailSection<Content: View>: View {
     let title: String
     /// Small text at the far end of the title's line.
     var detail: String?
+    /// The line above it; off for the first section, which the line under the header already separates.
+    var rule = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -356,7 +358,11 @@ struct DetailSection<Content: View>: View {
             content()
         }
         .padding(.vertical, 16)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .overlay(alignment: .top) {
+            if rule {
+                Hairline()
+            }
+        }
     }
 }
 
