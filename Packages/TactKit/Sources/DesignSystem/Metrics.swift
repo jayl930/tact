@@ -11,7 +11,7 @@ public enum Space {
 }
 
 /// Where things sit in the main window, the same on every page.
-public enum Layout {
+public enum Metrics {
     /// The band at the top of every page and every detail. A title centered in it has its baseline
     /// about 34 pt from the top, so a list's title and its detail's title share one line.
     public static let band: CGFloat = 56

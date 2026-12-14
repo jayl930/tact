@@ -55,7 +55,7 @@ struct PeoplePage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand(inset: Layout.listInset) {
+            HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.people.title)
                 Spacer(minLength: Space.small)
                 if tab == .people {
@@ -71,7 +71,7 @@ struct PeoplePage: View {
                     }
                 }
             }
-            .padding(.horizontal, Layout.listInset)
+            .padding(.horizontal, Metrics.listInset)
             .padding(.bottom, Space.small)
             switch tab {
             case .people: peopleList
@@ -99,7 +99,7 @@ struct PeoplePage: View {
                 ForEach(people) { person in
                     HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
                         HStack(spacing: 10) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Layout.rowAvatar, ring: .clear)
+                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(person.name).textRole(.section).lineLimit(1)
                                 if let group = library.groups(of: person.id).first {
@@ -109,7 +109,7 @@ struct PeoplePage: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: Layout.twoLineRow)
+                        .frame(height: Metrics.twoLineRow)
                     }
                     .accessibilityAddTraits(person.id == selected ? .isSelected : [])
                 }
@@ -284,7 +284,7 @@ private struct PersonDetail: View {
                     Text(tr("Someone already has this name.", "이미 있는 이름이에요."))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.warning)
-                        .padding(.leading, Layout.titleAvatar + Space.medium)
+                        .padding(.leading, Metrics.titleAvatar + Space.medium)
                 }
                 if confirmingDelete {
                     InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name)님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
@@ -292,18 +292,18 @@ private struct PersonDetail: View {
                         try? library.delete(person)
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     })
-                    .frame(maxWidth: Layout.content)
+                    .frame(maxWidth: Metrics.content)
                 }
             }
-            .padding(.horizontal, Layout.inset)
+            .padding(.horizontal, Metrics.inset)
             .padding(.bottom, nameTaken || confirmingDelete ? Space.medium : 0)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     groups
                     voice
                 }
-                .frame(maxWidth: Layout.content, alignment: .leading)
-                .padding(.horizontal, Layout.inset)
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -324,7 +324,7 @@ private struct PersonDetail: View {
     /// narrow window; the name never pushes them out.
     private func header(compact: Bool) -> some View {
         HStack(spacing: Space.medium) {
-            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Layout.titleAvatar, ring: .clear)
+            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.titleAvatar, ring: .clear)
             EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming) { name in
                 do {
                     try library.rename(person, to: name)
@@ -448,10 +448,10 @@ private struct GroupDetail: View {
                                   cancel: { confirmingDelete = false }, confirm: {
                         try? library.delete(group)
                     })
-                    .frame(maxWidth: Layout.content)
+                    .frame(maxWidth: Metrics.content)
                 }
             }
-            .padding(.horizontal, Layout.inset)
+            .padding(.horizontal, Metrics.inset)
             .padding(.top, -Space.small)
             .padding(.bottom, Space.medium)
             ScrollView {
@@ -480,8 +480,8 @@ private struct GroupDetail: View {
                         }
                     }
                 }
-                .frame(maxWidth: Layout.content, alignment: .leading)
-                .padding(.horizontal, Layout.inset)
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

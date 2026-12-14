@@ -91,7 +91,7 @@ struct SetupPage: View {
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Layout.inset)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
         }
     }

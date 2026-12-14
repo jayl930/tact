@@ -20,7 +20,7 @@ struct FoldersPage: View {
                     Text(tr("Add folder", "폴더 추가")).textRole(.secondary, emphasized: true)
                 }
                 .padding(.horizontal, Space.medium)
-                .frame(height: Layout.control)
+                .frame(height: Metrics.control)
                 .foregroundStyle(Palette.buttonForeground)
                 .background(Palette.buttonBackground, in: Capsule())
                 .contentShape(Capsule())

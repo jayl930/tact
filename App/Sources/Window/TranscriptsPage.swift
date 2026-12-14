@@ -66,7 +66,7 @@ struct TranscriptsPage: View {
 
     private func list(_ shown: [Recording], selected: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand(inset: Layout.listInset) {
+            HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.transcripts.title)
                 Spacer(minLength: Space.small)
                 if canSave {
@@ -84,7 +84,7 @@ struct TranscriptsPage: View {
                         .menuAnchor(navigation.choosingFilter)
                 }
             }
-            .padding(.horizontal, Layout.listInset)
+            .padding(.horizontal, Metrics.listInset)
             .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
                 ScrollView {

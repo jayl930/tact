@@ -206,7 +206,7 @@ struct SettingsPage: View {
             trailing()
         }
         .padding(.vertical, Space.small)
-        .frame(minHeight: Layout.formRow)
+        .frame(minHeight: Metrics.formRow)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 

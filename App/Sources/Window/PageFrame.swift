@@ -1,10 +1,10 @@
 import DesignSystem
 import SwiftUI
 
-/// The top of every page and every detail: one band of `Layout.band`, its content centered in it, so
+/// The top of every page and every detail: one band of `Metrics.band`, its content centered in it, so
 /// the titles of a list and its detail sit on the same line and nothing moves between pages.
 struct HeaderBand<Content: View>: View {
-    var inset: CGFloat = Layout.inset
+    var inset: CGFloat = Metrics.inset
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -12,7 +12,7 @@ struct HeaderBand<Content: View>: View {
             content
         }
         .padding(.horizontal, inset)
-        .frame(maxWidth: .infinity, minHeight: Layout.band, maxHeight: Layout.band, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Metrics.band, maxHeight: Metrics.band, alignment: .leading)
     }
 }
 
@@ -32,7 +32,7 @@ struct PageTitle: View {
     }
 }
 
-/// Transcripts, Meetings and People: a list of `Layout.list`, a hairline, and the detail beside it.
+/// Transcripts, Meetings and People: a list of `Metrics.list`, a hairline, and the detail beside it.
 struct ListDetail<ListColumn: View, Detail: View>: View {
     @ViewBuilder let list: ListColumn
     @ViewBuilder let detail: Detail
@@ -40,7 +40,7 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             list
-                .frame(width: Layout.list)
+                .frame(width: Metrics.list)
                 .frame(maxHeight: .infinity, alignment: .top)
             Rectangle().fill(Palette.hairline).frame(width: 1)
             detail
@@ -50,7 +50,7 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 }
 
 /// A page of one column: Upload, Folders, Settings, Setup. The title band stays put while the rest
-/// scrolls; both start at `Layout.inset` and the content is at most `Layout.content` wide.
+/// scrolls; both start at `Metrics.inset` and the content is at most `Metrics.content` wide.
 struct ColumnPage<Trailing: View, Content: View>: View {
     let title: String
     @ViewBuilder let trailing: Trailing
@@ -63,11 +63,11 @@ struct ColumnPage<Trailing: View, Content: View>: View {
                 Spacer(minLength: Space.small)
                 trailing
             }
-            .frame(maxWidth: Layout.content + 2 * Layout.inset, alignment: .leading)
+            .frame(maxWidth: Metrics.content + 2 * Metrics.inset, alignment: .leading)
             ScrollView {
                 content
-                    .frame(maxWidth: Layout.content, alignment: .leading)
-                    .padding(.horizontal, Layout.inset)
+                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.xlarge)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -103,7 +103,7 @@ struct EmptyState<Action: View>: View {
             action
                 .padding(.top, Space.small)
         }
-        .padding(.horizontal, Layout.inset)
+        .padding(.horizontal, Metrics.inset)
         .padding(.bottom, 64)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

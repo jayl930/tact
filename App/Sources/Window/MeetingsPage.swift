@@ -5,7 +5,7 @@ import TactCore
 /// Recurring meetings. Their order here is the order in the popover.
 struct MeetingsPage: View {
     /// A row and the 2 pt between rows.
-    private static let rowHeight: CGFloat = Layout.twoLineRow + 2
+    private static let rowHeight: CGFloat = Metrics.twoLineRow + 2
 
     @Environment(Library.self) private var library
     @State private var selection: UUID?
@@ -35,7 +35,7 @@ struct MeetingsPage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand(inset: Layout.listInset) {
+            HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.meetings.title)
                 Spacer(minLength: Space.small)
                 PlainButton(tr("New meeting", "새 회의")) { addMeeting() }
@@ -222,8 +222,8 @@ struct MeetingEditor: View {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
                     try? library.delete(meeting)
                 })
-                .frame(maxWidth: Layout.content)
-                .padding(.horizontal, Layout.inset)
+                .frame(maxWidth: Metrics.content)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
             }
             ScrollView {
@@ -232,8 +232,8 @@ struct MeetingEditor: View {
                     defaults
                     fileName
                 }
-                .frame(maxWidth: Layout.content, alignment: .leading)
-                .padding(.horizontal, Layout.inset)
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

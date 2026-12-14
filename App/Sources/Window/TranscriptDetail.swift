@@ -50,7 +50,7 @@ struct TranscriptDetail: View {
                 moreMenu
             }
             heading
-                .padding(.horizontal, Layout.inset)
+                .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
                 .padding(.bottom, Space.medium)
 
@@ -58,7 +58,7 @@ struct TranscriptDetail: View {
                 let paragraphs = Transcript.paragraphs(result)
                 if !result.speakers.isEmpty {
                     speakerChips(result)
-                        .padding(.horizontal, Layout.inset)
+                        .padding(.horizontal, Metrics.inset)
                         .padding(.bottom, Space.medium)
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)

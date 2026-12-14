@@ -121,9 +121,9 @@ private struct TeachStart: View {
                             .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                     }
-                    .padding(.horizontal, Layout.inset)
+                    .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.large)
-                    .frame(maxWidth: Layout.content + 2 * Layout.inset, minHeight: space.size.height, alignment: .topLeading)
+                    .frame(maxWidth: Metrics.content + 2 * Metrics.inset, minHeight: space.size.height, alignment: .topLeading)
                 }
             }
         }
@@ -229,7 +229,7 @@ private struct TeachParts: View {
 
     private var voiceList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand(inset: Layout.listInset) {
+            HeaderBand(inset: Metrics.listInset) {
                 SmallIconButton(systemImage: "chevron.left", label: tr("Back to Teach voices", "목소리 학습으로 돌아가기")) { teacher.reset() }
                     .padding(.leading, -Space.tight)
                 PageTitle(teacher.title)
@@ -237,7 +237,7 @@ private struct TeachParts: View {
             Text(teacher.subtitle)
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
-                .padding(.horizontal, Layout.listInset)
+                .padding(.horizontal, Metrics.listInset)
                 .padding(.top, -Space.small)
                 .padding(.bottom, Space.medium)
             ScrollView {
@@ -342,7 +342,7 @@ private struct VoicePartsList: View {
         let kept = teacher.keptParts(of: voice)
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
-                SpeakerAvatar(person: person, number: voice.number, size: Layout.titleAvatar)
+                SpeakerAvatar(person: person, number: voice.number, size: Metrics.titleAvatar)
                     .padding(.trailing, Space.tight)
                 PageTitle(person?.name ?? voice.label)
             }
@@ -350,7 +350,7 @@ private struct VoicePartsList: View {
                 Text(line)
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
-                    .padding(.leading, Layout.inset + Layout.titleAvatar + Space.medium)
+                    .padding(.leading, Metrics.inset + Metrics.titleAvatar + Space.medium)
                     .padding(.top, -Space.small)
                     .padding(.bottom, Space.medium)
             }
