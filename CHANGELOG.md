@@ -14,6 +14,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Change name on a person, group or meeting keeps its field open when pressed with VoiceOver; it used to close at once.
 - A deleted person, group, meeting or transcript hands its place to the one below it.
 - While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
+- People and groups: groups have their own icon in the list, the header and a person's group chips. A group with no members yet, or with room for more, adds people from the same grid of faces as the popover, and it stays open to add several.
+- People: a voice sample shows the meeting it came from, its date and its length in minutes. The note under the samples only shows when there are none yet, and the People and Groups switch no longer repeats the counts from the sidebar.
+- With no groups yet, "No groups yet" shows once, in the detail, instead of in the narrow list.
 - Meetings: attendees show as faces with names, and "+ Add" opens the same People and Groups grid as the popover. Mode, language and save folder are "Recording settings" rows that open a menu, like Settings, instead of tiles that looked like the popover's. The made-up file name syntax and the help sentences are gone; the file name shows as it will be saved.
 - Meetings: a search field over the list, a round color dot like Favorites, and rows that read "In person · Korean · 5 people". The drag grip shows only under the pointer.
 - With no meetings yet, the page shows one note and the + in its header, not two "New meeting" buttons.
