@@ -29,6 +29,13 @@ struct MeetingsPage: View {
 
     var body: some View {
         content
+            .onRequest([.previous, .next, .new]) { command in
+                if command == .new {
+                    addMeeting()
+                } else {
+                    selection = rowBeside(selected, in: shown.map(\.id), command)
+                }
+            }
             // Sent here from the popover, to show one meeting.
             .onChange(of: navigation.meeting, initial: true) { _, id in
                 if let id {
@@ -347,6 +354,13 @@ struct MeetingEditor: View {
             }
         }
         .animation(Motion.row, value: confirmingDelete)
+        .onRequest([.rename, .delete]) { command in
+            if command == .rename {
+                renaming = true
+            } else {
+                confirmingDelete = true
+            }
+        }
         .onChange(of: renaming) { _, now in
             if now {
                 confirmingDelete = false

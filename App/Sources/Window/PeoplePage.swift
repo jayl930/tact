@@ -49,6 +49,15 @@ struct PeoplePage: View {
         }
         .clipped()
         .animation(Motion.push, value: teaching)
+        .onRequest([.previous, .next, .new]) { command in
+            if command == .new, tab == .people {
+                addPerson()
+            } else if command == .new {
+                addGroup()
+            } else if !teaching, let id = rowBeside(shownID, in: tab == .people ? people.map(\.id) : groups.map(\.id), command) {
+                select(id)
+            }
+        }
     }
 
     // Kept by Navigation, so People is the way it was left when you come back to it.
@@ -380,6 +389,13 @@ private struct PersonDetail: View {
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onRequest([.rename, .delete]) { command in
+            if command == .rename {
+                renaming = true
+            } else {
+                confirmingDelete = true
             }
         }
         .onChange(of: renaming) { _, now in

@@ -90,6 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.closePopover()
         window?.show(page: page)
     }
+
+    /// A menu bar command, for the main window's page.
+    func send(_ command: Navigation.Command) {
+        statusItem?.closePopover()
+        window?.send(command)
+    }
 }
 
 /// App-level actions views can trigger without knowing about AppKit controllers.

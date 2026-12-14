@@ -14,6 +14,30 @@ struct TactApp: App {
                 Button(tr("Settings…", "설정…")) { delegate.showWindow(page: .settings) }
                     .keyboardShortcut(",")
             }
+            CommandGroup(replacing: .newItem) {
+                // A person, group or meeting on their pages; elsewhere a file to transcribe.
+                Button(tr("New", "새로 만들기")) { delegate.send(.new) }
+                    .keyboardShortcut("n")
+                Button(tr("Upload File…", "파일 업로드…")) { delegate.send(.upload) }
+                    .keyboardShortcut("o")
+            }
+            CommandGroup(after: .textEditing) {
+                Button(tr("Search", "검색")) { delegate.send(.find) }
+                    .keyboardShortcut("f")
+            }
+            CommandGroup(before: .toolbar) {
+                ForEach(Array(Page.main.enumerated()), id: \.element) { index, page in
+                    Button(page.title) { delegate.showWindow(page: page) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+                Divider()
+            }
+            // Space and the arrow keys do these in a transcript; menu items can't hold keys used for typing.
+            CommandMenu(tr("Playback", "재생")) {
+                Button(tr("Play or Pause (Space)", "재생/일시정지 (Space)")) { delegate.send(.playPause) }
+                Button(tr("Back 5 Seconds (←)", "5초 뒤로 (←)")) { delegate.send(.back) }
+                Button(tr("Forward 5 Seconds (→)", "5초 앞으로 (→)")) { delegate.send(.forward) }
+            }
         }
     }
 }

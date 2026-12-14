@@ -59,6 +59,37 @@ final class Navigation {
     /// Teach voices is open over People; how far it got is kept by the voice teacher.
     var teaching = false
 
+    /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
+    enum Command: Equatable {
+        case new, upload, find, rename, delete, previous, next, playPause, back, forward
+    }
+
+    /// One press: a new id each time, so the same command twice in a row still arrives.
+    struct Request: Equatable {
+        let command: Command
+        let id = UUID()
+    }
+
+    /// Cleared once a page has acted on it, so a page shown later doesn't act on it again.
+    var request: Request?
+
+    /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
+    func takes(_ command: Command) -> Bool {
+        switch command {
+        case .playPause, .back, .forward: page == .transcripts
+        case .previous, .next, .rename, .delete:
+            page == .transcripts || page == .meetings || page == .people && !teaching
+        case .new, .upload, .find: true
+        }
+    }
+
+    func send(_ command: Command) {
+        if command == .upload {
+            page = .upload
+        }
+        request = Request(command: command)
+    }
+
     func open(transcript id: UUID) {
         filter = TranscriptFilter()
         transcriptSearch = ""
@@ -428,6 +459,31 @@ extension EngineProgress.Stage {
         case .transcribing: tr("Transcribing", "변환 중")
         case .findingSpeakers: tr("Finding speakers", "참석자 구분 중")
         case .downloading: tr("Downloading models", "모델 다운로드 중")
+        }
+    }
+}
+
+extension View {
+    /// Runs `action` when a key or menu item sends one of `commands` while this view is showing.
+    /// `initial` also takes one sent just before it appeared, such as Upload opening its page.
+    func onRequest(_ commands: Set<Navigation.Command>, initial: Bool = false,
+                   perform action: @escaping (Navigation.Command) -> Void) -> some View {
+        modifier(RequestHandler(commands: commands, initial: initial, action: action))
+    }
+}
+
+private struct RequestHandler: ViewModifier {
+    @Environment(Navigation.self) private var navigation
+    let commands: Set<Navigation.Command>
+    let initial: Bool
+    let action: (Navigation.Command) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: navigation.request, initial: initial) { _, request in
+            if let request, commands.contains(request.command) {
+                navigation.request = nil
+                action(request.command)
+            }
         }
     }
 }

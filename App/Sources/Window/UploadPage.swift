@@ -57,6 +57,12 @@ struct UploadPage: View {
             uploader.pick(url)
             return true
         } isTargeted: { dropTargeted = $0 }
+        // ⌘O from anywhere, or ⌘N here. After this update, since the panel holds the app until it closes.
+        .onRequest([.upload, .new], initial: true) { _ in
+            if !uploader.isRunning {
+                Task { choose() }
+            }
+        }
     }
 
     // MARK: File

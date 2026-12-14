@@ -68,6 +68,7 @@ struct PlayerBar: View {
                 }
                 .buttonStyle(.pressableIcon)
                 .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
+                .help(tr("Space · ← → 5 seconds", "Space · ← → 5초"))
                 Text(Self.clock(position))
             }
             .frame(width: side, alignment: .leading)

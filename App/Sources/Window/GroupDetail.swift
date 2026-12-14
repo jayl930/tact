@@ -80,6 +80,13 @@ struct GroupDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .onRequest([.rename, .delete]) { command in
+            if command == .rename {
+                renaming = true
+            } else {
+                confirmingDelete = true
+            }
+        }
     }
 
     private var header: some View {

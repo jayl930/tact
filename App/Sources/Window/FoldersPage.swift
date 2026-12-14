@@ -77,6 +77,9 @@ struct FoldersPage: View {
                 }
             }
         }
+        .onRequest([.new]) { _ in
+            Task { FolderChooser.choose(for: queue) }
+        }
     }
 
     /// Transcripts still on their way to the folder go to another one, or wait for a new one.

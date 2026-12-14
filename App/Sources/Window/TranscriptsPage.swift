@@ -39,6 +39,14 @@ struct TranscriptsPage: View {
             }
         }
         .onDisappear { navigation.choosingFilter = false }
+        // ↑ ↓ go through the list; ⌘N here means a file to transcribe.
+        .onRequest([.previous, .next, .new]) { command in
+            if command == .new {
+                navigation.page = .upload
+            } else {
+                navigation.transcript = rowBeside(selected, in: shown.map(\.id), command)
+            }
+        }
         .onChange(of: shown.map(\.id)) { old, new in
             if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.recording(navigation.transcript ?? next) == nil {
                 navigation.transcript = next
@@ -534,12 +542,17 @@ struct RowBackground: View {
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").textRole(.small).foregroundStyle(Palette.secondary)
             TextField(hint: prompt, text: $text).textFieldStyle(.plain).textRole(.secondary)
+                .focused($focused)
+                .onExitCommand { focused = false }
         }
+        // ⌘F
+        .onRequest([.find]) { _ in focused = true }
         .padding(.horizontal, 9)
         .frame(height: 28)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
