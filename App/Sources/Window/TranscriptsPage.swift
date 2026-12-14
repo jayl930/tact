@@ -7,7 +7,11 @@ struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
-    @State private var search = ""
+    /// Kept by Navigation, so the list is still searched when you come back to it.
+    private var search: String {
+        get { navigation.transcriptSearch }
+        nonmutating set { navigation.transcriptSearch = newValue }
+    }
     /// What the list is searched for: `search` after a short pause in typing.
     @State private var query = ""
     /// The transcripts with `query` in their text. Looking through every line of every transcript takes
@@ -35,6 +39,14 @@ struct TranscriptsPage: View {
             }
         }
         .onDisappear { navigation.choosingFilter = false }
+        // ↑ ↓ go through the list; ⌘N here means a file to transcribe.
+        .onRequest([.previous, .next, .new]) { command in
+            if command == .new {
+                navigation.page = .upload
+            } else {
+                navigation.transcript = rowBeside(selected, in: shown.map(\.id), command)
+            }
+        }
         .onChange(of: shown.map(\.id)) { old, new in
             if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.recording(navigation.transcript ?? next) == nil {
                 navigation.transcript = next
@@ -82,7 +94,7 @@ struct TranscriptsPage: View {
     private var searchAndFilter: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.tight) {
-                SearchField(text: $search, prompt: tr("Search", "검색"))
+                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색"))
                 if !library.recordings.isEmpty {
                     ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
                         savingFavorite = false
@@ -530,12 +542,17 @@ struct RowBackground: View {
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").textRole(.small).foregroundStyle(Palette.secondary)
             TextField(hint: prompt, text: $text).textFieldStyle(.plain).textRole(.secondary)
+                .focused($focused)
+                .onExitCommand { focused = false }
         }
+        // ⌘F
+        .onRequest([.find]) { _ in focused = true }
         .padding(.horizontal, 9)
         .frame(height: 28)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))

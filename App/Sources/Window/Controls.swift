@@ -267,6 +267,8 @@ struct ActionButton: View {
 /// Asks before deleting, in place: "Delete Minji? Their voice goes too." with Cancel and Delete.
 struct InlineConfirm: View {
     let question: String
+    /// "Remove" where nothing is deleted, like a folder taken off the list.
+    var confirmTitle = tr("Delete", "삭제")
     let cancel: () -> Void
     let confirm: () -> Void
 
@@ -277,7 +279,7 @@ struct InlineConfirm: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
-            ActionButton(tr("Delete", "삭제"), kind: .destructive, action: confirm)
+            ActionButton(confirmTitle, kind: .destructive, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))

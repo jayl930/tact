@@ -148,3 +148,12 @@ func rowAfterDeleting<ID: Hashable>(_ picked: ID?, from old: [ID], to new: [ID])
     }
     return old[index...].first { new.contains($0) } ?? new.last
 }
+
+/// The row above or below the picked one, for ↑ and ↓; it stays put at either end.
+func rowBeside<ID: Hashable>(_ picked: ID?, in ids: [ID], _ command: Navigation.Command) -> ID? {
+    guard let picked, let index = ids.firstIndex(of: picked) else {
+        return ids.first
+    }
+    let next = command == .previous ? index - 1 : index + 1
+    return ids.indices.contains(next) ? ids[next] : picked
+}

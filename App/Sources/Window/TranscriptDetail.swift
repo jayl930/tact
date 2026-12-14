@@ -128,6 +128,7 @@ struct TranscriptDetail: View {
             }
         }
         .animation(Motion.row, value: confirmingDelete)
+        .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
         .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
             Button(tr("Overwrite", "덮어쓰기"), role: .destructive) {
                 queue.export(recording.id, languageName: languageName, force: true)
@@ -279,6 +280,27 @@ struct TranscriptDetail: View {
     }
 
     /// Asked in place, like every other delete, under the title, time and speakers it is about.
+    /// Return, ⌘⌫, Space and ← → from the keyboard or the menu bar.
+    private func command(_ command: Navigation.Command) {
+        switch command {
+        case .rename:
+            renaming = true
+        case .delete:
+            confirmingDelete = true
+        case .playPause where player.isPlaying:
+            player.pause()
+        case .playPause:
+            // Not while recording: the mic would pick it up.
+            if player.duration > 0, !recorder.isRecording {
+                player.play()
+            }
+        default:
+            if player.duration > 0 {
+                player.seek(to: min(max(0, player.position + (command == .back ? -5 : 5)), player.duration))
+            }
+        }
+    }
+
     @ViewBuilder private var deleteQuestion: some View {
         if confirmingDelete {
             InlineConfirm(question: tr("Delete this transcript? Its audio and Markdown file move to the Trash.",

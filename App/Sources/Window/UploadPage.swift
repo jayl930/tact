@@ -28,6 +28,7 @@ struct UploadPage: View {
                         .padding(.top, 18)
                 } else {
                     dropArea
+                    recentUploads
                 }
                 if let unreadable = uploader.unreadable {
                     Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
@@ -56,6 +57,12 @@ struct UploadPage: View {
             uploader.pick(url)
             return true
         } isTargeted: { dropTargeted = $0 }
+        // ⌘O from anywhere, or ⌘N here. After this update, since the panel holds the app until it closes.
+        .onRequest([.upload, .new], initial: true) { _ in
+            if !uploader.isRunning {
+                Task { choose() }
+            }
+        }
     }
 
     // MARK: File
@@ -116,13 +123,38 @@ struct UploadPage: View {
         return length + " · " + tr("recorded \(app.date(date)), \(app.time(date))", "\(app.date(date)) \(app.time(date))")
     }
 
+    /// Says what it is for, takes only what Tact can read, and opens where the last file came from.
     private func choose() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio, .movie]
+        panel.message = tr("Choose a recording to transcribe", "변환할 녹음 파일을 선택해 주세요")
+        panel.prompt = tr("Choose", "선택")
+        if let folder = UserDefaults.standard.url(forKey: "uploadFolder") {
+            panel.directoryURL = folder
+        }
         guard panel.runModal() == .OK, let url = panel.url else {
             return
         }
+        UserDefaults.standard.set(url.deletingLastPathComponent(), forKey: "uploadFolder")
         uploader.pick(url)
+    }
+
+    /// The last few files transcribed here, with how far each one is; a click opens its transcript.
+    @ViewBuilder private var recentUploads: some View {
+        let recordings = uploader.recent.compactMap(library.recording)
+        if !recordings.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Recent uploads", "최근 업로드"))
+                    .textRole(.secondary, emphasized: true)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, Space.tight)
+                ForEach(recordings) { recording in
+                    TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
+                }
+            }
+            .padding(.horizontal, -8)
+            .padding(.top, Space.large)
+        }
     }
 
     // MARK: Meeting

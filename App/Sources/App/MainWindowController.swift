@@ -12,15 +12,20 @@ final class MainWindowController {
     private var window: NSWindow?
     private let navigation = Navigation()
     private var clicks: Any?
+    private var keys: Any?
 
     init(model: AppModel, actions: AppActions) {
         self.model = model
         self.actions = actions
     }
 
-    func show(page: Page? = nil) {
+    func show(page: Page? = nil, meeting: UUID? = nil) {
         if let page {
             navigation.page = page
+        }
+        if let meeting {
+            navigation.meeting = meeting
+            navigation.page = .meetings
         }
         if window == nil {
             let root = MainWindow()
@@ -52,9 +57,50 @@ final class MainWindowController {
             window.setFrameAutosaveName(Self.id.rawValue)
             self.window = window
             watchClicks(in: window)
+            watchKeys(in: window)
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// A menu item's command, for the page the window shows.
+    func send(_ command: Navigation.Command) {
+        show()
+        navigation.send(command)
+    }
+
+    /// Space, the arrow keys, Return and ⌘⌫ act on the page, unless something is being typed in.
+    private func watchKeys(in window: NSWindow) {
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+            let taken = MainActor.assumeIsolated {
+                guard let self, let window, event.window === window, !(window.firstResponder is NSText),
+                      let command = Self.command(for: event), self.navigation.takes(command) else {
+                    return false
+                }
+                self.navigation.send(command)
+                return true
+            }
+            return taken ? nil : event
+        }
+    }
+
+    private static func command(for event: NSEvent) -> Navigation.Command? {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command {
+            return event.keyCode == 51 ? .delete : nil
+        }
+        guard modifiers.isEmpty else {
+            return nil
+        }
+        switch event.keyCode {
+        case 49: return .playPause
+        case 123: return .back
+        case 124: return .forward
+        case 126: return .previous
+        case 125: return .next
+        case 36, 76: return .rename
+        default: return nil
+        }
     }
 
     /// Tells the field being typed in about a click elsewhere, so `typing` can end it. SwiftUI only ends

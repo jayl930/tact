@@ -18,6 +18,8 @@ final class Uploader {
     /// A file that was dropped or chosen but has no audio Tact can read.
     private(set) var unreadable: URL?
     var choice = Choice()
+    /// The last files transcribed from here, newest first, for the Upload page to list.
+    private(set) var recent: [UUID] = UserDefaults.standard.stringArray(forKey: "recentUploads")?.compactMap(UUID.init) ?? []
 
     /// What was picked for the file: a saved meeting, or a new one with a name and people.
     struct Choice {
@@ -111,6 +113,7 @@ final class Uploader {
                 recording.duration = seconds
                 recording.status = .queued
                 try library.save(recording)
+                remember(id)
                 queue.kick()
             } catch {
                 try? FileManager.default.removeItem(at: directory)
@@ -136,6 +139,13 @@ final class Uploader {
         copying = nil
         _ = try? queue.delete(id)
     }
+
+    private func remember(_ id: UUID) {
+        recent = Array(([id] + recent.filter { $0 != id }).prefix(Self.recentCount))
+        UserDefaults.standard.set(recent.map(\.uuidString), forKey: "recentUploads")
+    }
+
+    static let recentCount = 3
 
     /// Call when the recording's status changes. Returns its id once, when the transcript is done.
     func follow() -> UUID? {

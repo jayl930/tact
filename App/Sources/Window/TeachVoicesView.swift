@@ -406,27 +406,28 @@ private struct VoicePartsList: View {
                 CheckBox(on: isKept)
                 // The play button goes here, on top of the row.
                 Color.clear.frame(width: 26, height: 26)
+                // Time, length and why a part starts unticked, under each other.
                 VStack(alignment: .leading, spacing: 1) {
                     Text(PlayerBar.clock(part.range.start))
                     Text(AppLanguage.current.secondsLength(part.range.duration))
+                    if let problem = part.problem {
+                        Text(problem.title(.current)).foregroundStyle(Palette.warning).fixedSize()
+                    }
                 }
                 .textRole(.small)
                 .monospacedDigit()
                 .foregroundStyle(Palette.secondary)
-                .frame(minWidth: 44, alignment: .leading)
+                .frame(minWidth: 56, alignment: .leading)
+                // Two lines each, so the rows keep one rhythm; the part being played opens up to be read along.
                 Text(part.text ?? "")
                     .textRole(.body)
                     .lineSpacing(2)
-                    .lineLimit(3)
+                    .lineLimit(isPlaying ? nil : 2)
                     .opacity(isKept ? 1 : 0.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let problem = part.problem {
-                    Text(problem.title(.current))
-                        .textRole(.small)
-                        .foregroundStyle(Palette.secondary)
-                        .fixedSize()
-                }
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+                    .help(part.text ?? "")
             }
+            .animation(Motion.row, value: isPlaying)
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
         }

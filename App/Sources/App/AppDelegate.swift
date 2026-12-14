@@ -36,6 +36,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.closePopover()
                 FolderChooser.choose(for: model.queue)
             },
+            openMeeting: { [weak self] id in
+                self?.statusItem?.closePopover()
+                self?.window?.show(meeting: id)
+            },
             checkForUpdates: { [weak self] in self?.updater.checkForUpdates(nil) },
             quit: { NSApp.terminate(nil) }
         )
@@ -86,16 +90,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.closePopover()
         window?.show(page: page)
     }
+
+    /// A menu bar command, for the main window's page.
+    func send(_ command: Navigation.Command) {
+        statusItem?.closePopover()
+        window?.send(command)
+    }
 }
 
 /// App-level actions views can trigger without knowing about AppKit controllers.
 struct AppActions: Sendable {
     var openWindow: @MainActor @Sendable () -> Void
     var addFolder: @MainActor @Sendable () -> Void
+    var openMeeting: @MainActor @Sendable (UUID) -> Void
     var checkForUpdates: @MainActor @Sendable () -> Void
     var quit: @MainActor @Sendable () -> Void
 }
 
 extension EnvironmentValues {
-    @Entry var appActions = AppActions(openWindow: {}, addFolder: {}, checkForUpdates: {}, quit: {})
+    @Entry var appActions = AppActions(openWindow: {}, addFolder: {}, openMeeting: { _ in }, checkForUpdates: {}, quit: {})
 }
