@@ -329,7 +329,7 @@ struct TranscriptDetail: View {
                         .id(paragraph.id)
                         // While a speaker's menu is open, their own lines stand out.
                         .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(transcriptTextSpace)) } action: { frame in
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
                             layout.frames[paragraph.id] = frame
                         }
                         .onDisappear { layout.frames[paragraph.id] = nil }
@@ -338,7 +338,7 @@ struct TranscriptDetail: View {
                 .animation(.easeInOut(duration: 0.2), value: openSpeaker)
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
             }
-            .coordinateSpace(.named(transcriptTextSpace))
+            .coordinateSpace(.named(TextLayout.space))
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
                 layout.visible = visible
@@ -365,39 +365,17 @@ struct TranscriptDetail: View {
         guard let frame = layout.frames[paragraph.id], height > 0 else {
             // Not laid out yet: far from what is on screen.
             withAnimation(.easeInOut(duration: 0.25)) {
-                scroll.scrollTo(paragraph.id, anchor: anchor(of: line, in: paragraph, of: result))
+                scroll.scrollTo(paragraph.id, anchor: TextLayout.anchor(of: line, in: paragraph, of: result))
             }
             return
         }
-        let lineY = frame.minY + frame.height * fraction(of: line, in: paragraph, of: result)
+        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
         guard lineY < height * 0.3 || lineY > height * 0.7 else {
             return
         }
         withAnimation(.easeInOut(duration: 0.25)) {
             position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * 0.3))
         }
-    }
-
-    /// How far into the paragraph the line starts, by its share of the paragraph's text.
-    private func fraction(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat {
-        let lengths = paragraph.lines.map { (line: $0, count: result.segments[$0].text.count) }
-        let total = lengths.reduce(0) { $0 + $1.count }
-        guard total > 0 else {
-            return 0
-        }
-        return CGFloat(lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }) / CGFloat(total)
-    }
-
-    /// Nil scrolls just enough to show the paragraph. One that may not fit on screen is lined up by
-    /// how far into it the line is, which keeps the line in view.
-    private func anchor(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> UnitPoint? {
-        let lengths = paragraph.lines.map { (line: $0, count: result.segments[$0].text.count) }
-        let total = lengths.reduce(0) { $0 + $1.count }
-        guard total > 300 else {
-            return nil
-        }
-        let before = lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }
-        return UnitPoint(x: 0, y: Double(before) / Double(total))
     }
 
     private func startEditing(_ paragraph: TranscriptParagraph, in result: MeetingResult) {
@@ -615,15 +593,4 @@ struct PlayerBar: View {
             ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
             : String(format: "%d:%02d", total / 60, total % 60)
     }
-}
-
-/// The transcript's text, which its paragraphs' places are measured in.
-private let transcriptTextSpace = "transcriptText"
-
-/// Where a transcript's text is scrolled to and where its paragraphs are within the visible part. A
-/// class, so scrolling updates it without drawing the transcript again.
-@MainActor
-private final class TextLayout {
-    var visible = CGRect.zero
-    var frames: [TranscriptParagraph.ID: CGRect] = [:]
 }

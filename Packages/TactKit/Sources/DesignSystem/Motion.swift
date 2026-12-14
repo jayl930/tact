@@ -31,31 +31,30 @@ public enum Motion {
 
     /// A new page: fades in and rises; the old one goes at once, so the two never show together.
     public static func page(reduced: Bool) -> AnyTransition {
-        .asymmetric(insertion: reduced ? .opacity : .opacity.combined(with: .offset(y: 4)), removal: .identity)
+        let appear: AnyTransition = reduced ? .opacity : .opacity.combined(with: .offset(y: 4))
+        return .asymmetric(insertion: appear, removal: .identity)
     }
 
     /// A new detail beside a list: fades in over the old one, which goes at once.
-    public static let detailTransition = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+    public static var detailTransition: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
 
     /// A view pushed over the page from the trailing edge, or the page coming back from the leading one.
     public static func push(from edge: Edge, reduced: Bool) -> AnyTransition {
-        reduced ? .opacity : .move(edge: edge).combined(with: .opacity)
+        reduced ? AnyTransition.opacity : AnyTransition.move(edge: edge).combined(with: .opacity)
     }
 
     /// Something opening in place: it fades while the space for it opens.
-    public static let reveal = AnyTransition.opacity
+    public static var reveal: AnyTransition { .opacity }
 
     /// A menu: fades in from 98 %, fades out.
     public static func menu(anchor: UnitPoint, reduced: Bool) -> AnyTransition {
-        .asymmetric(
-            insertion: (reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: anchor))).animation(menuIn),
-            removal: .opacity.animation(menuOut)
-        )
+        let appear: AnyTransition = reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: anchor))
+        return .asymmetric(insertion: appear.animation(menuIn), removal: AnyTransition.opacity.animation(menuOut))
     }
 
     /// A filter chip: fades in from 90 %.
     public static func chip(reduced: Bool) -> AnyTransition {
-        reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.9))
+        reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
     }
 }
 
