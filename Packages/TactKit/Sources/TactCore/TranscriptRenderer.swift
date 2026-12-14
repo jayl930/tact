@@ -46,7 +46,7 @@ public enum TranscriptRenderer {
         lines.append("# \(recording.title)")
         lines.append("")
         lines.append([
-            dateTime(recording.startedAt, calendar: calendar),
+            dateTime(recording.startedAt, end: recording.end, calendar: calendar),
             language.length(recording.duration),
             recording.mode.title(language),
             languageName,
@@ -79,12 +79,18 @@ public enum TranscriptRenderer {
         return String(format: "%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
     }
 
-    static func dateTime(_ date: Date, calendar: Calendar) -> String {
+    /// "2026-12-11 11:05~11:40": start and end, so two meetings of one morning differ.
+    static func dateTime(_ date: Date, end: Date?, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        return String(
+        let start = String(
             format: "%04d-%02d-%02d %02d:%02d",
             parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0, parts.minute ?? 0
         )
+        guard let end else {
+            return start
+        }
+        let last = calendar.dateComponents([.hour, .minute], from: end)
+        return start + String(format: "~%02d:%02d", last.hour ?? 0, last.minute ?? 0)
     }
 }
 

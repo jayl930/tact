@@ -207,6 +207,7 @@ final class RecorderController {
         do {
             try library.update(id) {
                 $0.duration = summary.duration
+                $0.endedAt = Date()
                 $0.status = status
                 $0.waitReason = reason
             }

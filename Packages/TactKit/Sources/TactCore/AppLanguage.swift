@@ -51,6 +51,22 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return format(date, sameYear ? pick("d MMM", "M월 d일") : pick("d MMM yyyy", "yyyy년 M월 d일"), calendar)
     }
 
+    /// "11:05~11:40"; "11:05~" while it is still going.
+    public func timeRange(_ start: Date, _ end: Date?, calendar: Calendar = .current) -> String {
+        guard let end else {
+            return "\(time(start, calendar: calendar))~"
+        }
+        return "\(time(start, calendar: calendar))~\(time(end, calendar: calendar))"
+    }
+
+    /// The title of a recording made without a meeting: "12월 11일 오전 회의", "11 Dec morning meeting".
+    /// Morning until 12, afternoon until 18, evening after. Start~end beside it tells two mornings apart.
+    public func untitledMeeting(_ start: Date, calendar: Calendar = .current) -> String {
+        let hour = calendar.component(.hour, from: start)
+        let part = hour < 12 ? pick("morning", "오전") : hour < 18 ? pick("afternoon", "오후") : pick("evening", "저녁")
+        return pick("\(format(start, "d MMM", calendar)) \(part) meeting", "\(format(start, "M월 d일", calendar)) \(part) 회의")
+    }
+
     /// "Today 10:02"
     public func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         "\(day(date, now: now, calendar: calendar)) \(time(date, calendar: calendar))"
