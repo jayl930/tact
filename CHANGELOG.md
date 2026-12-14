@@ -14,6 +14,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Change name on a person, group or meeting keeps its field open when pressed with VoiceOver; it used to close at once.
 - A deleted person, group, meeting or transcript hands its place to the one below it.
 - While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
+- People and groups: groups have their own icon in the list, the header and a person's group chips. A group with no members yet, or with room for more, adds people from the same grid of faces as the popover, and it stays open to add several.
+- People: a voice sample shows the meeting it came from, its date and its length in minutes. The note under the samples only shows when there are none yet, and the People and Groups switch no longer repeats the counts from the sidebar.
+- With no groups yet, "No groups yet" shows once, in the detail, instead of in the narrow list.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
