@@ -19,11 +19,11 @@ struct VoicePersonPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                 TextField(hint: tr("Who is this?", "누구인가요?"), text: $search)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .takesKeyboard($focused)
                     .onSubmit(pickFirst)
                     .onExitCommand(perform: cancel)
@@ -38,12 +38,12 @@ struct VoicePersonPicker: View {
                 if found.isEmpty {
                     VStack(spacing: 10) {
                         Text(typed.first.map { String($0) } ?? "+")
-                            .font(.system(size: 11))
+                            .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
                         Text(library.people.isEmpty ? tr("No people yet", "아직 사람이 없어요") : tr("No one by that name yet", "아직 없는 이름이에요"))
-                            .font(.system(size: 11))
+                            .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -65,7 +65,7 @@ struct VoicePersonPicker: View {
                 Spacer(minLength: 0)
                 Button(action: addNew) {
                     Text(typed.isEmpty ? tr("New person", "새 사람") : tr("Add “\(typed)”", "“\(typed)” 추가"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .textRole(.secondary, emphasized: true)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.horizontal, 12)
@@ -100,7 +100,7 @@ struct VoicePersonPicker: View {
                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 30, ring: .clear)
                     .overlay(Circle().inset(by: -3.5).strokeBorder(mine ? Palette.on : .clear, lineWidth: 1.5))
                 Text(person.name)
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .lineLimit(1)
             }
             .padding(.top, 4)

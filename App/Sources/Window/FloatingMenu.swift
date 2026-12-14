@@ -64,7 +64,7 @@ struct MenuRow<Icon: View>: View {
             HStack(spacing: 9) {
                 icon().foregroundStyle(Palette.secondary)
                 Text(title)
-                    .font(.system(size: 13))
+                    .textRole(.body)
                     .foregroundStyle(muted ? Palette.secondary : Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)

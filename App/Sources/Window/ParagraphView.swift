@@ -33,14 +33,14 @@ struct ParagraphView: View {
                 // The play and edit buttons sit at the end of this line, clear of the text below.
                 HStack(spacing: 8) {
                     Text(name)
-                        .font(.system(size: 12, weight: .semibold))
+                        .textRole(.secondary, emphasized: true)
                         .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                         .lineLimit(1)
                         // Named as the speaker menu closes: the new name replaces the old one
                         // instead of the two fading through each other.
                         .contentTransition(.identity)
                     Text(PlayerBar.clock(paragraph.start))
-                        .font(.system(size: 11))
+                        .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                     Spacer(minLength: 8)
@@ -53,7 +53,7 @@ struct ParagraphView: View {
                     editor(draft)
                 } else {
                     transcript
-                        .font(.system(size: 14))
+                        .textRole(.transcript)
                         .lineSpacing(7)
                         .textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,14 +99,14 @@ struct ParagraphView: View {
     /// The box grows with the text: the same text, laid out invisibly, gives it its height.
     private func editor(_ text: Binding<String>) -> some View {
         Text(text.wrappedValue + " ")
-            .font(.system(size: 14))
+            .textRole(.transcript)
             .lineSpacing(7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .hidden()
             .overlay {
                 TextEditor(text: text)
-                    .font(.system(size: 14))
+                    .textRole(.transcript)
                     .lineSpacing(7)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)

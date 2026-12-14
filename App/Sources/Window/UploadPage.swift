@@ -16,16 +16,9 @@ struct UploadPage: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        ScrollView {
+        ColumnPage(title: tr("Transcribe a file", "파일 업로드"),
+                   subtitle: tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요.")) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Transcribe a file", "파일 업로드"))
-                    .font(.system(size: 20, weight: .semibold))
-                    .kerning(-0.3)
-                Text(tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.top, 6)
-                    .padding(.bottom, 22)
                 if let file = uploader.file {
                     fileRow(file)
                     options(file)
@@ -39,24 +32,21 @@ struct UploadPage: View {
                 if let unreadable = uploader.unreadable {
                     Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
                             "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 있는 동영상을 사용해 주세요."))
-                        .font(.system(size: 12))
+                        .textRole(.secondary)
                         .foregroundStyle(Palette.failed)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 12)
                 } else if let error = uploader.error {
                     Text(ErrorText.show(error))
-                        .font(.system(size: 12))
+                        .textRole(.secondary)
                         .foregroundStyle(Palette.failed)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 12)
                 }
             }
-            .frame(maxWidth: 440)
-            .padding(.top, 56)
-            .padding(.bottom, 28)
-            .padding(.horizontal, 24)
-            .frame(maxWidth: .infinity)
+            // The file's options are tiles made for this width.
+            .frame(maxWidth: 440, alignment: .leading)
         }
         .animation(.easeInOut(duration: 0.3), value: uploader.isRunning)
         .dropDestination(for: URL.self) { urls, _ in
@@ -77,9 +67,9 @@ struct UploadPage: View {
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(Palette.secondary)
                 Text(dropTargeted ? tr("Drop to add", "놓으면 추가돼요") : tr("Drop an audio file", "오디오 파일을 끌어다 놓으세요"))
-                    .font(.system(size: 13, weight: .semibold))
+                    .textRole(.section)
                 Text(tr("or click to choose · m4a, mp3, wav, video", "또는 클릭해서 선택 · m4a, mp3, wav, 동영상"))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .opacity(dropTargeted ? 0 : 1)
             }
@@ -105,8 +95,8 @@ struct UploadPage: View {
         HStack(spacing: 12) {
             Image(systemName: "waveform").font(.system(size: 14)).foregroundStyle(Palette.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(file.url.lastPathComponent).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
-                Text(meta(file)).font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary)
+                Text(file.url.lastPathComponent).textRole(.body).lineLimit(1).truncationMode(.middle)
+                Text(meta(file)).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
             }
             Spacer()
             if !uploader.isRunning {
@@ -161,7 +151,7 @@ struct UploadPage: View {
             if count > 1 {
                 HStack(spacing: 4) {
                     Text(tr("\(index + 1) of \(count)", "\(index + 1) / \(count)"))
-                        .font(.system(size: 11))
+                        .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                     Spacer()
@@ -181,8 +171,7 @@ struct UploadPage: View {
                             .accessibilityLabel(tr("Meeting name", "회의 이름"))
                     }
                 }
-                .font(.system(size: 22, weight: .semibold))
-                .kerning(-0.3)
+                .textRole(.title)
                 .frame(height: 28)
                 people
             }
@@ -210,7 +199,7 @@ struct UploadPage: View {
             Text(attendees.isEmpty
                  ? (meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "전체"))
                  : AppLanguage.people(attendees.count))
-                .font(.system(size: 12))
+                .textRole(.secondary)
         }
         .foregroundStyle(Palette.secondary)
         .frame(height: 24)
@@ -303,7 +292,7 @@ private struct TranscribeControl: View {
                 Button(action: start) {
                     HStack(spacing: 8) {
                         MiniWave()
-                        Text(tr("Transcribe", "변환")).font(.system(size: 13, weight: .semibold))
+                        Text(tr("Transcribe", "변환")).textRole(.section)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -322,7 +311,7 @@ private struct TranscribeControl: View {
             if running {
                 Text(tr("You can close this window. The transcript opens when it's done.",
                         "창을 닫아도 변환은 계속돼요. 끝나면 회의록이 열려요."))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .transition(.opacity)
             }
@@ -339,7 +328,7 @@ private struct TranscribeControl: View {
                     Spacer()
                     Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(Palette.secondary)
                 }
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 ProgressBar(fraction: fraction)
             }
             Button(action: uploader.cancel) {
@@ -405,7 +394,7 @@ struct LinkButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12)).underline(hovering).contentShape(Rectangle())
+            Text(title).textRole(.secondary).underline(hovering).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(Palette.secondary)

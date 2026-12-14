@@ -19,9 +19,9 @@ struct TranscriptsPage: View {
         let shown = filtered
         // The picked transcript, or the first one when nothing (or something not listed) is picked.
         let selected = (shown.first { $0.id == navigation.transcript } ?? shown.first)?.id
-        HStack(spacing: 0) {
-            list(shown, selected: selected).frame(width: 250)
-            Rectangle().fill(Palette.hairline).frame(width: 1)
+        ListDetail {
+            list(shown, selected: selected)
+        } detail: {
             if let recording = selected.flatMap(library.recording) {
                 TranscriptDetail(recording: recording)
                     .id(recording.id)
@@ -29,7 +29,7 @@ struct TranscriptsPage: View {
                 emptyState
             } else {
                 Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
-                    .font(.system(size: 13))
+                    .textRole(.body)
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -66,33 +66,32 @@ struct TranscriptsPage: View {
 
     private func list(_ shown: [Recording], selected: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(Page.transcripts.title).font(.system(size: 18, weight: .semibold)).kerning(-0.3)
-                    Spacer()
-                    if canSave {
-                        LinkButton(tr("Add to favorites", "즐겨찾기에 추가")) {
-                            navigation.choosingFilter = false
-                            savingFavorite = true
-                        }
+            HeaderBand(inset: Metrics.listInset) {
+                PageTitle(Page.transcripts.title)
+                Spacer(minLength: Space.small)
+                if canSave {
+                    LinkButton(tr("Add to favorites", "즐겨찾기에 추가")) {
+                        navigation.choosingFilter = false
+                        savingFavorite = true
                     }
                 }
-                .menuAnchor(savingFavorite && canSave)
+            }
+            .menuAnchor(savingFavorite && canSave)
+            VStack(alignment: .leading, spacing: Space.small) {
                 SearchField(text: $search, prompt: tr("Search", "검색"))
                 if !library.recordings.isEmpty {
                     filterChips
                         .menuAnchor(navigation.choosingFilter)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 10)
+            .padding(.horizontal, Metrics.listInset)
+            .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(days(shown), id: \.day) { day in
                             Text(AppLanguage.current.day(day.day))
-                                .font(.system(size: 11))
+                                .textRole(.small)
                                 .foregroundStyle(Palette.secondary)
                                 .padding(.horizontal, 8)
                                 .padding(.top, 8)
@@ -122,13 +121,13 @@ struct TranscriptsPage: View {
         let firstRun = library.folders.isEmpty
         return VStack(spacing: 8) {
             Text(firstRun ? tr("Add a folder to start", "폴더를 추가하고 시작하세요") : tr("No transcripts yet", "아직 회의록이 없어요"))
-                .font(.system(size: 15, weight: .semibold))
+                .textRole(.section)
             Text(firstRun
                  ? tr("Tact saves every transcript as a Markdown file in a folder you choose. Add one in Folders.",
                       "회의록은 선택한 폴더에 Markdown 파일로 저장돼요. 폴더 메뉴에서 추가해 주세요.")
                  : tr("Record from the menu bar, or upload a file. Transcripts show up here.",
                       "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 회의록이 표시돼요."))
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 300)
@@ -211,7 +210,7 @@ struct TranscriptsPage: View {
                 navigation.choosingFilter.toggle()
             } label: {
                 Text(tr("+ Filter", "+ 필터"))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 9)
                     .frame(height: 22)
@@ -252,7 +251,7 @@ private struct FilterChip: View {
             .buttonStyle(.plain)
             .accessibilityLabel(tr("Remove \(name)", "\(name) 제거"))
         }
-        .font(.system(size: 11))
+        .textRole(.small)
         .padding(.leading, 9)
         .padding(.trailing, 4)
         .frame(height: 22)
@@ -306,7 +305,7 @@ private struct FilterMenu: View {
 
     private func title(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
+            .textRole(.small)
             .foregroundStyle(Palette.secondary)
             .padding(EdgeInsets(top: 6, leading: 8, bottom: 3, trailing: 8))
     }
@@ -317,7 +316,7 @@ private struct FilterMenu: View {
             navigation.choosingFilter = false
         } content: {
             HStack {
-                Text(name).font(.system(size: 13)).lineLimit(1)
+                Text(name).textRole(.body).lineLimit(1)
                 Spacer()
                 if on {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
@@ -343,7 +342,7 @@ private struct SaveFavorite: View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(hint: tr("Name", "이름"), text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .textRole(.body)
                 .takesKeyboard($focused)
                 .padding(.horizontal, 9)
                 .frame(height: 30)
@@ -368,7 +367,7 @@ private struct SaveFavorite: View {
             .padding(.horizontal, 4)
             Button(action: save) {
                 Text(tr("Add to favorites", "즐겨찾기에 추가"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .textRole(.secondary, emphasized: true)
                     .frame(maxWidth: .infinity)
                     .frame(height: 26)
                     .foregroundStyle(Palette.buttonForeground)
@@ -425,7 +424,7 @@ struct TranscriptRow: View {
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
                 Text(recording.statusText(queue) ?? time)
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .monospacedDigit()
                     .foregroundStyle(failed ? Palette.failed : Palette.secondary)
                     .lineLimit(1)
@@ -489,8 +488,8 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Palette.secondary)
-            TextField(hint: prompt, text: $text).textFieldStyle(.plain).font(.system(size: 12))
+            Image(systemName: "magnifyingglass").textRole(.small).foregroundStyle(Palette.secondary)
+            TextField(hint: prompt, text: $text).textFieldStyle(.plain).textRole(.secondary)
         }
         .padding(.horizontal, 9)
         .frame(height: 28)
@@ -513,7 +512,7 @@ struct PlainButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(color)
@@ -540,7 +539,7 @@ struct FilledButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .textRole(.section)
                 .padding(.horizontal, 16)
                 .frame(height: 30)
                 .foregroundStyle(Palette.buttonForeground)

@@ -149,7 +149,7 @@ struct HeaderButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let systemImage {
-                    Image(systemName: systemImage).font(.system(size: 11, weight: .medium))
+                    Image(systemName: systemImage).textRole(.small)
                 }
                 if !iconOnly || systemImage == nil {
                     Text(title).lineLimit(1).fixedSize()
@@ -197,7 +197,7 @@ struct InlineConfirm: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(question)
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
@@ -246,7 +246,7 @@ struct MoreMenu<Content: View>: View {
     var body: some View {
         Menu(content: content) {
             Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .medium))
+                .textRole(.body)
                 .foregroundStyle(Palette.secondary)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
@@ -342,21 +342,27 @@ struct DetailSection<Content: View>: View {
     let title: String
     /// Small text at the far end of the title's line.
     var detail: String?
+    /// The line above it; off for the first section, which the line under the header already separates.
+    var rule = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.system(size: 12, weight: .semibold))
+                Text(title).textRole(.secondary, emphasized: true)
                 Spacer()
                 if let detail {
-                    Text(detail).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                    Text(detail).textRole(.small).foregroundStyle(Palette.secondary)
                 }
             }
             content()
         }
         .padding(.vertical, 16)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .overlay(alignment: .top) {
+            if rule {
+                Hairline()
+            }
+        }
     }
 }
 
@@ -374,7 +380,7 @@ struct OutlineButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .textRole(.secondary, emphasized: true)
                 .padding(.horizontal, 14)
                 .frame(height: 28)
                 .background(Palette.faint, in: Capsule())

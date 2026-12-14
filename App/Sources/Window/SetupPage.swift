@@ -10,47 +10,45 @@ struct SetupPage: View {
 
     var body: some View {
         @Bindable var settings = settings
-        ScrollView {
+        ColumnPage(title: tr("Set up Tact", "시작하기")) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Set up Tact", "시작하기")).font(.system(size: 22, weight: .semibold)).kerning(-0.3)
                 Text(tr("Tact transcribes on this Mac. Download two models once. After that it works offline, and your meetings never leave the Mac.",
                         "Tact는 Mac 안에서 음성을 텍스트로 변환해요. 처음 한 번만 모델을 내려받으면 인터넷 없이도 쓸 수 있고, 회의 내용은 외부로 전송되지 않아요."))
-                    .font(.system(size: 13))
+                    .textRole(.body)
                     .lineSpacing(3)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
 
                 // Picked from the Mac's language at first launch; this is the first place to change it.
                 HStack {
-                    Text(tr("Language", "언어")).font(.system(size: 13, weight: .semibold))
+                    Text(tr("Language", "언어")).textRole(.section)
                     Spacer()
                     Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
                         .frame(width: 180)
                 }
-                .padding(.top, 26)
+                .padding(.top, Space.large)
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.top, 10)
                 Text(tr("Picked from your Mac. You can change it later in Settings.", "Mac의 언어에 맞춰 선택했어요. 설정에서 언제든 바꿀 수 있어요."))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .padding(.top, 8)
 
                 HStack {
-                    Text(tr("Models", "모델")).font(.system(size: 13, weight: .semibold))
+                    Text(tr("Models", "모델")).textRole(.section)
                     Spacer()
                     if !started {
                         let size = ModelCatalog.info(settings.modelID).size
-                        Text(tr("\(size) in total", "총 \(size)")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        Text(tr("\(size) in total", "총 \(size)")).textRole(.secondary).foregroundStyle(Palette.secondary)
                     }
                 }
-                .padding(.top, 26)
+                .padding(.top, Space.large)
                 Rectangle().fill(Palette.hairline).frame(height: 1).padding(.top, 10).padding(.bottom, 4)
 
                 row(
                     title: tr("Speaker models", "참석자 구분 모델"),
                     note: tr("Tell voices apart. Always installed.", "참석자 목소리를 구분할 때 필요해요 (필수)")
                 ) {
-                    Image(systemName: "person.2").font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    Image(systemName: "person.2").textRole(.secondary).foregroundStyle(Palette.secondary)
                 } trailing: {
                     state(
                         installed: models.speakerModelsInstalled,
@@ -61,7 +59,7 @@ struct SetupPage: View {
                 }
 
                 Text(tr("Transcription, pick one", "변환 모델 (하나 선택)"))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .padding(.leading, 28)
                     .padding(.top, 10)
@@ -74,7 +72,7 @@ struct SetupPage: View {
                     Spacer()
                     if let footnote {
                         Text(footnote)
-                            .font(.system(size: 11))
+                            .textRole(.small)
                             .monospacedDigit()
                             .foregroundStyle(Palette.secondary)
                     }
@@ -86,17 +84,14 @@ struct SetupPage: View {
                 .padding(.top, 10)
             }
             .frame(maxWidth: 504, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.top, 56)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             Text(tr("The rest of Tact opens when both are installed.", "모델 설치가 끝나면 다른 메뉴를 쓸 수 있어요."))
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
-                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.large)
         }
     }
 
@@ -199,8 +194,8 @@ struct SetupPage: View {
                         Text(tag).foregroundStyle(Palette.secondary)
                     }
                 }
-                .font(.system(size: 13))
-                Text(note).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                .textRole(.body)
+                Text(note).textRole(.small).foregroundStyle(Palette.secondary)
             }
             Spacer()
             trailing()
@@ -245,7 +240,7 @@ struct SetupPage: View {
                 Text(size)
             }
         }
-        .font(.system(size: 12))
+        .textRole(.secondary)
         .foregroundStyle(Palette.secondary)
     }
 }

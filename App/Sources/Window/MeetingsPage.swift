@@ -4,7 +4,8 @@ import TactCore
 
 /// Recurring meetings. Their order here is the order in the popover.
 struct MeetingsPage: View {
-    private static let rowHeight: CGFloat = 54
+    /// A row and the 2 pt between rows.
+    private static let rowHeight: CGFloat = Metrics.twoLineRow + 2
 
     @Environment(Library.self) private var library
     @State private var selection: UUID?
@@ -13,25 +14,17 @@ struct MeetingsPage: View {
     @State private var drag: RowDrag?
 
     var body: some View {
-        HStack(spacing: 0) {
-            list.frame(width: 300)
-            Rectangle().fill(Palette.hairline).frame(width: 1)
+        ListDetail {
+            list
+        } detail: {
             if let meeting = library.meetings.first(where: { $0.id == selected }) {
                 MeetingEditor(meeting: meeting, naming: added == meeting.id)
                     .id(meeting.id)
             } else {
-                VStack(spacing: 8) {
-                    Text(tr("No meetings yet", "아직 회의가 없어요")).font(.system(size: 15, weight: .semibold))
-                    Text(tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 300)
+                EmptyState(title: tr("No meetings yet", "아직 회의가 없어요"),
+                           note: tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요.")) {
                     FilledButton(tr("New meeting", "새 회의")) { addMeeting() }
-                        .padding(.top, 8)
                 }
-                .padding(.bottom, 60)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -42,15 +35,14 @@ struct MeetingsPage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(Page.meetings.title).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-                Spacer()
+            HeaderBand(inset: Metrics.listInset) {
+                PageTitle(Page.meetings.title)
+                Spacer(minLength: Space.small)
                 PlainButton(tr("New meeting", "새 회의")) { addMeeting() }
             }
-            .padding(EdgeInsets(top: 18, leading: 16, bottom: 6, trailing: 16))
             if library.meetings.count > 1 {
                 Text(tr("Drag to reorder. This is the order in the popover.", "끌어서 순서를 바꿀 수 있어요. 메뉴 막대에도 같은 순서로 보여요."))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
@@ -85,8 +77,8 @@ struct MeetingsPage: View {
                 Grip()
                 RoundedRectangle(cornerRadius: 3).fill(Palette.person(meeting.colorIndex)).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(meeting.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(subtitle(meeting)).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Text(meeting.name).textRole(.section).lineLimit(1)
+                    Text(subtitle(meeting)).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 PeopleAvatars(
@@ -215,31 +207,37 @@ struct MeetingEditor: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if renaming {
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand {
+                if renaming {
+                    header(compact: false)
+                } else {
+                    ViewThatFits(in: .horizontal) {
                         header(compact: false)
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            header(compact: false)
-                            header(compact: true)
-                        }
+                        header(compact: true)
                     }
                 }
-                .padding(.bottom, confirmingDelete ? 10 : 16)
-                if confirmingDelete {
-                    InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
-                        try? library.delete(meeting)
-                    })
-                    .padding(.bottom, 16)
-                }
-                people
-                defaults
-                fileName
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 18)
+            if confirmingDelete {
+                InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
+                    try? library.delete(meeting)
+                })
+                .frame(maxWidth: Metrics.content)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.medium)
+            }
+            Hairline()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    people
+                    defaults
+                    fileName
+                }
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .onChange(of: renaming) { _, now in
             if now {
@@ -269,7 +267,7 @@ struct MeetingEditor: View {
                 .fill(Palette.person(meeting.colorIndex))
                 .frame(width: 14, height: 14)
                 .padding(.trailing, 4)
-            EditableTitle(name: meeting.name, size: 20, editing: $renaming) { name in
+            EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming) { name in
                 change { $0.name = name }
             }
             .fixedSize(horizontal: !compact && !renaming, vertical: false)
@@ -306,7 +304,7 @@ struct MeetingEditor: View {
     private var people: some View {
         let attendees = library.attendees(of: meeting)
         let ids = attendees.map(\.id)
-        return DetailSection(title: Page.people.title) {
+        return DetailSection(title: Page.people.title, rule: false) {
             FlowLayout(spacing: 6) {
                 ForEach(attendees) { person in
                     AttendeeChip(person: person) { set(ids.filter { $0 != person.id }) }
@@ -330,7 +328,7 @@ struct MeetingEditor: View {
                 }
             }
             Text(AttendeeHint.limit(ids.count) ?? groupNote(attendees))
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
         }
     }
@@ -379,7 +377,7 @@ struct MeetingEditor: View {
             .frame(maxWidth: 420)
             Text(tr("Picking this meeting in the popover sets these. You can still change them for one recording.",
                     "이 회의를 선택하면 위 값이 기본으로 적용돼요. 녹음할 때마다 바꿀 수 있어요."))
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -389,7 +387,7 @@ struct MeetingEditor: View {
         Menu(content: choices) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                Text(value).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(value).textRole(.body).lineLimit(1)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -413,7 +411,7 @@ struct MeetingEditor: View {
                 .frame(maxWidth: 420, alignment: .leading)
                 .frame(height: 30)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
-            Text(example).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+            Text(example).textRole(.small).foregroundStyle(Palette.secondary)
         }
     }
 
@@ -454,7 +452,7 @@ private struct AttendeeChip: View {
             .buttonStyle(.plain)
             .help(tr("Remove \(person.name)", "\(person.name) 제거"))
             .accessibilityLabel(tr("Remove \(person.name)", "\(person.name) 제거"))
-            Text(person.name).font(.system(size: 12)).lineLimit(1)
+            Text(person.name).textRole(.secondary).lineLimit(1)
         }
         .padding(.leading, 4)
         .padding(.trailing, 10)

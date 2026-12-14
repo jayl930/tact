@@ -23,11 +23,10 @@ struct PeoplePage: View {
                 teaching = false
             })
         } else {
-            HStack(spacing: 0) {
-                list.frame(width: 300)
-                Rectangle().fill(Palette.hairline).frame(width: 1)
-                // Fills its side of the page even when there is nobody to show.
-                Color.clear.overlay(alignment: .top) { detail }
+            ListDetail {
+                list
+            } detail: {
+                detail
             }
             .onChange(of: tab) { added = nil }
         }
@@ -56,15 +55,14 @@ struct PeoplePage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(Page.people.title).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-                    Spacer()
-                    if tab == .people {
-                        SmallIconButton(systemImage: "plus", label: tr("New person", "새 사람"), action: addPerson)
-                    }
+            HeaderBand(inset: Metrics.listInset) {
+                PageTitle(Page.people.title)
+                Spacer(minLength: Space.small)
+                if tab == .people {
+                    SmallIconButton(systemImage: "plus", label: tr("New person", "새 사람"), action: addPerson)
                 }
-                .frame(height: 24)
+            }
+            VStack(alignment: .leading, spacing: Space.small) {
                 SearchField(text: $search, prompt: tr("Search", "검색"))
                 Segmented(selection: $tab, options: Tab.allCases, height: 24, fills: true) {
                     switch $0 {
@@ -73,7 +71,8 @@ struct PeoplePage: View {
                     }
                 }
             }
-            .padding(EdgeInsets(top: 18, leading: 16, bottom: 10, trailing: 16))
+            .padding(.horizontal, Metrics.listInset)
+            .padding(.bottom, Space.small)
             switch tab {
             case .people: peopleList
             case .groups: groupList
@@ -100,17 +99,17 @@ struct PeoplePage: View {
                 ForEach(people) { person in
                     HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
                         HStack(spacing: 10) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 28, ring: .clear)
+                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(person.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                Text(person.name).textRole(.section).lineLimit(1)
                                 if let group = library.groups(of: person.id).first {
-                                    Text(group.name).font(.system(size: 11)).foregroundStyle(Palette.secondary).lineLimit(1)
+                                    Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
                                 }
                             }
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 47)
+                        .frame(height: Metrics.twoLineRow)
                     }
                     .accessibilityAddTraits(person.id == selected ? .isSelected : [])
                 }
@@ -120,8 +119,8 @@ struct PeoplePage: View {
         }
         Button { teaching = true } label: {
             HStack(spacing: 8) {
-                Image(systemName: "waveform").font(.system(size: 12))
-                Text(tr("Teach voices", "목소리 학습")).font(.system(size: 12, weight: .semibold))
+                Image(systemName: "waveform").textRole(.secondary)
+                Text(tr("Teach voices", "목소리 학습")).textRole(.secondary, emphasized: true)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 32)
@@ -138,15 +137,15 @@ struct PeoplePage: View {
     private var groupList: some View {
         if library.groups.isEmpty {
             VStack(spacing: 8) {
-                Text(tr("No groups yet", "아직 그룹이 없어요")).font(.system(size: 13, weight: .semibold))
+                Text(tr("No groups yet", "아직 그룹이 없어요")).textRole(.section)
                 Text(tr("A group adds a whole team to a meeting in one click.", "그룹을 만들면 팀 전체를 한 번에 회의에 추가할 수 있어요."))
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .lineSpacing(2)
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
                 Button { addGroup() } label: {
                     Text(tr("New group", "새 그룹"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .textRole(.secondary, emphasized: true)
                         .padding(.horizontal, 14)
                         .frame(height: 28)
                         .foregroundStyle(Palette.buttonForeground)
@@ -172,7 +171,7 @@ struct PeoplePage: View {
                     Button { addGroup() } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
-                            Text(tr("New group", "새 그룹")).font(.system(size: 12))
+                            Text(tr("New group", "새 그룹")).textRole(.secondary)
                             Spacer()
                         }
                         .foregroundStyle(Palette.secondary)
@@ -195,7 +194,7 @@ struct PeoplePage: View {
 
     private var noMatch: some View {
         Text(tr("No match", "결과 없음"))
-            .font(.system(size: 12))
+            .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
@@ -206,8 +205,8 @@ struct PeoplePage: View {
         return HoverRow(radius: 8, selected: selected) { select(group.id) } content: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(AppLanguage.people(members.count)).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                    Text(group.name).textRole(.section).lineLimit(1)
+                    Text(AppLanguage.people(members.count)).textRole(.small).foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)
                 PeopleAvatars(ids: members.map(\.id), limit: 3, size: 18, ring: selected ? Palette.tile : Palette.background)
@@ -268,26 +267,24 @@ private struct PersonDetail: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // While a name is typed it stays one view, so the field keeps what is typed.
-                Group {
-                    if renaming {
+        VStack(alignment: .leading, spacing: 0) {
+            // While a name is typed it stays one view, so the field keeps what is typed.
+            HeaderBand {
+                if renaming {
+                    header(compact: false)
+                } else {
+                    ViewThatFits(in: .horizontal) {
                         header(compact: false)
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            header(compact: false)
-                            header(compact: true)
-                        }
+                        header(compact: true)
                     }
                 }
-                .padding(.bottom, nameTaken || confirmingDelete ? 10 : 18)
+            }
+            Group {
                 if nameTaken {
                     Text(tr("Someone already has this name.", "이미 있는 이름이에요."))
-                        .font(.system(size: 12))
+                        .textRole(.secondary)
                         .foregroundStyle(Palette.warning)
-                        .padding(.leading, 66)
-                        .padding(.bottom, 14)
+                        .padding(.leading, Metrics.titleAvatar + Space.medium)
                 }
                 if confirmingDelete {
                     InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name)님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
@@ -295,13 +292,22 @@ private struct PersonDetail: View {
                         try? library.delete(person)
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     })
-                    .padding(.bottom, 18)
+                    .frame(maxWidth: Metrics.content)
                 }
-                groups
-                voice
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.bottom, nameTaken || confirmingDelete ? Space.medium : 0)
+            Hairline()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    groups
+                    voice
+                }
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .onChange(of: renaming) { _, now in
             if now {
@@ -318,9 +324,9 @@ private struct PersonDetail: View {
     /// Avatar, name, and Change name and Delete beside it. `compact` keeps only their icons, for a
     /// narrow window; the name never pushes them out.
     private func header(compact: Bool) -> some View {
-        HStack(spacing: 14) {
-            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 52, ring: .clear)
-            EditableTitle(name: person.name, size: 20, editing: $renaming) { name in
+        HStack(spacing: Space.medium) {
+            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.titleAvatar, ring: .clear)
+            EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming) { name in
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
@@ -346,13 +352,13 @@ private struct PersonDetail: View {
     }
 
     private var groups: some View {
-        DetailSection(title: tr("Groups", "그룹")) {
+        DetailSection(title: tr("Groups", "그룹"), rule: false) {
             let mine = library.groups(of: person.id)
             FlowLayout(spacing: 8) {
                 ForEach(mine) { group in
                     HStack(spacing: 8) {
-                        Text(group.name).font(.system(size: 12.5)).lineLimit(1)
-                        Text("\(library.members(of: group).count)").font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                        Text(group.name).textRole(.secondary).lineLimit(1)
+                        Text("\(library.members(of: group).count)").textRole(.small).foregroundStyle(Palette.secondary)
                         RemoveButton(tr("Remove from group", "그룹에서 빼기"), size: 18) { set(in: group, false) }
                     }
                     .padding(.leading, 12)
@@ -387,10 +393,10 @@ private struct PersonDetail: View {
         return DetailSection(title: tr("Voice", "목소리"), detail: clips.isEmpty ? nil : AppLanguage.clips(clips.count)) {
             ForEach(clips) { clip in
                 HStack(spacing: 12) {
-                    Text("\(clip.source) · \(AppLanguage.current.date(date(clip)))").font(.system(size: 12)).lineLimit(1)
+                    Text("\(clip.source) · \(AppLanguage.current.date(date(clip)))").textRole(.secondary).lineLimit(1)
                     Spacer()
                     Text(PlayerBar.clock(clip.duration.rounded()))
-                        .font(.system(size: 11))
+                        .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                     RemoveButton(tr("Remove clip", "샘플 삭제")) { try? library.delete(clip) }
@@ -399,7 +405,7 @@ private struct PersonDetail: View {
             }
             Text(tr("Tact keeps a voice print from each clip, not the audio. Clips from different meetings make matching better.",
                     "음성 샘플의 오디오는 저장하지 않아요. 여러 회의에서 모은 샘플이 많을수록 더 정확하게 구분해요."))
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -425,67 +431,74 @@ private struct GroupDetail: View {
 
     var body: some View {
         let members = library.members(of: group)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if renaming {
-                        header(members.count, compact: false)
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            header(members.count, compact: false)
-                            header(members.count, compact: true)
-                        }
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand {
+                if renaming {
+                    header(compact: false)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        header(compact: false)
+                        header(compact: true)
                     }
                 }
-                .padding(.bottom, confirmingDelete ? 10 : 18)
+            }
+            VStack(alignment: .leading, spacing: Space.medium) {
+                Text(subtitle(members.count)).textRole(.secondary).foregroundStyle(Palette.secondary).lineLimit(1)
                 if confirmingDelete {
                     InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
                                   cancel: { confirmingDelete = false }, confirm: {
                         try? library.delete(group)
                     })
-                    .padding(.bottom, 18)
-                }
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.bottom, 14)
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(members) { person in
-                        HStack(spacing: 10) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 26, ring: .clear)
-                            Text(person.name).font(.system(size: 13)).lineLimit(1)
-                            Spacer()
-                            RemoveButton(tr("Remove from group", "그룹에서 빼기")) {
-                                set(group.memberIDs.filter { $0 != person.id })
-                            }
-                        }
-                        .frame(height: 40)
-                    }
-                    let others = library.people.filter { !$0.isMe && !group.memberIDs.contains($0.id) }
-                    if !others.isEmpty {
-                        AddMenu(title: tr("Add person", "사람 추가")) {
-                            ForEach(others) { person in
-                                Button(person.name.menuItem) { set(group.memberIDs + [person.id]) }
-                            }
-                        }
-                        .padding(.top, members.isEmpty ? 0 : 8)
-                    }
+                    .frame(maxWidth: Metrics.content)
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
+            .padding(.horizontal, Metrics.inset)
+            .padding(.top, -Space.small)
+            .padding(.bottom, Space.medium)
+            Hairline()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(members) { person in
+                            HStack(spacing: 10) {
+                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
+                                Text(person.name).textRole(.body).lineLimit(1)
+                                Spacer()
+                                RemoveButton(tr("Remove from group", "그룹에서 빼기")) {
+                                    set(group.memberIDs.filter { $0 != person.id })
+                                }
+                            }
+                            .frame(height: Metrics.row)
+                        }
+                        let others = library.people.filter { !$0.isMe && !group.memberIDs.contains($0.id) }
+                        if !others.isEmpty {
+                            AddMenu(title: tr("Add person", "사람 추가")) {
+                                ForEach(others) { person in
+                                    Button(person.name.menuItem) { set(group.memberIDs + [person.id]) }
+                                }
+                            }
+                            .padding(.top, members.isEmpty ? 0 : 8)
+                        }
+                    }
+                }
+                .frame(maxWidth: Metrics.content, alignment: .leading)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.top, Space.standard)
+                .padding(.bottom, Space.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
-    private func header(_ members: Int, compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                EditableTitle(name: group.name, size: 20, editing: $renaming) { name in
-                    var group = group
-                    group.name = name
-                    try? library.update(group)
-                }
-                .fixedSize(horizontal: !compact && !renaming, vertical: false)
-                .opacity(confirmingDelete ? 0.5 : 1)
-                Text(subtitle(members)).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
+    private func header(compact: Bool) -> some View {
+        HStack(spacing: Space.small) {
+            EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
+                var group = group
+                group.name = name
+                try? library.update(group)
             }
+            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
