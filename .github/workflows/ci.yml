@@ -3,7 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'LICENSE', 'docs/**']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,19 +21,25 @@ jobs:
       - name: Lint
         run: swiftlint lint --strict --reporter github-actions-logging
 
-  test:
-    name: TactKit tests
+  # Tests and the app build share one macOS job. Most of CI's wall time is waiting for a hosted
+  # macOS runner (often ~10 min, sometimes never), so asking for one runner instead of two halves
+  # that wait. The work itself takes about 4 minutes.
+  mac:
+    name: Test and build
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Test
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/DD/SourcePackages
+            Packages/TactKit/.build
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/TactKit/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+      - name: Test TactKit
         run: swift test --package-path Packages/TactKit
-
-  build:
-    name: Build app
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
       - name: Tools
         run: brew install xcodegen
       - name: Cache engine
@@ -45,7 +53,7 @@ jobs:
       - name: Build engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: scripts/build-engine.sh
-      - name: Build
+      - name: Build app
         run: |
           xcodegen generate
           xcodebuild -scheme Tact -configuration Debug -derivedDataPath build/DD \
