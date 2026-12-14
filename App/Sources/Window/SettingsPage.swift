@@ -192,7 +192,8 @@ struct SettingsPage: View {
                     }
                 }
             }
-            let folder = library.folder(settings.summaryFolderID)
+            // Not `library.folder`, which answers with the first folder when it finds none.
+            let folder = library.folders.first { $0.id == settings.summaryFolderID }
             let beside = tr("Same folder as the transcript", "회의록과 같은 폴더")
             row(tr("Save summaries in", "요약 저장 위치"),
                 note: tr("A summary is a Markdown file of its own.", "요약은 회의록과 다른 Markdown 파일로 저장해요.")) {

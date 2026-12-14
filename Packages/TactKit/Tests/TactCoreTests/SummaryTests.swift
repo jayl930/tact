@@ -187,7 +187,7 @@ private final class FakePlugin: @unchecked Sendable {
         fake.answer = .failure(.refused)
         summarizer.summarize(recording.id, with: plugin, languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        #expect(summarizer.states[recording.id] == .failed(.refused))
+        #expect(summarizer.states[recording.id] == .failed(.refused, plugin: plugin.id))
         #expect(library.recording(recording.id)?.summary?.text == "## Decisions\n- Ship on Friday.")
         summarizer.dismiss(recording.id)
         #expect(summarizer.states[recording.id] == nil)
@@ -226,6 +226,20 @@ private final class FakePlugin: @unchecked Sendable {
         let path = try #require(library.recording(recording.id)?.summaryPath)
         #expect(path.hasPrefix(shared.path))
         #expect(library.recording(recording.id)?.exportPath?.hasPrefix(folder.path) == true)
+    }
+
+    @Test func aChosenFolderThatWasRemovedMeansBesideTheTranscript() async throws {
+        let world = try make()
+        let library = world.library, folder = world.folder, recording = world.recording, summarizer = world.summarizer
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        // First in the list, where a folder that isn't found would otherwise fall back to.
+        try library.save(Folder(name: "Other", path: other.path, position: -1))
+        summarizer.folderID = UUID()
+        summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
+        await waitUntilDone(summarizer, recording.id)
+        let path = try #require(library.recording(recording.id)?.summaryPath)
+        #expect(path.hasPrefix(folder.path))
     }
 
     @Test func aFolderThatIsAwayKeepsTheSummaryInTact() async throws {

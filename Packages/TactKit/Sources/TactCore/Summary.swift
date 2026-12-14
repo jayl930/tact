@@ -85,7 +85,8 @@ public final class Summarizer {
     public enum State: Equatable, Sendable {
         /// Holds the plugin's name.
         case making(String)
-        case failed(PluginFailure)
+        /// Why, and the plugin that was asked.
+        case failed(PluginFailure, plugin: Plugin.ID)
     }
 
     public typealias Send = @Sendable (APIConnection, [String: String], [PluginValue: String]) async -> Result<String, PluginFailure>
@@ -159,7 +160,7 @@ public final class Summarizer {
         running[id] = nil
         switch answer {
         case .failure(let failure):
-            states[id] = .failed(failure)
+            states[id] = .failed(failure, plugin: plugin.id)
         case .success(let text):
             states[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
@@ -246,9 +247,10 @@ public final class Summarizer {
         return SummaryRenderer.fileName(forTranscript: transcript, language: appLanguage)
     }
 
-    /// The chosen folder, or the one its transcript is in.
+    /// The chosen folder, or the one its transcript is in. A chosen folder that was taken off the list
+    /// counts as none: `Library.folder` would answer with the first one instead.
     private func folder(for recording: Recording) -> URL? {
-        if let folderID, let folder = library.folder(folderID) {
+        if let folder = library.folders.first(where: { $0.id == folderID }) {
             return folder.url
         }
         if let path = recording.exportPath {

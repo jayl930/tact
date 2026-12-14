@@ -30,8 +30,8 @@ struct SummaryView: View {
             switch summarizer.states[recording.id] {
             case .making(let name):
                 centered { making(name) }
-            case .failed(let failure):
-                centered { failed(failure) }
+            case .failed(let failure, let asked):
+                centered { failed(failure, asked: asked) }
             case nil:
                 if let summary = recording.summary {
                     done(summary)
@@ -85,7 +85,7 @@ struct SummaryView: View {
     }
 
     @ViewBuilder
-    private func failed(_ failure: PluginFailure) -> some View {
+    private func failed(_ failure: PluginFailure, asked: Plugin.ID) -> some View {
         Text(tr("Couldn’t make the summary", "요약을 만들지 못했어요")).textRole(.section)
         VStack(spacing: Space.tight) {
             Label(reason(failure), systemImage: "xmark")
@@ -104,8 +104,11 @@ struct SummaryView: View {
             if let plugin {
                 pluginPicker(plugin)
                 ActionButton(tr("Try again", "다시 시도"), systemImage: "arrow.clockwise") { make(with: plugin) }
+            }
+            // The settings of the one that failed, whichever is picked for the next try.
+            if library.plugins.contains(where: { $0.id == asked }) {
                 ActionButton(tr("Open plugin settings", "플러그인 설정 열기"), kind: .quiet) {
-                    navigation.plugin = plugin.id
+                    navigation.plugin = asked
                     navigation.page = .plugins
                 }
             }
@@ -187,6 +190,8 @@ struct SummaryView: View {
     }
 
     private func make(with plugin: Plugin) {
+        // The picker stays on the one that was asked, also after it failed.
+        pickedID = plugin.id
         summarizer.summarize(recording.id, with: plugin, languageName: languageName)
     }
 

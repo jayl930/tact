@@ -48,6 +48,9 @@ final class Navigation {
     var choosingFilter = false
     /// The picked transcript.
     var transcript: UUID?
+    /// Transcripts show their Summary side, where they have one. Kept from one transcript to the
+    /// next, and while another page is open.
+    var showsSummary = false
     /// A meeting to show on the Meetings page, sent from the popover.
     var meeting: UUID?
 

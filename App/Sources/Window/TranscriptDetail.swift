@@ -19,8 +19,6 @@ struct TranscriptDetail: View {
     @Environment(RecorderController.self) private var recorder
     @Environment(AppSettings.self) private var settings
     let recording: Recording
-    /// The other side of the transcript: its summary.
-    @State private var showingSummary = false
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
     /// Nil until something was played.
@@ -47,6 +45,7 @@ struct TranscriptDetail: View {
     private var languageName: String { Languages.name(recording.language) }
 
     var body: some View {
+        @Bindable var navigation = navigation
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
                 EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
@@ -66,7 +65,7 @@ struct TranscriptDetail: View {
                     HStack(alignment: .top, spacing: Space.medium) {
                         speakerChips(result)
                         if canSummarize {
-                            Segmented(selection: $showingSummary, options: [false, true]) {
+                            Segmented(selection: $navigation.showsSummary, options: [false, true]) {
                                 $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
                             }
                             // In line with the first row of chips, which are a little lower than it.
@@ -177,7 +176,7 @@ struct TranscriptDetail: View {
             && (recording.summary != nil || library.plugins.contains(where: \.isReady))
     }
 
-    private var summaryShown: Bool { showingSummary && canSummarize }
+    private var summaryShown: Bool { navigation.showsSummary && canSummarize }
 
     // MARK: Header
 
