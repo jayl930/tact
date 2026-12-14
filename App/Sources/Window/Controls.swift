@@ -192,7 +192,8 @@ struct ActionStyle: ButtonStyle {
             case .secondary: Palette.text
             case .quiet: hot ? Palette.text : Palette.secondary
             case .danger: Palette.warning
-            case .destructive: .white
+            // On the light red of dark mode, white is hard to read.
+            case .destructive: scheme == .dark ? Palette.buttonForeground : .white
             }
         }
 
