@@ -1,5 +1,6 @@
 import SwiftUI
 import TactCore
+import TactEngineKit
 
 /// Where a transcript's text is scrolled to and where its paragraphs are within the visible part. A
 /// class, so scrolling updates it without drawing the transcript again.
