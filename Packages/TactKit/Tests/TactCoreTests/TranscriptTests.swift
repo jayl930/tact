@@ -195,7 +195,14 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         let db = try DatabaseQueue()
         try AppDatabase.migrator.migrate(db, upTo: "v2-voice-parts")
         let meeting = Meeting(name: "Daily", colorIndex: 2, mode: .online, language: "ko", folderID: nil, position: 0)
-        try db.write { try meeting.insert($0) }
+        // Written as that version would have, without the columns added later.
+        try db.write { db in
+            var values = try meeting.databaseDictionary
+            values["fileName"] = nil
+            let columns = values.keys.sorted()
+            try db.execute(sql: "INSERT INTO meeting (\(columns.joined(separator: ", "))) VALUES (\(databaseQuestionMarks(count: columns.count)))",
+                           arguments: StatementArguments(columns.map { values[$0] }))
+        }
         try AppDatabase.migrator.migrate(db)
         let library = Library(db: db)
         #expect(library.favorites.map(\.name) == ["Daily"])
