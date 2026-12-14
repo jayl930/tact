@@ -17,12 +17,15 @@ struct PluginsPage: View {
     var body: some View {
         content
             .overlay {
-                if adding {
-                    AddPluginPanel(add: add) { adding = false }
-                        .transition(.opacity)
+                // Only the panel fades. The page under it changes at once when a plugin is added.
+                ZStack {
+                    if adding {
+                        AddPluginPanel(add: add) { adding = false }
+                            .transition(.opacity)
+                    }
                 }
+                .animation(Motion.menuIn, value: adding)
             }
-            .animation(Motion.menuIn, value: adding)
             .onRequest([.new, .previous, .next]) { command in
                 if command == .new {
                     adding = true
