@@ -4,9 +4,9 @@ import TactCore
 import TactEngineKit
 
 /// Sidebar order: Upload is the one action, so it sits on top, apart from the rest; Settings is pinned
-/// to the bottom.
+/// to the bottom. Plugins shows under Folders only once Settings turns plugins on.
 enum Page: CaseIterable, Identifiable {
-    case upload, transcripts, meetings, people, folders, settings
+    case upload, transcripts, meetings, people, folders, plugins, settings
 
     var id: Self { self }
 
@@ -19,6 +19,7 @@ enum Page: CaseIterable, Identifiable {
         case .meetings: tr("Meetings", "회의")
         case .people: tr("People", "사람")
         case .folders: tr("Folders", "폴더")
+        case .plugins: tr("Plugins", "플러그인")
         case .settings: tr("Settings", "설정")
         }
     }
@@ -30,6 +31,7 @@ enum Page: CaseIterable, Identifiable {
         case .meetings: "calendar"
         case .people: "person.2"
         case .folders: "folder"
+        case .plugins: "powerplug"
         case .settings: "slider.horizontal.3"
         }
     }
@@ -58,8 +60,9 @@ final class Navigation {
     var showsGroups = false
     /// Teach voices is open over People; how far it got is kept by the voice teacher.
     var teaching = false
-    /// The picked folder, and the Settings section showing.
+    /// The picked folder, the picked plugin, and the Settings section showing.
     var folder: UUID?
+    var plugin: UUID?
     var settingsSection = SettingsSection.general
 
     /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
@@ -81,11 +84,12 @@ final class Navigation {
         switch command {
         case .playPause, .back, .forward: page == .transcripts
         case .previous, .next:
-            page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders || page == .settings
-        case .rename:
-            page == .transcripts || page == .meetings || page == .people && !teaching
-        case .delete:
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders
+                || page == .plugins || page == .settings
+        case .rename:
+            page == .transcripts || page == .meetings || page == .people && !teaching || page == .plugins
+        case .delete:
+            page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders || page == .plugins
         case .new, .upload, .find: true
         }
     }
@@ -157,6 +161,7 @@ struct MainWindow: View {
         case .people: PeoplePage()
         case .upload: UploadPage()
         case .folders: FoldersPage()
+        case .plugins: PluginsPage()
         case .settings: SettingsPage()
         }
     }
@@ -183,12 +188,16 @@ struct Sidebar: View {
     @Environment(Library.self) private var library
     @Environment(Uploader.self) private var uploader
     @Environment(Navigation.self) private var navigation
+    @Environment(AppSettings.self) private var settings
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
     @Namespace private var selection
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
+
+    /// Plugins is listed only while Settings has plugins on.
+    private var pages: [Page] { Page.main + (settings.pluginsEnabled ? [.plugins] : []) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -202,9 +211,10 @@ struct Sidebar: View {
             .padding(.top, 44)
             .padding(.bottom, 14)
 
-            ForEach(Page.main) { page in
+            ForEach(pages) { page in
                 row(page)
                     .padding(.bottom, page == .upload ? 12 : 0)
+                    .transition(Motion.reveal)
             }
 
             favoritesHeader
@@ -233,6 +243,7 @@ struct Sidebar: View {
         .padding(.bottom, 10)
         .environment(\.selectionSpace, selection)
         .animation(Motion.selection, value: picked)
+        .animation(Motion.row, value: pages)
     }
 
     /// What the sidebar shows as picked: a page, or a favorite.
@@ -290,6 +301,7 @@ struct Sidebar: View {
         case .meetings: library.meetings.count
         case .people: library.people.count
         case .folders: library.folders.count
+        case .plugins: library.plugins.count
         case .upload, .settings: nil
         }
     }

@@ -10,7 +10,7 @@ import TactCore
 
 /// The parts of Settings, each its own row in the list.
 enum SettingsSection: CaseIterable {
-    case general, recording, words, model, about
+    case general, recording, words, model, plugins, about
 
     @MainActor var title: String {
         switch self {
@@ -18,6 +18,7 @@ enum SettingsSection: CaseIterable {
         case .recording: tr("Recording", "녹음")
         case .words: tr("Replace words", "단어 바꾸기")
         case .model: tr("Transcription model", "텍스트 변환 모델")
+        case .plugins: Page.plugins.title
         case .about: tr("About", "정보")
         }
     }
@@ -28,6 +29,7 @@ enum SettingsSection: CaseIterable {
         case .recording: "mic"
         case .words: "character.cursor.ibeam"
         case .model: "waveform"
+        case .plugins: Page.plugins.icon
         case .about: "info.circle"
         }
     }
@@ -107,6 +109,7 @@ struct SettingsPage: View {
         case .recording: recording
         case .words: ReplaceWordsEditor(text: $settings.termReplacements, addRequest: addWord)
         case .model: model
+        case .plugins: plugins
         case .about:
             row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
                 ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
@@ -165,6 +168,17 @@ struct SettingsPage: View {
             Segmented(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases) { $0.title }
         }
         fileNameRow($settings.fileName)
+    }
+
+    /// The one switch for everything about plugins and summaries: the sidebar's Plugins page shows
+    /// only while it is on.
+    @ViewBuilder private var plugins: some View {
+        @Bindable var settings = settings
+        row(tr("Use plugins", "플러그인 사용"),
+            note: tr("Send a transcript to another service and get a summary back.", "회의록을 다른 서비스로 보내 요약을 받아요.")) {
+            Toggle(tr("Use plugins", "플러그인 사용"), isOn: $settings.pluginsEnabled)
+                .toggleStyle(PlainSwitch())
+        }
     }
 
     private var model: some View {

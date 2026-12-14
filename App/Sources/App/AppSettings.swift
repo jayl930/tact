@@ -93,6 +93,8 @@ final class AppSettings {
         }
     }
     @ObservationIgnored var onFileNameChange: ((FileNameTemplate) -> Void)?
+    /// Off at first. Until it is on, Tact shows nothing about plugins or summaries.
+    var pluginsEnabled: Bool { didSet { defaults.set(pluginsEnabled, forKey: "pluginsEnabled") } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -106,6 +108,7 @@ final class AppSettings {
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         termReplacements = defaults.string(forKey: "termReplacements") ?? ""
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
+        pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
         applyLanguage()
     }
 
