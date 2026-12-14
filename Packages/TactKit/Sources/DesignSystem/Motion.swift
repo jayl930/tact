@@ -26,6 +26,8 @@ public enum Motion {
     public static let menuOut = Animation.easeOut(duration: 0.15)
     /// A filter chip coming in or going.
     public static let chip = Animation.easeOut(duration: 0.2)
+    /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
+    public static let waiting = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
     /// How long "Saved" stays after a change is saved.
     public static let savedFor = Duration.milliseconds(1200)
 

@@ -42,28 +42,10 @@ public enum TranscriptRenderer {
         language: AppLanguage = .english,
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> String {
-        var lines: [String] = []
-        lines.append("# \(recording.title)")
+        var lines = ["# \(recording.title)", ""]
+        lines += head(for: recording, result: result, names: names, languageName: languageName, language: language, calendar: calendar)
         lines.append("")
-        lines.append([
-            dateTime(recording.startedAt, end: recording.end, calendar: calendar),
-            language.length(recording.duration),
-            recording.mode.title(language),
-            languageName,
-        ].joined(separator: " · "))
-
-        let labels = Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
-            (speaker.index, label(for: speaker, in: result, names: names, language: language))
-        })
-        let speakingOrder = result.segments.reduce(into: [String]()) { order, segment in
-            if let name = labels[segment.speaker], !order.contains(name) {
-                order.append(name)
-            }
-        }
-        if !speakingOrder.isEmpty {
-            lines.append(language.pick("People: ", "참석자: ") + speakingOrder.joined(separator: ", "))
-        }
-        lines.append("")
+        let labels = Self.labels(in: result, names: names, language: language)
 
         for paragraph in Transcript.paragraphs(result) {
             let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
@@ -72,6 +54,54 @@ public enum TranscriptRenderer {
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The lines under the title: when, how long, how and in which language, then who spoke.
+    static func head(
+        for recording: Recording,
+        result: MeetingResult?,
+        names: [UUID: String],
+        languageName: String,
+        language: AppLanguage,
+        calendar: Calendar = Calendar(identifier: .gregorian)
+    ) -> [String] {
+        var lines = [[
+            dateTime(recording.startedAt, end: recording.end, calendar: calendar),
+            language.length(recording.duration),
+            recording.mode.title(language),
+            languageName,
+        ].joined(separator: " · ")]
+        let people = result.map { speakingOrder(in: $0, names: names, language: language) } ?? []
+        if !people.isEmpty {
+            lines.append(language.pick("People: ", "참석자: ") + people.joined(separator: ", "))
+        }
+        return lines
+    }
+
+    static func labels(in result: MeetingResult, names: [UUID: String], language: AppLanguage) -> [Int: String] {
+        Dictionary(uniqueKeysWithValues: result.speakers.map { speaker in
+            (speaker.index, label(for: speaker, in: result, names: names, language: language))
+        })
+    }
+
+    /// Everyone who spoke, by who spoke first.
+    static func speakingOrder(in result: MeetingResult, names: [UUID: String], language: AppLanguage) -> [String] {
+        let labels = Self.labels(in: result, names: names, language: language)
+        return result.segments.reduce(into: [String]()) { order, segment in
+            if let name = labels[segment.speaker], !order.contains(name) {
+                order.append(name)
+            }
+        }
+    }
+
+    /// The conversation as plain lines, "Name: what they said", with the time in front when asked.
+    static func lines(of result: MeetingResult, recording: Recording, names: [UUID: String], language: AppLanguage, timed: Bool) -> [String] {
+        let labels = Self.labels(in: result, names: names, language: language)
+        return Transcript.paragraphs(result).map { paragraph in
+            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
+            let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+            return (timed ? "[\(timestamp(paragraph.start))] " : "") + "\(name): \(text)"
+        }
     }
 
     public static func timestamp(_ seconds: Double) -> String {

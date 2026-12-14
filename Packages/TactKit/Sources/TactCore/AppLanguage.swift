@@ -24,6 +24,15 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         self == .korean ? korean : english
     }
 
+    /// The Korean object marker after a word: "을" after a syllable that ends in a consonant ("제목을"),
+    /// "를" after one that doesn't ("날짜를"). Signs after the last Korean letter are skipped.
+    public static func objectMarker(after text: String) -> String {
+        guard let last = text.unicodeScalars.last(where: { (0xAC00...0xD7A3).contains($0.value) }) else {
+            return "을"
+        }
+        return (last.value - 0xAC00) % 28 == 0 ? "를" : "을"
+    }
+
     // MARK: Dates and lengths
 
     /// "10:02"

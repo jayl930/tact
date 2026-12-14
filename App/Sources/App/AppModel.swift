@@ -19,6 +19,7 @@ final class AppModel {
     let voices: VoiceTeacher
     let uploader: Uploader
     let plugins: PluginRunner
+    let summarizer: Summarizer
     let presentation = PresentationMode()
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
@@ -58,8 +59,9 @@ final class AppModel {
         self.settings = settings
         self.library = library
         // Each copy of Tact keeps its plugins' keys under its own name in the Keychain.
-        self.plugins = PluginRunner(library: library, secrets: KeychainPluginSecrets(
-            service: (Bundle.main.bundleIdentifier ?? "Kryptic.Tact") + ".plugins"))
+        let secrets = KeychainPluginSecrets(service: (Bundle.main.bundleIdentifier ?? "Kryptic.Tact") + ".plugins")
+        self.plugins = PluginRunner(library: library, secrets: secrets)
+        self.summarizer = Summarizer(library: library, secrets: secrets)
         self.models = models
         self.engine = engine
         self.queue = queue
@@ -74,10 +76,6 @@ final class AppModel {
         settings.onFileNameChange = { [weak queue] template in
             queue?.defaultFileName = template
         }
-        settings.onLanguageChange = { [weak queue] language in
-            queue?.appLanguage = language
-            try? library.nameMe(language)
-        }
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
         self.recorder = RecorderController(
@@ -91,6 +89,29 @@ final class AppModel {
             engine: engine,
             sourcesDirectory: Self.support.appendingPathComponent("Voice Sources", isDirectory: true)
         )
+        connectSummaries()
+    }
+
+    /// The app's language reaches the files Tact writes. Summaries are named after their transcripts'
+    /// files and follow them.
+    private func connectSummaries() {
+        settings.onLanguageChange = { [weak queue, weak summarizer, library] language in
+            queue?.appLanguage = language
+            summarizer?.appLanguage = language
+            try? library.nameMe(language)
+        }
+        summarizer.appLanguage = settings.appLanguage
+        summarizer.folderID = settings.summaryFolderID
+        settings.onSummaryFolderChange = { [weak summarizer] folder in
+            summarizer?.folderID = folder
+        }
+        summarizer.transcriptFileName = { [weak queue] recording, languageName in
+            queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
+        }
+        // A new title or a speaker's new name reaches the summary's file with the transcript's.
+        queue.onExport = { [weak summarizer] id, languageName in
+            summarizer?.follow(id, languageName: languageName)
+        }
     }
 
     func launch() {

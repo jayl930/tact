@@ -95,6 +95,16 @@ final class AppSettings {
     @ObservationIgnored var onFileNameChange: ((FileNameTemplate) -> Void)?
     /// Off at first. Until it is on, Tact shows nothing about plugins or summaries.
     var pluginsEnabled: Bool { didSet { defaults.set(pluginsEnabled, forKey: "pluginsEnabled") } }
+    /// The plugin a new summary is made with; nil, or one that is gone, is the first that is ready.
+    var summaryPluginID: UUID? { didSet { defaults.set(summaryPluginID?.uuidString, forKey: "summaryPluginID") } }
+    /// The folder summaries are saved in; nil, or one that is gone, puts each beside its transcript.
+    var summaryFolderID: UUID? {
+        didSet {
+            defaults.set(summaryFolderID?.uuidString, forKey: "summaryFolderID")
+            onSummaryFolderChange?(summaryFolderID)
+        }
+    }
+    @ObservationIgnored var onSummaryFolderChange: ((UUID?) -> Void)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -109,6 +119,8 @@ final class AppSettings {
         termReplacements = defaults.string(forKey: "termReplacements") ?? ""
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
+        summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
+        summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))
         applyLanguage()
     }
 

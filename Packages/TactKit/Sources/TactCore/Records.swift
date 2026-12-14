@@ -199,6 +199,10 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// Where the Markdown export was written, and a hash of what was written, to detect user edits.
     public var exportPath: String?
     public var exportHash: String?
+    /// What a plugin wrote about it, and where that was written as a file of its own.
+    public var summary: MeetingSummary?
+    public var summaryPath: String?
+    public var summaryHash: String?
 
     public init(
         id: UUID = UUID(),

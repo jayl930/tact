@@ -34,12 +34,26 @@ public struct TranscriptExporter: Sendable {
         taken: Set<String> = [],
         force: Bool = false
     ) throws -> Outcome {
+        try write(markdown, over: recording.exportPath, hash: recording.exportHash, fileName: fileName, folder: folder,
+                  taken: taken, force: force)
+    }
+
+    /// Writes over the file Tact wrote before, at `existing` with `hash`, or a new one named `fileName`.
+    public func write(
+        _ markdown: String,
+        over existing: String?,
+        hash: String?,
+        fileName: String,
+        folder: URL?,
+        taken: Set<String> = [],
+        force: Bool = false
+    ) throws -> Outcome {
         let fileManager = FileManager.default
         let url: URL
-        if let existing = recording.exportPath, fileManager.fileExists(atPath: existing) {
+        if let existing, fileManager.fileExists(atPath: existing) {
             url = URL(fileURLWithPath: existing)
             // A file that can't be read (not downloaded from iCloud, say) may hold edits: that throws.
-            if !force, Self.hash(try Data(contentsOf: url)) != recording.exportHash {
+            if !force, Self.hash(try Data(contentsOf: url)) != hash {
                 return .editedByUser(path: existing)
             }
         } else {

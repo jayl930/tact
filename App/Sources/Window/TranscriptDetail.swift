@@ -17,7 +17,10 @@ struct TranscriptDetail: View {
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Navigation.self) private var navigation
     @Environment(RecorderController.self) private var recorder
+    @Environment(AppSettings.self) private var settings
     let recording: Recording
+    /// The other side of the transcript: its summary.
+    @State private var showingSummary = false
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
     /// Nil until something was played.
@@ -59,14 +62,25 @@ struct TranscriptDetail: View {
 
             if let result = recording.result {
                 let paragraphs = Transcript.paragraphs(result)
-                if !result.speakers.isEmpty {
-                    speakerChips(result)
-                        .padding(.horizontal, Metrics.inset)
-                        .padding(.bottom, Space.medium)
+                if !result.speakers.isEmpty || canSummarize {
+                    HStack(alignment: .top, spacing: Space.medium) {
+                        speakerChips(result)
+                        if canSummarize {
+                            Segmented(selection: $showingSummary, options: [false, true]) {
+                                $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
+                            }
+                            // In line with the first row of chips, which are a little lower than it.
+                            .padding(.top, -2)
+                        }
+                    }
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.bottom, Space.medium)
                 }
                 deleteQuestion
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                if paragraphs.isEmpty {
+                if summaryShown {
+                    SummaryView(recording: recording)
+                } else if paragraphs.isEmpty {
                     Text(tr("No speech in this recording", "이 녹음에는 말소리가 없어요"))
                         .textRole(.body)
                         .foregroundStyle(Palette.secondary)
@@ -74,7 +88,7 @@ struct TranscriptDetail: View {
                 } else {
                     text(result, paragraphs: paragraphs)
                 }
-                if hasAudio, !loaded || player.duration > 0 {
+                if !summaryShown, hasAudio, !loaded || player.duration > 0 {
                     PlayerBar(player: player, length: recording.duration, lanes: lanes(result)) { following = true }
                 }
             } else {
@@ -121,6 +135,10 @@ struct TranscriptDetail: View {
                 player.pause()
             }
         }
+        .onChange(of: summaryShown) {
+            saveEdit()
+            player.pause()
+        }
         .onChange(of: player.rate) { _, now in rate = Double(now) }
         .onChange(of: player.isPlaying) { _, now in
             if now {
@@ -151,6 +169,15 @@ struct TranscriptDetail: View {
 
     /// Not while it is transcribed again: the text and the speakers are about to change.
     private var canEdit: Bool { recording.status != .queued && recording.status != .processing }
+
+    /// Summaries show only with plugins on, and then for a transcript that has one or can get one:
+    /// a plugin that passed its test and is on. Without that, a transcript looks as it always did.
+    private var canSummarize: Bool {
+        settings.pluginsEnabled && recording.result != nil
+            && (recording.summary != nil || library.plugins.contains(where: \.isReady))
+    }
+
+    private var summaryShown: Bool { showingSummary && canSummarize }
 
     // MARK: Header
 
@@ -289,6 +316,9 @@ struct TranscriptDetail: View {
             confirmingDelete = true
         case .playPause where player.isPlaying:
             player.pause()
+        case _ where summaryShown:
+            // The player is on the other side.
+            break
         case .playPause:
             // Not while recording: the mic would pick it up.
             if player.duration > 0, !recorder.isRecording {
@@ -486,32 +516,6 @@ private struct UnfinishedTranscript: View {
         default:
             return recording.statusText(queue) ?? ""
         }
-    }
-}
-
-/// "Notes › Standups": the last two folders of a transcript's file. Click shows the file in Finder.
-private struct FolderLink: View {
-    let file: URL
-    @State private var hovering = false
-
-    var body: some View {
-        Button {
-            let shown = FileManager.default.fileExists(atPath: file.path) ? file : file.deletingLastPathComponent()
-            NSWorkspace.shared.activateFileViewerSelecting([shown])
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "folder").textRole(.small)
-                Text(file.deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2).joined(separator: " › "))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .underline(hovering)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(tr("Show in Finder", "Finder에서 보기"))
-        .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
     }
 }
 

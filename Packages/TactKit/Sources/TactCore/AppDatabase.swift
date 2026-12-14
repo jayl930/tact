@@ -142,6 +142,14 @@ public enum AppDatabase {
                 table.add(column: "testedAt", .datetime)
             }
         }
+        // A recording's summary from a plugin, and the file it was written to.
+        migrator.registerMigration("v9-summary") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "summary", .jsonText)
+                table.add(column: "summaryPath", .text)
+                table.add(column: "summaryHash", .text)
+            }
+        }
         return migrator
     }
 }
