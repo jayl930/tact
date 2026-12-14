@@ -94,7 +94,8 @@ final class PopoverModel {
 
     private var newTitleOrDefault: String {
         let typed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.isEmpty ? tr("Meeting", "회의") : typed
+        // Read when Record is pressed, so the time of day is the start's.
+        return typed.isEmpty ? AppLanguage.current.untitledMeeting(Date()) : typed
     }
 
     var hasFolder: Bool { draft.folderID != nil }

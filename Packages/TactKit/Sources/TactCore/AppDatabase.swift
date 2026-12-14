@@ -113,6 +113,12 @@ public enum AppDatabase {
                 table.drop(column: "audioPath")
             }
         }
+        // Start~end shows everywhere; the end of a paused recording is later than start + length.
+        migrator.registerMigration("v5-recording-end") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "endedAt", .datetime)
+            }
+        }
         return migrator
     }
 }

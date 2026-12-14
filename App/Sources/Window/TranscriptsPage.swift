@@ -449,7 +449,12 @@ struct TranscriptRow: View {
     }
 
     private var time: String {
-        "\(AppLanguage.current.time(recording.startedAt)) · \(AppLanguage.current.length(recording.duration))"
+        // Start~end tells apart two meetings of the same morning, which get the same default title.
+        let app = AppLanguage.current
+        guard let end = recording.end else {
+            return app.timeRange(recording.startedAt, nil)
+        }
+        return "\(app.timeRange(recording.startedAt, end)) · \(app.length(recording.duration))"
     }
 }
 

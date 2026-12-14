@@ -173,7 +173,8 @@ struct LauncherView: View {
                     editable: !locked
                 )
                 .frame(height: 24)
-                .help(tr("Name this meeting. Leave it empty for \"Meeting\".", "회의 이름을 입력해 주세요. 비워 두면 \"회의\"로 저장돼요."))
+                .help(tr("Name this meeting, or leave it empty for one like \"11 Dec morning meeting\".",
+                         "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\"처럼 저장돼요."))
                 .accessibilityLabel(tr("Meeting name", "회의 이름"))
             } else {
                 Text(shown.title)

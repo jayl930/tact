@@ -201,7 +201,8 @@ struct TranscriptDetail: View {
 
     private var meta: String {
         let app = AppLanguage.current
-        return [app.dayAndTime(recording.startedAt), app.length(recording.duration), languageName].joined(separator: " · ")
+        let when = "\(app.day(recording.startedAt)) \(app.timeRange(recording.startedAt, recording.end))"
+        return [when, app.length(recording.duration), languageName].joined(separator: " · ")
     }
 
     private var moreMenu: some View {

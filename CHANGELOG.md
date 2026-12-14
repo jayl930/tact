@@ -17,6 +17,8 @@ The notes of a version are also what people see when Tact offers the update.
 - Meetings: attendees show as faces with names, and "+ Add" opens the same People and Groups grid as the popover. Mode, language and save folder are "Recording settings" rows that open a menu, like Settings, instead of tiles that looked like the popover's. The made-up file name syntax and the help sentences are gone; the file name shows as it will be saved.
 - Meetings: a search field over the list, a round color dot like Favorites, and rows that read "In person · Korean · 5 people". The drag grip shows only under the pointer.
 - With no meetings yet, the page shows one note and the + in its header, not two "New meeting" buttons.
+- A recording or upload without a meeting or a typed name is called after its day and time of day, like "12월 11일 오전 회의", instead of "Meeting" or the audio file's name.
+- Start and end times show everywhere a transcript is listed: list rows read "11:05~11:40 · 35 min", the transcript's header and the Markdown file's first line show the same range, so two meetings of one morning are easy to tell apart. The length stays the time recorded, without pauses.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
