@@ -20,10 +20,18 @@ struct MeetingsPage: View {
                 MeetingEditor(meeting: meeting, naming: added == meeting.id)
                     .id(meeting.id)
             } else {
-                Text(tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요."))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 8) {
+                    Text(tr("No meetings yet", "아직 회의가 없어요")).font(.system(size: 15, weight: .semibold))
+                    Text(tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
+                    FilledButton(tr("New meeting", "새 회의")) { addMeeting() }
+                        .padding(.top, 8)
+                }
+                .padding(.bottom, 60)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

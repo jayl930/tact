@@ -1,5 +1,6 @@
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// First launch: installs the speaker models and one transcription model, next to a dimmed sidebar.
 /// The rest of the window opens once both are installed.
@@ -8,6 +9,7 @@ struct SetupPage: View {
     @Environment(ModelStore.self) private var models
 
     var body: some View {
+        @Bindable var settings = settings
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(tr("Set up Tact", "시작하기")).font(.system(size: 22, weight: .semibold)).kerning(-0.3)
@@ -18,6 +20,20 @@ struct SetupPage: View {
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
+
+                // Picked from the Mac's language at first launch; this is the first place to change it.
+                HStack {
+                    Text(tr("Language", "언어")).font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
+                        .frame(width: 180)
+                }
+                .padding(.top, 26)
+                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.top, 10)
+                Text(tr("Picked from your Mac. You can change it later in Settings.", "Mac의 언어에 맞춰 선택했어요. 설정에서 언제든 바꿀 수 있어요."))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, 8)
 
                 HStack {
                     Text(tr("Models", "모델")).font(.system(size: 13, weight: .semibold))
@@ -219,7 +235,7 @@ struct SetupPage: View {
                         Button(action: retry) {
                             Text(tr("Retry", "다시 시도")).foregroundStyle(Palette.text).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     }
                     if stopped > 0 {
                         ProgressBar(fraction: stopped, color: Palette.off).frame(width: 120)
