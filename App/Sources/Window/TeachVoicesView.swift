@@ -272,6 +272,10 @@ private struct TeachParts: View {
         let open = picking == voice.id
         return HoverRow(radius: 8, selected: selected) {
             if selected {
+                // While its parts are being added, they would land on the person picked before.
+                guard teacher.adding != voice.id else {
+                    return
+                }
                 picking = open ? nil : voice.id
             } else {
                 teacher.stopPlaying()
