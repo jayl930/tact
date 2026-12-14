@@ -72,14 +72,15 @@ final class MainWindowController {
     /// Space, the arrow keys, Return and ⌘⌫ act on the page, unless something is being typed in.
     private func watchKeys(in window: NSWindow) {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
-            MainActor.assumeIsolated {
+            let taken = MainActor.assumeIsolated {
                 guard let self, let window, event.window === window, !(window.firstResponder is NSText),
-                      let command = Self.command(for: event), navigation.takes(command) else {
-                    return event
+                      let command = Self.command(for: event), self.navigation.takes(command) else {
+                    return false
                 }
-                navigation.send(command)
-                return nil
+                self.navigation.send(command)
+                return true
             }
+            return taken ? nil : event
         }
     }
 
