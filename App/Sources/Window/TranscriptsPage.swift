@@ -487,4 +487,3 @@ struct SearchField: View {
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
     }
 }
-

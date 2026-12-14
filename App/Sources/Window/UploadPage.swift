@@ -380,4 +380,3 @@ struct ProgressBar: View {
         .accessibilityValue("\(Int(fraction * 100))%")
     }
 }
-
