@@ -16,7 +16,7 @@ struct SpeakerChip: View {
             HStack(spacing: 6) {
                 SpeakerAvatar(person: person, number: number, size: 16, background: Palette.off, foreground: Palette.text)
                 Text(name)
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                     .lineLimit(1)
                     .contentTransition(.identity)
@@ -89,7 +89,7 @@ struct SpeakerMenu: View {
         VStack(alignment: .leading, spacing: 0) {
             if let person, !changing {
                 MenuRow(title: tr("Change person", "다른 사람으로 변경"), trailing: "chevron.right") { changing = true } icon: {
-                    Image(systemName: "pencil").font(.system(size: 11)).frame(width: 14)
+                    Image(systemName: "pencil").textRole(.small).frame(width: 14)
                 }
                 if !recording.audioDeleted {
                     learnRow(person)
@@ -111,7 +111,7 @@ struct SpeakerMenu: View {
                 .foregroundStyle(Palette.secondary)
             TextField(hint: naming ? tr("Name", "이름") : tr("Who is this?", "참석자 검색"), text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .takesKeyboard($focused)
                 .onSubmit(submit)
         }
@@ -209,7 +209,7 @@ struct SpeakerMenu: View {
                 }
             }
         } icon: {
-            Image(systemName: learned ? "checkmark" : "waveform").font(.system(size: 11)).frame(width: 14)
+            Image(systemName: learned ? "checkmark" : "waveform").textRole(.small).frame(width: 14)
         }
         .disabled(learned || tooUnclear || learning)
         .help(tr("Adds this speaker's clear parts to their voice.", "이 참석자의 또렷한 부분으로 목소리를 학습해요."))

@@ -4,6 +4,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- Every page sits on the same frame: titles in one band at the same height, lists 280 pt wide, one-column pages start at the left, and text comes in six sizes.
 - Every button shows when it is pressed.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.

@@ -19,10 +19,8 @@ struct SettingsPage: View {
 
     var body: some View {
         @Bindable var settings = settings
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text(Page.settings.title).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-
+        ColumnPage(title: Page.settings.title) {
+            VStack(alignment: .leading, spacing: Space.large) {
                 section(tr("General", "일반")) {
                     row(tr("Appearance", "화면 모드")) {
                         Segmented(selection: $settings.appearance, options: AppSettings.Appearance.allCases) { $0.title }
@@ -56,7 +54,7 @@ struct SettingsPage: View {
                     }
                     row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
                         if CGPreflightScreenCaptureAccess() {
-                            Text(tr("Allowed", "허용됨")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                            Text(tr("Allowed", "허용됨")).textRole(.secondary).foregroundStyle(Palette.secondary)
                         } else {
                             PlainButton(tr("Allow…", "허용…"), action: allowSystemAudio)
                         }
@@ -81,10 +79,6 @@ struct SettingsPage: View {
                     }
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
-            .frame(maxWidth: 580)
-            .frame(maxWidth: .infinity)
         }
         .onAppear(perform: findMicrophones)
         // Microphones come and go while the page is open.
@@ -150,19 +144,19 @@ struct SettingsPage: View {
         if settings.modelID == model.id {
             HStack(spacing: 6) {
                 Circle().fill(Palette.on).frame(width: 8, height: 8)
-                Text(tr("In use", "사용 중")).font(.system(size: 12))
+                Text(tr("In use", "사용 중")).textRole(.secondary)
             }
         } else if models.isInstalled(model.id) {
             PlainButton(tr("Use", "사용")) { settings.modelID = model.id }
         } else if let download = models.downloading[model.id] {
             VStack(alignment: .trailing, spacing: 5) {
-                Text("\(Int(download.fraction * 100))%").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
+                Text("\(Int(download.fraction * 100))%").textRole(.secondary).monospacedDigit().foregroundStyle(Palette.secondary)
                 ProgressBar(fraction: download.fraction).frame(width: 120)
             }
         } else if models.stopped[model.id] != nil {
             HStack(spacing: 10) {
                 Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요."))
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                 PlainButton(tr("Retry", "다시 시도")) { models.download(model) }
             }
@@ -173,12 +167,12 @@ struct SettingsPage: View {
 
     private func replaceWords(_ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(tr("Replace words", "단어 바꾸기")).font(.system(size: 13))
+            Text(tr("Replace words", "단어 바꾸기")).textRole(.body)
             Text(tr("One per line, like 엘엘엠 → LLM. Applied to new transcripts.", "한 줄에 하나씩 입력해 주세요. 예: 엘엘엠 → LLM. 새 회의록부터 적용돼요."))
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(Palette.secondary)
             TextEditor(text: text)
-                .font(.system(size: 12))
+                .textRole(.secondary)
                 .scrollContentBackground(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
                 .padding(6)
@@ -195,7 +189,7 @@ struct SettingsPage: View {
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 13, weight: .semibold)).padding(.bottom, 8)
+            Text(title).textRole(.section).padding(.bottom, Space.small)
             content()
         }
     }
@@ -203,22 +197,22 @@ struct SettingsPage: View {
     private func row(_ title: String, detail: String = "", note: String? = nil, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(Text(title))\(Text(detail).foregroundStyle(Palette.secondary))").font(.system(size: 13))
+                Text("\(Text(title))\(Text(detail).foregroundStyle(Palette.secondary))").textRole(.body)
                 if let note {
-                    Text(note).font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
             trailing()
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 53)
+        .padding(.vertical, Space.small)
+        .frame(minHeight: Layout.formRow)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
     private func value(_ text: String, kerning: CGFloat = 0) -> some View {
         Text(text)
-            .font(.system(size: 12))
+            .textRole(.secondary)
             .kerning(kerning)
             .lineLimit(1)
             .padding(.horizontal, 10)

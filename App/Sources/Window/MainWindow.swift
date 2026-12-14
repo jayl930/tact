@@ -126,7 +126,7 @@ struct Sidebar: View {
                 Image("AppMark")
                     .resizable()
                     .frame(width: 22, height: 22)
-                Text("Tact").font(.system(size: 13, weight: .semibold))
+                Text("Tact").textRole(.section)
             }
             .padding(.horizontal, 6)
             .padding(.top, 44)
@@ -174,7 +174,7 @@ struct Sidebar: View {
     private var favoritesHeader: some View {
         HStack {
             Text(tr("Favorites", "즐겨찾기"))
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(Palette.secondary)
             Spacer()
             SmallIconButton(systemImage: "plus", size: 9, label: tr("New favorite", "즐겨찾기 추가")) {
@@ -256,11 +256,11 @@ private struct FavoriteRow: View {
             }
             Spacer(minLength: 4)
             Text("\(count)")
-                .font(.system(size: 11))
+                .textRole(.small)
                 .monospacedDigit()
                 .foregroundStyle(Palette.secondary)
         }
-        .font(.system(size: 13))
+        .textRole(.body)
         .padding(.horizontal, 8)
         .frame(height: 28)
         .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -351,12 +351,12 @@ struct SidebarRow: View {
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 11))
+                        .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
                 }
             }
-            .font(.system(size: 13))
+            .textRole(.body)
             .foregroundStyle(selected ? Palette.text : Palette.secondary)
             .padding(.horizontal, 8)
             .frame(height: 30)
@@ -382,14 +382,14 @@ struct ProcessingCard: View {
                     Spacer()
                     Text("\(Int(current.progress.fraction * 100))%").monospacedDigit()
                 }
-                .font(.system(size: 11))
+                .textRole(.small)
                 .foregroundStyle(Palette.secondary)
-                Text(recording.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(recording.title).textRole(.secondary).lineLimit(1)
                 ProgressView(value: current.progress.fraction)
                     .progressViewStyle(.linear)
                     .tint(Palette.on)
                 Text(stageText(current.progress.stage))
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(Palette.secondary)
             }
             .padding(10)

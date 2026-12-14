@@ -42,24 +42,29 @@ struct TranscriptDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                heading
-                Spacer(minLength: 0)
+            HeaderBand {
+                EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
+                    checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
+                }
+                Spacer(minLength: Space.small)
                 moreMenu
             }
-            .padding(EdgeInsets(top: 16, leading: 24, bottom: 10, trailing: 18))
+            heading
+                .padding(.horizontal, Layout.inset)
+                .padding(.top, -Space.small)
+                .padding(.bottom, Space.medium)
 
             if let result = recording.result {
                 let paragraphs = Transcript.paragraphs(result)
                 if !result.speakers.isEmpty {
                     speakerChips(result)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
+                        .padding(.horizontal, Layout.inset)
+                        .padding(.bottom, Space.medium)
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
                 if paragraphs.isEmpty {
                     Text(tr("No speech in this recording", "이 녹음에는 말소리가 없어요"))
-                        .font(.system(size: 13))
+                        .textRole(.body)
                         .foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -152,10 +157,7 @@ struct TranscriptDetail: View {
     // MARK: Header
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            EditableTitle(name: recording.title, size: 18, editing: $renaming) { title in
-                checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
-            }
+        VStack(alignment: .leading, spacing: Space.tight) {
             // A narrow window puts the folder on its own line rather than cut the date and length.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -172,7 +174,7 @@ struct TranscriptDetail: View {
                     }
                 }
             }
-            .font(.system(size: 12))
+            .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
             if recording.status == .done, let error = recording.lastError {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -183,11 +185,11 @@ struct TranscriptDetail: View {
                         }
                     }
                 }
-                .font(.system(size: 12))
+                .textRole(.secondary)
             }
             if recording.status == .done, recording.result?.speakersFailed == true {
                 Text(tr("Couldn't tell the speakers apart. Transcribe again to retry.", "참석자를 구분하지 못했어요. 다시 변환하면 구분할 수도 있어요."))
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .foregroundStyle(Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -383,16 +385,16 @@ private struct UnfinishedTranscript: View {
         let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
         let running = recording.status == .processing || recording.status == .queued
         return VStack(spacing: 10) {
-            Text(unfinishedTitle(progress)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            Text(unfinishedTitle(progress)).textRole(.section).monospacedDigit()
             if running {
                 ProgressBar(fraction: progress?.fraction ?? 0).frame(width: 260)
                 if let progress {
-                    Text(progress.stage.title).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    Text(progress.stage.title).textRole(.secondary).foregroundStyle(Palette.secondary)
                 }
             }
             if let error = recording.lastError, !running {
                 Text(ErrorText.show(error))
-                    .font(.system(size: 12))
+                    .textRole(.secondary)
                     .lineSpacing(2)
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
@@ -440,7 +442,7 @@ private struct FolderLink: View {
             NSWorkspace.shared.activateFileViewerSelecting([shown])
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: "folder").font(.system(size: 11))
+                Image(systemName: "folder").textRole(.small)
                 Text(file.deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2).joined(separator: " › "))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -558,7 +560,7 @@ struct PlayerBar: View {
             .accessibilityLabel(tr("Speed", "속도"))
         }
         .disabled(player.duration == 0)
-        .font(.system(size: 11))
+        .textRole(.small)
         .monospacedDigit()
         .foregroundStyle(Palette.secondary)
         .padding(.horizontal, 24)

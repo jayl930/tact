@@ -13,47 +13,41 @@ struct FoldersPage: View {
     @State private var confirming: Folder.ID?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(tr("Folders", "폴더")).font(.system(size: 20, weight: .semibold)).kerning(-0.3)
-                    Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.secondary)
+        ColumnPage(title: tr("Folders", "폴더")) {
+            Button { FolderChooser.choose(for: queue) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus").font(.system(size: 9, weight: .bold))
+                    Text(tr("Add folder", "폴더 추가")).textRole(.secondary, emphasized: true)
                 }
-                Spacer()
-                Button { FolderChooser.choose(for: queue) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus").font(.system(size: 9, weight: .bold))
-                        Text(tr("Add folder", "폴더 추가")).font(.system(size: 12, weight: .semibold))
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 28)
-                    .foregroundStyle(Palette.buttonForeground)
-                    .background(Palette.buttonBackground, in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.pressable)
+                .padding(.horizontal, Space.medium)
+                .frame(height: Layout.control)
+                .foregroundStyle(Palette.buttonForeground)
+                .background(Palette.buttonBackground, in: Capsule())
+                .contentShape(Capsule())
             }
-            .padding(.bottom, 16)
-
-            if library.folders.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 26, weight: .light))
-                        .foregroundStyle(Palette.secondary)
-                    Text(tr("No folders yet", "아직 폴더가 없어요")).font(.system(size: 15, weight: .semibold))
-                    Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
-                            "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 300)
-                }
-                .padding(.bottom, 60)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
+            .buttonStyle(.pressable)
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tr("Where Tact saves transcripts. These are the choices under Save to.", "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요."))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, -Space.small)
+                    .padding(.bottom, Space.standard)
+                if library.folders.isEmpty {
+                    VStack(spacing: Space.small) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(Palette.secondary)
+                        Text(tr("No folders yet", "아직 폴더가 없어요")).textRole(.section)
+                        Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
+                                "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
+                            .textRole(.secondary)
+                            .foregroundStyle(Palette.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 300)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 320)
+                } else {
                     VStack(spacing: 2) {
                         ForEach(library.folders) { folder in
                             FolderRow(
@@ -78,19 +72,17 @@ struct FoldersPage: View {
                         }
                         Text(tr("Removing a folder only takes it off this list. Files stay where they are.",
                                 "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
-                            .font(.system(size: 11))
+                            .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 14)
+                            .padding(.top, Space.medium)
                             .padding(.horizontal, 14)
                     }
+                    // The highlight has real inset; the rows sit 14 pt wider so their text lines up with the title.
+                    .padding(.horizontal, -14)
                 }
-                .padding(.horizontal, -14)
             }
         }
-        .padding(EdgeInsets(top: 22, leading: 28, bottom: 22, trailing: 28))
-        .frame(maxWidth: 620)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .confirmationDialog(
             removing.map { tr("Remove \($0.name)?", "\($0.name) 폴더를 제거할까요?") } ?? "",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -151,9 +143,9 @@ private struct FolderRow: View {
                 .font(.system(size: 16, weight: .light))
                 .foregroundStyle(Palette.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(folder.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(folder.name).textRole(.section).lineLimit(1)
                 Text(missing ? tr("Can’t find this folder. It may have been moved or renamed.", "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : subtitle)
-                    .font(.system(size: 11))
+                    .textRole(.small)
                     .foregroundStyle(missing ? Palette.warning : Palette.secondary)
                     .lineLimit(missing ? 2 : 1)
             }
@@ -161,7 +153,7 @@ private struct FolderRow: View {
             if confirming {
                 HStack(spacing: 8) {
                     Text(tr("Remove from Tact? Files stay.", "목록에서 제거할까요? 파일은 그대로 남아요."))
-                        .font(.system(size: 12))
+                        .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                     HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
@@ -210,7 +202,7 @@ private struct TextAction: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12)).contentShape(Rectangle())
+            Text(title).textRole(.secondary).contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
         .foregroundStyle(hovering ? Palette.text : Palette.secondary)

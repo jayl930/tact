@@ -1,0 +1,118 @@
+import DesignSystem
+import SwiftUI
+
+/// The top of every page and every detail: one band of `Layout.band`, its content centered in it, so
+/// the titles of a list and its detail sit on the same line and nothing moves between pages.
+struct HeaderBand<Content: View>: View {
+    var inset: CGFloat = Layout.inset
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: Space.small) {
+            content
+        }
+        .padding(.horizontal, inset)
+        .frame(maxWidth: .infinity, minHeight: Layout.band, maxHeight: Layout.band, alignment: .leading)
+    }
+}
+
+/// A page's title, as plain text.
+struct PageTitle: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .textRole(.title)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Transcripts, Meetings and People: a list of `Layout.list`, a hairline, and the detail beside it.
+struct ListDetail<ListColumn: View, Detail: View>: View {
+    @ViewBuilder let list: ListColumn
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        HStack(spacing: 0) {
+            list
+                .frame(width: Layout.list)
+                .frame(maxHeight: .infinity, alignment: .top)
+            Rectangle().fill(Palette.hairline).frame(width: 1)
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+}
+
+/// A page of one column: Upload, Folders, Settings, Setup. The title band stays put while the rest
+/// scrolls; both start at `Layout.inset` and the content is at most `Layout.content` wide.
+struct ColumnPage<Trailing: View, Content: View>: View {
+    let title: String
+    @ViewBuilder let trailing: Trailing
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand {
+                PageTitle(title)
+                Spacer(minLength: Space.small)
+                trailing
+            }
+            .frame(maxWidth: Layout.content + 2 * Layout.inset, alignment: .leading)
+            ScrollView {
+                content
+                    .frame(maxWidth: Layout.content, alignment: .leading)
+                    .padding(.horizontal, Layout.inset)
+                    .padding(.bottom, Space.xlarge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+extension ColumnPage where Trailing == EmptyView {
+    init(title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.trailing = EmptyView()
+        self.content = content()
+    }
+}
+
+/// What a list or a page shows when it has nothing yet: once, in the middle of the space it has.
+struct EmptyState<Action: View>: View {
+    let title: String
+    let note: String
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        VStack(spacing: Space.small) {
+            Text(title).textRole(.section)
+            Text(note)
+                .textRole(.secondary)
+                .lineSpacing(2)
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+            action
+                .padding(.top, Space.small)
+        }
+        .padding(.horizontal, Layout.inset)
+        .padding(.bottom, 64)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension EmptyState where Action == EmptyView {
+    init(title: String, note: String) {
+        self.title = title
+        self.note = note
+        self.action = EmptyView()
+    }
+}
