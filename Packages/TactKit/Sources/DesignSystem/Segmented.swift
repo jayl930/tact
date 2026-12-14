@@ -51,6 +51,8 @@ public struct Segmented<Value: Hashable>: View {
                         .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: height)
                         .foregroundStyle(on || hovered == option ? Palette.text : Palette.secondary)
+                        // Only the thumb moves. A title that fades between weights loses its Korean letters halfway.
+                        .transaction { $0.animation = nil }
                         .background {
                             // One thumb that slides to the choice instead of jumping.
                             if on {
