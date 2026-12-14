@@ -134,6 +134,14 @@ public enum AppDatabase {
                 table.column("position", .integer).notNull()
             }
         }
+        // What a plugin connects to, its switch, and when it last passed its test.
+        migrator.registerMigration("v8-plugin-connection") { db in
+            try db.alter(table: "plugin") { table in
+                table.add(column: "connection", .jsonText).notNull().defaults(to: "{}")
+                table.add(column: "isOn", .boolean).notNull().defaults(to: false)
+                table.add(column: "testedAt", .datetime)
+            }
+        }
         return migrator
     }
 }

@@ -541,3 +541,21 @@ extension TextField where Label == Text {
         self.init(hint, text: text, prompt: Text(hint).foregroundStyle(Palette.secondary))
     }
 }
+
+/// A switch in the app's own black and white instead of the system's accent color.
+struct PlainSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule()
+                .fill(configuration.isOn ? Palette.on : Palette.control)
+                .frame(width: 34, height: 20)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(Palette.background).frame(width: 16, height: 16).padding(2)
+                }
+                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}

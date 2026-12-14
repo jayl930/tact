@@ -319,21 +319,3 @@ struct SettingsPage: View {
             .overlay(alignment: .bottom) { Hairline() }
     }
 }
-
-/// A switch in the app's own black and white instead of the system's accent color.
-private struct PlainSwitch: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            Capsule()
-                .fill(configuration.isOn ? Palette.on : Palette.control)
-                .frame(width: 34, height: 20)
-                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(Palette.background).frame(width: 16, height: 16).padding(2)
-                }
-                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
-    }
-}

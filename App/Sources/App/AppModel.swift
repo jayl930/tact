@@ -18,6 +18,7 @@ final class AppModel {
     let engine: EngineClient
     let voices: VoiceTeacher
     let uploader: Uploader
+    let plugins: PluginRunner
     let presentation = PresentationMode()
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
@@ -56,6 +57,9 @@ final class AppModel {
         }
         self.settings = settings
         self.library = library
+        // Each copy of Tact keeps its plugins' keys under its own name in the Keychain.
+        self.plugins = PluginRunner(library: library, secrets: KeychainPluginSecrets(
+            service: (Bundle.main.bundleIdentifier ?? "Kryptic.Tact") + ".plugins"))
         self.models = models
         self.engine = engine
         self.queue = queue
