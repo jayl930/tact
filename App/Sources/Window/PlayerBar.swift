@@ -217,8 +217,12 @@ struct PlayerBar: View {
 extension PlayerBar {
     /// A lane per speaker, most talk first. Past five, the rest share one "N others" lane. Speech
     /// shorter than 0.3 s isn't drawn.
-    static func makeLanes(_ result: MeetingResult, name: (Speaker) -> String, person: (Speaker) -> Person?,
-                      number: (Speaker) -> Int) -> [Lane] {
+    static func makeLanes(
+        _ result: MeetingResult,
+        name: (Speaker) -> String,
+        person: (Speaker) -> Person?,
+        number: (Speaker) -> Int
+    ) -> [Lane] {
         var parts: [Int: [ClosedRange<Double>]] = [:]
         for segment in result.segments where segment.end - segment.start >= 0.3 {
             parts[segment.speaker, default: []].append(segment.start...segment.end)
