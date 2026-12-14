@@ -241,7 +241,9 @@ struct ActionButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let systemImage {
-                    Image(systemName: systemImage).font(.system(size: size < Metrics.control ? 10 : 11, weight: .semibold))
+                    Image(systemName: systemImage)
+                        .font(.system(size: size < Metrics.control ? 10 : 11, weight: .semibold))
+                        .accessibilityHidden(!bare)
                 }
                 if !bare {
                     Text(title)
@@ -331,7 +333,7 @@ struct AddMenu<Content: View>: View {
     var body: some View {
         Menu(content: content) {
             HStack(spacing: 6) {
-                Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "plus").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
                 Text(title)
             }
         }
