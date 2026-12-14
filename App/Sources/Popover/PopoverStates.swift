@@ -102,3 +102,25 @@ struct SavedRow: View {
         }
     }
 }
+
+/// Under Record the first time: macOS hasn't been asked about the mic yet. Its question opens in a
+/// window of its own, which closes the popover, so this says what is coming before it does.
+struct MicrophoneAsk: View {
+    @Environment(PopoverModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "mic").font(.system(size: 11, weight: .medium))
+            Text(tr("Tact needs the mic to record.", "녹음하려면 마이크 권한이 필요해요."))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            ActionButton(tr("Allow…", "허용…"), size: Metrics.smallControl) { model.allowMicrophone() }
+        }
+        .font(.system(size: 12))
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(minHeight: 32)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+    }
+}

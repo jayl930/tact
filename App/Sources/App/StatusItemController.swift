@@ -24,6 +24,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         self.model = model
         self.popoverModel = popoverModel
         super.init()
+        popoverModel.reopen = { [weak self] in self?.show() }
         if let button = item.button {
             let image = NSImage(named: "MenuBarIcon")
             image?.isTemplate = true
@@ -97,6 +98,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         // Fades in over 0.12 s and out over 0.15 s, like a system menu (R1Motion).
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        // Nothing starts focused: the meeting name only takes the cursor when clicked.
+        panel.makeFirstResponder(nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)

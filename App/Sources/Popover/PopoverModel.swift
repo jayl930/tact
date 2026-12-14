@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Observation
 import SwiftUI
 import TactCore
@@ -28,6 +29,10 @@ final class PopoverModel {
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
     private var overrides: [UUID?: Override] = [:]
+    /// Record was pressed before macOS was asked about the mic: the popover asks first, in place.
+    private(set) var asksForMicrophone = false
+    /// Opens the popover again, after the system's mic question took it away.
+    @ObservationIgnored var reopen: (() -> Void)?
     @ObservationIgnored private var lastSwipe = Date.distantPast
 
     init(app: AppModel) {
@@ -115,6 +120,19 @@ final class PopoverModel {
         overrides[key] = override
     }
 
+    /// The shown meeting's tile was changed for this recording only; the meeting itself keeps its own.
+    func isChangedForNow(_ tile: TileKind) -> Bool {
+        guard let meeting, let override = overrides[meeting.id] else {
+            return false
+        }
+        let draft = draft
+        switch tile {
+        case .mode: return override.mode != nil && draft.mode != meeting.mode
+        case .language: return override.language != nil && draft.language != Languages.offered(meeting.language)
+        case .folder: return override.folderID != nil && draft.folderID != meeting.folderID
+        }
+    }
+
     private static func step<T: Equatable>(_ list: [T], from value: T, by step: Int) -> T? {
         guard !list.isEmpty else {
             return nil
@@ -141,6 +159,12 @@ final class PopoverModel {
         guard hasFolder && isSetUp else {
             return false
         }
+        // macOS asks only once, in a window of its own that closes the popover. Say why first.
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            asksForMicrophone = true
+            return false
+        }
+        asksForMicrophone = false
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
         recorder.start(draft)
         overrides[meeting?.id] = nil
@@ -149,6 +173,17 @@ final class PopoverModel {
             newAttendees = []
         }
         return true
+    }
+
+    /// Shows macOS's question; once allowed, records right away and opens the popover again.
+    func allowMicrophone() {
+        Task {
+            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+            asksForMicrophone = false
+            if allowed, toggleRecording() {
+                reopen?()
+            }
+        }
     }
 
     // MARK: Keyboard and trackpad

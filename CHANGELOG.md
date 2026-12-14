@@ -23,6 +23,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Settings: every control in a row is the same height. Clean up voice is one switch, used for in-person and hybrid meetings. System audio shows "Allowed ✓" once allowed, which opens System Settings. The record shortcut reads as text, not as a button.
 - Settings: Replace words is a list of rows, "엘엘엠 → LLM", with + Add and a × on each; Return goes to the next row. Rules already written are kept.
 - Settings: a downloaded model that isn't in use can be deleted from its ⋯, asked in place, and shows the space it frees. "Recommended" sits beside the size instead of a note under each model.
+- Popover: Presentation Mode names itself while on and under the pointer. A saved meeting with nobody in it reads "No attendees" and opens that meeting on the Meetings page, instead of an "Anyone" that did nothing. The meeting name no longer takes the cursor as soon as the popover opens.
+- Popover: a tile changed for this recording only shows a small dot after its label, and its tooltip says the meeting keeps its own setting.
+- Popover: the first Record asks about the mic in the popover first. Once macOS allows it, recording starts and the popover comes back to show it.
 - People and groups: groups have their own icon in the list, the header and a person's group chips. A group with no members yet, or with room for more, adds people from the same grid of faces as the popover, and it stays open to add several.
 - People: a voice sample shows the meeting it came from, its date and its length in minutes. The note under the samples only shows when there are none yet, and the People and Groups switch no longer repeats the counts from the sidebar.
 - With no groups yet, "No groups yet" shows once, in the detail, instead of in the narrow list.

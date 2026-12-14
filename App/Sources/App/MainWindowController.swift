@@ -18,9 +18,13 @@ final class MainWindowController {
         self.actions = actions
     }
 
-    func show(page: Page? = nil) {
+    func show(page: Page? = nil, meeting: UUID? = nil) {
         if let page {
             navigation.page = page
+        }
+        if let meeting {
+            navigation.meeting = meeting
+            navigation.page = .meetings
         }
         if window == nil {
             let root = MainWindow()

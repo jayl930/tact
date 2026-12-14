@@ -46,6 +46,8 @@ final class Navigation {
     var choosingFilter = false
     /// The picked transcript.
     var transcript: UUID?
+    /// A meeting to show on the Meetings page, sent from the popover.
+    var meeting: UUID?
 
     func open(transcript id: UUID) {
         filter = TranscriptFilter()

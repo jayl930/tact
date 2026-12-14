@@ -54,7 +54,12 @@ struct LauncherView: View {
                     .transition(.opacity)
             }
             control
-            if !folded, !faded, let id = recorder.lastSaved, let saved = library.recording(id) {
+            if model.asksForMicrophone, !folded {
+                MicrophoneAsk()
+                    .padding(.top, -4)
+                    .transition(.opacity)
+            }
+            if !folded, !faded, !model.asksForMicrophone, let id = recorder.lastSaved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
                     .padding(.top, -4)
                     .transition(.opacity)
@@ -88,6 +93,7 @@ struct LauncherView: View {
             folded = recording
         }
         .onChange(of: recording) { _, now in follow(now) }
+        .animation(Self.fold, value: model.asksForMicrophone)
         .animation(Self.fold, value: recorder.micSilent)
     }
 
@@ -189,8 +195,16 @@ struct LauncherView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
+            } else if shown.attendeeIDs.isEmpty, let id = shown.meetingID {
+                // Nobody saved with it: the Meetings page is where to add them.
+                Button { actions.openMeeting(id) } label: {
+                    peopleRow([], empty: tr("No attendees", "참석자 없음"))
+                }
+                .buttonStyle(.pressableRow)
+                .disabled(locked)
+                .help(tr("Add attendees on the Meetings page", "회의 페이지에서 참석자 추가"))
             } else {
-                peopleRow(shown.attendeeIDs, empty: tr("Anyone", "전체"))
+                peopleRow(shown.attendeeIDs, empty: "")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -325,16 +339,27 @@ struct PresentationToggle: View {
     @State private var hovering = false
 
     var body: some View {
+        // Named while on, and under the pointer: the icon alone didn't say what it does.
+        let named = isOn || hovering
         Button(action: action) {
-            Image(systemName: "display")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(isOn ? Palette.background : Palette.text)
-                .frame(width: 24, height: 24)
-                .background(isOn ? Palette.on : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: "display")
+                    .font(.system(size: 11, weight: .medium))
+                if named {
+                    Text(tr("Presentation", "발표 모드"))
+                        .font(.system(size: 11, weight: .medium))
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+            }
+            .foregroundStyle(isOn ? Palette.background : Palette.text)
+            .padding(.horizontal, named ? 7 : 0)
+            .frame(minWidth: 24, minHeight: 24)
+            .background(isOn ? Palette.on : (hovering ? Palette.rowHover : .clear), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .opacity(isOn || hovering ? 1 : 0.75)
+        .buttonStyle(.pressableIcon)
+        .opacity(named ? 1 : 0.75)
         .animation(.easeOut(duration: 0.2), value: isOn)
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
@@ -401,7 +426,10 @@ struct Tile: View {
     let count: Int
 
     var body: some View {
-        TileFace(label: label, value: value, position: position, count: count, hint: hint) {
+        let changed = model.isChangedForNow(kind)
+        TileFace(label: label, value: value, position: position, count: count, changed: changed,
+                 hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
+                                                  "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
             guard count > 1 else {
                 return
             }
@@ -430,6 +458,8 @@ struct TileFace: View {
     let position: Int
     let count: Int
     var muted = false
+    /// Changed for this recording only, on a saved meeting: a small dot after the label.
+    var changed = false
     var hint = ""
     let action: () -> Void
 
@@ -439,6 +469,14 @@ struct TileFace: View {
                 Text(label)
                     .font(.system(size: 10))
                     .foregroundStyle(Palette.secondary)
+                    .overlay(alignment: .trailing) {
+                        Circle()
+                            .fill(Palette.text)
+                            .frame(width: 4, height: 4)
+                            .offset(x: 7)
+                            .opacity(changed ? 1 : 0)
+                            .animation(Motion.hover, value: changed)
+                    }
                 SlidingText(value, alignment: .center)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(muted ? Palette.secondary : Palette.text)

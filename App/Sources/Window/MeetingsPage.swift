@@ -8,6 +8,7 @@ struct MeetingsPage: View {
     private static let rowHeight: CGFloat = Metrics.twoLineRow + 2
 
     @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
     @State private var selection: UUID?
     /// Just added, so it opens with its name ready to type.
     @State private var added: UUID?
@@ -16,6 +17,18 @@ struct MeetingsPage: View {
     @Namespace private var selectionSpace
 
     var body: some View {
+        content
+            // Sent here from the popover, to show one meeting.
+            .onChange(of: navigation.meeting, initial: true) { _, id in
+                if let id {
+                    search = ""
+                    selection = id
+                    navigation.meeting = nil
+                }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         if library.meetings.isEmpty {
             // Nothing to list: the + in the header and one note across the whole page.
             VStack(spacing: 0) {
