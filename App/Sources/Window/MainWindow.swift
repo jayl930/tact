@@ -58,6 +58,9 @@ final class Navigation {
     var showsGroups = false
     /// Teach voices is open over People; how far it got is kept by the voice teacher.
     var teaching = false
+    /// The picked folder, and the Settings section showing.
+    var folder: UUID?
+    var settingsSection = SettingsSection.general
 
     /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
     enum Command: Equatable {
@@ -77,8 +80,12 @@ final class Navigation {
     func takes(_ command: Command) -> Bool {
         switch command {
         case .playPause, .back, .forward: page == .transcripts
-        case .previous, .next, .rename, .delete:
+        case .previous, .next:
+            page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders || page == .settings
+        case .rename:
             page == .transcripts || page == .meetings || page == .people && !teaching
+        case .delete:
+            page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders
         case .new, .upload, .find: true
         }
     }
