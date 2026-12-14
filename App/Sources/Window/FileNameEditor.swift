@@ -2,37 +2,100 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// What a transcript's file is called: the pieces picked, in a field, and the ones that can be added,
-/// each with what it would read. Typed words become a piece of their own on Return.
-struct FileNameEditor: View {
+/// What a transcript's file is called, as one row like the settings above it: the name it makes, then a
+/// pop-up of common forms with what each reads. "Make your own…" opens the pieces under the row; a form
+/// that is none of the common ones keeps them open.
+struct FileNameRow: View {
     @Binding var template: FileNameTemplate
     /// A made-up recording of the meeting, to show what each piece reads.
     let example: Recording
     let languageName: String
-    @State private var typing = ""
+    /// Grey text under the row's name.
+    var note: String?
+    @State private var making = false
+
+    /// The forms most people pick, the plain one first.
+    static let forms: [FileNameTemplate] = [
+        .standard,
+        FileNameTemplate([.date, .range, .meeting]),
+        FileNameTemplate([.date, .weekday, .meeting]),
+        FileNameTemplate([.meeting, .date])
+    ]
+
+    private var custom: Bool { making || !Self.forms.contains(template) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.small) {
-            field
-            Text(tr("Preview · ", "미리보기 · ") + preview)
-                .textRole(.small)
-                .monospacedDigit()
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(tr("Add a piece", "넣을 수 있는 조각"))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                .padding(.top, Space.small)
-            FlowLayout(spacing: 8) {
-                ForEach(FileNameTemplate.Piece.offered, id: \.self) { piece in
-                    offer(piece)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Space.medium) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("File name", "파일 이름")).textRole(.body)
+                    if let note {
+                        Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                Spacer(minLength: Space.medium)
+                Text(fileName(template))
+                    .textRole(.small)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(-1)
+                PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
+                    ForEach(Self.forms, id: \.stored) { form in
+                        MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
+                            withAnimation(Motion.row) {
+                                making = false
+                                template = form
+                            }
+                        }
+                    }
+                    MenuDivider()
+                    MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
+                        withAnimation(Motion.row) { making = true }
+                    }
+                }
+            }
+            .padding(.vertical, Space.small)
+            .frame(minHeight: Metrics.formRow)
+            if custom {
+                FileNamePieces(template: $template, example: example, languageName: languageName)
+                    .padding(.bottom, Space.medium)
+                    .transition(Motion.reveal)
             }
         }
     }
 
-    private var field: some View {
+    private func title(_ form: FileNameTemplate) -> String {
+        form.pieces.map { $0.title(.current) }.joined(separator: " · ")
+    }
+
+    private func fileName(_ form: FileNameTemplate) -> String {
+        form.fileName(for: example, languageName: languageName, language: .current)
+    }
+
+    /// A recording of the meeting from 11:05 to 11:40 today, for the preview.
+    static func example(title: String, mode: MeetingMode, language: String, attendees: [UUID]) -> Recording {
+        let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
+        var recording = Recording(title: title, meetingID: nil, startedAt: start, mode: mode, language: language,
+                                  folderID: nil, attendeeIDs: attendees, audioDirectory: "", hasSystemTrack: false)
+        recording.duration = 35 * 60
+        recording.endedAt = start.addingTimeInterval(35 * 60)
+        recording.status = .done
+        return recording
+    }
+}
+
+/// The pieces of a file name in one field: × takes one out, typed words become a piece on Return, and
+/// "+ Piece" at the end lists the rest with what each reads.
+private struct FileNamePieces: View {
+    @Binding var template: FileNameTemplate
+    let example: Recording
+    let languageName: String
+    @State private var typing = ""
+    @State private var adding = false
+
+    var body: some View {
         HStack(alignment: .center, spacing: 6) {
             FlowLayout(spacing: 6) {
                 ForEach(Array(template.pieces.enumerated()), id: \.offset) { index, piece in
@@ -40,8 +103,7 @@ struct FileNameEditor: View {
                         withAnimation(Motion.chip) { _ = template.pieces.remove(at: index) }
                     }
                 }
-                TextField(hint: template.pieces.isEmpty ? tr("Pick pieces below", "아래에서 조각을 골라 주세요") : tr("Type", "직접 입력"),
-                          text: $typing)
+                TextField(hint: tr("Type", "직접 입력"), text: $typing)
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
                     .frame(width: 96, height: Metrics.smallControl)
@@ -49,34 +111,35 @@ struct FileNameEditor: View {
                     .accessibilityLabel(tr("Words to add to the file name", "파일 이름에 넣을 글자"))
             }
             Text(verbatim: ".md").textRole(.secondary).foregroundStyle(Palette.secondary)
+            Button { adding.toggle() } label: {
+                Label(tr("Piece", "조각"), systemImage: "plus")
+                    .textRole(.small)
+                    .labelStyle(TightLabel())
+                    .padding(.horizontal, 8)
+                    .frame(height: Metrics.smallControl)
+                    .background(adding ? Palette.control : Color.clear, in: RoundedRectangle(cornerRadius: Radius.small))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .tactMenu(isPresented: $adding, width: 260, trailing: true) { _ in
+                ForEach(FileNameTemplate.Piece.offered, id: \.self) { piece in
+                    let picked = template.pieces.contains(piece)
+                    MenuRow(piece.title(.current), detail: value(piece), trailing: picked ? "checkmark" : nil, stays: true) {
+                        withAnimation(Motion.chip) {
+                            if picked {
+                                template.pieces.removeAll { $0 == piece }
+                            } else {
+                                template.pieces.append(piece)
+                            }
+                        }
+                    }
+                }
+            }
+            .accessibilityLabel(tr("Add a piece", "조각 넣기"))
         }
         .padding(6)
         .frame(minHeight: 36)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-    }
-
-    private func offer(_ piece: FileNameTemplate.Piece) -> some View {
-        Button {
-            withAnimation(Motion.chip) { template.pieces.append(piece) }
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(piece.title(.current))
-                    .textRole(.small)
-                    .padding(.horizontal, 10)
-                    .frame(height: Metrics.smallControl)
-                    .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Palette.outline, lineWidth: 1))
-                Text(value(piece))
-                    .font(.system(size: 10.5))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.dim)
-                    .lineLimit(1)
-                    .padding(.leading, 2)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-        .accessibilityLabel(tr("Add \(piece.title(.current))", "\(piece.title(.current)) 넣기"))
-        .accessibilityValue(value(piece))
     }
 
     private func isTyped(_ piece: FileNameTemplate.Piece) -> Bool {
@@ -88,10 +151,6 @@ struct FileNameEditor: View {
 
     private func value(_ piece: FileNameTemplate.Piece) -> String {
         FileNameTemplate.value(of: piece, for: example, languageName: languageName, language: .current)
-    }
-
-    private var preview: String {
-        template.fileName(for: example, languageName: languageName, language: .current)
     }
 
     /// Typed words, without what a file name can't hold.
@@ -106,16 +165,15 @@ struct FileNameEditor: View {
             template.pieces += words.split(separator: " ").map { .text(String($0)) }
         }
     }
+}
 
-    /// A recording of the meeting from 11:05 to 11:40 today, for the preview.
-    static func example(title: String, mode: MeetingMode, language: String, attendees: [UUID]) -> Recording {
-        let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
-        var recording = Recording(title: title, meetingID: nil, startedAt: start, mode: mode, language: language,
-                                  folderID: nil, attendeeIDs: attendees, audioDirectory: "", hasSystemTrack: false)
-        recording.duration = 35 * 60
-        recording.endedAt = start.addingTimeInterval(35 * 60)
-        recording.status = .done
-        return recording
+/// An icon and its title closer together than a plain label.
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.font(.system(size: 9, weight: .bold))
+            configuration.title
+        }
     }
 }
 

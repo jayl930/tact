@@ -5,49 +5,45 @@ import TactCore
 import TactEngineKit
 import UniformTypeIdentifiers
 
-/// Transcribe one file recorded elsewhere: drop it, pick which meeting it was, press Transcribe.
+/// Transcribe one file recorded elsewhere. The list holds the latest uploads; beside it, drop a file,
+/// pick which meeting it was, press Transcribe.
 struct UploadPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
     @Environment(Uploader.self) private var uploader
     @Environment(ProcessingQueue.self) private var queue
-    @State private var direction = 1
     @State private var choosingPeople = false
     @State private var dropTargeted = false
 
     var body: some View {
-        ColumnPage(title: tr("Transcribe a file", "파일 업로드"),
-                   subtitle: tr("Drop a recording and Tact transcribes it like a meeting.", "녹음 파일을 올리면 텍스트로 변환해 회의록을 만들어요.")) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let file = uploader.file {
-                    fileRow(file)
-                    options(file)
-                        .opacity(uploader.isRunning ? 0.6 : 1)
-                        .disabled(uploader.isRunning)
-                    TranscribeControl(ready: folder != nil) { start(file) }
-                        .padding(.top, 18)
-                } else {
-                    dropArea
-                    recentUploads
-                }
-                if let unreadable = uploader.unreadable {
-                    Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
-                            "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 있는 동영상을 사용해 주세요."))
-                        .textRole(.secondary)
-                        .foregroundStyle(Palette.failed)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
-                } else if let error = uploader.error {
-                    Text(ErrorText.show(error))
-                        .textRole(.secondary)
-                        .foregroundStyle(Palette.failed)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 12)
-                }
+        ListDetail {
+            ListColumn(title: tr("Transcribe a file", "파일 업로드")) {
+                recentUploads
             }
-            // The file's options are tiles made for this width.
-            .frame(maxWidth: 440, alignment: .leading)
+        } detail: {
+            VStack(alignment: .leading, spacing: 0) {
+                HeaderBand { header }
+                Hairline()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let file = uploader.file {
+                            options(file)
+                                .opacity(uploader.isRunning ? 0.6 : 1)
+                                .disabled(uploader.isRunning)
+                            TranscribeControl(ready: folder != nil) { start(file) }
+                                .padding(.top, Space.large)
+                        } else {
+                            dropArea
+                        }
+                        problem
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.top, uploader.file == nil ? Space.large : Space.small)
+                    .padding(.bottom, Space.xlarge)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
         }
         .animation(.easeInOut(duration: 0.3), value: uploader.isRunning)
         .dropDestination(for: URL.self) { urls, _ in
@@ -62,6 +58,47 @@ struct UploadPage: View {
             if !uploader.isRunning {
                 Task { choose() }
             }
+        }
+    }
+
+    /// The file's name with its length and when it was recorded, or "New file" before there is one.
+    @ViewBuilder private var header: some View {
+        if let file = uploader.file {
+            Image(systemName: "waveform")
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.secondary)
+                .padding(.trailing, 4)
+            Text(file.url.lastPathComponent)
+                .textRole(.title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            Spacer(minLength: Space.small)
+            Text(meta(file)).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary).lineLimit(1)
+            if !uploader.isRunning {
+                ActionButton(tr("Replace", "바꾸기"), kind: .quiet, action: choose)
+            }
+        } else {
+            PageTitle(tr("New file", "새 파일"))
+            Spacer(minLength: Space.small)
+        }
+    }
+
+    @ViewBuilder private var problem: some View {
+        if let unreadable = uploader.unreadable {
+            Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
+                    "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 있는 동영상을 사용해 주세요."))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.failed)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+        } else if let error = uploader.error {
+            Text(ErrorText.show(error))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.failed)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
         }
     }
 
@@ -98,22 +135,6 @@ struct UploadPage: View {
         .buttonStyle(.pressableRow)
     }
 
-    private func fileRow(_ file: AudioFile) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "waveform").font(.system(size: 14)).foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.url.lastPathComponent).textRole(.body).lineLimit(1).truncationMode(.middle)
-                Text(meta(file)).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
-            }
-            Spacer()
-            if !uploader.isRunning {
-                ActionButton(tr("Replace", "바꾸기"), kind: .quiet, action: choose)
-            }
-        }
-        .frame(height: 52)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-    }
-
     private func meta(_ file: AudioFile) -> String {
         let app = AppLanguage.current
         let length = app.length(file.duration)
@@ -143,28 +164,22 @@ struct UploadPage: View {
     @ViewBuilder private var recentUploads: some View {
         let recordings = uploader.recent.compactMap(library.recording)
         if !recordings.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("Recent uploads", "최근 업로드"))
-                    .textRole(.secondary, emphasized: true)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, Space.tight)
-                ForEach(recordings) { recording in
-                    TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
-                }
+            Text(tr("Recent uploads", "최근 업로드"))
+                .textRole(.small)
+                .foregroundStyle(Palette.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, Space.tight)
+            ForEach(recordings) { recording in
+                TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
             }
-            .padding(.horizontal, -8)
-            .padding(.top, Space.large)
         }
     }
 
     // MARK: Meeting
 
-    private var count: Int { library.meetings.count + 1 }
     private var meeting: Meeting? {
         uploader.choice.isNew ? nil : library.meetings.first { $0.id == uploader.choice.meetingID } ?? library.meetings.first
     }
-    /// Saved meetings, then "New meeting".
-    private var index: Int { library.meetings.firstIndex { $0.id == meeting?.id } ?? library.meetings.count }
     private var languages: [String] { Languages.supported }
     private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? uploader.choice.attendeeIDs }
 
@@ -176,117 +191,109 @@ struct UploadPage: View {
         library.folder(uploader.choice.folderID ?? meeting?.folderID)
     }
 
+    /// The same rows as a meeting's recording settings. A new meeting also gets a name and its people.
     private func options(_ file: AudioFile) -> some View {
         @Bindable var uploader = uploader
         return VStack(alignment: .leading, spacing: 0) {
-            // Nothing to flip through until a meeting is saved.
-            if count > 1 {
-                HStack(spacing: 4) {
-                    Text(tr("\(index + 1) of \(count)", "\(index + 1) / \(count)"))
-                        .textRole(.small)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.secondary)
-                    Spacer()
-                    IconButton(systemImage: "chevron.left", label: tr("Previous meeting", "이전 회의")) { move(by: -1) }
-                    IconButton(systemImage: "chevron.right", label: tr("Next meeting", "다음 회의")) { move(by: 1) }
+            setting(tr("Meeting", "회의"), first: true) {
+                PopUpValue(label: tr("Meeting", "회의"), value: meeting?.name ?? tr("New meeting", "새 회의"), width: 260) {
+                    ForEach(library.meetings) { saved in
+                        MenuRow(saved.name, trailing: saved.id == meeting?.id ? "checkmark" : nil) { pick(saved.id) }
+                    }
+                    if !library.meetings.isEmpty {
+                        MenuDivider()
+                    }
+                    MenuRow(tr("New meeting", "새 회의"), trailing: meeting == nil ? "checkmark" : nil) { pick(nil) }
                 }
-                .padding(.bottom, 6)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Group {
-                    if let meeting {
-                        Text(meeting.name).lineLimit(1)
-                    } else {
-                        // Left empty, it is called what the file is.
-                        TextField(hint: AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()), text: $uploader.choice.name)
-                            .textFieldStyle(.plain)
-                            .accessibilityLabel(tr("Meeting name", "회의 이름"))
+            if meeting == nil {
+                setting(tr("Name", "이름")) {
+                    // Left empty, it is called after the day and time it was recorded.
+                    TextField(hint: AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()), text: $uploader.choice.name)
+                        .textFieldStyle(.plain)
+                        .textRole(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .padding(.horizontal, Space.small)
+                        .frame(width: 260, height: Metrics.control)
+                        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+                        .accessibilityLabel(tr("Meeting name", "회의 이름"))
+                }
+            }
+            setting(tr("Attendees", "참석자")) { people }
+            setting(tr("Language", "언어")) {
+                PopUpValue(label: tr("Language", "언어"), value: Languages.name(pickedLanguage)) {
+                    ForEach(languages, id: \.self) { code in
+                        MenuRow(Languages.name(code), trailing: code == pickedLanguage ? "checkmark" : nil) { uploader.choice.language = code }
                     }
                 }
-                .textRole(.title)
-                .frame(height: 28)
-                people
             }
-            .id(meeting?.id)
-            .transition(.push(from: direction > 0 ? .trailing : .leading))
-            .clipped()
-            .padding(.bottom, 14)
-            tiles
+            setting(tr("Save to", "저장 위치")) {
+                PopUpValue(label: tr("Save to", "저장 위치"), value: folder?.name ?? tr("Add folder", "폴더 추가")) {
+                    ForEach(library.folders) { choice in
+                        MenuRow(choice.name, trailing: choice.id == folder?.id ? "checkmark" : nil) { uploader.choice.folderID = choice.id }
+                    }
+                    if library.folders.isEmpty {
+                        MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
+                    }
+                }
+            }
         }
-        .padding(.top, 22)
+        .animation(Motion.row, value: meeting?.id)
     }
 
+    /// A row with a line above it, except the first, as on the Meetings page.
+    private func setting(_ title: String, first: Bool = false, @ViewBuilder value: () -> some View) -> some View {
+        HStack(spacing: Space.medium) {
+            Text(title).textRole(.body)
+            Spacer(minLength: 0)
+            value()
+        }
+        .frame(height: Metrics.formRow)
+        .overlay(alignment: .top) {
+            if !first {
+                Hairline()
+            }
+        }
+    }
+
+    /// A saved meeting's people, or a button to pick them for a new one.
     @ViewBuilder
     private var people: some View {
         @Bindable var uploader = uploader
         let row = HStack(spacing: 8) {
             if !attendees.isEmpty {
                 PeopleAvatars(ids: attendees, size: 22)
-            } else if meeting == nil {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .semibold))
-                    .frame(width: 22, height: 22)
-                    .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
             }
             Text(attendees.isEmpty
                  ? (meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "전체"))
                  : AppLanguage.people(attendees.count))
                 .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
         }
-        .foregroundStyle(Palette.secondary)
-        .frame(height: 24)
-        .contentShape(Rectangle())
+        .frame(height: Metrics.control)
         if meeting == nil {
-            Button { choosingPeople.toggle() } label: { row }
-                .buttonStyle(.plain)
-                .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
-                    PeoplePicker(ids: $uploader.choice.attendeeIDs) { choosingPeople = false }
-                        .frame(width: 272)
-                }
+            Button { choosingPeople.toggle() } label: {
+                row
+                    .padding(.horizontal, Space.small)
+                    .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
+                PeoplePicker(ids: $uploader.choice.attendeeIDs) { choosingPeople = false }
+                    .frame(width: 272)
+            }
         } else {
             row
         }
     }
 
-    private var tiles: some View {
-        HStack(spacing: 8) {
-            TileFace(label: tr("Language", "언어"), value: Languages.name(pickedLanguage),
-                     position: languages.firstIndex(of: pickedLanguage) ?? 0, count: languages.count,
-                     hint: tr("Click for the next language", "눌러서 다음 언어로 변경")) {
-                let next = Self.next(languages, after: pickedLanguage)
-                withAnimation(.smooth(duration: 0.35)) { uploader.choice.language = next }
-            }
-            if let folder {
-                let ids = library.folders.map(\.id)
-                TileFace(label: tr("Save to", "저장 위치"), value: folder.name,
-                         position: ids.firstIndex(of: folder.id) ?? 0, count: ids.count, hint: folder.name) {
-                    withAnimation(.smooth(duration: 0.35)) { uploader.choice.folderID = Self.next(ids, after: folder.id) }
-                }
-            } else {
-                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true) {
-                    FolderChooser.choose(for: queue)
-                }
-            }
-        }
-    }
-
-    private static func next<T: Equatable>(_ list: [T], after value: T) -> T {
-        guard let i = list.firstIndex(of: value) else {
-            return list.first ?? value
-        }
-        return list[(i + 1) % list.count]
-    }
-
     /// Another meeting brings its own defaults.
-    private func move(by step: Int) {
-        direction = step
-        withAnimation(.smooth(duration: 0.35)) {
-            let next = (index + step + count) % count
-            uploader.choice.isNew = next == library.meetings.count
-            uploader.choice.meetingID = library.meetings.indices.contains(next) ? library.meetings[next].id : nil
-            uploader.choice.language = nil
-            uploader.choice.folderID = nil
-        }
+    private func pick(_ id: UUID?) {
+        uploader.choice.isNew = id == nil
+        uploader.choice.meetingID = id
+        uploader.choice.language = nil
+        uploader.choice.folderID = nil
     }
 
     private func start(_ file: AudioFile) {

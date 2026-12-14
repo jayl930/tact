@@ -29,7 +29,6 @@ struct GroupDetail: View {
                                   cancel: { confirmingDelete = false }, confirm: {
                         try? library.delete(group)
                     })
-                    .frame(maxWidth: Metrics.content)
                     .transition(Motion.reveal)
                 }
             }
@@ -73,7 +72,6 @@ struct GroupDetail: View {
                         .animation(Motion.row, value: adding)
                     }
                 }
-                .frame(maxWidth: Metrics.content, alignment: .leading)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, Space.standard)
                 .padding(.bottom, Space.large)

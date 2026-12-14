@@ -8,10 +8,36 @@ import SwiftUI
 import TactAudio
 import TactCore
 
+/// The parts of Settings, each its own row in the list.
+enum SettingsSection: CaseIterable {
+    case general, recording, words, model, about
+
+    @MainActor var title: String {
+        switch self {
+        case .general: tr("General", "일반")
+        case .recording: tr("Recording", "녹음")
+        case .words: tr("Replace words", "단어 바꾸기")
+        case .model: tr("Transcription model", "텍스트 변환 모델")
+        case .about: tr("About", "정보")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .recording: "mic"
+        case .words: "character.cursor.ibeam"
+        case .model: "waveform"
+        case .about: "info.circle"
+        }
+    }
+}
+
 struct SettingsPage: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ModelStore.self) private var models
     @Environment(\.appActions) private var actions
+    @Environment(Navigation.self) private var navigation
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
@@ -19,90 +45,48 @@ struct SettingsPage: View {
     /// The model whose delete is being asked about.
     @State private var deletingModel: String?
     @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
+    /// Pressed + Add in Replace words' header.
+    @State private var addWord = 0
 
     var body: some View {
-        @Bindable var settings = settings
-        ColumnPage(title: Page.settings.title) {
-            VStack(alignment: .leading, spacing: Space.large) {
-                section(tr("General", "일반")) {
-                    row(tr("Appearance", "화면 모드")) {
-                        Segmented(selection: $settings.appearance, options: AppSettings.Appearance.allCases) { $0.title }
-                    }
-                    row(tr("App language", "앱 언어")) {
-                        Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases) { $0.title }
-                    }
-                    row(tr("Record shortcut", "녹음 단축키")) {
-                        // Fixed for now, so it reads as text, not as a control.
-                        Text("⌥⇧R").textRole(.secondary).kerning(1).foregroundStyle(Palette.secondary)
-                    }
-                    row(tr("Open at login", "로그인 시 열기")) {
-                        Toggle(tr("Open at login", "로그인 시 열기"), isOn: $openAtLogin)
-                            .toggleStyle(PlainSwitch())
-                            .onChange(of: openAtLogin) { _, on in
-                                if on {
-                                    try? SMAppService.mainApp.register()
-                                } else {
-                                    try? SMAppService.mainApp.unregister()
-                                }
-                                // Shows what macOS did, not what was asked: registering can be refused.
-                                openAtLogin = SMAppService.mainApp.status == .enabled
-                            }
-                    }
-                }
-
-                section(tr("Recording", "녹음")) {
-                    row(tr("Microphone", "마이크")) { microphoneMenu }
-                    row(tr("Clean up voice", "소음 억제"),
-                        note: tr("Only for in-person and hybrid meetings. Other apps get quieter.",
-                                 "대면·하이브리드 회의에서만 써요. 다른 앱 소리가 작아져요.")) {
-                        Toggle(tr("Clean up voice", "소음 억제"), isOn: Binding(
-                            get: { settings.voiceCleanup != .off },
-                            set: { settings.voiceCleanup = $0 ? .inPersonAndHybrid : .off }))
-                            .toggleStyle(PlainSwitch())
-                    }
-                    row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
-                        if systemAudioAllowed {
-                            // Where to turn it off again.
-                            ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { openScreenCaptureSettings() }
-                                .help(tr("Open System Settings", "시스템 설정 열기"))
-                        } else {
-                            ActionButton(tr("Allow…", "허용…"), action: allowSystemAudio)
-                        }
-                    }
-                    row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
-                        Segmented(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases) { $0.title }
-                    }
-                    fileNameRow($settings.fileName)
-                }
-
-                ReplaceWordsEditor(text: $settings.termReplacements)
-
-                section(tr("Transcription model", "텍스트 변환 모델")) {
-                    ForEach(ModelCatalog.all) { model in
-                        row(model.name, detail: detail(model)) {
-                            modelControl(model)
-                        }
-                        if deletingModel == model.id {
-                            InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(model.size) again.",
-                                                       "\(model.name)을 지울까요? 다시 쓰려면 \(model.size)를 다시 받아야 해요."),
-                                          cancel: { deletingModel = nil },
-                                          confirm: {
-                                              models.delete(model.id)
-                                              deletingModel = nil
-                                          })
-                                .padding(.bottom, Space.small)
-                                .transition(Motion.reveal)
-                        }
-                    }
-                }
-                .animation(Motion.row, value: deletingModel)
-
-                section(tr("About", "정보")) {
-                    row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
-                        ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
+        ListDetail {
+            ListColumn(title: Page.settings.title) {
+                ForEach(SettingsSection.allCases, id: \.self) { section in
+                    PickRow(title: section.title, selected: section == picked) {
+                        navigation.settingsSection = section
+                    } icon: {
+                        Image(systemName: section.symbol)
                     }
                 }
             }
+            .animation(Motion.selection, value: picked)
+        } detail: {
+            VStack(alignment: .leading, spacing: 0) {
+                HeaderBand {
+                    PageTitle(picked.title)
+                    Spacer(minLength: Space.small)
+                    if picked == .words {
+                        ActionButton(tr("Add", "추가"), systemImage: "plus") { addWord += 1 }
+                    }
+                }
+                Hairline()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        section(picked)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.top, Space.small)
+                    .padding(.bottom, Space.xlarge)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .id(picked)
+            .transition(Motion.detailTransition)
+        }
+        .animation(Motion.detail, value: picked)
+        .onRequest([.previous, .next]) { command in
+            navigation.settingsSection = rowBeside(picked, in: SettingsSection.allCases, command) ?? picked
         }
         .onAppear(perform: findMicrophones)
         // Allowed in System Settings, then back here.
@@ -112,6 +96,97 @@ struct SettingsPage: View {
         // Microphones come and go while the page is open.
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasConnectedNotification)) { _ in findMicrophones() }
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasDisconnectedNotification)) { _ in findMicrophones() }
+    }
+
+    private var picked: SettingsSection { navigation.settingsSection }
+
+    @ViewBuilder private func section(_ section: SettingsSection) -> some View {
+        @Bindable var settings = settings
+        switch section {
+        case .general: general
+        case .recording: recording
+        case .words: ReplaceWordsEditor(text: $settings.termReplacements, addRequest: addWord)
+        case .model: model
+        case .about:
+            row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
+                ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
+            }
+        }
+    }
+
+    @ViewBuilder private var general: some View {
+        @Bindable var settings = settings
+        row(tr("Appearance", "화면 모드")) {
+            Segmented(selection: $settings.appearance, options: AppSettings.Appearance.allCases) { $0.title }
+        }
+        row(tr("App language", "앱 언어")) {
+            Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases) { $0.title }
+        }
+        row(tr("Record shortcut", "녹음 단축키")) {
+            // Fixed for now, so it reads as text, not as a control.
+            Text("⌥⇧R").textRole(.secondary).kerning(1).foregroundStyle(Palette.secondary)
+        }
+        row(tr("Open at login", "로그인 시 열기")) {
+            Toggle(tr("Open at login", "로그인 시 열기"), isOn: $openAtLogin)
+                .toggleStyle(PlainSwitch())
+                .onChange(of: openAtLogin) { _, on in
+                    if on {
+                        try? SMAppService.mainApp.register()
+                    } else {
+                        try? SMAppService.mainApp.unregister()
+                    }
+                    // Shows what macOS did, not what was asked: registering can be refused.
+                    openAtLogin = SMAppService.mainApp.status == .enabled
+                }
+        }
+    }
+
+    @ViewBuilder private var recording: some View {
+        @Bindable var settings = settings
+        row(tr("Microphone", "마이크")) { microphoneMenu }
+        row(tr("Clean up voice", "소음 억제"),
+            note: tr("Only for in-person and hybrid meetings. Other apps get quieter.",
+                     "대면·하이브리드 회의에서만 써요. 다른 앱 소리가 작아져요.")) {
+            Toggle(tr("Clean up voice", "소음 억제"), isOn: Binding(
+                get: { settings.voiceCleanup != .off },
+                set: { settings.voiceCleanup = $0 ? .inPersonAndHybrid : .off }))
+                .toggleStyle(PlainSwitch())
+        }
+        row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
+            if systemAudioAllowed {
+                // Where to turn it off again.
+                ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { openScreenCaptureSettings() }
+                    .help(tr("Open System Settings", "시스템 설정 열기"))
+            } else {
+                ActionButton(tr("Allow…", "허용…"), action: allowSystemAudio)
+            }
+        }
+        row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
+            Segmented(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases) { $0.title }
+        }
+        fileNameRow($settings.fileName)
+    }
+
+    private var model: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(ModelCatalog.all) { model in
+                row(model.name, detail: detail(model)) {
+                    modelControl(model)
+                }
+                if deletingModel == model.id {
+                    InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(model.size) again.",
+                                               "\(model.name)을 지울까요? 다시 쓰려면 \(model.size)를 다시 받아야 해요."),
+                                  cancel: { deletingModel = nil },
+                                  confirm: {
+                                      models.delete(model.id)
+                                      deletingModel = nil
+                                  })
+                        .padding(.vertical, Space.small)
+                        .transition(Motion.reveal)
+                }
+            }
+        }
+        .animation(Motion.row, value: deletingModel)
     }
 
     private static func deviceChanges(_ name: Notification.Name) -> some Publisher<Notification, Never> {
@@ -204,13 +279,6 @@ struct SettingsPage: View {
 
     // MARK: Layout
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).textRole(.section).padding(.bottom, Space.small)
-            content()
-        }
-    }
-
     private func row(_ title: String, detail: String = "", note: String? = nil, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
@@ -224,25 +292,17 @@ struct SettingsPage: View {
         }
         .padding(.vertical, Space.small)
         .frame(minHeight: Metrics.formRow)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     /// For recordings made without a meeting; each meeting has its own on the Meetings page.
     private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
         let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
-        let example = FileNameEditor.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
-                                             language: Languages.supported[0], attendees: [])
-        return VStack(alignment: .leading, spacing: Space.small) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tr("File name", "파일 이름")).textRole(.body)
-                Text(tr("For recordings without a meeting. A meeting can have its own.", "회의 없이 녹음할 때 써요. 회의마다 따로 정할 수도 있어요."))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-            }
-            FileNameEditor(template: template, example: example, languageName: Languages.name(Languages.supported[0]))
-        }
-        .padding(.vertical, Space.medium)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        let example = FileNameRow.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
+                                          language: Languages.supported[0], attendees: [])
+        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.supported[0]),
+                           note: tr("For recordings without a meeting. A meeting can have its own.", "회의 없이 녹음할 때 써요. 회의마다 따로 정할 수 있어요."))
+            .overlay(alignment: .bottom) { Hairline() }
     }
 }
 

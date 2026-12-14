@@ -153,6 +153,8 @@ private struct MenuAnchorKey: PreferenceKey {
 /// One line of a menu. Picking it closes the menu it is in.
 struct MenuRow<Icon: View>: View {
     let title: String
+    /// Small grey text before the end, such as what a choice would read.
+    var detail: String?
     var muted = false
     /// A small symbol at the end: what is picked, or that more follows.
     var trailing: String?
@@ -179,6 +181,13 @@ struct MenuRow<Icon: View>: View {
                     .foregroundStyle(danger ? Palette.warning : muted || !enabled ? Palette.secondary : Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let detail {
+                    Text(detail)
+                        .textRole(.small)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.dim)
+                        .lineLimit(1)
+                }
                 if let trailing {
                     Image(systemName: trailing)
                         .font(.system(size: 9, weight: .semibold))
@@ -194,9 +203,11 @@ struct MenuRow<Icon: View>: View {
 }
 
 extension MenuRow where Icon == EmptyView {
-    init(_ title: String, muted: Bool = false, trailing: String? = nil, stays: Bool = false, danger: Bool = false,
-         action: @escaping () -> Void) {
-        self.init(title: title, muted: muted, trailing: trailing, stays: stays, danger: danger, action: action) { EmptyView() }
+    init(_ title: String, detail: String? = nil, muted: Bool = false, trailing: String? = nil, stays: Bool = false,
+         danger: Bool = false, action: @escaping () -> Void) {
+        self.init(title: title, detail: detail, muted: muted, trailing: trailing, stays: stays, danger: danger, action: action) {
+            EmptyView()
+        }
     }
 }
 

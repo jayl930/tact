@@ -39,7 +39,7 @@ struct PageTitle: View {
     }
 }
 
-/// Transcripts, Meetings and People: a list of `Metrics.list`, a hairline, and the detail beside it.
+/// Every main page: a list of `Metrics.list`, a hairline, and the detail beside it.
 struct ListDetail<ListColumn: View, Detail: View>: View {
     @ViewBuilder let list: ListColumn
     @ViewBuilder let detail: Detail
@@ -59,8 +59,103 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
     }
 }
 
-/// A page of one column: Upload, Folders, Settings, Setup. The title band stays put while the rest
-/// scrolls; both start at `Metrics.inset` and the content is at most `Metrics.content` wide.
+/// The list half of a page whose list has no search (Folders, Settings, Upload): its title band, then
+/// its rows, which reach the same insets as the lists of Transcripts, Meetings and People.
+struct ListColumn<Accessory: View, Rows: View>: View {
+    let title: String
+    @ViewBuilder let accessory: Accessory
+    @ViewBuilder let rows: Rows
+    @Namespace private var selectionSpace
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand(inset: Metrics.listInset) {
+                PageTitle(title)
+                Spacer(minLength: Space.small)
+                accessory
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    rows
+                }
+                .environment(\.selectionSpace, selectionSpace)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+extension ListColumn where Accessory == EmptyView {
+    init(title: String, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.accessory = EmptyView()
+        self.rows = rows()
+    }
+}
+
+/// A row of such a list: an icon, a name, and a line under it when there is one to say.
+struct PickRow<Icon: View>: View {
+    let title: String
+    var subtitle: String?
+    /// The line under the name says something is wrong.
+    var warning = false
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
+
+    var body: some View {
+        HoverRow(radius: Radius.row, selected: selected, action: action) {
+            HStack(spacing: 10) {
+                icon()
+                    .font(.system(size: 14, weight: .light))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).textRole(.section).lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .textRole(.small)
+                            .foregroundStyle(warning ? Palette.warning : Palette.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: subtitle == nil ? Metrics.row : Metrics.twoLineRow)
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A row in a detail that goes somewhere: a meeting saved to a folder, say. Lit under the pointer.
+struct LinkRow: View {
+    let title: String
+    var value = ""
+    let action: () -> Void
+
+    var body: some View {
+        HoverRow(radius: Radius.row, selected: false, action: action) {
+            HStack(spacing: Space.small) {
+                Text(title).textRole(.body).lineLimit(1)
+                Spacer(minLength: Space.small)
+                Text(value).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary).lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Metrics.row)
+        }
+        .padding(.horizontal, -8)
+    }
+}
+
+/// A page of one column: first-run Setup. The title band stays put while the rest
+/// scrolls; both start at `Metrics.inset` and reach the window's right edge, less the same inset.
 struct ColumnPage<Trailing: View, Content: View>: View {
     let title: String
     /// One line under the title that stays put with it.
@@ -75,23 +170,21 @@ struct ColumnPage<Trailing: View, Content: View>: View {
                 Spacer(minLength: Space.small)
                 trailing
             }
-            .frame(maxWidth: Metrics.content + 2 * Metrics.inset, alignment: .leading)
             if let subtitle {
                 Text(subtitle)
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(2)
-                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.inset)
                     .padding(.top, -Space.small)
                     .padding(.bottom, Space.standard)
             }
             ScrollView {
                 content
-                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.xlarge)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
         }

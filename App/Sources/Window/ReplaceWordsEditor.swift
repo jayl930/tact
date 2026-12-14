@@ -2,10 +2,12 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Settings › Replace words: one row per word, "엘엘엠 → LLM", with "+ Add" and a × on each row. Kept
+/// Settings › Replace words: one row per word, "엘엘엠 → LLM", with a × on each row; + Add is in the header. Kept
 /// as the same text as before (`TermReplacements`, one rule per line), so nothing already written is lost.
 struct ReplaceWordsEditor: View {
     @Binding var text: String
+    /// Goes up each time + Add in the page's header is pressed.
+    let addRequest: Int
     @State private var rows: [Row] = []
     @FocusState private var focus: Field?
 
@@ -22,19 +24,13 @@ struct ReplaceWordsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(tr("Replace words", "단어 바꾸기")).textRole(.section)
-                Spacer()
-                ActionButton(tr("Add", "추가"), systemImage: "plus", action: add)
-            }
-            .padding(.bottom, Space.small)
             if rows.isEmpty {
                 Text(tr("Fix words a transcript spells its own way, like 엘엘엠 → LLM.",
                         "회의록이 다르게 적는 말을 고쳐요. 예: 엘엘엠 → LLM"))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, minHeight: Metrics.formRow, alignment: .leading)
-                    .overlay(alignment: .top) { Hairline() }
+                    .overlay(alignment: .bottom) { Hairline() }
             }
             // By id, not by binding: a row's fields must not write into a row that was just removed.
             ForEach(rows) { row in
@@ -44,6 +40,7 @@ struct ReplaceWordsEditor: View {
         }
         .animation(Motion.row, value: rows.map(\.id))
         .onAppear { rows = Self.rows(text) }
+        .onChange(of: addRequest) { add() }
         .onChange(of: rows) { _, rows in
             let written = Self.text(rows)
             if written != text {
@@ -73,7 +70,7 @@ struct ReplaceWordsEditor: View {
             }
         }
         .frame(minHeight: Metrics.formRow)
-        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     /// One side of a row, found by its id each time, so a removed row is simply gone.

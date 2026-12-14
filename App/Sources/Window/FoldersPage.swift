@@ -3,88 +3,221 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Where transcripts are saved. These are exactly the choices under Save to; nothing else.
+/// Where transcripts are saved. These are exactly the choices under Save to; nothing else. A list of
+/// them, and beside it the picked one: where it is, the meetings that save to it, its latest transcripts.
 struct FoldersPage: View {
     @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
-    /// Asks under the row, with more to say, when transcripts are still on their way to it.
-    @State private var removing: Folder?
-    /// Asks in the row itself otherwise.
-    @State private var confirming: Folder.ID?
+
+    private var selected: Folder? {
+        library.folders.first { $0.id == navigation.folder } ?? library.folders.first
+    }
 
     var body: some View {
-        ColumnPage(title: tr("Folders", "폴더"),
-                   subtitle: tr("Where Tact saves transcripts. These are the choices under Save to.",
-                                "회의록을 저장할 폴더예요. 녹음할 때 저장 위치로 선택할 수 있어요.")) {
-            ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
-        } content: {
-            VStack(alignment: .leading, spacing: 0) {
-                if library.folders.isEmpty {
-                    VStack(spacing: Space.small) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(Palette.secondary)
-                        Text(tr("No folders yet", "아직 폴더가 없어요")).textRole(.section)
-                        Text(tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
-                                "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요."))
-                            .textRole(.secondary)
-                            .foregroundStyle(Palette.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 300)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 320)
+        content
+            .onRequest([.new, .previous, .next]) { command in
+                if command == .new {
+                    Task { FolderChooser.choose(for: queue) }
                 } else {
-                    VStack(spacing: 2) {
-                        ForEach(library.folders) { folder in
-                            FolderRow(
-                                folder: folder,
-                                transcripts: library.recordings.filter { $0.folderID == folder.id }.count,
-                                confirming: confirming == folder.id,
-                                ask: {
-                                    // Transcripts still on their way here need more than a line to explain.
-                                    if unsaved(in: folder) > 0 {
-                                        confirming = nil
-                                        removing = folder
-                                    } else {
-                                        removing = nil
-                                        confirming = folder.id
-                                    }
-                                },
-                                cancel: { confirming = nil },
-                                remove: {
-                                    confirming = nil
-                                    try? library.delete(folder)
-                                },
-                                locate: { locate(folder) }
-                            )
-                            if removing?.id == folder.id {
-                                InlineConfirm(question: removeQuestion(folder), confirmTitle: tr("Remove", "제거"),
-                                              cancel: { removing = nil },
-                                              confirm: {
-                                                  removing = nil
-                                                  try? library.delete(folder)
-                                              })
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, Space.tight)
-                                    .transition(Motion.reveal)
-                            }
-                        }
-                    }
-                    // The highlight has real inset; the rows sit 14 pt wider so their text lines up with the title.
-                    .padding(.horizontal, -14)
-                    .animation(Motion.row, value: library.folders.map(\.id))
-                    .animation(Motion.row, value: removing?.id)
+                    navigation.folder = rowBeside(selected?.id, in: library.folders.map(\.id), command)
                 }
             }
-        }
-        .onRequest([.new]) { _ in
-            Task { FolderChooser.choose(for: queue) }
+    }
+
+    @ViewBuilder private var content: some View {
+        if library.folders.isEmpty {
+            VStack(spacing: 0) {
+                HeaderBand(inset: Metrics.listInset) {
+                    PageTitle(Page.folders.title)
+                    Spacer(minLength: Space.small)
+                    addButton
+                }
+                EmptyState(title: tr("No folders yet", "아직 폴더가 없어요"),
+                           note: tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
+                                    "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요.")) {
+                    ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
+                }
+            }
+        } else {
+            ListDetail {
+                ListColumn(title: Page.folders.title) {
+                    addButton
+                } rows: {
+                    ForEach(library.folders) { folder in
+                        PickRow(title: folder.name, subtitle: subtitle(folder), warning: Self.missing(folder),
+                                selected: folder.id == selected?.id) {
+                            navigation.folder = folder.id
+                        } icon: {
+                            Image(systemName: "folder")
+                        }
+                    }
+                }
+                .animation(Motion.selection, value: selected?.id)
+                .animation(Motion.row, value: library.folders.map(\.id))
+            } detail: {
+                if let folder = selected {
+                    FolderDetail(folder: folder)
+                        .id(folder.id)
+                        .transition(Motion.detailTransition)
+                }
+            }
+            .animation(Motion.detail, value: selected?.id)
+            // A removed folder's place goes to the one below it.
+            .onChange(of: library.folders.map(\.id)) { old, new in
+                navigation.folder = rowAfterDeleting(navigation.folder ?? old.first, from: old, to: new) ?? navigation.folder
+            }
         }
     }
 
-    /// Transcripts still on their way to the folder go to another one, or wait for a new one.
-    private func removeQuestion(_ folder: Folder) -> String {
-        let count = unsaved(in: folder)
+    private var addButton: some View {
+        ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus", kind: .quiet, iconOnly: true) { FolderChooser.choose(for: queue) }
+    }
+
+    private func subtitle(_ folder: Folder) -> String {
+        if Self.missing(folder) {
+            return tr("Can’t find this folder", "폴더를 찾을 수 없어요")
+        }
+        let parent = folder.url.deletingLastPathComponent().lastPathComponent
+        let count = library.recordings.filter { $0.folderID == folder.id }.count
+        return tr("In \(parent)", "\(parent) 안") + " · " + (count == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(count))
+    }
+
+    static func missing(_ folder: Folder) -> Bool {
+        !FileManager.default.fileExists(atPath: folder.path)
+    }
+}
+
+/// One folder: where it is, the meetings that save to it, and its latest transcripts, each a click away.
+private struct FolderDetail: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigation.self) private var navigation
+    @Environment(ProcessingQueue.self) private var queue
+    let folder: Folder
+    @State private var confirming = false
+
+    private var missing: Bool { FoldersPage.missing(folder) }
+    private var transcripts: [Recording] {
+        library.recordings.filter { $0.folderID == folder.id }.sorted { $0.startedAt > $1.startedAt }
+    }
+    private var meetings: [Meeting] { library.meetings.filter { $0.folderID == folder.id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand {
+                Image(systemName: "folder")
+                    .font(.system(size: 16, weight: .light))
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.trailing, 4)
+                PageTitle(folder.name)
+                    .layoutPriority(1)
+                    .opacity(confirming ? 0.5 : 1)
+                Spacer(minLength: 8)
+                ViewThatFits(in: .horizontal) {
+                    buttons(compact: false)
+                    buttons(compact: true)
+                }
+                .opacity(confirming ? 0.5 : 1)
+            }
+            if confirming {
+                InlineConfirm(question: removeQuestion, confirmTitle: tr("Remove", "제거"),
+                              cancel: { confirming = false }, confirm: { try? library.delete(folder) })
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.bottom, Space.medium)
+                    .transition(Motion.reveal)
+            }
+            Hairline()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    DetailSection(title: tr("Location", "위치"), rule: false) {
+                        VStack(spacing: 0) {
+                            info(tr("Path", "경로"), missing ? tr("Can’t find this folder. It may have been moved or renamed.",
+                                                                "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : path,
+                                 warning: missing, first: true)
+                            info(tr("Transcripts", "회의록"), transcripts.isEmpty ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts.count))
+                        }
+                    }
+                    if !meetings.isEmpty {
+                        DetailSection(title: tr("Meetings saved here", "여기에 저장하는 회의")) {
+                            VStack(spacing: 2) {
+                                ForEach(meetings) { meeting in
+                                    LinkRow(title: meeting.name, value: meeting.mode.title(.current)) {
+                                        navigation.meeting = meeting.id
+                                        navigation.page = .meetings
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !transcripts.isEmpty {
+                        DetailSection(title: tr("Latest transcripts", "최근 회의록")) {
+                            VStack(spacing: 2) {
+                                ForEach(transcripts.prefix(5)) { recording in
+                                    TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
+                                }
+                            }
+                            .padding(.horizontal, -8)
+                        }
+                    }
+                }
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.large)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .animation(Motion.row, value: confirming)
+        .onRequest([.delete]) { _ in confirming = true }
+    }
+
+    /// Show in Finder, or Locate… for a folder that moved, and Remove. `compact` keeps only icons.
+    private func buttons(compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            if missing {
+                ActionButton(tr("Locate…", "위치 찾기…"), action: locate)
+            } else {
+                ActionButton(tr("Show in Finder", "Finder에서 보기"), systemImage: "arrow.up.forward.app", iconOnly: compact) {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder.url])
+                }
+            }
+            ActionButton(tr("Remove from list", "목록에서 제거"), systemImage: "minus.circle", kind: .danger, iconOnly: compact) {
+                confirming = true
+            }
+        }
+        .fixedSize()
+    }
+
+    private func info(_ title: String, _ value: String, warning: Bool = false, first: Bool = false) -> some View {
+        HStack(spacing: Space.medium) {
+            Text(title).textRole(.body)
+            Spacer(minLength: Space.medium)
+            Text(value)
+                .textRole(.secondary)
+                .foregroundStyle(warning ? Palette.warning : Palette.secondary)
+                .lineLimit(1)
+                .truncationMode(.head)
+        }
+        .frame(height: Metrics.formRow)
+        .overlay(alignment: .top) {
+            if !first {
+                Hairline()
+            }
+        }
+    }
+
+    /// "~ › Documents › exports › 04_회의록".
+    private var path: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let shown = folder.path.hasPrefix(home) ? "~" + folder.path.dropFirst(home.count) : folder.path
+        return shown.split(separator: "/", omittingEmptySubsequences: true).joined(separator: " › ")
+    }
+
+    /// Files stay where they are. Transcripts still on their way here go to another folder, or wait.
+    private var removeQuestion: String {
+        let count = unsaved
+        guard count > 0 else {
+            return tr("Remove \(folder.name) from Tact? Its files stay.", "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요.")
+        }
         if let next = library.folders.first(where: { $0.id != folder.id }) {
             return tr("Remove \(folder.name)? \(AppLanguage.transcripts(count)) not saved here yet will go to \(next.name).",
                       "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 \(next.name) 폴더에 저장돼요.")
@@ -93,8 +226,13 @@ struct FoldersPage: View {
                   "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 폴더를 추가하면 저장돼요.")
     }
 
+    /// Recordings that would still save their transcript here.
+    private var unsaved: Int {
+        library.recordings.filter { $0.folderID == folder.id && $0.exportPath == nil }.count
+    }
+
     /// A folder that was moved or renamed: point Tact at where it is now.
-    private func locate(_ folder: Folder) {
+    private func locate() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -109,80 +247,6 @@ struct FoldersPage: View {
         moved.name = url.lastPathComponent
         try? library.update(moved)
         queue.saveMissingFiles { Languages.name($0) }
-    }
-
-    /// Recordings that would still save their transcript here.
-    private func unsaved(in folder: Folder) -> Int {
-        library.recordings.filter { $0.folderID == folder.id && $0.exportPath == nil }.count
-    }
-}
-
-private struct FolderRow: View {
-    let folder: Folder
-    let transcripts: Int
-    let confirming: Bool
-    let ask: () -> Void
-    let cancel: () -> Void
-    let remove: () -> Void
-    let locate: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        let missing = !FileManager.default.fileExists(atPath: folder.path)
-        HStack(spacing: 12) {
-            Image(systemName: "folder")
-                .font(.system(size: 16, weight: .light))
-                .foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(folder.name).textRole(.section).lineLimit(1)
-                Text(missing ? tr("Can’t find this folder. It may have been moved or renamed.", "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : subtitle)
-                    .textRole(.small)
-                    .foregroundStyle(missing ? Palette.warning : Palette.secondary)
-                    .lineLimit(missing ? 2 : 1)
-            }
-            Spacer(minLength: 8)
-            if confirming {
-                HStack(spacing: 8) {
-                    Text(tr("Remove from Tact? Files stay.", "목록에서 제거할까요? 파일은 그대로 남아요."))
-                        .textRole(.secondary)
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(1)
-                    ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
-                    ActionButton(tr("Remove", "제거"), kind: .destructive, action: remove)
-                }
-                .fixedSize()
-            } else if missing {
-                HStack(spacing: 6) {
-                    ActionButton(tr("Locate…", "위치 찾기…"), action: locate)
-                    ActionButton(tr("Remove", "제거"), action: ask)
-                }
-                .fixedSize()
-            } else {
-                HStack(spacing: 18) {
-                    ActionButton(tr("Show in Finder", "Finder에서 보기"), kind: .quiet) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-                    ActionButton(tr("Remove", "제거"), kind: .quiet, action: ask)
-                        .accessibilityLabel(tr("Remove \(folder.name)", "\(folder.name) 제거"))
-                }
-                .opacity(hovering ? 1 : 0)
-            }
-        }
-        // The highlight has real inset; the list sits 14 pt wider so icon and text line up with the header.
-        .padding(.horizontal, 14)
-        .frame(height: 54)
-        .background(hovering && !confirming ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
-        .animation(Motion.swap, value: confirming)
-        // The buttons are invisible until hover, which also hides them from VoiceOver.
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: tr("Show in Finder", "Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
-        .accessibilityAction(named: tr("Remove", "제거")) { ask() }
-    }
-
-    private var subtitle: String {
-        let parent = folder.url.deletingLastPathComponent().lastPathComponent
-        let count = transcripts == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts)
-        return tr("In \(parent)", "\(parent) 안") + " · \(count)"
     }
 }
 
