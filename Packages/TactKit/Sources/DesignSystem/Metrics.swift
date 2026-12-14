@@ -59,7 +59,7 @@ public enum TextRole {
     case section
     /// Row text, buttons, fields: 13.
     case body
-    /// The text of a transcript: 15, with room between lines.
+    /// The text of a transcript: 14, with room between lines.
     case transcript
     /// Meta lines, one-line notes, segments: 12.
     case secondary
@@ -70,7 +70,7 @@ public enum TextRole {
         switch self {
         case .title: 20
         case .section, .body: 13
-        case .transcript: 15
+        case .transcript: 14
         case .secondary: 12
         case .small: 11
         }
