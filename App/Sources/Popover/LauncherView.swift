@@ -268,6 +268,7 @@ struct LauncherView: View {
             .help(tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
             .onHover { hoveringRecord = $0 }
+            .animation(Motion.hover, value: hoveringRecord)
             .opacity(faded ? 0 : 1)
             RecorderRow()
                 .padding(.horizontal, 14)
@@ -301,6 +302,7 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
+            .animation(Motion.hover, value: hoveringTiming)
             // Nothing to transcribe with yet.
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
@@ -334,6 +336,7 @@ struct PresentationToggle: View {
         .opacity(isOn || hovering ? 1 : 0.75)
         .animation(.easeOut(duration: 0.2), value: isOn)
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
         .help(isOn
             ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
                  "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
@@ -361,6 +364,7 @@ struct HoverIconButton: View {
         .buttonStyle(.plain)
         .opacity(hovering ? 1 : 0.75)
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }

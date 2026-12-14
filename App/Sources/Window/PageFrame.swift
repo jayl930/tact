@@ -50,8 +50,11 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
                 .frame(width: Metrics.list)
                 .frame(maxHeight: .infinity, alignment: .top)
             Rectangle().fill(Palette.hairline).frame(width: 1)
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // One detail on top of the other while the new one fades in.
+            ZStack(alignment: .top) {
+                detail
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 }
@@ -135,4 +138,13 @@ extension EmptyState where Action == EmptyView {
         self.note = note
         self.action = EmptyView()
     }
+}
+
+/// The row picked after the picked one is deleted: the one that moved into its place, or the last one.
+/// Nil while the picked one is still there.
+func rowAfterDeleting<ID: Hashable>(_ picked: ID?, from old: [ID], to new: [ID]) -> ID? {
+    guard let picked, !new.contains(picked), let index = old.firstIndex(of: picked) else {
+        return nil
+    }
+    return old[index...].first { new.contains($0) } ?? new.last
 }

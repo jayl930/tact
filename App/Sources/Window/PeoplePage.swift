@@ -15,20 +15,45 @@ struct PeoplePage: View {
     /// Just added here, so it opens with its name ready to type.
     @State private var added: UUID?
     @State private var teaching = false
+    @Namespace private var selectionSpace
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        if teaching {
-            TeachVoicesView(done: {
-                teacher.reset()
-                teaching = false
-            })
-        } else {
-            ListDetail {
-                list
-            } detail: {
-                detail
+        // Teach voices slides in over the list from the trailing edge, and back out the same way.
+        ZStack {
+            if teaching {
+                TeachVoicesView(done: {
+                    teacher.reset()
+                    teaching = false
+                })
+                .transition(Motion.push(from: .trailing, reduced: reduced))
+            } else {
+                ListDetail {
+                    list
+                } detail: {
+                    detail
+                        .animation(Motion.detail, value: shownID)
+                }
+                .onChange(of: tab) { added = nil }
+                // A deleted person's or group's place goes to the one below it.
+                .onChange(of: library.people.map(\.id)) { old, new in
+                    selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
+                }
+                .onChange(of: library.groups.map(\.id)) { old, new in
+                    selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
+                }
+                .transition(Motion.push(from: .leading, reduced: reduced))
             }
-            .onChange(of: tab) { added = nil }
+        }
+        .clipped()
+        .animation(Motion.push, value: teaching)
+    }
+
+    /// The person or group the detail shows.
+    private var shownID: UUID? {
+        switch tab {
+        case .people: (people.first { $0.id == selection } ?? people.first)?.id
+        case .groups: (groups.first { $0.id == selection } ?? groups.first)?.id
         }
     }
 
@@ -39,6 +64,7 @@ struct PeoplePage: View {
             if let person = people.first(where: { $0.id == selection }) ?? people.first {
                 PersonDetail(person: person, naming: added == person.id, addGroup: { addGroup([person.id]) })
                     .id(person.id)
+                    .transition(Motion.detailTransition)
                     // The list is sorted by name, so "the first one" changes when they are renamed.
                     .onAppear { selection = person.id }
             }
@@ -46,6 +72,7 @@ struct PeoplePage: View {
             if let group = groups.first(where: { $0.id == selection }) ?? groups.first {
                 GroupDetail(group: group, naming: added == group.id)
                     .id(group.id)
+                    .transition(Motion.detailTransition)
                     .onAppear { selection = group.id }
             }
         }
@@ -93,31 +120,41 @@ struct PeoplePage: View {
     @ViewBuilder
     private var peopleList: some View {
         let selected = (people.first { $0.id == selection } ?? people.first)?.id
-        ScrollView {
-            LazyVStack(spacing: 2) {
-                if people.isEmpty {
-                    noMatch
-                }
-                ForEach(people) { person in
-                    HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
-                        HStack(spacing: 10) {
-                            Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(person.name).textRole(.section).lineLimit(1)
-                                if let group = library.groups(of: person.id).first {
-                                    Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: Metrics.twoLineRow)
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    if people.isEmpty {
+                        noMatch
                     }
-                    .accessibilityAddTraits(person.id == selected ? .isSelected : [])
+                    ForEach(people) { person in
+                        HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
+                            HStack(spacing: 10) {
+                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(person.name).textRole(.section).lineLimit(1)
+                                    if let group = library.groups(of: person.id).first {
+                                        Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .frame(height: Metrics.twoLineRow)
+                        }
+                        .accessibilityAddTraits(person.id == selected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .environment(\.selectionSpace, selectionSpace)
+                .animation(Motion.selection, value: selected)
+                .animation(Motion.row, value: people.map(\.id))
+            }
+            .onChange(of: added) { _, id in
+                if let id {
+                    withAnimation(Motion.row) { scroll.scrollTo(id) }
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
         }
         Button { teaching = true } label: {
             HStack(spacing: 8) {
@@ -155,6 +192,9 @@ struct PeoplePage: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
+                .environment(\.selectionSpace, selectionSpace)
+                .animation(Motion.selection, value: selected)
+                .animation(Motion.row, value: groups.map(\.id))
             }
         }
     }
@@ -226,6 +266,7 @@ private struct PersonDetail: View {
     @State private var renaming: Bool
     @State private var confirmingDelete = false
     @State private var nameTaken = false
+    @State private var saved = false
 
     init(person: Person, naming: Bool, addGroup: @escaping () -> Void) {
         self.person = person
@@ -260,10 +301,13 @@ private struct PersonDetail: View {
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     })
                     .frame(maxWidth: Metrics.content)
+                    .transition(Motion.reveal)
                 }
             }
             .padding(.horizontal, Metrics.inset)
             .padding(.bottom, nameTaken || confirmingDelete ? Space.medium : 0)
+            .animation(Motion.row, value: confirmingDelete)
+            .animation(Motion.row, value: nameTaken)
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -297,6 +341,7 @@ private struct PersonDetail: View {
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                    saved = true
                 } catch {
                     nameTaken = error is Library.NameTaken
                 }
@@ -305,15 +350,19 @@ private struct PersonDetail: View {
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                    if !person.isMe {
-                        ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                            confirmingDelete = true
+                SavedInPlace(saved: $saved) {
+                    HStack(spacing: 6) {
+                        ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                        if !person.isMe {
+                            ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                                confirmingDelete = true
+                            }
                         }
                     }
                 }
                 .fixedSize()
+                .opacity(confirmingDelete ? 0.5 : 1)
+                .fadesIn()
             }
         }
     }
@@ -392,6 +441,7 @@ private struct GroupDetail: View {
     let group: PersonGroup
     @State private var renaming: Bool
     @State private var confirmingDelete = false
+    @State private var saved = false
 
     init(group: PersonGroup, naming: Bool) {
         self.group = group
@@ -419,11 +469,13 @@ private struct GroupDetail: View {
                         try? library.delete(group)
                     })
                     .frame(maxWidth: Metrics.content)
+                    .transition(Motion.reveal)
                 }
             }
             .padding(.horizontal, Metrics.inset)
             .padding(.top, -Space.small)
             .padding(.bottom, Space.medium)
+            .animation(Motion.row, value: confirmingDelete)
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -464,22 +516,28 @@ private struct GroupDetail: View {
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
                 var group = group
                 group.name = name
-                try? library.update(group)
+                if (try? library.update(group)) != nil {
+                    saved = true
+                }
             }
             .fixedSize(horizontal: !compact && !renaming, vertical: false)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                HStack(spacing: 6) {
-                    ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
-                        confirmingDelete = false
-                        renaming = true
-                    }
-                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                        confirmingDelete = true
+                SavedInPlace(saved: $saved) {
+                    HStack(spacing: 6) {
+                        ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
+                            confirmingDelete = false
+                            renaming = true
+                        }
+                        ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                            confirmingDelete = true
+                        }
                     }
                 }
                 .fixedSize()
+                .opacity(confirmingDelete ? 0.5 : 1)
+                .fadesIn()
             }
         }
     }

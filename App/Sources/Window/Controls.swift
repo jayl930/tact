@@ -17,41 +17,48 @@ struct EditableTitle: View {
 
     var body: some View {
         if editing {
-            HStack(spacing: 6) {
-                TextField(tr("Name", "이름"), text: $text)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: size, weight: .semibold))
-                    .kerning(-0.3)
-                    .typing($focused)
-                    .onSubmit(commit)
-                    .onExitCommand(perform: cancel)
-                    .onChange(of: focused) { _, now in
-                        if !now {
-                            // After the click that took the keyboard away has reached Cancel, if it was Cancel.
-                            Task { @MainActor in finish() }
-                        }
-                    }
-                    .onLeave(finish)
-                    .onAppear {
-                        text = name
-                        cancelling = false
-                    }
-                    .accessibilityLabel(tr("Name", "이름"))
-                    .padding(.horizontal, 10)
-                    .frame(height: size + 16)
-                    .background(Palette.faint, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.outline, lineWidth: 1.5))
-                    .padding(.leading, -4)
-                ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
-                    .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in cancelling = true })
-                ActionButton(tr("Save", "저장"), kind: .primary, action: commit)
-            }
+            field
         } else {
             Text(name)
                 .font(.system(size: size, weight: .semibold))
                 .kerning(-0.3)
                 .lineLimit(1)
                 .truncationMode(.tail)
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 6) {
+            TextField(tr("Name", "이름"), text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: size, weight: .semibold))
+                .kerning(-0.3)
+                .typing($focused)
+                .onSubmit(commit)
+                .onExitCommand(perform: cancel)
+                .onChange(of: focused) { _, now in
+                    if !now {
+                        // After the click that took the keyboard away has reached Cancel, if it was Cancel.
+                        Task { @MainActor in finish() }
+                    }
+                }
+                .onLeave(finish)
+                .onAppear {
+                    text = name
+                    cancelling = false
+                }
+                .accessibilityLabel(tr("Name", "이름"))
+                .padding(.horizontal, 10)
+                .frame(height: size + 16)
+                .background(Palette.faint, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.outline, lineWidth: 1.5))
+                .padding(.leading, -4)
+            HStack(spacing: 6) {
+                ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+                    .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in cancelling = true })
+                ActionButton(tr("Save", "저장"), kind: .primary, action: commit)
+            }
+            .fadesIn()
         }
     }
 
@@ -172,7 +179,7 @@ struct ActionStyle: ButtonStyle {
                 .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
                 .scaleEffect(down ? (square ? 0.92 : 0.96) : 1)
                 .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
-                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(Motion.hover, value: hovering)
                 .onHover { hovering = $0 }
         }
 
@@ -277,7 +284,67 @@ struct InlineConfirm: View {
     }
 }
 
+/// Shows "Saved ✓" in place of `content` for a moment after `saved` turns on, then turns it back off.
+/// `content` keeps its room, so nothing beside it moves.
+struct SavedInPlace<Content: View>: View {
+    @Binding var saved: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            content
+                .opacity(saved ? 0 : 1)
+                .allowsHitTesting(!saved)
+                .accessibilityHidden(saved)
+            if saved {
+                Label(tr("Saved", "저장됨"), systemImage: "checkmark")
+                    .labelStyle(SavedLabel())
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.swap, value: saved)
+        .task(id: saved) {
+            guard saved else {
+                return
+            }
+            try? await Task.sleep(for: Motion.savedFor)
+            saved = false
+        }
+    }
+
+    private struct SavedLabel: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 5) {
+                configuration.title
+                configuration.icon.font(.system(size: 10, weight: .semibold))
+            }
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Fades in when it appears, like the buttons that take another's place in a header.
+private struct FadeIn: ViewModifier {
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .onAppear {
+                withAnimation(Motion.swap) { shown = true }
+            }
+    }
+}
+
 extension View {
+    /// Fades in over `Motion.swap` when it appears.
+    func fadesIn() -> some View {
+        modifier(FadeIn())
+    }
+
     /// For a field that appears to be typed in.
     func takesKeyboard(_ focused: FocusState<Bool>.Binding) -> some View {
         self.focused(focused)
@@ -385,6 +452,7 @@ struct RemoveButton: View {
         }
         .buttonStyle(.pressableIcon)
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }

@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -15,10 +16,10 @@ extension View {
         @ViewBuilder content: @escaping (_ height: CGFloat) -> some View
     ) -> some View {
         overlayPreferenceValue(MenuAnchorKey.self, alignment: .topLeading) { anchor in
-            if let anchor {
-                GeometryReader { space in
-                    let frame = space[anchor]
-                    ZStack(alignment: .topLeading) {
+            GeometryReader { space in
+                ZStack(alignment: .topLeading) {
+                    if let anchor {
+                        let frame = space[anchor]
                         Button(action: close) { Color.clear.contentShape(Rectangle()) }
                             .buttonStyle(.plain)
                             .accessibilityHidden(true)
@@ -26,8 +27,10 @@ extension View {
                             content(space.size.height - frame.maxY - 20)
                         }
                         .offset(x: max(8, min(frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
+                        .transition(MenuMotion.transition(anchor: .top))
                     }
                 }
+                .animation(Motion.menuIn, value: anchor != nil)
             }
         }
         // A menu further out must not open for this one's anchor.
@@ -86,10 +89,10 @@ extension View {
                         .frame(width: space.size.width, height: max(0, upward ? frame.minY - 6 : space.size.height - frame.maxY - 6),
                                alignment: upward ? .bottomLeading : .topLeading)
                         .offset(y: upward ? 0 : frame.maxY + 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: upward ? .bottom : .top)))
+                        .transition(MenuMotion.transition(anchor: upward ? .bottom : .top))
                     }
                 }
-                .animation(.easeOut(duration: 0.12), value: menu != nil)
+                .animation(Motion.menuIn, value: menu != nil)
             }
         }
     }
@@ -190,5 +193,13 @@ extension MenuRow where Icon == EmptyView {
     init(_ title: String, muted: Bool = false, trailing: String? = nil, stays: Bool = false, danger: Bool = false,
          action: @escaping () -> Void) {
         self.init(title: title, muted: muted, trailing: trailing, stays: stays, danger: danger, action: action) { EmptyView() }
+    }
+}
+
+/// How menus come and go: `Motion.menu`, which only fades with Reduce Motion on.
+@MainActor
+enum MenuMotion {
+    static func transition(anchor: UnitPoint) -> AnyTransition {
+        Motion.menu(anchor: anchor, reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 }

@@ -57,6 +57,7 @@ final class Navigation {
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.
 struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(ModelStore.self) private var models
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
@@ -82,14 +83,24 @@ struct MainWindow: View {
 
     private var pages: some View {
         frame(sidebar: Sidebar()) {
-            switch navigation.page {
-            case .transcripts: TranscriptsPage()
-            case .meetings: MeetingsPage()
-            case .people: PeoplePage()
-            case .upload: UploadPage()
-            case .folders: FoldersPage()
-            case .settings: SettingsPage()
+            ZStack {
+                page
+                    .id(navigation.page)
+                    .transition(Motion.page(reduced: reduced))
             }
+            .animation(Motion.page, value: navigation.page)
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch navigation.page {
+        case .transcripts: TranscriptsPage()
+        case .meetings: MeetingsPage()
+        case .people: PeoplePage()
+        case .upload: UploadPage()
+        case .folders: FoldersPage()
+        case .settings: SettingsPage()
         }
     }
 
@@ -117,6 +128,7 @@ struct Sidebar: View {
     @Environment(Navigation.self) private var navigation
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
+    @Namespace private var selection
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
@@ -162,6 +174,13 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
+        .environment(\.selectionSpace, selection)
+        .animation(Motion.selection, value: picked)
+    }
+
+    /// What the sidebar shows as picked: a page, or a favorite.
+    private var picked: AnyHashable {
+        selectedFavorite.map { AnyHashable($0) } ?? AnyHashable(navigation.page)
     }
 
     private var selectedFavorite: UUID? {
@@ -264,9 +283,10 @@ private struct FavoriteRow: View {
         .textRole(.body)
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
         .onTapGesture(perform: open)
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
@@ -337,11 +357,12 @@ struct SidebarRow: View {
             .foregroundStyle(selected ? Palette.text : Palette.secondary)
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(selected ? Palette.sidebarSelected : hovering ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressableRow)
         .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
