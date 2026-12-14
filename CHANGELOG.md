@@ -14,6 +14,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Transcripts: the sentence being played is highlighted evenly, and play and edit sit on the speaker's line.
 - First-run setup lets you choose the app language.
 - Upload, meetings and folders: a clear message for a file Tact can't read, a New meeting button when there are none, and Locate… for a folder that moved.
+- Popover: before setup it only shows what's missing and the download progress; after Stop it shows the saved recording and how its transcript is coming.
 
 ## 1.0.0
 

@@ -1,0 +1,104 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// The popover before the models are installed: what is missing, and the way to the setup page.
+/// While they download it shows how far along they are.
+struct SetupCard: View {
+    @Environment(ModelStore.self) private var models
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.appActions) private var actions
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image("AppMark")
+                .resizable()
+                .frame(width: 28, height: 28)
+            Text(fraction == nil ? tr("Finish setting up Tact", "Tact 설정을 마쳐 주세요") : tr("Setting up Tact", "Tact 설정 중"))
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 4)
+            Text(note)
+                .font(.system(size: 12))
+                .lineSpacing(2)
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 230)
+            if let fraction {
+                ProgressBar(fraction: fraction).frame(width: 200).padding(.top, 6)
+            }
+            ActionButton(fraction == nil ? tr("Open setup", "설정 열기") : tr("Show progress", "진행 상황 보기")) { actions.openWindow() }
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+    }
+
+    /// How far the models still to come are, or nil when nothing is downloading.
+    private var fraction: Double? {
+        models.downloading[settings.modelID]?.fraction ?? models.speakerProgress
+    }
+
+    private var note: String {
+        guard let fraction else {
+            return tr("Tact needs its speech models before it can record.", "녹음하려면 먼저 음성 모델을 내려받아야 해요.")
+        }
+        let percent = Int(fraction * 100)
+        return tr("Downloading the speech model · \(percent)%. You can record once it’s done.",
+                  "음성 모델을 내려받는 중 · \(percent)%. 끝나면 녹음할 수 있어요.")
+    }
+}
+
+/// Under Record after Stop: the recording is saved, and how its transcript is coming along.
+struct SavedRow: View {
+    @Environment(ProcessingQueue.self) private var queue
+    let recording: Recording
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+            Text(tr("Saved", "저장됨") + " · " + AppLanguage.current.length(recording.duration))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            status
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+        .animation(.easeOut(duration: 0.2), value: recording.status)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch recording.status {
+        case .processing:
+            let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
+            Text(tr("Transcribing \(Int((progress?.fraction ?? 0) * 100))%", "변환 중 \(Int((progress?.fraction ?? 0) * 100))%"))
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondary)
+        case .queued:
+            Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
+        case .waiting where recording.waitReason == .onReturn:
+            Text(tr("Transcribes when your Mac wakes", "Mac을 깨우면 변환")).foregroundStyle(Palette.secondary)
+        case .waiting:
+            Button { queue.transcribeNow(recording.id) } label: {
+                Text(tr("Transcribe", "변환"))
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 10)
+                    .frame(height: 22)
+                    .overlay(Capsule(style: .circular).strokeBorder(Palette.outline, lineWidth: 1))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.pressable)
+        case .done:
+            Text(tr("Transcribed", "변환 완료")).foregroundStyle(Palette.secondary)
+        case .failed:
+            Text(tr("Couldn’t transcribe", "변환하지 못했어요")).foregroundStyle(Palette.failed)
+        case .recording:
+            EmptyView()
+        }
+    }
+}
