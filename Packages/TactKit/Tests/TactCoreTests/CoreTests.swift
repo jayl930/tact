@@ -128,7 +128,7 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
             calendar: calendar
         )
         #expect(markdown.contains("# Daily standup"))
-        #expect(markdown.contains("1970-01-01 00:00 · 18 min · Hybrid · 한국어"))
+        #expect(markdown.contains("1970-01-01 00:00~00:18 · 18 min · Hybrid · 한국어"))
         #expect(markdown.contains("People: 지수, Speaker 1"))
         #expect(markdown.contains("[00:00:04] **지수**: 다들 들어오셨죠? 시작할게요."))
         #expect(markdown.contains("[00:00:12] **Speaker 1**: 네."))

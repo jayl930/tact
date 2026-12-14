@@ -14,6 +14,8 @@ The notes of a version are also what people see when Tact offers the update.
 - Change name on a person, group or meeting keeps its field open when pressed with VoiceOver; it used to close at once.
 - A deleted person, group, meeting or transcript hands its place to the one below it.
 - While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
+- A recording or upload without a meeting or a typed name is called after its day and time of day, like "12월 11일 오전 회의", instead of "Meeting" or the audio file's name.
+- Start and end times show everywhere a transcript is listed: list rows read "11:05~11:40 · 35 min", the transcript's header and the Markdown file's first line show the same range, so two meetings of one morning are easy to tell apart. The length stays the time recorded, without pauses.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.

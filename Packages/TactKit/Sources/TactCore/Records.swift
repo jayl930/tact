@@ -172,6 +172,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var title: String
     public var meetingID: UUID?
     public var startedAt: Date
+    /// When Stop was pressed; nil while recording and for uploaded files, which end at `startedAt + duration`.
+    public var endedAt: Date?
+    /// The length that was recorded, without pauses: a meeting from 09:39 to 10:30 can be 45 min long.
     public var duration: Double
     public var mode: MeetingMode
     public var language: String
@@ -223,6 +226,14 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.audioDeleted = false
         self.status = .recording
         self.attempts = 0
+    }
+
+    /// When it ended, or will have: the end of what was recorded for a file.
+    public var end: Date? {
+        if let endedAt {
+            return endedAt
+        }
+        return status == .recording ? nil : startedAt.addingTimeInterval(duration)
     }
 
     static let fileErrorPrefix = "Couldn't save the file: "

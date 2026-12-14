@@ -166,7 +166,7 @@ struct UploadPage: View {
                         Text(meeting.name).lineLimit(1)
                     } else {
                         // Left empty, it is called what the file is.
-                        TextField(hint: file.name, text: $uploader.choice.name)
+                        TextField(hint: AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()), text: $uploader.choice.name)
                             .textFieldStyle(.plain)
                             .accessibilityLabel(tr("Meeting name", "회의 이름"))
                     }
@@ -261,7 +261,7 @@ struct UploadPage: View {
         let name = uploader.choice.name.trimmingCharacters(in: .whitespacesAndNewlines)
         uploader.start(LaunchDraft(
             meetingID: meeting?.id,
-            title: meeting?.name ?? (name.isEmpty ? file.name : name),
+            title: meeting?.name ?? (name.isEmpty ? AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()) : name),
             mode: meeting?.mode ?? .inPerson,
             language: pickedLanguage,
             folderID: folder?.id,
