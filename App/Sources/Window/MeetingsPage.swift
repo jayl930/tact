@@ -234,14 +234,7 @@ struct MeetingEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
-                if renaming {
-                    header(compact: false)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        header(compact: false)
-                        header(compact: true)
-                    }
-                }
+                header
             }
             if confirmingDelete {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
@@ -286,9 +279,8 @@ struct MeetingEditor: View {
                   "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
     }
 
-    /// Color, name, the transcripts link, and Change name and Delete. `compact` keeps only the icons of
-    /// the last two, for a narrow window.
-    private func header(compact: Bool) -> some View {
+    /// Color, name, and the buttons beside it, which shrink to icons before the name is cut.
+    private var header: some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 4)
                 .fill(Palette.person(meeting.colorIndex))
@@ -298,31 +290,40 @@ struct MeetingEditor: View {
                 change { $0.name = name }
                 saved = true
             }
-            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                SavedInPlace(saved: $saved) {
-                    HStack(spacing: 6) {
-                        let count = transcriptCount
-                        if count > 0 {
-                            ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
-                                navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                                navigation.page = .transcripts
-                            }
-                        }
-                        ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                        ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                            confirmingDelete = true
-                        }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    buttons(compact: false)
+                    buttons(compact: true)
                 }
-                .fixedSize()
                 .opacity(confirmingDelete ? 0.5 : 1)
                 .fadesIn()
             }
         }
         .frame(minHeight: 28)
+    }
+
+    /// The transcripts link, Change name and Delete. `compact` keeps only the icons of the last two,
+    /// for a narrow window.
+    private func buttons(compact: Bool) -> some View {
+        SavedInPlace(saved: $saved) {
+            HStack(spacing: 6) {
+                let count = transcriptCount
+                if count > 0 {
+                    ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
+                        navigation.filter = TranscriptFilter(meetingID: meeting.id)
+                        navigation.page = .transcripts
+                    }
+                }
+                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                    confirmingDelete = true
+                }
+            }
+        }
+        .fixedSize()
     }
 
     private func change(_ edit: (inout Meeting) -> Void) {

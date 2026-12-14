@@ -276,16 +276,10 @@ private struct PersonDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // While a name is typed it stays one view, so the field keeps what is typed.
+            // The name stays one view while it is changed: a second copy, as a ViewThatFits around the
+            // whole header made, would close the field as it went away.
             HeaderBand {
-                if renaming {
-                    header(compact: false)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        header(compact: false)
-                        header(compact: true)
-                    }
-                }
+                header
             }
             Group {
                 if nameTaken {
@@ -332,9 +326,8 @@ private struct PersonDetail: View {
         }
     }
 
-    /// Avatar, name, and Change name and Delete beside it. `compact` keeps only their icons, for a
-    /// narrow window; the name never pushes them out.
-    private func header(compact: Bool) -> some View {
+    /// Avatar, name, and the buttons beside it, which shrink to icons before the name is cut.
+    private var header: some View {
         HStack(spacing: Space.medium) {
             Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.titleAvatar, ring: .clear)
             EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming) { name in
@@ -346,25 +339,34 @@ private struct PersonDetail: View {
                     nameTaken = error is Library.NameTaken
                 }
             }
-            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                SavedInPlace(saved: $saved) {
-                    HStack(spacing: 6) {
-                        ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                        if !person.isMe {
-                            ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                                confirmingDelete = true
-                            }
-                        }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    buttons(compact: false)
+                    buttons(compact: true)
                 }
-                .fixedSize()
                 .opacity(confirmingDelete ? 0.5 : 1)
                 .fadesIn()
             }
         }
+    }
+
+    /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
+    /// the name never pushes them out.
+    private func buttons(compact: Bool) -> some View {
+        SavedInPlace(saved: $saved) {
+            HStack(spacing: 6) {
+                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
+                if !person.isMe {
+                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                        confirmingDelete = true
+                    }
+                }
+            }
+        }
+        .fixedSize()
     }
 
     private var groups: some View {
@@ -452,14 +454,7 @@ private struct GroupDetail: View {
         let members = library.members(of: group)
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
-                if renaming {
-                    header(compact: false)
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        header(compact: false)
-                        header(compact: true)
-                    }
-                }
+                header
             }
             VStack(alignment: .leading, spacing: Space.medium) {
                 Text(subtitle(members.count)).textRole(.secondary).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -511,7 +506,7 @@ private struct GroupDetail: View {
         }
     }
 
-    private func header(compact: Bool) -> some View {
+    private var header: some View {
         HStack(spacing: Space.small) {
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
                 var group = group
@@ -520,26 +515,35 @@ private struct GroupDetail: View {
                     saved = true
                 }
             }
-            .fixedSize(horizontal: !compact && !renaming, vertical: false)
+            .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                SavedInPlace(saved: $saved) {
-                    HStack(spacing: 6) {
-                        ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
-                            confirmingDelete = false
-                            renaming = true
-                        }
-                        ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                            confirmingDelete = true
-                        }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    buttons(compact: false)
+                    buttons(compact: true)
                 }
-                .fixedSize()
                 .opacity(confirmingDelete ? 0.5 : 1)
                 .fadesIn()
             }
         }
+    }
+
+    /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
+    /// the name never pushes them out.
+    private func buttons(compact: Bool) -> some View {
+        SavedInPlace(saved: $saved) {
+            HStack(spacing: 6) {
+                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
+                    confirmingDelete = false
+                    renaming = true
+                }
+                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
+                    confirmingDelete = true
+                }
+            }
+        }
+        .fixedSize()
     }
 
     private func subtitle(_ members: Int) -> String {
