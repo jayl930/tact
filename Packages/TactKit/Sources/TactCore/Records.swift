@@ -92,6 +92,8 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
     public var position: Int
+    /// Its transcripts' file name, as `FileNameTemplate.stored`; nil for the standard one.
+    public var fileName: String?
 
     public init(
         id: UUID = UUID(),

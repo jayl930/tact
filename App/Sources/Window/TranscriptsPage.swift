@@ -27,7 +27,7 @@ struct TranscriptsPage: View {
             detail(selected)
                 .animation(Motion.detail, value: selected)
         }
-        .floatingMenu(width: 218, close: closeMenus) { height in
+        .floatingMenu(width: 218, trailing: true, close: closeMenus) { height in
             if navigation.choosingFilter {
                 FilterMenu(maxHeight: min(330, height))
             } else {
@@ -78,6 +78,29 @@ struct TranscriptsPage: View {
 
     // MARK: List
 
+    /// The search, with the filter as a button beside it; its chips take a line only once one is set.
+    private var searchAndFilter: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            HStack(spacing: Space.tight) {
+                SearchField(text: $search, prompt: tr("Search", "검색"))
+                if !library.recordings.isEmpty {
+                    ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
+                        savingFavorite = false
+                        navigation.choosingFilter.toggle()
+                    }
+                    .menuAnchor(navigation.choosingFilter)
+                }
+            }
+            if !navigation.filter.isEmpty {
+                filterChips
+                    .transition(Motion.reveal)
+            }
+        }
+        .animation(Motion.row, value: navigation.filter.isEmpty)
+        .padding(.horizontal, Metrics.listInset)
+        .padding(.bottom, Space.small)
+    }
+
     private func list(_ shown: [Recording], selected: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand(inset: Metrics.listInset) {
@@ -91,15 +114,7 @@ struct TranscriptsPage: View {
                 }
             }
             .menuAnchor(savingFavorite && canSave)
-            VStack(alignment: .leading, spacing: Space.small) {
-                SearchField(text: $search, prompt: tr("Search", "검색"))
-                if !library.recordings.isEmpty {
-                    filterChips
-                        .menuAnchor(navigation.choosingFilter)
-                }
-            }
-            .padding(.horizontal, Metrics.listInset)
-            .padding(.bottom, Space.small)
+            searchAndFilter
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -224,10 +239,6 @@ struct TranscriptsPage: View {
             if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
                 FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
                 .transition(Motion.chip(reduced: reduced))
-            }
-            ActionButton(tr("Filter", "필터"), systemImage: "plus", kind: .quiet, size: Metrics.smallControl) {
-                savingFavorite = false
-                navigation.choosingFilter.toggle()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

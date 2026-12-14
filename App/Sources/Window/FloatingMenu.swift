@@ -9,9 +9,11 @@ extension View {
     }
 
     /// Shows a menu under the view marked with `menuAnchor`, over an area that closes it on a click
-    /// anywhere else. `content` gets the height there is below that view.
+    /// anywhere else. `content` gets the height there is below that view. A `trailing` menu lines up
+    /// with the anchor's right edge, so a button at the end of a column keeps its menu in that column.
     func floatingMenu(
         width: CGFloat,
+        trailing: Bool = false,
         close: @escaping () -> Void,
         @ViewBuilder content: @escaping (_ height: CGFloat) -> some View
     ) -> some View {
@@ -26,7 +28,7 @@ extension View {
                         MenuPanel(width: width, padded: false, close: close) {
                             content(space.size.height - frame.maxY - 20)
                         }
-                        .offset(x: max(8, min(frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
+                        .offset(x: max(8, min(trailing ? frame.maxX - width : frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
                         .transition(MenuMotion.transition(anchor: .top))
                     }
                 }

@@ -63,6 +63,7 @@ struct SettingsPage: View {
                     row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
                         Segmented(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases) { $0.title }
                     }
+                    fileNameRow($settings.fileName)
                 }
 
                 section(tr("Transcription", "텍스트 변환")) {
@@ -207,6 +208,24 @@ struct SettingsPage: View {
         }
         .padding(.vertical, Space.small)
         .frame(minHeight: Metrics.formRow)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+
+    /// For recordings made without a meeting; each meeting has its own on the Meetings page.
+    private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
+        let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
+        let example = FileNameEditor.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
+                                             language: Languages.supported[0], attendees: [])
+        return VStack(alignment: .leading, spacing: Space.small) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("File name", "파일 이름")).textRole(.body)
+                Text(tr("For recordings without a meeting. A meeting can have its own.", "회의 없이 녹음할 때 써요. 회의마다 따로 정할 수도 있어요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+            }
+            FileNameEditor(template: template, example: example, languageName: Languages.name(Languages.supported[0]))
+        }
+        .padding(.vertical, Space.medium)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 

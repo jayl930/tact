@@ -119,6 +119,12 @@ public enum AppDatabase {
                 table.add(column: "endedAt", .datetime)
             }
         }
+        // Each meeting can name its transcripts' files from pieces.
+        migrator.registerMigration("v6-meeting-file-name") { db in
+            try db.alter(table: "meeting") { table in
+                table.add(column: "fileName", .text)
+            }
+        }
         return migrator
     }
 }

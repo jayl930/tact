@@ -478,15 +478,14 @@ struct MeetingEditor: View {
     // MARK: File name
 
     private var fileName: some View {
-        DetailSection(title: tr("File name", "파일 이름")) {
-            Text(FileNaming.fileName(title: meeting.name, date: Date()))
-                .textRole(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: Metrics.control)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+        let template = Binding(
+            get: { FileNameTemplate(stored: meeting.fileName) },
+            set: { new in change { $0.fileName = new == .standard ? nil : new.stored } }
+        )
+        let example = FileNameEditor.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
+                                             attendees: meeting.attendeeIDs)
+        return DetailSection(title: tr("File name", "파일 이름")) {
+            FileNameEditor(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)))
         }
     }
 }

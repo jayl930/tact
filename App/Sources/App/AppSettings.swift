@@ -85,6 +85,14 @@ final class AppSettings {
     @ObservationIgnored var onModelChange: (() -> Void)?
     /// One rule per line, `엘엘엠 → LLM`. See `TermReplacements`.
     var termReplacements: String { didSet { defaults.set(termReplacements, forKey: "termReplacements") } }
+    /// How files of recordings without a meeting are named, as `FileNameTemplate.stored`.
+    var fileName: FileNameTemplate {
+        didSet {
+            defaults.set(fileName.stored, forKey: "fileName")
+            onFileNameChange?(fileName)
+        }
+    }
+    @ObservationIgnored var onFileNameChange: ((FileNameTemplate) -> Void)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -97,6 +105,7 @@ final class AppSettings {
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         termReplacements = defaults.string(forKey: "termReplacements") ?? ""
+        fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         applyLanguage()
     }
 

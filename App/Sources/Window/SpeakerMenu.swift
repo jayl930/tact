@@ -216,3 +216,72 @@ struct SpeakerMenu: View {
         .help(tr("Adds this speaker's clear parts to their voice.", "이 참석자의 또렷한 부분으로 목소리를 학습해요."))
     }
 }
+
+/// Chips kept to one line: the ones that don't fit are counted in a "+2" that shows them all.
+struct OneLineChips<Item: Hashable, Chip: View>: View {
+    let items: [Item]
+    var spacing: CGFloat = 6
+    /// A chip; `measuring` is true for the hidden copy that is only measured, which must not anchor a menu.
+    @ViewBuilder let chip: (_ item: Item, _ measuring: Bool) -> Chip
+    @State private var widths: [Item: CGFloat] = [:]
+    @State private var available: CGFloat = 0
+    @State private var expanded = false
+
+    var body: some View {
+        let count = expanded ? items.count : fitting
+        Group {
+            if count < items.count {
+                HStack(spacing: spacing) {
+                    ForEach(items.prefix(count), id: \.self) { chip($0, false) }
+                    Button { expanded = true } label: {
+                        Text(verbatim: "+\(items.count - count)")
+                            .textRole(.secondary)
+                            .foregroundStyle(Palette.secondary)
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                            .background(Palette.tile, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(tr("Show \(items.count - count) more", "\(items.count - count)명 더 보기"))
+                }
+            } else {
+                FlowLayout(spacing: spacing) {
+                    ForEach(items, id: \.self) { chip($0, false) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+        .background(alignment: .topLeading) {
+            HStack(spacing: spacing) {
+                ForEach(items, id: \.self) { item in
+                    chip(item, true)
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths[item] = $0 }
+                }
+            }
+            .fixedSize()
+            .hidden()
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// How many chips fit before the "+N", leaving it room; at least one.
+    private var fitting: Int {
+        guard available > 0 else {
+            return items.count
+        }
+        let more: CGFloat = 40
+        var used: CGFloat = 0
+        for (index, item) in items.enumerated() {
+            let width = widths[item] ?? 0
+            let room = index == items.count - 1 ? 0 : spacing + more
+            if used + width + room > available {
+                return max(index, 1)
+            }
+            used += width + spacing
+        }
+        return items.count
+    }
+}
