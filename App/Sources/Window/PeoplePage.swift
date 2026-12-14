@@ -74,6 +74,11 @@ struct PeoplePage: View {
                     .id(group.id)
                     .transition(Motion.detailTransition)
                     .onAppear { selection = group.id }
+            } else if library.groups.isEmpty {
+                EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
+                           note: tr("Group a team to add them all to a meeting at once.", "팀을 묶어 두면 회의에 한 번에 넣을 수 있어요.")) {
+                    ActionButton(tr("New group", "새 그룹"), kind: .primary) { addGroup() }
+                }
             }
         }
     }
@@ -93,10 +98,11 @@ struct PeoplePage: View {
             }
             VStack(alignment: .leading, spacing: Space.small) {
                 SearchField(text: $search, prompt: tr("Search", "검색"))
+                // No counts: the sidebar already has them.
                 Segmented(selection: $tab, options: Tab.allCases, height: 24, fills: true) {
                     switch $0 {
-                    case .people: Page.people.title + " \(library.people.count)"
-                    case .groups: tr("Groups", "그룹") + (library.groups.isEmpty ? "" : " \(library.groups.count)")
+                    case .people: Page.people.title
+                    case .groups: tr("Groups", "그룹")
                     }
                 }
             }
@@ -172,13 +178,11 @@ struct PeoplePage: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
+    /// With no groups yet the list stays empty: the detail beside it says so, once.
     @ViewBuilder
     private var groupList: some View {
         if library.groups.isEmpty {
-            EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
-                       note: tr("A group adds a whole team to a meeting in one click.", "그룹을 만들면 팀 전체를 한 번에 회의에 추가할 수 있어요.")) {
-                ActionButton(tr("New group", "새 그룹"), kind: .primary) { addGroup() }
-            }
+            Spacer(minLength: 0)
         } else {
             let selected = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
@@ -211,6 +215,7 @@ struct PeoplePage: View {
         let members = library.members(of: group)
         return HoverRow(radius: 8, selected: selected) { select(group.id) } content: {
             HStack(spacing: 10) {
+                GroupIcon(size: Metrics.rowAvatar)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.name).textRole(.section).lineLimit(1)
                     Text(AppLanguage.people(members.count)).textRole(.small).foregroundStyle(Palette.secondary)
@@ -219,7 +224,7 @@ struct PeoplePage: View {
                 PeopleAvatars(ids: members.map(\.id), limit: 3, size: 18, ring: selected ? Palette.tile : Palette.background)
             }
             .padding(.horizontal, 8)
-            .frame(height: 51)
+            .frame(height: Metrics.twoLineRow)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -374,17 +379,18 @@ private struct PersonDetail: View {
             let mine = library.groups(of: person.id)
             FlowLayout(spacing: 8) {
                 ForEach(mine) { group in
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        GroupIcon(size: 18)
                         Text(group.name).textRole(.secondary).lineLimit(1)
                         Text("\(library.members(of: group).count)").textRole(.small).foregroundStyle(Palette.secondary)
                         RemoveButton(tr("Remove from group", "그룹에서 빼기"), size: 18) { set(in: group, false) }
                     }
-                    .padding(.leading, 12)
+                    .padding(.leading, 5)
                     .padding(.trailing, 6)
-                    .frame(height: 30)
+                    .frame(height: Metrics.control)
                     .background(Palette.tile, in: Capsule())
                 }
-                AddMenu(title: tr("Add to group", "그룹에 추가")) {
+                AddMenu(title: tr("Add", "추가"), label: tr("Add to a group", "그룹에 추가")) {
                     ForEach(library.groups.filter { group in !mine.contains { $0.id == group.id } }) { group in
                         MenuRow(group.name) { set(in: group, true) }
                     }
@@ -413,9 +419,9 @@ private struct PersonDetail: View {
         return DetailSection(title: tr("Voice", "목소리"), detail: clips.isEmpty ? nil : AppLanguage.clips(clips.count)) {
             ForEach(clips) { clip in
                 HStack(spacing: 12) {
-                    Text("\(clip.source) · \(AppLanguage.current.date(date(clip)))").textRole(.secondary).lineLimit(1)
+                    Text(label(clip)).textRole(.secondary).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(PlayerBar.clock(clip.duration.rounded()))
+                    Text(AppLanguage.current.length(clip.duration))
                         .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
@@ -423,12 +429,24 @@ private struct PersonDetail: View {
                 }
                 .frame(height: 32)
             }
-            Text(tr("Tact keeps a voice print from each clip, not the audio. Clips from different meetings make matching better.",
-                    "음성 샘플의 오디오는 저장하지 않아요. 여러 회의에서 모은 샘플이 많을수록 더 정확하게 구분해요."))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if clips.isEmpty {
+                Text(tr("Teach voices can learn their voice from a meeting or an audio file.",
+                        "목소리 학습에서 회의나 오디오 파일로 목소리를 알려 줄 수 있어요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// The meeting a clip came from and when: "주간 회의 · 12월 8일 (월)". The date is left out when
+    /// the name already has one, as untitled meetings do.
+    private func label(_ clip: VoiceClip) -> String {
+        let name = clip.recordingID.flatMap(library.recording)?.title ?? clip.source
+        if name.range(of: #"\d{1,2}월 \d{1,2}일|\d{4}-\d{2}-\d{2}"#, options: .regularExpression) != nil {
+            return name
+        }
+        return "\(name) · \(AppLanguage.current.date(date(clip)))"
     }
 
     /// When the meeting was, or when the sample was added if it came from a file.
@@ -444,6 +462,8 @@ private struct GroupDetail: View {
     @State private var renaming: Bool
     @State private var confirmingDelete = false
     @State private var saved = false
+    /// The grid of people to add is open.
+    @State private var adding = false
 
     init(group: PersonGroup, naming: Bool) {
         self.group = group
@@ -457,7 +477,11 @@ private struct GroupDetail: View {
                 header
             }
             VStack(alignment: .leading, spacing: Space.medium) {
-                Text(subtitle(members.count)).textRole(.secondary).foregroundStyle(Palette.secondary).lineLimit(1)
+                Text(subtitle(members.count))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, Metrics.titleAvatar + Space.medium)
                 if confirmingDelete {
                     InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
                                   cancel: { confirmingDelete = false }, confirm: {
@@ -486,15 +510,25 @@ private struct GroupDetail: View {
                             }
                             .frame(height: Metrics.row)
                         }
-                        let others = library.people.filter { !$0.isMe && !group.memberIDs.contains($0.id) }
-                        if !others.isEmpty {
-                            AddMenu(title: tr("Add person", "사람 추가")) {
-                                ForEach(others) { person in
-                                    MenuRow(person.name) { set(group.memberIDs + [person.id]) }
-                                }
+                        // The same grid of people as the popover and Teach voices; it stays open to add several.
+                        Group {
+                            if adding {
+                                VoicePersonPicker(
+                                    excluded: Set(group.memberIDs + library.people.filter(\.isMe).map(\.id)),
+                                    prompt: tr("Add who?", "누구를 추가할까요?"),
+                                    closeTitle: tr("Done", "완료"),
+                                    pick: { set(group.memberIDs + [$0]) },
+                                    cancel: { adding = false }
+                                )
+                                .frame(maxWidth: 320)
+                                .transition(Motion.reveal)
+                            } else {
+                                ActionButton(tr("Add", "추가"), systemImage: "plus") { adding = true }
+                                    .accessibilityLabel(tr("Add people", "사람 추가"))
                             }
-                            .padding(.top, members.isEmpty ? 0 : 8)
                         }
+                        .padding(.top, members.isEmpty ? 0 : 8)
+                        .animation(Motion.row, value: adding)
                     }
                 }
                 .frame(maxWidth: Metrics.content, alignment: .leading)
@@ -507,7 +541,8 @@ private struct GroupDetail: View {
     }
 
     private var header: some View {
-        HStack(spacing: Space.small) {
+        HStack(spacing: Space.medium) {
+            GroupIcon(size: Metrics.titleAvatar)
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
                 var group = group
                 group.name = name
