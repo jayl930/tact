@@ -33,11 +33,12 @@ struct ReplaceWordsEditor: View {
                         "회의록이 다르게 적는 말을 고쳐요. 예: 엘엘엠 → LLM"))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
-                    .frame(minHeight: Metrics.formRow, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: Metrics.formRow, alignment: .leading)
                     .overlay(alignment: .top) { Hairline() }
             }
-            ForEach($rows) { $row in
-                line($row)
+            // By id, not by binding: a row's fields must not write into a row that was just removed.
+            ForEach(rows) { row in
+                line(row.id)
                     .transition(Motion.reveal)
             }
         }
@@ -51,15 +52,14 @@ struct ReplaceWordsEditor: View {
         }
     }
 
-    private func line(_ row: Binding<Row>) -> some View {
-        let id = row.wrappedValue.id
-        return HStack(spacing: Space.small) {
-            field(tr("Heard as", "들린 말"), text: row.from, focus: .from(id)) { focus = .to(id) }
+    private func line(_ id: UUID) -> some View {
+        HStack(spacing: Space.small) {
+            field(tr("Heard as", "들린 말"), text: side(\.from, of: id), focus: .from(id)) { focus = .to(id) }
             Image(systemName: "arrow.right")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
-            field(tr("Write as", "바꿀 말"), text: row.to, focus: .to(id)) {
+            field(tr("Write as", "바꿀 말"), text: side(\.to, of: id), focus: .to(id)) {
                 // Return in the last row starts the next one.
                 if rows.last?.id == id {
                     add()
@@ -68,11 +68,23 @@ struct ReplaceWordsEditor: View {
                 }
             }
             RemoveButton(tr("Remove", "지우기")) {
+                focus = nil
                 rows.removeAll { $0.id == id }
             }
         }
         .frame(minHeight: Metrics.formRow)
         .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// One side of a row, found by its id each time, so a removed row is simply gone.
+    private func side(_ path: WritableKeyPath<Row, String>, of id: UUID) -> Binding<String> {
+        Binding(
+            get: { rows.first { $0.id == id }?[keyPath: path] ?? "" },
+            set: { value in
+                if let index = rows.firstIndex(where: { $0.id == id }) {
+                    rows[index][keyPath: path] = value
+                }
+            })
     }
 
     private func field(_ hint: String, text: Binding<String>, focus field: Field, submit: @escaping () -> Void) -> some View {
