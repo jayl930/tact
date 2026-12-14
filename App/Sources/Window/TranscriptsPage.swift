@@ -92,12 +92,23 @@ struct TranscriptsPage: View {
             }
             .menuAnchor(savingFavorite && canSave)
             VStack(alignment: .leading, spacing: Space.small) {
-                SearchField(text: $search, prompt: tr("Search", "검색"))
-                if !library.recordings.isEmpty {
-                    filterChips
+                HStack(spacing: Space.tight) {
+                    SearchField(text: $search, prompt: tr("Search", "검색"))
+                    if !library.recordings.isEmpty {
+                        // The filter is a button beside the search; its chips take a line only once one is set.
+                        ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
+                            savingFavorite = false
+                            navigation.choosingFilter.toggle()
+                        }
                         .menuAnchor(navigation.choosingFilter)
+                    }
+                }
+                if !navigation.filter.isEmpty {
+                    filterChips
+                        .transition(Motion.reveal)
                 }
             }
+            .animation(Motion.row, value: navigation.filter.isEmpty)
             .padding(.horizontal, Metrics.listInset)
             .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
@@ -224,10 +235,6 @@ struct TranscriptsPage: View {
             if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
                 FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
                 .transition(Motion.chip(reduced: reduced))
-            }
-            ActionButton(tr("Filter", "필터"), systemImage: "plus", kind: .quiet, size: Metrics.smallControl) {
-                savingFavorite = false
-                navigation.choosingFilter.toggle()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

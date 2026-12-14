@@ -52,6 +52,15 @@ struct TranscriptDetail: View {
                 Spacer(minLength: Space.small)
                 moreMenu
             }
+            // Asked here, like every other delete, not in a sheet over the window.
+            if confirmingDelete {
+                InlineConfirm(question: tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
+                                           "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요."),
+                              cancel: { confirmingDelete = false }, confirm: delete)
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.bottom, Space.medium)
+                    .transition(Motion.reveal)
+            }
             heading
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
@@ -125,6 +134,7 @@ struct TranscriptDetail: View {
                 following = true
             }
         }
+        .animation(Motion.row, value: confirmingDelete)
         .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
             Button(tr("Overwrite", "덮어쓰기"), role: .destructive) {
                 queue.export(recording.id, languageName: languageName, force: true)
@@ -133,15 +143,6 @@ struct TranscriptDetail: View {
         } message: {
             Text(tr("The change is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.",
                     "변경한 내용은 Tact에 저장됐어요. 파일도 덮어쓸까요? 파일에서 직접 수정한 내용은 사라져요."))
-        }
-        .confirmationDialog(tr("Delete \"\(recording.title)\"?", "\"\(recording.title)\" 회의록을 삭제할까요?"), isPresented: $confirmingDelete) {
-            Button(tr("Delete", "삭제"), role: .destructive) {
-                delete()
-            }
-            Button(tr("Cancel", "취소"), role: .cancel) {}
-        } message: {
-            Text(tr("The transcript is removed from Tact. Its audio and Markdown file move to the Trash.",
-                    "Tact에서 회의록이 삭제되고, 오디오와 Markdown 파일은 휴지통으로 이동해요."))
         }
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
             Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }
@@ -208,6 +209,12 @@ struct TranscriptDetail: View {
     private var moreMenu: some View {
         MoreMenu {
             MenuRow(tr("Rename", "이름 변경")) { renaming = true }
+            if let result = recording.result {
+                MenuRow(tr("Copy text", "텍스트 복사")) { copy(result) }
+            }
+            if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+                MenuRow(tr("Open Markdown file", "Markdown 파일 열기")) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+            }
             if let path = recording.exportPath {
                 MenuRow(tr("Show in Finder", "Finder에서 보기")) {
                     let file = URL(fileURLWithPath: path)
@@ -231,6 +238,14 @@ struct TranscriptDetail: View {
                 MenuRow(tr("Delete", "삭제"), danger: true) { confirmingDelete = true }
             }
         }
+    }
+
+    /// The transcript as it is in its Markdown file, for pasting elsewhere.
+    private func copy(_ result: MeetingResult) {
+        let text = TranscriptRenderer.markdown(for: recording, result: result, names: library.names,
+                                               languageName: languageName, language: queue.appLanguage)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// Asks before overwriting when a change couldn't be written because the user edited the file.
@@ -270,22 +285,22 @@ struct TranscriptDetail: View {
         TranscriptRenderer.label(for: speaker, in: result, names: library.names, language: .current)
     }
 
+    /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
     private func speakerChips(_ result: MeetingResult) -> some View {
-        FlowLayout(spacing: 6) {
-            ForEach(result.speakers.sorted { $0.talkTime > $1.talkTime }, id: \.index) { speaker in
+        OneLineChips(items: result.speakers.sorted { $0.talkTime > $1.talkTime }.map(\.index)) { index, measuring in
+            if let speaker = result.speakers.first(where: { $0.index == index }) {
                 let open = openSpeaker == speaker.index
                 SpeakerChip(
                     person: speaker.personID.flatMap(library.person),
                     name: label(speaker, in: result),
                     number: TranscriptRenderer.number(of: speaker, in: result, names: library.names),
-                    open: open
+                    open: open && !measuring
                 ) {
                     openSpeaker = open ? nil : speaker.index
                 }
-                .menuAnchor(open)
+                .menuAnchor(open && !measuring)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!canEdit)
     }
 
@@ -495,103 +510,5 @@ private struct CursorTracker: View {
                 cursor = next
             }
         }
-    }
-}
-
-/// Play, the time, who speaks when, and the speed.
-struct PlayerBar: View {
-    struct Stretch: Equatable {
-        var start: Double
-        var end: Double
-        var color: Color
-    }
-
-    let player: TrackPlayer
-    /// The recording's length, until the player has opened its audio.
-    let length: Double
-    let stretches: [Stretch]
-    let seeked: () -> Void
-    /// Where the bar is being dragged to.
-    @State private var dragged: Double?
-
-    private var duration: Double { player.duration > 0 ? player.duration : max(length, 1) }
-    private var position: Double { dragged ?? player.position }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                if player.isPlaying {
-                    player.pause()
-                } else {
-                    player.play()
-                }
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 10))
-                    .frame(width: 30, height: 30)
-                    .background(Palette.tile, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
-            Text(Self.clock(position)).frame(minWidth: duration >= 3_600 ? 42 : 30, alignment: .leading)
-            GeometryReader { space in
-                ZStack(alignment: .leading) {
-                    Canvas { context, size in
-                        for stretch in stretches {
-                            let x = stretch.start / duration * size.width
-                            let width = max(1, (stretch.end - stretch.start) / duration * size.width)
-                            let rect = CGRect(x: x, y: 0, width: width, height: size.height)
-                            context.fill(Path(rect), with: .color(stretch.color.opacity(0.85)))
-                        }
-                    }
-                    .background(Palette.track)
-                    Rectangle().fill(Palette.played).frame(width: min(1, position / duration) * space.size.width)
-                }
-                .frame(height: 8)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        dragged = min(max(0, drag.location.x / space.size.width), 1) * duration
-                    }
-                    .onEnded { _ in
-                        if let dragged {
-                            seeked()
-                            player.seek(to: dragged)
-                        }
-                        dragged = nil
-                    })
-            }
-            .frame(height: 24)
-            .accessibilityElement()
-            .accessibilityLabel(tr("Position", "재생 위치"))
-            .accessibilityValue(Self.clock(position))
-            .accessibilityAdjustableAction { direction in
-                player.seek(to: player.position + (direction == .increment ? 10 : -10))
-            }
-            Text(Self.clock(duration))
-            Button { player.setRate(player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1) } label: {
-                Text(player.rate == 1.5 ? "1.5×" : "\(Int(player.rate))×").frame(width: 30, height: 24).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(tr("Speed", "속도"))
-        }
-        .disabled(player.duration == 0)
-        .textRole(.small)
-        .monospacedDigit()
-        .foregroundStyle(Palette.secondary)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 10)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-    }
-
-    /// "1:04", "1:02:09"
-    static func clock(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds))
-        return total >= 3600
-            ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
-            : String(format: "%d:%02d", total / 60, total % 60)
     }
 }

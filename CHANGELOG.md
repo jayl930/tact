@@ -20,6 +20,8 @@ The notes of a version are also what people see when Tact offers the update.
 - A recording or upload without a meeting or a typed name is called after its day and time of day, like "12월 11일 오전 회의", instead of "Meeting" or the audio file's name.
 - Start and end times show everywhere a transcript is listed: list rows read "11:05~11:40 · 35 min", the transcript's header and the Markdown file's first line show the same range, so two meetings of one morning are easy to tell apart. The length stays the time recorded, without pauses.
 - File names are made of pieces you pick: date, weekday, start, end, start~end, meeting name, language, mode and number of attendees, plus your own words. Each meeting has its own on the Meetings page; Settings › Recording has the one for recordings without a meeting. A preview shows the name it will give. Times are written 1105, since a file name can't hold ":". The standard name stays "date meeting name".
+- Transcripts: the filter is a button beside the search, and its chips take a line only while a filter is set. The speakers above the text stay on one line, with "+2" for the rest, so a speaker's menu no longer covers a second row.
+- Transcripts: deleting one asks in place, like everywhere else, instead of in a sheet. ⋯ has Copy text and Open Markdown file.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
