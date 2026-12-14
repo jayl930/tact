@@ -2,14 +2,20 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Who a voice in Teach voices is: the popover's grid of people with a search, opened under the voice.
-/// Typing a name nobody has yet offers to add them.
+/// Picks a person from the popover's grid of people with a search: who a voice in Teach voices is, or
+/// who to add to a group. Typing a name nobody has yet offers to add them.
 struct VoicePersonPicker: View {
     @Environment(Library.self) private var library
     /// Who the voice is now, ringed.
-    let current: UUID?
+    var current: UUID?
     /// People already given to another voice here: dimmed, still possible.
-    let taken: Set<UUID>
+    var taken: Set<UUID> = []
+    /// People not offered at all, like a group's members.
+    var excluded: Set<UUID> = []
+    /// The search field's hint; "Who is this?" when nil.
+    var prompt: String?
+    /// The button that closes it; "Cancel" when nil.
+    var closeTitle: String?
     let pick: (UUID) -> Void
     let cancel: () -> Void
     @State private var search = ""
@@ -21,7 +27,7 @@ struct VoicePersonPicker: View {
                 Image(systemName: "magnifyingglass")
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
-                TextField(hint: tr("Who is this?", "누구인가요?"), text: $search)
+                TextField(hint: prompt ?? tr("Who is this?", "누구인가요?"), text: $search)
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
                     .takesKeyboard($focused)
@@ -61,7 +67,7 @@ struct VoicePersonPicker: View {
             .padding(.horizontal, -6)
 
             HStack(spacing: 8) {
-                ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+                ActionButton(closeTitle ?? tr("Cancel", "취소"), kind: .quiet, action: cancel)
                 Spacer(minLength: 0)
                 Button(action: addNew) {
                     Text(typed.isEmpty ? tr("New person", "새 사람") : tr("Add “\(typed)”", "“\(typed)” 추가"))
@@ -87,7 +93,9 @@ struct VoicePersonPicker: View {
     private var typed: String { search.trimmingCharacters(in: .whitespaces) }
 
     private var found: [Person] {
-        library.peopleByRecentMeeting.filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
+        library.peopleByRecentMeeting.filter {
+            !excluded.contains($0.id) && (typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed))
+        }
     }
 
     /// A typed name that matches nobody is the obvious next step.

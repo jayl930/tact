@@ -16,6 +16,9 @@ The notes of a version are also what people see when Tact offers the update.
 - While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
 - A recording or upload without a meeting or a typed name is called after its day and time of day, like "12월 11일 오전 회의", instead of "Meeting" or the audio file's name.
 - Start and end times show everywhere a transcript is listed: list rows read "11:05~11:40 · 35 min", the transcript's header and the Markdown file's first line show the same range, so two meetings of one morning are easy to tell apart. The length stays the time recorded, without pauses.
+- People and groups: groups have their own icon in the list, the header and a person's group chips. A group with no members yet, or with room for more, adds people from the same grid of faces as the popover, and it stays open to add several.
+- People: a voice sample shows the meeting it came from, its date and its length in minutes. The note under the samples only shows when there are none yet, and the People and Groups switch no longer repeats the counts from the sidebar.
+- With no groups yet, "No groups yet" shows once, in the detail, instead of in the narrow list.
 - People, groups and meetings: Change name and Delete sit next to the name, and Delete asks right there.
   Clicking a name no longer starts renaming it.
 - Teach voices: pick who a voice is right in the list, from the same grid of people as the popover.
