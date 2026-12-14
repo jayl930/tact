@@ -41,7 +41,7 @@ struct FileNameRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(-1)
-                PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 340) {
+                PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
                     ForEach(Self.forms, id: \.stored) { form in
                         MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
                             withAnimation(Motion.row) {
