@@ -23,7 +23,7 @@ struct EditableTitle: View {
                     .font(.system(size: size, weight: .semibold))
                     .kerning(-0.3)
                     .typing($focused)
-                    .onSubmit { finish() }
+                    .onSubmit(commit)
                     .onExitCommand(perform: cancel)
                     .onChange(of: focused) { _, now in
                         if !now {
@@ -44,7 +44,7 @@ struct EditableTitle: View {
                     .padding(.leading, -4)
                 HeaderButton(tr("Cancel", "취소"), style: .quiet, action: cancel)
                     .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in cancelling = true })
-                HeaderButton(tr("Save", "저장"), style: .filled) { finish() }
+                HeaderButton(tr("Save", "저장"), style: .filled, action: commit)
             }
         } else {
             Text(name)
@@ -53,6 +53,12 @@ struct EditableTitle: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
+    }
+
+    /// Return or Save: saves even after a press on Cancel that was dragged away and never became a click.
+    private func commit() {
+        cancelling = false
+        finish()
     }
 
     private func cancel() {

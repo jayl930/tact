@@ -69,7 +69,7 @@ struct TranscriptDetail: View {
                     PlayerBar(player: player, length: recording.duration, stretches: stretches(paragraphs, in: result)) { following = true }
                 }
             } else {
-                unfinished
+                UnfinishedTranscript(recording: recording)
             }
         }
         .floatingMenu(width: 208, close: { openSpeaker = nil }, content: { height in
@@ -202,6 +202,13 @@ struct TranscriptDetail: View {
     private var moreMenu: some View {
         MoreMenu {
             Button(tr("Rename", "이름 변경")) { renaming = true }
+            if let path = recording.exportPath {
+                Button(tr("Show in Finder", "Finder에서 보기")) {
+                    let file = URL(fileURLWithPath: path)
+                    let shown = FileManager.default.fileExists(atPath: path) ? file : file.deletingLastPathComponent()
+                    NSWorkspace.shared.activateFileViewerSelecting([shown])
+                }
+            }
             if recording.status == .processing || recording.status == .queued {
                 Button(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
             } else if recording.result != nil, !recording.audioDeleted {
@@ -365,33 +372,60 @@ struct TranscriptDetail: View {
         editing = nil
         checkFile(try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName))
     }
+}
 
-    // MARK: No transcript yet
+/// A transcript that isn't there yet: it is being made, failed, or waits.
+private struct UnfinishedTranscript: View {
+    @Environment(ProcessingQueue.self) private var queue
+    let recording: Recording
 
-    private var unfinished: some View {
+    var body: some View {
         let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
-        return VStack(spacing: 14) {
-            Text(progress?.stage.title ?? recording.statusText(queue) ?? "").font(.system(size: 13, weight: .medium))
-            if let progress {
-                ProgressBar(fraction: progress.fraction).frame(width: 220)
-            }
-            if let error = recording.lastError {
-                Text(ErrorText.show(error))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 320)
-            }
-            if recording.status == .processing || recording.status == .queued {
-                PlainButton(tr("Stop", "정지")) { queue.stop(recording.id) }
-            } else if recording.status != .recording, !recording.audioDeleted {
-                PlainButton(recording.status == .failed ? tr("Try again", "다시 시도") : tr("Transcribe", "변환")) {
-                    queue.transcribeNow(recording.id)
+        let running = recording.status == .processing || recording.status == .queued
+        return VStack(spacing: 10) {
+            Text(unfinishedTitle(progress)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            if running {
+                ProgressBar(fraction: progress?.fraction ?? 0).frame(width: 260)
+                if let progress {
+                    Text(progress.stage.title).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
             }
+            if let error = recording.lastError, !running {
+                Text(ErrorText.show(error))
+                    .font(.system(size: 12))
+                    .lineSpacing(2)
+                    .foregroundStyle(Palette.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 340)
+            }
+            Group {
+                if running {
+                    OutlineButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
+                } else if recording.status != .recording, !recording.audioDeleted {
+                    OutlineButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
+                        queue.transcribeNow(recording.id)
+                    }
+                }
+            }
+            .padding(.top, 6)
         }
-        .padding(24)
+        .padding(EdgeInsets(top: 24, leading: 60, bottom: 64, trailing: 60))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+
+    private func unfinishedTitle(_ progress: EngineProgress?) -> String {
+        switch recording.status {
+        case .processing, .queued:
+            guard let progress else {
+                return recording.statusText(queue) ?? ""
+            }
+            return tr("Transcribing · \(Int(progress.fraction * 100))%", "변환 중 · \(Int(progress.fraction * 100))%")
+        case .failed:
+            return tr("Couldn’t transcribe this recording", "이 녹음을 변환하지 못했어요")
+        default:
+            return recording.statusText(queue) ?? ""
+        }
     }
 }
 
