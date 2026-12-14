@@ -196,3 +196,26 @@ import Testing
         #expect(secrets.values(of: first).isEmpty)
     }
 }
+
+/// The real Keychain, so only where it is asked for: `TACT_KEYCHAIN_TESTS=1 swift test`.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["TACT_KEYCHAIN_TESTS"] != nil))
+struct KeychainPluginSecretsTests {
+    @Test func keepsReplacesAndForgetsAPluginsKeys() {
+        let secrets = KeychainPluginSecrets(service: "Kryptic.Tact.tests.plugins")
+        let (first, second) = (UUID(), UUID())
+        defer {
+            secrets.set([:], of: first)
+            secrets.set([:], of: second)
+        }
+        #expect(secrets.values(of: first).isEmpty)
+        #expect(secrets.set(["API-KEY": "one", "Empty": ""], of: first))
+        #expect(secrets.values(of: first) == ["API-KEY": "one"])
+        #expect(secrets.set(["API-KEY": "two", "Authorization": "Bearer three"], of: first))
+        #expect(secrets.values(of: first) == ["API-KEY": "two", "Authorization": "Bearer three"])
+        #expect(secrets.values(of: second).isEmpty)
+        #expect(secrets.set([:], of: first))
+        #expect(secrets.values(of: first).isEmpty)
+        // Forgetting what was never kept is fine.
+        #expect(secrets.set([:], of: second))
+    }
+}

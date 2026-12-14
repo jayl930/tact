@@ -13,7 +13,15 @@ final class ValueInserter {
             return
         }
         view.window?.makeFirstResponder(view)
-        view.insertText("[\(name)]", replacementRange: view.selectedRange())
+        // As typing would: the change is announced, so it is saved and can be undone.
+        let text = "[\(name)]"
+        let range = view.selectedRange()
+        guard view.shouldChangeText(in: range, replacementString: text) else {
+            return
+        }
+        view.replaceCharacters(in: range, with: text)
+        view.didChangeText()
+        view.setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
     }
 }
 

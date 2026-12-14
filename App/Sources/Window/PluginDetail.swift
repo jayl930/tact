@@ -105,7 +105,7 @@ struct PluginDetail: View {
             set: { on in change { $0.isOn = on } }))
             .toggleStyle(PlainSwitch())
             .disabled(!tested)
-            .opacity(tested ? 1 : 0.4)
+            .opacity(tested ? 1 : 0.6)
             .help(tested ? tr("Use for summaries", "요약에 사용") : tr("It has to pass the test first", "테스트를 통과해야 켤 수 있어요"))
     }
 
@@ -154,6 +154,8 @@ struct PluginDetail: View {
             ActionButton(previewing ? tr("Hide preview", "미리 보기 닫기") : tr("Preview what is sent", "보낼 내용 미리 보기"), kind: .quiet) {
                 previewing.toggle()
             }
+            // Its words change at once: fading one title into the other shows both for a moment.
+            .transaction { $0.animation = nil }
         }
     }
 
@@ -361,6 +363,7 @@ private struct PluginTestBar: View {
                 Spacer(minLength: Space.small)
                 if answer != nil {
                     ActionButton(showingAnswer ? tr("Hide", "닫기") : answerTitle, kind: .quiet) { showingAnswer.toggle() }
+                        .transaction { $0.animation = nil }
                 }
                 ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
                     runner.test(plugin)
