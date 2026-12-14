@@ -12,32 +12,53 @@ struct MeetingsPage: View {
     /// Just added, so it opens with its name ready to type.
     @State private var added: UUID?
     @State private var drag: RowDrag?
+    @State private var search = ""
     @Namespace private var selectionSpace
 
+
     var body: some View {
-        ListDetail {
-            list
-        } detail: {
-            if let meeting = library.meetings.first(where: { $0.id == selected }) {
-                MeetingEditor(meeting: meeting, naming: added == meeting.id)
-                    .id(meeting.id)
-                    .transition(Motion.detailTransition)
-            } else {
+        if library.meetings.isEmpty {
+            // Nothing to list: the + in the header and one note across the whole page.
+            VStack(spacing: 0) {
+                HeaderBand(inset: Metrics.listInset) {
+                    PageTitle(Page.meetings.title)
+                    Spacer(minLength: Space.small)
+                    addButton
+                }
                 EmptyState(title: tr("No meetings yet", "아직 회의가 없어요"),
-                           note: tr("Save a meeting you have often, with its people and defaults.", "자주 하는 회의를 사람, 기본값과 함께 저장해 두세요.")) {
-                    ActionButton(tr("New meeting", "새 회의"), kind: .primary) { addMeeting() }
+                           note: tr("Save a meeting you have often, with its people and recording settings.",
+                                    "자주 하는 회의를 참석자, 녹음 설정과 함께 저장해 두세요."))
+            }
+        } else {
+            ListDetail {
+                list
+            } detail: {
+                if let meeting = library.meetings.first(where: { $0.id == selected }) {
+                    MeetingEditor(meeting: meeting, naming: added == meeting.id)
+                        .id(meeting.id)
+                        .transition(Motion.detailTransition)
                 }
             }
-        }
-        .animation(Motion.detail, value: selected)
-        // A deleted meeting's place goes to the one below it.
-        .onChange(of: library.meetings.map(\.id)) { old, new in
-            selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
+            .animation(Motion.detail, value: selected)
+            // A deleted meeting's place goes to the one below it.
+            .onChange(of: library.meetings.map(\.id)) { old, new in
+                selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
+            }
         }
     }
 
+    private var addButton: some View {
+        ActionButton(tr("New meeting", "새 회의"), systemImage: "plus", kind: .quiet, iconOnly: true) { addMeeting() }
+    }
+
+    private var query: String { search.trimmingCharacters(in: .whitespaces) }
+
+    private var shown: [Meeting] {
+        library.meetings.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
     private var selected: UUID? {
-        (library.meetings.first { $0.id == selection } ?? library.meetings.first)?.id
+        (shown.first { $0.id == selection } ?? shown.first)?.id
     }
 
     private var list: some View {
@@ -45,22 +66,17 @@ struct MeetingsPage: View {
             HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.meetings.title)
                 Spacer(minLength: Space.small)
-                ActionButton(tr("New meeting", "새 회의"), systemImage: "plus", kind: .quiet, iconOnly: true) { addMeeting() }
+                addButton
             }
-            if library.meetings.count > 1 {
-                Text(tr("Drag to reorder. This is the order in the popover.", "끌어서 순서를 바꿀 수 있어요. 메뉴 막대에도 같은 순서로 보여요."))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 10)
-            }
+            SearchField(text: $search, prompt: tr("Search", "검색"))
+                .padding(.horizontal, Metrics.listInset)
+                .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
                 ScrollView {
                     rows
                         .environment(\.selectionSpace, selectionSpace)
                         .animation(Motion.selection, value: selected)
-                        .animation(Motion.row, value: library.meetings.map(\.id))
+                        .animation(Motion.row, value: shown.map(\.id))
                 }
                 // A new meeting is added at the end, which may be out of sight.
                 .onChange(of: added) { _, id in
@@ -72,58 +88,51 @@ struct MeetingsPage: View {
         }
     }
 
+    /// The order here is the popover's, so rows can be dragged; not while a search hides some of them.
     private var rows: some View {
         VStack(spacing: 2) {
-            ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
-                row(meeting)
-                    .offset(y: offset(of: index))
-                    .zIndex(drag?.from == index ? 1 : 0)
-                    .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
-                    // Ahead of the row's own click, which would hold the drag back until release.
-                    .highPriorityGesture(dragging(index))
-                    .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
-                    .accessibilityAction(named: tr("Move down", "아래로 이동")) { move(index, to: index + 1) }
+            if query.isEmpty {
+                ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
+                    row(meeting, movable: true)
+                        .offset(y: offset(of: index))
+                        .zIndex(drag?.from == index ? 1 : 0)
+                        .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
+                        // Ahead of the row's own click, which would hold the drag back until release.
+                        .highPriorityGesture(dragging(index))
+                        .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
+                        .accessibilityAction(named: tr("Move down", "아래로 이동")) { move(index, to: index + 1) }
+                }
+            } else {
+                ForEach(shown) { row($0, movable: false) }
             }
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }
 
-    private func row(_ meeting: Meeting) -> some View {
+    private func row(_ meeting: Meeting, movable: Bool) -> some View {
         let on = meeting.id == selected
-        return HoverRow(radius: 8, selected: on) {
+        return HoverRow(radius: Radius.row, selected: on) {
             selection = meeting.id
             added = nil
         } content: {
-            HStack(spacing: 10) {
-                Grip()
-                RoundedRectangle(cornerRadius: 3).fill(Palette.person(meeting.colorIndex)).frame(width: 10, height: 10)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(meeting.name).textRole(.section).lineLimit(1)
-                    Text(subtitle(meeting)).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                PeopleAvatars(
-                    ids: library.attendees(of: meeting).map(\.id),
-                    limit: 3,
-                    size: 18,
-                    ring: on ? Palette.tile : Palette.background
-                )
-            }
-            .padding(.horizontal, 8)
-            .frame(height: Self.rowHeight - 2)
+            MeetingRow(meeting: meeting, subtitle: subtitle(meeting), movable: movable, dragging: drag != nil)
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// "In person · Korean · 5 people". The folder is in the detail.
     private func subtitle(_ meeting: Meeting) -> String {
-        [meeting.mode.title(.current), Languages.name(Languages.offered(meeting.language)), library.folder(meeting.folderID)?.name]
+        let count = library.attendees(of: meeting).count
+        return [meeting.mode.title(.current), Languages.name(Languages.offered(meeting.language)),
+                count > 0 ? AppLanguage.people(count) : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
 
     /// A "New meeting" nobody renamed yet is opened again instead of a second one, like People.
     private func addMeeting() {
+        search = ""
         let name = tr("New meeting", "새 회의")
         if let unnamed = library.meetings.first(where: { $0.name == name }) {
             selection = unnamed.id
@@ -198,6 +207,46 @@ private struct RowDrag {
     var to: Int
 }
 
+/// A meeting in the list: its color, name and subtitle. The grip shows under the pointer only, and
+/// keeps its place so the name does not move.
+private struct MeetingRow: View {
+    let meeting: Meeting
+    let subtitle: String
+    let movable: Bool
+    let dragging: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Grip().opacity(movable && (hovering || dragging) ? 1 : 0)
+            MeetingDot(colorIndex: meeting.colorIndex)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(meeting.name).textRole(.section).lineLimit(1)
+                Text(subtitle).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 2)
+        .padding(.trailing, 8)
+        .frame(height: Metrics.twoLineRow)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+    }
+}
+
+/// A meeting's color: the same round dot as Favorites.
+struct MeetingDot: View {
+    let colorIndex: Int
+    var size: CGFloat = 8
+
+    var body: some View {
+        Circle()
+            .fill(Palette.person(colorIndex))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Six dots: this row can be dragged.
 private struct Grip: View {
     var body: some View {
@@ -223,8 +272,8 @@ struct MeetingEditor: View {
     @State private var renaming: Bool
     @State private var confirmingDelete = false
     @State private var saved = false
-    /// The default whose menu is open.
-    @State private var openTile: String?
+    /// The grid of people to add is open.
+    @State private var adding = false
 
     init(meeting: Meeting, naming: Bool) {
         self.meeting = meeting
@@ -249,7 +298,7 @@ struct MeetingEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     people
-                    defaults
+                    settings
                     fileName
                 }
                 .frame(maxWidth: Metrics.content, alignment: .leading)
@@ -282,10 +331,8 @@ struct MeetingEditor: View {
     /// Color, name, and the buttons beside it, which shrink to icons before the name is cut.
     private var header: some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Palette.person(meeting.colorIndex))
-                .frame(width: 14, height: 14)
-                .padding(.trailing, 4)
+            MeetingDot(colorIndex: meeting.colorIndex, size: 10)
+                .padding(.trailing, 6)
             EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming) { name in
                 change { $0.name = name }
                 saved = true
@@ -337,162 +384,133 @@ struct MeetingEditor: View {
     private var people: some View {
         let attendees = library.attendees(of: meeting)
         let ids = attendees.map(\.id)
-        return DetailSection(title: Page.people.title, rule: false) {
-            FlowLayout(spacing: 6) {
-                ForEach(attendees) { person in
-                    AttendeeChip(person: person) { set(ids.filter { $0 != person.id }) }
-                }
-                AddMenu(title: tr("Add person or group", "사람 또는 그룹 추가")) {
-                    ForEach(library.groups) { group in
-                        let members = library.members(of: group).filter { !$0.isMe }.map(\.id)
-                        MenuRow(group.name) { set(ids + members.filter { !ids.contains($0) }) }
-                            .disabled(Set(members).isSubset(of: ids) || !AttendeeLimit.fits(members, with: ids))
-                    }
-                    if !library.groups.isEmpty {
-                        MenuDivider()
-                    }
-                    if library.people.allSatisfy(\.isMe) {
-                        MenuRow(tr("Add people first…", "사람 먼저 추가하기…")) { navigation.page = .people }
-                    }
-                    ForEach(library.people.filter { !$0.isMe && !ids.contains($0.id) }) { person in
-                        MenuRow(person.name) { set(ids + [person.id]) }
-                            .disabled(!AttendeeLimit.fits([person.id], with: ids))
+        return DetailSection(title: tr("Attendees", "참석자"), rule: false) {
+            if !attendees.isEmpty {
+                FlowLayout(spacing: 4) {
+                    ForEach(attendees) { person in
+                        AttendeeCell(person: person) { set(ids.filter { $0 != person.id }) }
                     }
                 }
+                .animation(Motion.row, value: ids)
             }
-            Text(AttendeeHint.limit(ids.count) ?? groupNote(attendees))
-                .textRole(.small)
-                .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
+            if adding {
+                // The popover's People | Groups grid: one way to pick people everywhere.
+                PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { adding = false }
+                    .frame(maxWidth: 320)
+                    .transition(Motion.reveal)
+            }
+            if let limit = AttendeeHint.limit(ids.count), !adding {
+                Text(limit)
+                    .textRole(.small)
+                    .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
+            }
+        } accessory: {
+            if !adding {
+                ActionButton(tr("Add", "추가"), systemImage: "plus") { adding = true }
+                    .accessibilityLabel(tr("Add attendees", "참석자 추가"))
+            }
         }
+        .animation(Motion.row, value: adding)
     }
 
     private func set(_ ids: [UUID]) {
         change { $0.attendeeIDs = ids }
     }
 
-    /// "From group: Product team (4), plus 3 people"
-    private func groupNote(_ attendees: [Person]) -> String {
-        guard let (group, others) = library.group(in: attendees) else {
-            return tr("You are always included.", "나는 항상 포함돼요.")
-        }
-        if others == 0 {
-            return tr("From group: \(group.name)", "그룹: \(group.name)")
-        }
-        let members = attendees.count - others
-        return tr("From group: \(group.name) (\(members)), plus \(AppLanguage.people(others))",
-                  "그룹: \(group.name) (\(members)명) 외 \(others)명")
-    }
+    // MARK: Recording settings
 
-    // MARK: Defaults
-
-    private var defaults: some View {
-        DetailSection(title: tr("Defaults", "기본값")) {
-            HStack(spacing: 8) {
-                tile(tr("Mode", "방식"), value: meeting.mode.title(.current)) {
-                    ForEach(MeetingMode.allCases, id: \.self) { mode in
-                        MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }
-                    }
-                }
-                tile(tr("Language", "언어"), value: Languages.name(Languages.offered(meeting.language))) {
-                    ForEach(Languages.supported, id: \.self) { code in
-                        MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
-                            change { $0.language = code }
+    /// What picking this meeting in the popover sets. Values open a menu, like Settings, so they are
+    /// not mistaken for the popover's tiles, which change on a click.
+    private var settings: some View {
+        DetailSection(title: tr("Recording settings", "녹음 설정")) {
+            VStack(spacing: 0) {
+                setting(tr("Mode", "방식")) {
+                    PopUpValue(label: tr("Mode", "방식"), value: meeting.mode.title(.current)) {
+                        ForEach(MeetingMode.allCases, id: \.self) { mode in
+                            MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }
                         }
                     }
                 }
-                tile(tr("Save to", "저장 위치"), value: library.folder(meeting.folderID)?.name ?? tr("Add folder", "폴더 추가")) {
-                    ForEach(library.folders) { folder in
-                        MenuRow(folder.name, trailing: folder.id == meeting.folderID ? "checkmark" : nil) { change { $0.folderID = folder.id } }
+                setting(tr("Language", "언어")) {
+                    PopUpValue(label: tr("Language", "언어"), value: Languages.name(Languages.offered(meeting.language))) {
+                        ForEach(Languages.supported, id: \.self) { code in
+                            MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
+                                change { $0.language = code }
+                            }
+                        }
                     }
-                    if library.folders.isEmpty {
-                        MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
+                }
+                setting(tr("Save to", "저장 위치")) {
+                    PopUpValue(label: tr("Save to", "저장 위치"), value: library.folder(meeting.folderID)?.name ?? tr("Add folder", "폴더 추가")) {
+                        ForEach(library.folders) { folder in
+                            MenuRow(folder.name, trailing: folder.id == meeting.folderID ? "checkmark" : nil) { change { $0.folderID = folder.id } }
+                        }
+                        if library.folders.isEmpty {
+                            MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
+                        }
                     }
                 }
             }
-            .frame(maxWidth: 420)
-            Text(tr("Picking this meeting in the popover sets these. You can still change them for one recording.",
-                    "이 회의를 선택하면 위 값이 기본으로 적용돼요. 녹음할 때마다 바꿀 수 있어요."))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func tile(_ label: String, value: String, @ViewBuilder choices: @escaping () -> some View) -> some View {
-        let open = Binding(get: { openTile == label }, set: { openTile = $0 ? label : nil })
-        return Button { open.wrappedValue.toggle() } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label).font(.system(size: 10)).foregroundStyle(Palette.secondary)
-                Text(value).textRole(.body).lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
+    private func setting(_ title: String, @ViewBuilder value: () -> some View) -> some View {
+        HStack(spacing: Space.medium) {
+            Text(title).textRole(.body)
+            Spacer(minLength: 0)
+            value()
         }
-        .buttonStyle(.pressable)
-        .tactMenu(isPresented: open, width: 200) { _ in choices() }
-        .accessibilityLabel("\(label): \(value)")
+        .frame(height: Metrics.formRow)
+        .overlay(alignment: .bottom) { Hairline() }
     }
 
     // MARK: File name
 
     private var fileName: some View {
         DetailSection(title: tr("File name", "파일 이름")) {
-            Text(verbatim: "{date} {meeting}.md")
-                .font(.system(size: 12, design: .monospaced))
+            Text(FileNaming.fileName(title: meeting.name, date: Date()))
+                .textRole(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .padding(.horizontal, 10)
-                .frame(maxWidth: 420, alignment: .leading)
-                .frame(height: 30)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
-            Text(example).textRole(.small).foregroundStyle(Palette.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Metrics.control)
+                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
         }
-    }
-
-    private var example: String {
-        let file = FileNaming.fileName(title: meeting.name, date: Date())
-        guard let folder = library.folder(meeting.folderID) else {
-            return tr("Saves as \(file)", "\(file)로 저장")
-        }
-        return tr("Saves as \(file) in \(folder.name)", "\(folder.name) 폴더에 \(file)로 저장")
     }
 }
 
-/// Someone in a saved meeting. Their avatar turns into an × under the pointer.
-private struct AttendeeChip: View {
+/// Someone in a saved meeting: their avatar over their name. The avatar turns into an × under the pointer.
+private struct AttendeeCell: View {
     let person: Person
     let remove: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        VStack(spacing: 4) {
             Button {
                 if RemoveGuard.allows() {
                     remove()
                 }
             } label: {
-                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 18, ring: .clear)
+                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 28, ring: .clear)
                     .opacity(hovering ? 0 : 1)
                     .overlay {
                         if hovering {
                             Image(systemName: "xmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .frame(width: 18, height: 18)
+                                .font(.system(size: 10, weight: .bold))
+                                .frame(width: 28, height: 28)
                                 .background(Palette.control, in: Circle())
                         }
                     }
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .help(tr("Remove \(person.name)", "\(person.name) 제거"))
             .accessibilityLabel(tr("Remove \(person.name)", "\(person.name) 제거"))
-            Text(person.name).textRole(.secondary).lineLimit(1)
+            Text(person.name).textRole(.small).lineLimit(1).truncationMode(.tail)
         }
-        .padding(.leading, 4)
-        .padding(.trailing, 10)
-        .frame(height: 26)
-        .background(Palette.tile, in: Capsule())
+        .frame(width: 64)
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
     }

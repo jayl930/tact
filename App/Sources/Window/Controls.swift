@@ -459,13 +459,15 @@ struct RemoveButton: View {
 }
 
 /// A titled part of a detail page, under a hairline.
-struct DetailSection<Content: View>: View {
+struct DetailSection<Content: View, Accessory: View>: View {
     let title: String
     /// Small text at the far end of the title's line.
     var detail: String?
     /// The line above it; off for the first section, which the line under the header already separates.
     var rule = true
     @ViewBuilder let content: () -> Content
+    /// A button at the far end of the title's line, such as "+ Add".
+    @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -475,6 +477,7 @@ struct DetailSection<Content: View>: View {
                 if let detail {
                     Text(detail).textRole(.small).foregroundStyle(Palette.secondary)
                 }
+                accessory()
             }
             content()
         }
@@ -484,6 +487,44 @@ struct DetailSection<Content: View>: View {
                 Hairline()
             }
         }
+    }
+}
+
+extension DetailSection where Accessory == EmptyView {
+    init(title: String, detail: String? = nil, rule: Bool = true, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, detail: detail, rule: rule, content: content, accessory: { EmptyView() })
+    }
+}
+
+/// A value that opens a menu of the other choices: "In person ⌄". One look on every page that has one,
+/// so it is not mistaken for the popover's tiles, which change on a click.
+struct PopUpValue<Choices: View>: View {
+    /// What the value is, for VoiceOver.
+    let label: String
+    let value: String
+    var width: CGFloat = 200
+    @ViewBuilder let choices: () -> Choices
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                Text(value).textRole(.secondary).lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 8)
+            .frame(height: Metrics.control)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .fixedSize()
+        .tactMenu(isPresented: $open, width: width) { _ in choices() }
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
 }
 
