@@ -103,7 +103,8 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(request.value(forHTTPHeaderField: "X-Empty") == nil)
         #expect(request.value(forHTTPHeaderField: "Other") == nil)
-        let json = try #require(JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any])
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
         let input = try #require((json["inputs"] as? [String: String])?["input"])
         #expect(input.hasPrefix("제목: 주간 회의 (샘플)\n참석자: 민지, 준호\n날짜: 2026-01-05\n회의록:\n민지: "))
     }
