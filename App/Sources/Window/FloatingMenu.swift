@@ -61,9 +61,8 @@ extension View {
             guard isPresented.wrappedValue else {
                 return nil
             }
-            return MenuPresentation(anchor: anchor, width: width, close: { isPresented.wrappedValue = false }) { height in
-                AnyView(content(height))
-            }
+            return MenuPresentation(anchor: anchor, width: width, close: { isPresented.wrappedValue = false },
+                                    content: { height in AnyView(content(height)) })
         }
     }
 
@@ -76,18 +75,18 @@ extension View {
                         let frame = space[menu.anchor]
                         // Below the view, or above it when there is no room below.
                         let below = space.size.height - frame.maxY - 20
-                        let up = below < 160 && frame.minY > below
+                        let upward = below < 160 && frame.minY > below
                         Button(action: menu.close) { Color.clear.contentShape(Rectangle()) }
                             .buttonStyle(.plain)
                             .accessibilityHidden(true)
                         MenuPanel(width: menu.width, close: menu.close) {
-                            menu.content(up ? frame.minY - 20 : below)
+                            menu.content(upward ? frame.minY - 20 : below)
                         }
                         .padding(.leading, max(8, min(frame.minX, space.size.width - menu.width - 8)))
-                        .frame(width: space.size.width, height: max(0, up ? frame.minY - 6 : space.size.height - frame.maxY - 6),
-                               alignment: up ? .bottomLeading : .topLeading)
-                        .offset(y: up ? 0 : frame.maxY + 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: up ? .bottom : .top)))
+                        .frame(width: space.size.width, height: max(0, upward ? frame.minY - 6 : space.size.height - frame.maxY - 6),
+                               alignment: upward ? .bottomLeading : .topLeading)
+                        .offset(y: upward ? 0 : frame.maxY + 6)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: upward ? .bottom : .top)))
                     }
                 }
                 .animation(.easeOut(duration: 0.12), value: menu != nil)
