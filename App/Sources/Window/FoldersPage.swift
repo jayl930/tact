@@ -7,7 +7,7 @@ import TactCore
 struct FoldersPage: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
-    /// Asks first when transcripts are still on their way to it.
+    /// Asks under the row, with more to say, when transcripts are still on their way to it.
     @State private var removing: Folder?
     /// Asks in the row itself otherwise.
     @State private var confirming: Folder.ID?
@@ -43,8 +43,10 @@ struct FoldersPage: View {
                                 ask: {
                                     // Transcripts still on their way here need more than a line to explain.
                                     if unsaved(in: folder) > 0 {
+                                        confirming = nil
                                         removing = folder
                                     } else {
+                                        removing = nil
                                         confirming = folder.id
                                     }
                                 },
@@ -55,38 +57,37 @@ struct FoldersPage: View {
                                 },
                                 locate: { locate(folder) }
                             )
+                            if removing?.id == folder.id {
+                                InlineConfirm(question: removeQuestion(folder), confirmTitle: tr("Remove", "제거"),
+                                              cancel: { removing = nil },
+                                              confirm: {
+                                                  removing = nil
+                                                  try? library.delete(folder)
+                                              })
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, Space.tight)
+                                    .transition(Motion.reveal)
+                            }
                         }
-                        Text(tr("Removing a folder only takes it off this list. Files stay where they are.",
-                                "목록에서 제거해도 폴더 안의 파일은 삭제되지 않아요."))
-                            .textRole(.small)
-                            .foregroundStyle(Palette.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, Space.medium)
-                            .padding(.horizontal, 14)
                     }
                     // The highlight has real inset; the rows sit 14 pt wider so their text lines up with the title.
                     .padding(.horizontal, -14)
                     .animation(Motion.row, value: library.folders.map(\.id))
+                    .animation(Motion.row, value: removing?.id)
                 }
             }
         }
-        .confirmationDialog(
-            removing.map { tr("Remove \($0.name)?", "\($0.name) 폴더를 제거할까요?") } ?? "",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            presenting: removing
-        ) { folder in
-            Button(tr("Remove", "제거"), role: .destructive) { try? library.delete(folder) }
-            Button(tr("Cancel", "취소"), role: .cancel) {}
-        } message: { folder in
-            let count = unsaved(in: folder)
-            if let next = library.folders.first(where: { $0.id != folder.id }) {
-                Text(tr("\(AppLanguage.transcripts(count)) not saved here yet will go to \(next.name).",
-                        "아직 저장하지 않은 회의록 \(count)개는 \(next.name) 폴더에 저장돼요."))
-            } else {
-                Text(tr("\(AppLanguage.transcripts(count)) not saved here yet will wait until you add a folder.",
-                        "아직 저장하지 않은 회의록 \(count)개는 폴더를 추가하면 저장돼요."))
-            }
+    }
+
+    /// Transcripts still on their way to the folder go to another one, or wait for a new one.
+    private func removeQuestion(_ folder: Folder) -> String {
+        let count = unsaved(in: folder)
+        if let next = library.folders.first(where: { $0.id != folder.id }) {
+            return tr("Remove \(folder.name)? \(AppLanguage.transcripts(count)) not saved here yet will go to \(next.name).",
+                      "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 \(next.name) 폴더에 저장돼요.")
         }
+        return tr("Remove \(folder.name)? \(AppLanguage.transcripts(count)) not saved here yet will wait until you add a folder.",
+                  "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 폴더를 추가하면 저장돼요.")
     }
 
     /// A folder that was moved or renamed: point Tact at where it is now.

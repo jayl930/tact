@@ -26,6 +26,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Popover: Presentation Mode names itself while on and under the pointer. A saved meeting with nobody in it reads "No attendees" and opens that meeting on the Meetings page, instead of an "Anyone" that did nothing. The meeting name no longer takes the cursor as soon as the popover opens.
 - Popover: a tile changed for this recording only shows a small dot after its label, and its tooltip says the meeting keeps its own setting.
 - Popover: the first Record asks about the mic in the popover first. Once macOS allows it, recording starts and the popover comes back to show it.
+- Upload: the last three files transcribed show under the drop area and open their transcripts. Choose a file says what it is for and opens where the last one came from.
+- Folders: removing a folder that still has transcripts waiting asks in place under its row, like every other delete, instead of in a sheet. The note about removing no longer shows twice.
+- Teach voices: each part shows two lines of text and opens in full while it plays; why a part starts unticked sits under its time, in the warning color.
 - People and groups: groups have their own icon in the list, the header and a person's group chips. A group with no members yet, or with room for more, adds people from the same grid of faces as the popover, and it stays open to add several.
 - People: a voice sample shows the meeting it came from, its date and its length in minutes. The note under the samples only shows when there are none yet, and the People and Groups switch no longer repeats the counts from the sidebar.
 - With no groups yet, "No groups yet" shows once, in the detail, instead of in the narrow list.
