@@ -9,12 +9,11 @@ struct PeoplePage: View {
 
     @Environment(Library.self) private var library
     @Environment(VoiceTeacher.self) private var teacher
-    @State private var tab = Tab.people
-    @State private var search = ""
-    @State private var selection: UUID?
-    /// Just added here, so it opens with its name ready to type.
+    @Environment(Navigation.self) private var navigation
+    /// Just added here, so the list scrolls to it.
     @State private var added: UUID?
-    @State private var teaching = false
+    /// A new person or group being named at the top of the list; the members a new group starts with.
+    @State private var drafting: [UUID]?
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -34,7 +33,10 @@ struct PeoplePage: View {
                     detail
                         .animation(Motion.detail, value: shownID)
                 }
-                .onChange(of: tab) { added = nil }
+                .onChange(of: tab) {
+                    added = nil
+                    drafting = nil
+                }
                 // A deleted person's or group's place goes to the one below it.
                 .onChange(of: library.people.map(\.id)) { old, new in
                     selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
@@ -47,6 +49,34 @@ struct PeoplePage: View {
         }
         .clipped()
         .animation(Motion.push, value: teaching)
+    }
+
+    // Kept by Navigation, so People is the way it was left when you come back to it.
+    private var tab: Tab {
+        get { navigation.showsGroups ? .groups : .people }
+        nonmutating set { navigation.showsGroups = newValue == .groups }
+    }
+
+    private var search: String {
+        get { navigation.peopleList.search }
+        nonmutating set { navigation.peopleList.search = newValue }
+    }
+
+    /// The picked person on the People tab, or group on the Groups tab.
+    private var selection: UUID? {
+        get { tab == .people ? navigation.peopleList.selection : navigation.groupList.selection }
+        nonmutating set {
+            if tab == .people {
+                navigation.peopleList.selection = newValue
+            } else {
+                navigation.groupList.selection = newValue
+            }
+        }
+    }
+
+    private var teaching: Bool {
+        get { navigation.teaching }
+        nonmutating set { navigation.teaching = newValue }
     }
 
     /// The person or group the detail shows.
@@ -62,7 +92,7 @@ struct PeoplePage: View {
         switch tab {
         case .people:
             if let person = people.first(where: { $0.id == selection }) ?? people.first {
-                PersonDetail(person: person, naming: added == person.id, addGroup: { addGroup([person.id]) })
+                PersonDetail(person: person, addGroup: { addGroup([person.id]) })
                     .id(person.id)
                     .transition(Motion.detailTransition)
                     // The list is sorted by name, so "the first one" changes when they are renamed.
@@ -70,11 +100,11 @@ struct PeoplePage: View {
             }
         case .groups:
             if let group = groups.first(where: { $0.id == selection }) ?? groups.first {
-                GroupDetail(group: group, naming: added == group.id)
+                GroupDetail(group: group)
                     .id(group.id)
                     .transition(Motion.detailTransition)
                     .onAppear { selection = group.id }
-            } else if library.groups.isEmpty {
+            } else if library.groups.isEmpty, drafting == nil {
                 EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
                            note: tr("Group a team to add them all to a meeting at once.", "팀을 묶어 두면 회의에 한 번에 넣을 수 있어요.")) {
                     ActionButton(tr("New group", "새 그룹"), kind: .primary) { addGroup() }
@@ -97,9 +127,9 @@ struct PeoplePage: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.small) {
-                SearchField(text: $search, prompt: tr("Search", "검색"))
+                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색"))
                 // No counts: the sidebar already has them.
-                Segmented(selection: $tab, options: Tab.allCases, height: 24, fills: true) {
+                Segmented(selection: Binding { tab } set: { tab = $0 }, options: Tab.allCases, height: 24, fills: true) {
                     switch $0 {
                     case .people: Page.people.title
                     case .groups: tr("Groups", "그룹")
@@ -129,7 +159,9 @@ struct PeoplePage: View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    if people.isEmpty {
+                    if drafting != nil {
+                        personDraft
+                    } else if people.isEmpty {
                         noMatch
                     }
                     ForEach(people) { person in
@@ -161,6 +193,12 @@ struct PeoplePage: View {
                     withAnimation(Motion.row) { scroll.scrollTo(id) }
                 }
             }
+            // Back on the page, the picked person is in sight again.
+            .onAppear {
+                if let selected {
+                    scroll.scrollTo(selected)
+                }
+            }
         }
         Button { teaching = true } label: {
             HStack(spacing: 8) {
@@ -181,13 +219,15 @@ struct PeoplePage: View {
     /// With no groups yet the list stays empty: the detail beside it says so, once.
     @ViewBuilder
     private var groupList: some View {
-        if library.groups.isEmpty {
+        if library.groups.isEmpty, drafting == nil {
             Spacer(minLength: 0)
         } else {
             let selected = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
                 VStack(spacing: 2) {
-                    if groups.isEmpty {
+                    if drafting != nil {
+                        groupDraft
+                    } else if groups.isEmpty {
                         noMatch
                     }
                     ForEach(groups) { group in
@@ -234,31 +274,55 @@ struct PeoplePage: View {
         added = nil
     }
 
-    /// A "New person" nobody named yet is opened again instead of a second one.
+    /// A new person is only made once it has a name: until then it is a row with a name field.
     private func addPerson() {
-        let name = tr("New person", "새 사람")
-        if let unnamed = library.person(named: name) {
-            show(.people, unnamed.id)
-            return
-        }
-        guard let person = try? library.addPerson(named: name) else {
-            return
-        }
-        show(.people, person.id)
+        start(.people, members: [])
     }
 
+    /// A new group, with the person it was started from already in it.
     private func addGroup(_ members: [UUID] = []) {
-        let group = PersonGroup(name: tr("New group", "새 그룹"), memberIDs: members)
-        try? library.save(group)
-        show(.groups, group.id)
+        start(.groups, members: members)
     }
 
-    /// Opens what was just added, with its name ready to type.
-    private func show(_ tab: Tab, _ id: UUID) {
+    private func start(_ tab: Tab, members: [UUID]) {
         search = ""
-        added = id
-        selection = id
+        added = nil
         self.tab = tab
+        withAnimation(Motion.row) { drafting = members }
+    }
+
+    private var personDraft: some View {
+        DraftRow(prompt: tr("Name", "이름")) { name in
+            guard let person = try? library.addPerson(named: name) else {
+                return
+            }
+            made(person.id)
+        } problem: { name in
+            library.person(named: name) == nil ? nil : tr("Someone already has this name.", "이미 있는 이름이에요.")
+        } cancel: {
+            withAnimation(Motion.row) { drafting = nil }
+        } leading: {
+            Avatar(initial: "", color: Palette.control, size: Metrics.rowAvatar, ring: .clear)
+        }
+    }
+
+    private var groupDraft: some View {
+        DraftRow(prompt: tr("Group name", "그룹 이름")) { name in
+            let group = PersonGroup(name: name, memberIDs: drafting ?? [])
+            try? library.save(group)
+            made(group.id)
+        } cancel: {
+            withAnimation(Motion.row) { drafting = nil }
+        } leading: {
+            GroupIcon(size: Metrics.rowAvatar)
+        }
+    }
+
+    /// Shows what was just made, picked, in its place in the list.
+    private func made(_ id: UUID) {
+        withAnimation(Motion.row) { drafting = nil }
+        selection = id
+        added = id
     }
 }
 
@@ -268,15 +332,14 @@ private struct PersonDetail: View {
     @Environment(ProcessingQueue.self) private var queue
     let person: Person
     let addGroup: () -> Void
-    @State private var renaming: Bool
+    @State private var renaming = false
     @State private var confirmingDelete = false
     @State private var nameTaken = false
     @State private var saved = false
 
-    init(person: Person, naming: Bool, addGroup: @escaping () -> Void) {
+    init(person: Person, addGroup: @escaping () -> Void) {
         self.person = person
         self.addGroup = addGroup
-        _renaming = State(initialValue: naming)
     }
 
     var body: some View {
@@ -452,147 +515,5 @@ private struct PersonDetail: View {
     /// When the meeting was, or when the sample was added if it came from a file.
     private func date(_ clip: VoiceClip) -> Date {
         clip.recordingID.flatMap(library.recording)?.startedAt ?? clip.createdAt
-    }
-}
-
-/// A group: its name and who is in it.
-private struct GroupDetail: View {
-    @Environment(Library.self) private var library
-    let group: PersonGroup
-    @State private var renaming: Bool
-    @State private var confirmingDelete = false
-    @State private var saved = false
-    /// The grid of people to add is open.
-    @State private var adding = false
-
-    init(group: PersonGroup, naming: Bool) {
-        self.group = group
-        _renaming = State(initialValue: naming)
-    }
-
-    var body: some View {
-        let members = library.members(of: group)
-        VStack(alignment: .leading, spacing: 0) {
-            HeaderBand {
-                header
-            }
-            VStack(alignment: .leading, spacing: Space.medium) {
-                Text(subtitle(members.count))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, Metrics.titleAvatar + Space.medium)
-                if confirmingDelete {
-                    InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
-                                  cancel: { confirmingDelete = false }, confirm: {
-                        try? library.delete(group)
-                    })
-                    .frame(maxWidth: Metrics.content)
-                    .transition(Motion.reveal)
-                }
-            }
-            .padding(.horizontal, Metrics.inset)
-            .padding(.top, -Space.small)
-            .padding(.bottom, Space.medium)
-            .animation(Motion.row, value: confirmingDelete)
-            Hairline()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(members) { person in
-                            HStack(spacing: 10) {
-                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
-                                Text(person.name).textRole(.body).lineLimit(1)
-                                Spacer()
-                                RemoveButton(tr("Remove from group", "그룹에서 빼기")) {
-                                    set(group.memberIDs.filter { $0 != person.id })
-                                }
-                            }
-                            .frame(height: Metrics.row)
-                        }
-                        // The same grid of people as the popover and Teach voices; it stays open to add several.
-                        Group {
-                            if adding {
-                                VoicePersonPicker(
-                                    excluded: Set(group.memberIDs + library.people.filter(\.isMe).map(\.id)),
-                                    prompt: tr("Add who?", "누구를 추가할까요?"),
-                                    closeTitle: tr("Done", "완료"),
-                                    pick: { set(group.memberIDs + [$0]) },
-                                    cancel: { adding = false }
-                                )
-                                .frame(maxWidth: 320)
-                                .transition(Motion.reveal)
-                            } else {
-                                ActionButton(tr("Add", "추가"), systemImage: "plus") { adding = true }
-                                    .accessibilityLabel(tr("Add people", "사람 추가"))
-                            }
-                        }
-                        .padding(.top, members.isEmpty ? 0 : 8)
-                        .animation(Motion.row, value: adding)
-                    }
-                }
-                .frame(maxWidth: Metrics.content, alignment: .leading)
-                .padding(.horizontal, Metrics.inset)
-                .padding(.top, Space.standard)
-                .padding(.bottom, Space.large)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: Space.medium) {
-            GroupIcon(size: Metrics.titleAvatar)
-            EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
-                var group = group
-                group.name = name
-                if (try? library.update(group)) != nil {
-                    saved = true
-                }
-            }
-            .layoutPriority(1)
-            .opacity(confirmingDelete ? 0.5 : 1)
-            if !renaming {
-                Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirmingDelete ? 0.5 : 1)
-                .fadesIn()
-            }
-        }
-    }
-
-    /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
-    /// the name never pushes them out.
-    private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
-            HStack(spacing: 6) {
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
-                    confirmingDelete = false
-                    renaming = true
-                }
-                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                    confirmingDelete = true
-                }
-            }
-        }
-        .fixedSize()
-    }
-
-    private func subtitle(_ members: Int) -> String {
-        let meetings = library.meetings(with: group).count
-        guard meetings > 0 else {
-            return AppLanguage.people(members)
-        }
-        return AppLanguage.people(members) + " · "
-            + tr("used by \(meetings) \(meetings == 1 ? "meeting" : "meetings")", "회의 \(meetings)개에서 사용")
-    }
-
-    private func set(_ members: [UUID]) {
-        var group = group
-        group.memberIDs = members
-        try? library.update(group)
     }
 }

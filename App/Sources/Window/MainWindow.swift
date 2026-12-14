@@ -49,11 +49,28 @@ final class Navigation {
     /// A meeting to show on the Meetings page, sent from the popover.
     var meeting: UUID?
 
+    // What each page showed when it was left, so going back to it finds it the same.
+    var transcriptSearch = ""
+    var meetingList = ListMemory()
+    var peopleList = ListMemory()
+    var groupList = ListMemory()
+    /// People shows its Groups tab.
+    var showsGroups = false
+    /// Teach voices is open over People; how far it got is kept by the voice teacher.
+    var teaching = false
+
     func open(transcript id: UUID) {
         filter = TranscriptFilter()
+        transcriptSearch = ""
         transcript = id
         page = .transcripts
     }
+}
+
+/// A list page's pick and search.
+struct ListMemory {
+    var selection: UUID?
+    var search = ""
 }
 
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.

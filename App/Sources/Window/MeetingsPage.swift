@@ -9,12 +9,23 @@ struct MeetingsPage: View {
 
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
-    @State private var selection: UUID?
-    /// Just added, so it opens with its name ready to type.
+    /// Just added, so the list scrolls to it.
     @State private var added: UUID?
+    /// A new meeting is being named at the top of the list.
+    @State private var drafting = false
     @State private var drag: RowDrag?
-    @State private var search = ""
     @Namespace private var selectionSpace
+
+    // Kept by Navigation, so the page is the way it was left when you come back to it.
+    private var selection: UUID? {
+        get { navigation.meetingList.selection }
+        nonmutating set { navigation.meetingList.selection = newValue }
+    }
+
+    private var search: String {
+        get { navigation.meetingList.search }
+        nonmutating set { navigation.meetingList.search = newValue }
+    }
 
     var body: some View {
         content
@@ -29,7 +40,7 @@ struct MeetingsPage: View {
     }
 
     @ViewBuilder private var content: some View {
-        if library.meetings.isEmpty {
+        if library.meetings.isEmpty, !drafting {
             // Nothing to list: the + in the header and one note across the whole page.
             VStack(spacing: 0) {
                 HeaderBand(inset: Metrics.listInset) {
@@ -46,7 +57,7 @@ struct MeetingsPage: View {
                 list
             } detail: {
                 if let meeting = library.meetings.first(where: { $0.id == selected }) {
-                    MeetingEditor(meeting: meeting, naming: added == meeting.id)
+                    MeetingEditor(meeting: meeting)
                         .id(meeting.id)
                         .transition(Motion.detailTransition)
                 }
@@ -80,7 +91,7 @@ struct MeetingsPage: View {
                 Spacer(minLength: Space.small)
                 addButton
             }
-            SearchField(text: $search, prompt: tr("Search", "검색"))
+            SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색"))
                 .padding(.horizontal, Metrics.listInset)
                 .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
@@ -96,6 +107,12 @@ struct MeetingsPage: View {
                         withAnimation(Motion.row) { scroll.scrollTo(id) }
                     }
                 }
+                // Back on the page, the picked meeting is in sight again.
+                .onAppear {
+                    if let selected {
+                        scroll.scrollTo(selected)
+                    }
+                }
             }
         }
     }
@@ -103,6 +120,9 @@ struct MeetingsPage: View {
     /// The order here is the popover's, so rows can be dragged; not while a search hides some of them.
     private var rows: some View {
         VStack(spacing: 2) {
+            if drafting {
+                draft
+            }
             if query.isEmpty {
                 ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
                     row(meeting, movable: true)
@@ -148,26 +168,32 @@ struct MeetingsPage: View {
             .joined(separator: " · ")
     }
 
-    /// A "New meeting" nobody renamed yet is opened again instead of a second one, like People.
+    /// A new meeting is only made once it has a name: until then it is a row with a name field.
     private func addMeeting() {
         search = ""
-        let name = tr("New meeting", "새 회의")
-        if let unnamed = library.meetings.first(where: { $0.name == name }) {
-            selection = unnamed.id
-            added = unnamed.id
-            return
+        withAnimation(Motion.row) { drafting = true }
+    }
+
+    private var draft: some View {
+        DraftRow(prompt: tr("Meeting name", "회의 이름"), inset: 2, spacing: 8) { name in
+            let meeting = Meeting(
+                name: name,
+                colorIndex: library.meetings.count % Person.colorCount,
+                mode: .inPerson,
+                language: Languages.supported[0],
+                folderID: library.folders.first?.id,
+                position: (library.meetings.map(\.position).max() ?? -1) + 1
+            )
+            try? library.save(meeting)
+            withAnimation(Motion.row) { drafting = false }
+            selection = meeting.id
+            added = meeting.id
+        } cancel: {
+            withAnimation(Motion.row) { drafting = false }
+        } leading: {
+            Grip().opacity(0)
+            MeetingDot(colorIndex: library.meetings.count % Person.colorCount)
         }
-        let meeting = Meeting(
-            name: name,
-            colorIndex: library.meetings.count % Person.colorCount,
-            mode: .inPerson,
-            language: Languages.supported[0],
-            folderID: library.folders.first?.id,
-            position: (library.meetings.map(\.position).max() ?? -1) + 1
-        )
-        try? library.save(meeting)
-        selection = meeting.id
-        added = meeting.id
     }
 
     // MARK: Reordering
@@ -287,16 +313,11 @@ struct MeetingEditor: View {
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
     let meeting: Meeting
-    @State private var renaming: Bool
+    @State private var renaming = false
     @State private var confirmingDelete = false
     @State private var saved = false
     /// The grid of people to add is open.
     @State private var adding = false
-
-    init(meeting: Meeting, naming: Bool) {
-        self.meeting = meeting
-        _renaming = State(initialValue: naming)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

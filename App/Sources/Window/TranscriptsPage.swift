@@ -7,7 +7,11 @@ struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
-    @State private var search = ""
+    /// Kept by Navigation, so the list is still searched when you come back to it.
+    private var search: String {
+        get { navigation.transcriptSearch }
+        nonmutating set { navigation.transcriptSearch = newValue }
+    }
     /// What the list is searched for: `search` after a short pause in typing.
     @State private var query = ""
     /// The transcripts with `query` in their text. Looking through every line of every transcript takes
@@ -82,7 +86,7 @@ struct TranscriptsPage: View {
     private var searchAndFilter: some View {
         VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.tight) {
-                SearchField(text: $search, prompt: tr("Search", "검색"))
+                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색"))
                 if !library.recordings.isEmpty {
                     ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
                         savingFavorite = false
