@@ -51,7 +51,6 @@ The notes of a version are also what people see when Tact offers the update.
 - Popover: before setup it only shows what's missing and the download progress; after Stop it shows the saved recording and how its transcript is coming.
 - Plugins, which are off until you turn them on: Settings › Plugins has a Use plugins switch. While it is off, Tact shows nothing about plugins or summaries. Turned on, a Plugins page shows in the sidebar under Folders, where a connection to a service that writes summaries can be added, named and deleted.
 
-
 ## 1.0.0
 
 The first release.
