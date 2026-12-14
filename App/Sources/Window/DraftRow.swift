@@ -25,7 +25,7 @@ struct DraftRow<Leading: View>: View {
                 TextField(prompt, text: $name, prompt: Text(prompt).foregroundStyle(Palette.secondary))
                     .textFieldStyle(.plain)
                     .textRole(.section)
-                    .focused($focused)
+                    .typing($focused)
                     .onSubmit(submit)
                     .onExitCommand(perform: cancel)
                 if let refused {
@@ -38,7 +38,6 @@ struct DraftRow<Leading: View>: View {
         .padding(.trailing, 8)
         .frame(height: Metrics.twoLineRow)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row))
-        .onAppear { focused = true }
         .onChange(of: name) { refused = nil }
         .onChange(of: focused) { _, now in
             if !now, trimmed.isEmpty {
