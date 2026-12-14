@@ -44,6 +44,9 @@ public final class ProcessingQueue {
     @ObservationIgnored public var defaultFileName = FileNameTemplate.standard
     /// Called after a transcript's file was written, with the language's name: its summary's file follows.
     @ObservationIgnored public var onExport: (@MainActor (Recording.ID, String) -> Void)?
+    /// Called when a recording got its first transcript (true), and after its title or a speaker's
+    /// name changed (false): its summary may have waited for that.
+    @ObservationIgnored public var onChange: (@MainActor (Recording.ID, Bool) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -152,6 +155,7 @@ public final class ProcessingQueue {
             return true
         }
         try library.update(id) { $0.title = title }
+        defer { onChange?(id, false) }
         if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
             let old = URL(fileURLWithPath: path)
             var renamed = recording
@@ -340,6 +344,8 @@ public final class ProcessingQueue {
 
     /// Saves the transcript, then its file.
     private func finish(_ id: Recording.ID, with result: MeetingResult, languageName: String) throws {
+        let first = library.recording(id)?.result == nil
+        defer { onChange?(id, first) }
         try library.update(id) {
             $0.result = result
             $0.modelUsed = result.modelID
@@ -444,6 +450,7 @@ public final class ProcessingQueue {
             result.speakers[position].named = true
             recording.result = result
         }
+        defer { onChange?(id, false) }
         return export(id, languageName: languageName, force: false)
     }
 

@@ -150,6 +150,15 @@ public enum AppDatabase {
                 table.add(column: "summaryHash", .text)
             }
         }
+        // Each meeting's rule for summaries, and the recordings a rule will ask about by itself.
+        migrator.registerMigration("v10-summary-rule") { db in
+            try db.alter(table: "meeting") { table in
+                table.add(column: "summaryRule", .jsonText)
+            }
+            try db.alter(table: "recording") { table in
+                table.add(column: "summaryWaiting", .boolean)
+            }
+        }
         return migrator
     }
 }

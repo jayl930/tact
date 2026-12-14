@@ -220,7 +220,7 @@ private final class FakePlugin: @unchecked Sendable {
         try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
         let sharedFolder = Folder(name: "Shared", path: shared.path, position: 1)
         try library.save(sharedFolder)
-        summarizer.folderID = sharedFolder.id
+        summarizer.defaultRule = { SummaryRule(place: .folder(sharedFolder.id)) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
         let path = try #require(library.recording(recording.id)?.summaryPath)
@@ -235,7 +235,7 @@ private final class FakePlugin: @unchecked Sendable {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         // First in the list, where a folder that isn't found would otherwise fall back to.
         try library.save(Folder(name: "Other", path: other.path, position: -1))
-        summarizer.folderID = UUID()
+        summarizer.defaultRule = { SummaryRule(place: .folder(UUID())) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
         let path = try #require(library.recording(recording.id)?.summaryPath)
@@ -247,7 +247,7 @@ private final class FakePlugin: @unchecked Sendable {
         let library = world.library, recording = world.recording, summarizer = world.summarizer
         let away = Folder(name: "Away", path: "/nowhere/\(UUID().uuidString)", position: 1)
         try library.save(away)
-        summarizer.folderID = away.id
+        summarizer.defaultRule = { SummaryRule(place: .folder(away.id)) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
         #expect(library.recording(recording.id)?.summary != nil)
