@@ -122,7 +122,7 @@ private struct TeachStart: View {
                     }
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.large)
-                    .frame(maxWidth: Metrics.content + 2 * Metrics.inset, minHeight: space.size.height, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: .topLeading)
                 }
             }
         }

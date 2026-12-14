@@ -22,8 +22,6 @@ public enum Metrics {
     public static let listInset: CGFloat = 16
     /// The list column of Transcripts, Meetings and People: the divider sits at the same x on all three.
     public static let list: CGFloat = 280
-    /// The widest a column of text and controls gets.
-    public static let content: CGFloat = 640
     /// A list row of one line, and of a name over a detail line.
     public static let row: CGFloat = 36
     public static let twoLineRow: CGFloat = 48

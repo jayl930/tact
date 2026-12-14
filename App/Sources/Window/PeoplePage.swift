@@ -371,7 +371,6 @@ private struct PersonDetail: View {
                         try? library.delete(person)
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
                     })
-                    .frame(maxWidth: Metrics.content)
                     .transition(Motion.reveal)
                 }
             }
@@ -385,7 +384,6 @@ private struct PersonDetail: View {
                     groups
                     voice
                 }
-                .frame(maxWidth: Metrics.content, alignment: .leading)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)

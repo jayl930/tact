@@ -335,7 +335,6 @@ struct MeetingEditor: View {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
                     try? library.delete(meeting)
                 })
-                .frame(maxWidth: Metrics.content)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
                 .transition(Motion.reveal)
@@ -345,9 +344,7 @@ struct MeetingEditor: View {
                 VStack(alignment: .leading, spacing: 0) {
                     people
                     settings
-                    fileName
                 }
-                .frame(maxWidth: Metrics.content, alignment: .leading)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,6 +501,7 @@ struct MeetingEditor: View {
                         }
                     }
                 }
+                fileName
             }
         }
     }
@@ -523,18 +521,16 @@ struct MeetingEditor: View {
         }
     }
 
-    // MARK: File name
-
+    /// The file name is one more setting: a row like the others, its pieces under it only when made by hand.
     private var fileName: some View {
         let template = Binding(
             get: { FileNameTemplate(stored: meeting.fileName) },
             set: { new in change { $0.fileName = new == .standard ? nil : new.stored } }
         )
-        let example = FileNameEditor.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
-                                             attendees: meeting.attendeeIDs)
-        return DetailSection(title: tr("File name", "파일 이름")) {
-            FileNameEditor(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)))
-        }
+        let example = FileNameRow.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
+                                          attendees: meeting.attendeeIDs)
+        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)))
+            .overlay(alignment: .top) { Hairline() }
     }
 }
 

@@ -60,7 +60,7 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 }
 
 /// A page of one column: Upload, Folders, Settings, Setup. The title band stays put while the rest
-/// scrolls; both start at `Metrics.inset` and the content is at most `Metrics.content` wide.
+/// scrolls; both start at `Metrics.inset` and reach the window's right edge, less the same inset.
 struct ColumnPage<Trailing: View, Content: View>: View {
     let title: String
     /// One line under the title that stays put with it.
@@ -75,23 +75,21 @@ struct ColumnPage<Trailing: View, Content: View>: View {
                 Spacer(minLength: Space.small)
                 trailing
             }
-            .frame(maxWidth: Metrics.content + 2 * Metrics.inset, alignment: .leading)
             if let subtitle {
                 Text(subtitle)
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(2)
-                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.inset)
                     .padding(.top, -Space.small)
                     .padding(.bottom, Space.standard)
             }
             ScrollView {
                 content
-                    .frame(maxWidth: Metrics.content, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.xlarge)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
