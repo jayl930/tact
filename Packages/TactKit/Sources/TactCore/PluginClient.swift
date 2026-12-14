@@ -41,6 +41,25 @@ public struct APIConnection: Codable, Sendable, Hashable {
         resultPath = try values.decodeIfPresent(String.self, forKey: .resultPath) ?? ""
     }
 
+    /// The values of a meeting it sends, in the order they come up: the ones in the JSON, and the
+    /// ones in the text where the JSON has the text. Nothing else about a meeting leaves the Mac.
+    public var sentValues: [PluginValue] {
+        var values: [PluginValue] = []
+        for token in PluginTemplate.tokens(in: body) {
+            let found = token == PluginTemplate.text ? PluginTemplate.tokens(in: text) : [token]
+            for value in found.compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
+                values.append(value)
+            }
+        }
+        return values
+    }
+
+    /// The server it sends to: "backend.example.com".
+    public var host: String? {
+        let host = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased()
+        return host?.isEmpty == false ? host : nil
+    }
+
     /// Whether a change from `old` means the connection has to pass its test again. The text to send
     /// can change freely: it goes to the same place in the same way.
     public func needsTest(after old: APIConnection) -> Bool {

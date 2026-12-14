@@ -37,6 +37,7 @@ enum SettingsSection: CaseIterable {
 
 struct SettingsPage: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(Library.self) private var library
     @Environment(ModelStore.self) private var models
     @Environment(\.appActions) private var actions
     @Environment(Navigation.self) private var navigation
@@ -178,6 +179,34 @@ struct SettingsPage: View {
             note: tr("Send a transcript to another service and get a summary back.", "회의록을 다른 서비스로 보내 요약을 받아요.")) {
             Toggle(tr("Use plugins", "플러그인 사용"), isOn: $settings.pluginsEnabled)
                 .toggleStyle(PlainSwitch())
+        }
+        // Nothing about summaries until a plugin passed its test and is on.
+        let ready = library.plugins.filter(\.isReady)
+        if settings.pluginsEnabled, let first = ready.first {
+            let plugin = ready.first { $0.id == settings.summaryPluginID } ?? first
+            row(tr("Summary plugin", "요약 플러그인"),
+                note: tr("Makes the summary. A transcript can use another one.", "요약을 만들 때 써요. 회의록에서 다른 것을 고를 수도 있어요.")) {
+                PopUpValue(label: tr("Summary plugin", "요약 플러그인"), value: plugin.name, width: 220) {
+                    ForEach(ready) { other in
+                        choice(other.name, on: other.id == plugin.id) { settings.summaryPluginID = other.id }
+                    }
+                }
+            }
+            // Not `library.folder`, which answers with the first folder when it finds none.
+            let folder = library.folders.first { $0.id == settings.summaryFolderID }
+            let beside = tr("Same folder as the transcript", "회의록과 같은 폴더")
+            row(tr("Save summaries in", "요약 저장 위치"),
+                note: tr("A summary is a Markdown file of its own.", "요약은 회의록과 다른 Markdown 파일로 저장해요.")) {
+                PopUpValue(label: tr("Save summaries in", "요약 저장 위치"), value: folder?.name ?? beside, width: 240) {
+                    choice(beside, on: folder == nil) { settings.summaryFolderID = nil }
+                    if !library.folders.isEmpty {
+                        MenuDivider()
+                    }
+                    ForEach(library.folders) { other in
+                        choice(other.name, on: other.id == folder?.id) { settings.summaryFolderID = other.id }
+                    }
+                }
+            }
         }
     }
 

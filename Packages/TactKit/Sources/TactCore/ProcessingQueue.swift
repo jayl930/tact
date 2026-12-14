@@ -42,6 +42,8 @@ public final class ProcessingQueue {
     @ObservationIgnored public var appLanguage: AppLanguage = .english
     /// How files of recordings without a meeting are named; a meeting's own pieces win.
     @ObservationIgnored public var defaultFileName = FileNameTemplate.standard
+    /// Called after a transcript's file was written, with the language's name: its summary's file follows.
+    @ObservationIgnored public var onExport: (@MainActor (Recording.ID, String) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -124,6 +126,10 @@ public final class ProcessingQueue {
         }
         try library.delete(recording)
         try? removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
+        // Its summary's file goes too. One on a drive without a Trash stays, like the audio.
+        if let summary = recording.summaryPath, FileManager.default.fileExists(atPath: summary) {
+            try? removeFile(URL(fileURLWithPath: summary))
+        }
         guard let path = recording.exportPath, !files(besides: id).contains(path), FileManager.default.fileExists(atPath: path) else {
             return nil
         }
@@ -172,6 +178,7 @@ public final class ProcessingQueue {
     /// The files of all other transcripts, even ones moved away in Finder: no two may share one.
     private func files(besides id: Recording.ID) -> Set<String> {
         Set(library.recordings.lazy.filter { $0.id != id }.compactMap(\.exportPath))
+            .union(library.recordings.compactMap(\.summaryPath))
     }
 
     /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
@@ -382,6 +389,7 @@ public final class ProcessingQueue {
                 $0.exportHash = hash
                 $0.lastError = nil
             }
+            onExport?(id, languageName)
         } catch {
             note(error, on: id)
         }

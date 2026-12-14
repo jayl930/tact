@@ -38,6 +38,7 @@ final class MainWindowController {
                 .environment(model.voices)
                 .environment(model.uploader)
                 .environment(model.plugins)
+                .environment(model.summarizer)
                 .environment(navigation)
                 .environment(\.appActions, actions)
             let window = NSWindow(

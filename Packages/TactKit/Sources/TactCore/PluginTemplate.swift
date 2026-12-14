@@ -88,6 +88,18 @@ public enum PluginTemplate {
         return ranges.sorted { $0.lowerBound < $1.lowerBound }
     }
 
+    /// The tokens in a template, in the order they first come up: "title", "text".
+    public static func tokens(in stored: String) -> [String] {
+        var tokens: [String] = []
+        _ = replacing(stored) { token in
+            if !tokens.contains(token) {
+                tokens.append(token)
+            }
+            return nil
+        }
+        return tokens
+    }
+
     /// The text to send for one meeting. A value the meeting doesn't have leaves nothing.
     public static func fill(_ stored: String, with values: [PluginValue: String]) -> String {
         replacing(stored) { token in PluginValue(rawValue: token).map { values[$0] ?? "" } }

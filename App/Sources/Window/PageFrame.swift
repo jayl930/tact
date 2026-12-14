@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -249,4 +250,30 @@ func rowBeside<ID: Hashable>(_ picked: ID?, in ids: [ID], _ command: Navigation.
     }
     let next = command == .previous ? index - 1 : index + 1
     return ids.indices.contains(next) ? ids[next] : picked
+}
+
+/// "Notes › Standups": the last two folders of a transcript's or a summary's file. Click shows the file in Finder.
+struct FolderLink: View {
+    let file: URL
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            let shown = FileManager.default.fileExists(atPath: file.path) ? file : file.deletingLastPathComponent()
+            NSWorkspace.shared.activateFileViewerSelecting([shown])
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "folder").textRole(.small)
+                Text(file.deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2).joined(separator: " › "))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .underline(hovering)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(tr("Show in Finder", "Finder에서 보기"))
+        .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
+    }
 }
