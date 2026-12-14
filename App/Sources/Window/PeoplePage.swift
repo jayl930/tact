@@ -290,7 +290,7 @@ private struct PersonDetail: View {
                         .padding(.bottom, 14)
                 }
                 if confirmingDelete {
-                    InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name) 님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
+                    InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name)님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
                                   cancel: { confirmingDelete = false }, confirm: {
                         try? library.delete(person)
                         queue.rewriteFiles(naming: person.id) { Languages.name($0) }
