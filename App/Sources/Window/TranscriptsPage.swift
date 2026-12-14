@@ -27,7 +27,7 @@ struct TranscriptsPage: View {
             detail(selected)
                 .animation(Motion.detail, value: selected)
         }
-        .floatingMenu(width: 218, close: closeMenus) { height in
+        .floatingMenu(width: 218, trailing: true, close: closeMenus) { height in
             if navigation.choosingFilter {
                 FilterMenu(maxHeight: min(330, height))
             } else {

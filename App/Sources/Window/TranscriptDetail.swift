@@ -52,15 +52,6 @@ struct TranscriptDetail: View {
                 Spacer(minLength: Space.small)
                 moreMenu
             }
-            // Asked here, like every other delete, not in a sheet over the window.
-            if confirmingDelete {
-                InlineConfirm(question: tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
-                                           "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요."),
-                              cancel: { confirmingDelete = false }, confirm: delete)
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.bottom, Space.medium)
-                    .transition(Motion.reveal)
-            }
             heading
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
@@ -73,6 +64,7 @@ struct TranscriptDetail: View {
                         .padding(.horizontal, Metrics.inset)
                         .padding(.bottom, Space.medium)
                 }
+                deleteQuestion
                 Rectangle().fill(Palette.hairline).frame(height: 1)
                 if paragraphs.isEmpty {
                     Text(tr("No speech in this recording", "이 녹음에는 말소리가 없어요"))
@@ -86,6 +78,7 @@ struct TranscriptDetail: View {
                     PlayerBar(player: player, length: recording.duration, stretches: stretches(paragraphs, in: result)) { following = true }
                 }
             } else {
+                deleteQuestion
                 UnfinishedTranscript(recording: recording)
             }
         }
@@ -286,6 +279,18 @@ struct TranscriptDetail: View {
     }
 
     /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
+    /// Asked in place, like every other delete, under the title, time and speakers it is about.
+    @ViewBuilder private var deleteQuestion: some View {
+        if confirmingDelete {
+            InlineConfirm(question: tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
+                                       "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요."),
+                          cancel: { confirmingDelete = false }, confirm: delete)
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.medium)
+                .transition(Motion.reveal)
+        }
+    }
+
     private func speakerChips(_ result: MeetingResult) -> some View {
         OneLineChips(items: result.speakers.sorted { $0.talkTime > $1.talkTime }.map(\.index)) { index, measuring in
             if let speaker = result.speakers.first(where: { $0.index == index }) {
