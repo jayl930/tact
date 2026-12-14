@@ -40,6 +40,8 @@ public final class ProcessingQueue {
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
     @ObservationIgnored public var appLanguage: AppLanguage = .english
+    /// How files of recordings without a meeting are named; a meeting's own pieces win.
+    @ObservationIgnored public var defaultFileName = FileNameTemplate.standard
     @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -146,7 +148,9 @@ public final class ProcessingQueue {
         try library.update(id) { $0.title = title }
         if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
             let old = URL(fileURLWithPath: path)
-            let name = FileNaming.fileName(title: title, date: recording.startedAt)
+            var renamed = recording
+            renamed.title = title
+            let name = fileName(for: renamed, languageName: languageName)
             if name != old.lastPathComponent {
                 let folder = old.deletingLastPathComponent()
                 let taken = files(besides: id)
@@ -365,6 +369,7 @@ public final class ProcessingQueue {
             let outcome = try exporter.export(
                 markdown: markdown,
                 recording: recording,
+                fileName: fileName(for: recording, languageName: languageName),
                 folder: library.folder(recording.folderID)?.url,
                 taken: files(besides: id),
                 force: force
@@ -381,6 +386,13 @@ public final class ProcessingQueue {
             note(error, on: id)
         }
         return true
+    }
+
+    /// The name a new file of this recording gets: its meeting's pieces, or the default ones.
+    public func fileName(for recording: Recording, languageName: String) -> String {
+        let meeting = recording.meetingID.flatMap { id in library.meetings.first { $0.id == id } }
+        let template = meeting?.fileName.map(FileNameTemplate.init(stored:)) ?? defaultFileName
+        return template.fileName(for: recording, languageName: languageName, language: appLanguage)
     }
 
     /// The system's message has the meeting's title in it, so it stays private in the log.

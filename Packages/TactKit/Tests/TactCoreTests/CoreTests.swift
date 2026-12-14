@@ -155,23 +155,45 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         #expect(result.speakers.map { TranscriptRenderer.number(of: $0, in: result, names: [:]) } == [2, 1])
     }
 
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        return calendar
+    }
+
     /// File names are capped at 255 bytes; a long Korean title is shortened, leaving room for " 2".
     @Test func longTitlesStillGiveAValidFileName() {
-        let title = String(repeating: "회의록", count: 40)
-        let name = FileNaming.fileName(title: title, date: Date(timeIntervalSince1970: 0))
+        var recording = makeRecording()
+        recording.title = String(repeating: "회의록", count: 40)
+        let name = FileNameTemplate.standard.fileName(for: recording, languageName: "한국어", language: .korean, calendar: utc)
         #expect(name.utf8.count <= 240)
         #expect(name.hasSuffix(".md"))
         #expect(name.contains("회의록회의록"))
     }
 
     @Test func fileNamesAreSafeAndUnique() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        let name = FileNaming.fileName(title: "1:1 / Minji", date: Date(timeIntervalSince1970: 0), calendar: calendar)
+        var recording = makeRecording()
+        recording.title = "1:1 / Minji"
+        let name = FileNameTemplate.standard.fileName(for: recording, languageName: "Korean", language: .english, calendar: utc)
         #expect(name == "1970-01-01 1-1 - Minji.md")
         let taken: Set<String> = ["/f/a.md", "/f/a 2.md"]
         let url = FileNaming.unique("a.md", in: URL(fileURLWithPath: "/f")) { taken.contains($0.path) }
         #expect(url.path == "/f/a 3.md")
+    }
+
+    @Test func fileNamesAreBuiltFromPickedPieces() {
+        var recording = makeRecording(status: .done, startedAt: Date(timeIntervalSince1970: 11 * 3600 + 5 * 60))
+        recording.title = "주간 데이터 회의"
+        recording.duration = 35 * 60
+        recording.attendeeIDs = [UUID(), UUID()]
+        let template = FileNameTemplate([.date, .weekday, .range, .meeting, .people, .text("회의록")])
+        let name = template.fileName(for: recording, languageName: "한국어", language: .korean, calendar: utc)
+        #expect(name == "1970-01-01 목 1105~1140 주간 데이터 회의 3명 회의록.md")
+        #expect(FileNameTemplate(stored: template.stored) == template)
+        #expect(FileNameTemplate(stored: nil) == .standard)
+        #expect(FileNameTemplate(stored: "{start} {mode} {language}").fileName(
+            for: recording, languageName: "한국어", language: .korean, calendar: utc) == "1105 하이브리드 한국어.md")
+        #expect(FileNameTemplate([]).fileName(for: recording, languageName: "", language: .korean, calendar: utc) == "Meeting.md")
     }
 }
 
@@ -181,17 +203,17 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var recording = makeRecording(status: .done)
         let exporter = TranscriptExporter()
-        guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: recording, folder: folder) else {
+        guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: recording, fileName: "a.md", folder: folder) else {
             Issue.record("expected a write")
             return
         }
         recording.exportPath = path
         recording.exportHash = hash
-        let rewritten = try exporter.export(markdown: "two", recording: recording, folder: folder)
+        let rewritten = try exporter.export(markdown: "two", recording: recording, fileName: "a.md", folder: folder)
         #expect(rewritten == .written(path: path, hash: TranscriptExporter.hash(Data("two".utf8))))
         try "user edit".write(toFile: path, atomically: true, encoding: .utf8)
         recording.exportHash = TranscriptExporter.hash(Data("two".utf8))
-        #expect(try exporter.export(markdown: "three", recording: recording, folder: folder) == .editedByUser(path: path))
+        #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .editedByUser(path: path))
     }
 }
 

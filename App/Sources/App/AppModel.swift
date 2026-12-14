@@ -66,6 +66,10 @@ final class AppModel {
             queue?.kick()
         }
         queue.appLanguage = settings.appLanguage
+        queue.defaultFileName = settings.fileName
+        settings.onFileNameChange = { [weak queue] template in
+            queue?.defaultFileName = template
+        }
         settings.onLanguageChange = { [weak queue] language in
             queue?.appLanguage = language
             try? library.nameMe(language)

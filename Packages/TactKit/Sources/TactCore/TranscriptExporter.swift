@@ -25,9 +25,11 @@ public struct TranscriptExporter: Sendable {
     public init() {}
 
     /// `taken`: files that belong to other transcripts, even ones moved away in Finder.
+    /// `fileName` names a new file; an existing one keeps its name.
     public func export(
         markdown: String,
         recording: Recording,
+        fileName: String,
         folder: URL?,
         taken: Set<String> = [],
         force: Bool = false
@@ -48,8 +50,7 @@ public struct TranscriptExporter: Sendable {
             guard fileManager.fileExists(atPath: folder.path) else {
                 throw Failure.missingFolder(folder.lastPathComponent)
             }
-            let name = FileNaming.fileName(title: recording.title, date: recording.startedAt)
-            url = FileNaming.unique(name, in: folder) { fileManager.fileExists(atPath: $0.path) || taken.contains($0.path) }
+            url = FileNaming.unique(fileName, in: folder) { fileManager.fileExists(atPath: $0.path) || taken.contains($0.path) }
         }
         let data = Data(markdown.utf8)
         try data.write(to: url, options: .atomic)

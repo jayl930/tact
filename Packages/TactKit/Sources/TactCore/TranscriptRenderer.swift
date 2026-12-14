@@ -95,22 +95,6 @@ public enum TranscriptRenderer {
 }
 
 public enum FileNaming {
-    /// "2026-12-08 Daily standup.md", made safe for the file system.
-    public static func fileName(title: String, date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        let day = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-        var safe = title
-            .components(separatedBy: CharacterSet(charactersIn: "/:\\\n\r\t"))
-            .joined(separator: "-")
-            .trimmingCharacters(in: .whitespaces)
-        // macOS allows 255 bytes per name. Keep the title to 200, leaving room for the date and " 2".
-        while safe.utf8.count > 200 {
-            safe.removeLast()
-        }
-        safe = safe.trimmingCharacters(in: .whitespaces)
-        return "\(day) \(safe.isEmpty ? "Meeting" : safe).md"
-    }
-
     /// Appends " 2", " 3" … until the name is free.
     public static func unique(_ name: String, in folder: URL, exists: (URL) -> Bool) -> URL {
         let base = (name as NSString).deletingPathExtension
