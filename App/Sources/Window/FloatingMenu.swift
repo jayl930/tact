@@ -43,6 +43,8 @@ extension View {
 struct MenuPresentation {
     let anchor: Anchor<CGRect>
     let width: CGFloat
+    /// Its right edge lines up with the view's, for a value at the end of a row.
+    var trailing = false
     let close: () -> Void
     let content: (_ height: CGFloat) -> AnyView
 }
@@ -58,13 +60,13 @@ private struct MenuPresentationKey: PreferenceKey {
 extension View {
     /// While `isPresented`, the window's menu hangs from this view. Picking a `MenuRow` closes it, as
     /// do a click elsewhere and Esc.
-    func tactMenu(isPresented: Binding<Bool>, width: CGFloat = 220,
+    func tactMenu(isPresented: Binding<Bool>, width: CGFloat = 220, trailing: Bool = false,
                   @ViewBuilder content: @escaping (_ height: CGFloat) -> some View) -> some View {
         anchorPreference(key: MenuPresentationKey.self, value: .bounds) { anchor in
             guard isPresented.wrappedValue else {
                 return nil
             }
-            return MenuPresentation(anchor: anchor, width: width, close: { isPresented.wrappedValue = false },
+            return MenuPresentation(anchor: anchor, width: width, trailing: trailing, close: { isPresented.wrappedValue = false },
                                     content: { height in AnyView(content(height)) })
         }
     }
@@ -85,7 +87,7 @@ extension View {
                         MenuPanel(width: menu.width, close: menu.close) {
                             menu.content(upward ? frame.minY - 20 : below)
                         }
-                        .padding(.leading, max(8, min(frame.minX, space.size.width - menu.width - 8)))
+                        .padding(.leading, max(8, min(menu.trailing ? frame.maxX - menu.width : frame.minX, space.size.width - menu.width - 8)))
                         .frame(width: space.size.width, height: max(0, upward ? frame.minY - 6 : space.size.height - frame.maxY - 6),
                                alignment: upward ? .bottomLeading : .topLeading)
                         .offset(y: upward ? 0 : frame.maxY + 6)
