@@ -277,7 +277,7 @@ struct MeetingEditor: View {
                 HStack(spacing: 6) {
                     let count = transcriptCount
                     if count > 0 {
-                        ActionButton(AppLanguage.transcripts(count)) {
+                        ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
                             navigation.filter = TranscriptFilter(meetingID: meeting.id)
                             navigation.page = .transcripts
                         }
