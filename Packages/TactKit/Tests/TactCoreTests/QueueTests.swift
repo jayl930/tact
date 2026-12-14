@@ -483,4 +483,18 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         try library.update(person)
         #expect(library.people.isEmpty)
     }
+
+    @Test func pluginsKeepTheirOrderAndGetFreeNames() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        #expect(library.plugins.isEmpty)
+        for position in [1, 0] {
+            let name = Plugin.freeName("API connection", among: library.plugins.map(\.name))
+            try library.save(Plugin(name: name, kind: .api, position: position))
+        }
+        #expect(library.plugins.map(\.name) == ["API connection 2", "API connection"])
+        #expect(Plugin.freeName("API connection", among: library.plugins.map(\.name)) == "API connection 3")
+        try library.delete(library.plugins[0])
+        #expect(Library(db: db).plugins.map(\.name) == ["API connection"])
+    }
 }

@@ -49,6 +49,7 @@ The notes of a version are also what people see when Tact offers the update.
 - First-run setup lets you choose the app language.
 - Upload, meetings and folders: a clear message for a file Tact can't read, a New meeting button when there are none, and Locate… for a folder that moved.
 - Popover: before setup it only shows what's missing and the download progress; after Stop it shows the saved recording and how its transcript is coming.
+- Plugins, which are off until you turn them on: Settings › Plugins has a Use plugins switch. While it is off, Tact shows nothing about plugins or summaries. Turned on, a Plugins page shows in the sidebar under Folders, where a connection to a service that writes summaries can be added, named and deleted.
 
 ## 1.0.0
 

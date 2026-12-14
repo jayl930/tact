@@ -125,6 +125,15 @@ public enum AppDatabase {
                 table.add(column: "fileName", .text)
             }
         }
+        // Connections to services that write summaries. Off until Settings turns plugins on.
+        migrator.registerMigration("v7-plugins") { db in
+            try db.create(table: "plugin") { table in
+                table.primaryKey("id", .text)
+                table.column("name", .text).notNull()
+                table.column("kind", .text).notNull()
+                table.column("position", .integer).notNull()
+            }
+        }
         return migrator
     }
 }

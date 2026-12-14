@@ -16,6 +16,7 @@ public final class Library {
     public private(set) var meetings: [Meeting] = []
     public private(set) var voiceClips: [VoiceClip] = []
     public private(set) var favorites: [Favorite] = []
+    public private(set) var plugins: [Plugin] = []
     /// Newest first.
     public private(set) var recordings: [Recording] = []
 
@@ -30,7 +31,7 @@ public final class Library {
     public func reload() {
         for table in [Folder.databaseTableName, Person.databaseTableName, PersonGroup.databaseTableName,
                       Meeting.databaseTableName, VoiceClip.databaseTableName, Favorite.databaseTableName,
-                      Recording.databaseTableName] {
+                      Plugin.databaseTableName, Recording.databaseTableName] {
             reload(table)
         }
     }
@@ -52,6 +53,8 @@ public final class Library {
                     voiceClips = try VoiceClip.order(Column("createdAt").desc).fetchAll(db)
                 case Favorite.databaseTableName:
                     favorites = try Favorite.order(Column("position")).fetchAll(db)
+                case Plugin.databaseTableName:
+                    plugins = try Plugin.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
                     recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
                 default:
