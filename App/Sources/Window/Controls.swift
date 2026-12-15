@@ -54,10 +54,12 @@ struct EditableTitle: View {
                 }
                 .accessibilityLabel(tr("Name", "이름"))
                 .padding(.horizontal, 10)
-                .frame(height: size + 16)
+                // The control height, plus room for a large title's descenders.
+                .frame(height: Metrics.control + 4)
                 .background(Palette.faint, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.outline, lineWidth: 1.5))
-                .padding(.leading, -4)
+                // The box grows outward: the name stays exactly where it was before editing began.
+                .padding(.leading, -10)
             HStack(spacing: 6) {
                 ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
                     .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in cancelling = true })

@@ -114,6 +114,11 @@ struct MeetingsPage: View {
                         withAnimation(Motion.row) { scroll.scrollTo(id) }
                     }
                 }
+                .onChange(of: drafting) { _, now in
+                    if now {
+                        withAnimation(Motion.row) { scroll.scrollTo(Self.draftID) }
+                    }
+                }
                 // Back on the page, the picked meeting is in sight again.
                 .onAppear {
                     if let selected {
@@ -127,9 +132,6 @@ struct MeetingsPage: View {
     /// The order here is the popover's, so rows can be dragged; not while a search hides some of them.
     private var rows: some View {
         VStack(spacing: 2) {
-            if drafting {
-                draft
-            }
             if query.isEmpty {
                 ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
                     row(meeting, movable: true)
@@ -150,13 +152,18 @@ struct MeetingsPage: View {
             } else {
                 ForEach(shown) { row($0, movable: false) }
             }
+            // Where the new meeting will be once it has a name: at the end, as the popover lists it.
+            if drafting {
+                draft.id(Self.draftID)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
     }
 
     private func row(_ meeting: Meeting, movable: Bool) -> some View {
-        let on = meeting.id == selected
+        // While a new one is named, it is the only row that stands out.
+        let on = meeting.id == selected && !drafting
         return HoverRow(radius: Radius.row, selected: on) {
             selection = meeting.id
             added = nil
@@ -204,6 +211,8 @@ struct MeetingsPage: View {
             MeetingDot(colorIndex: library.meetings.count % Person.colorCount)
         }
     }
+
+    private static let draftID = "draft"
 
     static var nameTaken: String { tr("A meeting already has this name.", "이미 있는 회의 이름이에요.") }
 

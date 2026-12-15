@@ -12,6 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // macOS adds "Start Dictation…" to Edit. In an app that turns speech into text it reads as one
+        // of Tact's own features, which it is not.
+        UserDefaults.standard.set(true, forKey: "NSDisabledDictationMenuItem")
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model: AppModel
         do {

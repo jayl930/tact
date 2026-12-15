@@ -198,6 +198,9 @@ struct Sidebar: View {
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
     @Namespace private var selection
+    /// What the highlight is on. It follows `picked`, sliding only to a row nearby: across the whole
+    /// sidebar a slide reads as something passing by, so a far pick just moves there.
+    @State private var lit: AnyHashable?
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
@@ -232,7 +235,7 @@ struct Sidebar: View {
                         FavoriteRow(
                             favorite: favorite,
                             count: library.recordings.filter(favorite.filter.matches).count,
-                            selected: selectedFavorite == favorite.id
+                            selected: (lit ?? picked) == AnyHashable(favorite.id)
                         )
                     }
                 }
@@ -250,7 +253,15 @@ struct Sidebar: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .environment(\.selectionSpace, selection)
-        .animation(Motion.selection, value: picked)
+        .onChange(of: picked) { old, new in
+            // Top to bottom, as the rows are drawn.
+            let order = pages.map(AnyHashable.init) + library.favorites.map { AnyHashable($0.id) } + [AnyHashable(Page.settings)]
+            var near = false
+            if let from = order.firstIndex(of: old), let to = order.firstIndex(of: new) {
+                near = abs(from - to) <= 2
+            }
+            withAnimation(near ? Motion.selection : nil) { lit = new }
+        }
         .animation(Motion.row, value: pages)
     }
 
@@ -292,7 +303,7 @@ struct Sidebar: View {
             icon: page.icon,
             title: page.title,
             count: count(page),
-            selected: !settingUp && navigation.page == page && selectedFavorite == nil
+            selected: !settingUp && (lit ?? picked) == AnyHashable(page)
         ) {
             navigation.page = page
             navigation.filter = TranscriptFilter()

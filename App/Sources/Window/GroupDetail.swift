@@ -15,31 +15,31 @@ struct GroupDetail: View {
     var body: some View {
         let members = library.members(of: group)
         VStack(alignment: .leading, spacing: 0) {
+            // The header band alone, as on every page: the count sits beside the name.
             HeaderBand {
-                header
+                header(members.count)
             }
-            VStack(alignment: .leading, spacing: Space.medium) {
-                Text(subtitle(members.count))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .padding(.leading, Metrics.titleAvatar + Space.medium)
-                if confirmingDelete {
-                    InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
-                                  cancel: { confirmingDelete = false }, confirm: {
-                        try? library.delete(group)
-                    })
-                    .transition(Motion.reveal)
-                }
+            if confirmingDelete {
+                InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
+                              cancel: { confirmingDelete = false }, confirm: {
+                    try? library.delete(group)
+                })
+                .padding(.horizontal, Metrics.inset)
+                .padding(.bottom, Space.medium)
+                .transition(Motion.reveal)
             }
-            .padding(.horizontal, Metrics.inset)
-            .padding(.top, -Space.small)
-            .padding(.bottom, Space.medium)
-            .animation(Motion.row, value: confirmingDelete)
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 2) {
+                        if members.isEmpty, !adding {
+                            Text(tr("Add the people who meet together. Picking the group in the popover adds them all.",
+                                    "함께 회의하는 사람을 추가하세요. 팝오버에서 그룹을 고르면 모두 한 번에 들어가요."))
+                                .textRole(.secondary)
+                                .foregroundStyle(Palette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.bottom, Space.small)
+                        }
                         ForEach(members) { person in
                             HStack(spacing: 10) {
                                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
@@ -78,6 +78,7 @@ struct GroupDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .animation(Motion.row, value: confirmingDelete)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true
@@ -87,7 +88,7 @@ struct GroupDetail: View {
         }
     }
 
-    private var header: some View {
+    private func header(_ members: Int) -> some View {
         HStack(spacing: Space.medium) {
             GroupIcon(size: Metrics.titleAvatar)
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
@@ -100,6 +101,11 @@ struct GroupDetail: View {
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
+                Text(subtitle(members))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                    .opacity(confirmingDelete ? 0.5 : 1)
                 Spacer(minLength: 8)
                 ViewThatFits(in: .horizontal) {
                     buttons(compact: false)
