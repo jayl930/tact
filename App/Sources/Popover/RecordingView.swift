@@ -17,7 +17,7 @@ struct RecorderRow: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
                 HStack {
                     HStack(spacing: 12) {
-                        LevelBars(date: context.date, running: !paused && !stopped)
+                        LevelBars(date: context.date, running: !paused && !stopped, level: Double(recorder.level))
                         Text(Self.format(stopped ? stoppedAt : recorder.elapsed))
                             .font(.system(size: 26, weight: .light))
                             .kerning(-0.5)
@@ -71,10 +71,13 @@ struct RecorderRow: View {
     }
 }
 
-/// Five bars that rise and fall while recording; flat when paused.
+/// Five bars that rise and fall with what the mic hears; low and still when it hears nothing, so a
+/// muted mic shows at a glance, and flat when paused.
 struct LevelBars: View {
     let date: Date
     let running: Bool
+    /// How loud it is now, 0...1.
+    var level: Double = 1
     private let delays: [Double] = [0, 0.15, 0.3, 0.1, 0.25]
 
     var body: some View {
@@ -95,7 +98,9 @@ struct LevelBars: View {
             return 0.3
         }
         let phase = (date.timeIntervalSinceReferenceDate - delay).truncatingRemainder(dividingBy: 0.9) / 0.9
-        return 0.3 + 0.7 * (0.5 - 0.5 * cos(phase * 2 * .pi))
+        // Each bar moves a little on its own, as far as the sound allows.
+        let wave = 0.55 + 0.45 * (0.5 - 0.5 * cos(phase * 2 * .pi))
+        return 0.3 + 0.7 * min(1, max(0, level)) * wave
     }
 }
 

@@ -143,7 +143,8 @@ import Testing
         #expect(PluginClient.summary(status: 403, answer: good, resultPath: path) == .failure(.refused))
         #expect(PluginClient.summary(status: 404, answer: good, resultPath: path) == .failure(.notFound))
         #expect(PluginClient.summary(status: 302, answer: good, resultPath: path) == .failure(.redirected))
-        #expect(PluginClient.summary(status: 500, answer: good, resultPath: path) == .failure(.status(500)))
+        let error = Data("{\"error\":\"busy\"}".utf8)
+        #expect(PluginClient.summary(status: 500, answer: error, resultPath: path) == .failure(.status(500, "{\"error\":\"busy\"}")))
     }
 
     @Test func onlyAChangeToWhereOrHowItSendsNeedsANewTest() {
