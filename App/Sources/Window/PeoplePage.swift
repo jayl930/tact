@@ -61,12 +61,12 @@ struct PeoplePage: View {
         }
     }
 
-    // Kept by Navigation, so People is the way it was left when you come back to it.
     /// Slides in; the page it replaces goes at once.
     private func arriving(from edge: Edge) -> AnyTransition {
         .asymmetric(insertion: Motion.push(from: edge, reduced: reduced), removal: .identity)
     }
 
+    // Kept by Navigation, so People is the way it was left when you come back to it.
     private var tab: Tab {
         get { navigation.showsGroups ? .groups : .people }
         nonmutating set { navigation.showsGroups = newValue == .groups }
@@ -350,7 +350,6 @@ private struct PersonDetail: View {
     @State private var renaming = false
     @State private var confirmingDelete = false
     @State private var nameTaken = false
-    @State private var saved = false
 
     init(person: Person, addGroup: @escaping () -> Void) {
         self.person = person
@@ -426,7 +425,6 @@ private struct PersonDetail: View {
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
-                    saved = true
                 } catch {
                     nameTaken = error is Library.NameTaken
                 }
@@ -448,7 +446,7 @@ private struct PersonDetail: View {
     /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
     /// the name never pushes them out.
     private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
+        Group {
             HStack(spacing: 6) {
                 ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
                 if !person.isMe {

@@ -300,48 +300,6 @@ struct InlineConfirm: View {
     }
 }
 
-/// Shows "Saved ✓" in place of `content` for a moment after `saved` turns on, then turns it back off.
-/// `content` keeps its room, so nothing beside it moves.
-struct SavedInPlace<Content: View>: View {
-    @Binding var saved: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            content
-                .opacity(saved ? 0 : 1)
-                .allowsHitTesting(!saved)
-                .accessibilityHidden(saved)
-            if saved {
-                Label(tr("Saved", "저장됨"), systemImage: "checkmark")
-                    .labelStyle(SavedLabel())
-                    .transition(.opacity)
-            }
-        }
-        .animation(Motion.swap, value: saved)
-        .task(id: saved) {
-            guard saved else {
-                return
-            }
-            try? await Task.sleep(for: Motion.savedFor)
-            saved = false
-        }
-    }
-
-    private struct SavedLabel: LabelStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 5) {
-                configuration.title
-                configuration.icon.font(.system(size: 10, weight: .semibold))
-            }
-            .textRole(.secondary)
-            .foregroundStyle(Palette.secondary)
-            .fixedSize()
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
 /// Fades in when it appears, like the buttons that take another's place in a header.
 private struct FadeIn: ViewModifier {
     @State private var shown = false
