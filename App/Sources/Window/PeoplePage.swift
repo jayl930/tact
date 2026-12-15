@@ -26,7 +26,7 @@ struct PeoplePage: View {
                     teaching = false
                 })
                 // The page it leaves goes at once: sliding out too, it stayed behind the new one, cut at the edge.
-                .transition(.asymmetric(insertion: Motion.push(from: .trailing, reduced: reduced), removal: .identity))
+                .transition(arriving(from: .trailing))
             } else {
                 ListDetail {
                     list
@@ -45,7 +45,7 @@ struct PeoplePage: View {
                 .onChange(of: library.groups.map(\.id)) { old, new in
                     selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
                 }
-                .transition(.asymmetric(insertion: Motion.push(from: .leading, reduced: reduced), removal: .identity))
+                .transition(arriving(from: .leading))
             }
         }
         .clipped()
@@ -62,6 +62,11 @@ struct PeoplePage: View {
     }
 
     // Kept by Navigation, so People is the way it was left when you come back to it.
+    /// Slides in; the page it replaces goes at once.
+    private func arriving(from edge: Edge) -> AnyTransition {
+        .asymmetric(insertion: Motion.push(from: edge, reduced: reduced), removal: .identity)
+    }
+
     private var tab: Tab {
         get { navigation.showsGroups ? .groups : .people }
         nonmutating set { navigation.showsGroups = newValue == .groups }
