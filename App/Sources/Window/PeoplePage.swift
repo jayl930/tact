@@ -18,14 +18,15 @@ struct PeoplePage: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        // Teach voices slides in over the list from the trailing edge, and back out the same way.
+        // Teach voices slides in from the trailing edge, People back from the leading one.
         ZStack {
             if teaching {
                 TeachVoicesView(done: {
                     teacher.reset()
                     teaching = false
                 })
-                .transition(Motion.push(from: .trailing, reduced: reduced))
+                // The page it leaves goes at once: sliding out too, it stayed behind the new one, cut at the edge.
+                .transition(arriving(from: .trailing))
             } else {
                 ListDetail {
                     list
@@ -44,7 +45,7 @@ struct PeoplePage: View {
                 .onChange(of: library.groups.map(\.id)) { old, new in
                     selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
                 }
-                .transition(Motion.push(from: .leading, reduced: reduced))
+                .transition(arriving(from: .leading))
             }
         }
         .clipped()
@@ -61,6 +62,11 @@ struct PeoplePage: View {
     }
 
     // Kept by Navigation, so People is the way it was left when you come back to it.
+    /// Slides in; the page it replaces goes at once.
+    private func arriving(from edge: Edge) -> AnyTransition {
+        .asymmetric(insertion: Motion.push(from: edge, reduced: reduced), removal: .identity)
+    }
+
     private var tab: Tab {
         get { navigation.showsGroups ? .groups : .people }
         nonmutating set { navigation.showsGroups = newValue == .groups }

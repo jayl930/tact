@@ -32,7 +32,7 @@ struct FileNameRow: View {
                 HStack(spacing: Space.medium) {
                     label(showing: false)
                     Spacer(minLength: Space.medium)
-                    made.fixedSize()
+                    made(lines: 1).fixedSize()
                     picker
                 }
                 HStack(spacing: Space.medium) {
@@ -58,17 +58,17 @@ struct FileNameRow: View {
                 Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if showing {
-                made.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                made(lines: 2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private var made: some View {
+    private func made(lines: Int) -> some View {
         Text(fileName(template))
             .textRole(.small)
             .monospacedDigit()
             .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
+            .lineLimit(lines)
     }
 
     private var picker: some View {
