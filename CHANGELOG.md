@@ -61,6 +61,16 @@ The notes of a version are also what people see when Tact offers the update.
 - ⋯ menus open aligned to the right edge of their button instead of running into the window's edge.
 - Make again ticks the plugin that wrote the summary shown.
 - VoiceOver no longer reads the logo's file name or "selected" for the test's check mark.
+- Pages fade in without rising, so the header stays put when you switch tabs.
+- The sidebar highlight slides only to a row nearby; picking one far away moves it at once.
+- A picked row's title turns bold at once instead of fading between two weights, which split its words for a moment.
+- Changing a name: the field is 32 pt and the name stays exactly where it was. A name another meeting or person has keeps the field open with what you typed.
+- People: Teach voices is a 28 pt button like the others; voice samples are 36 pt rows.
+- Meetings: a new meeting is named at the end of the list, where it will be, and the picked meeting stops standing out meanwhile.
+- Groups: the number of people sits beside the group's name.
+- Summaries: a failed summary says the last one is kept, with "Show the last summary".
+- Settings › About links Tact's source code and its MIT license.
+- Edit no longer shows macOS's Start Dictation.
 
 ## 1.0.0
 
