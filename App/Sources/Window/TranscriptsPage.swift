@@ -463,6 +463,8 @@ struct TranscriptRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(recording.title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    // The weight changes at once: two weights fading into each other split the words.
+                    .transaction { $0.animation = nil }
                     .lineLimit(1)
                 Text(recording.statusText(queue) ?? time)
                     .textRole(.small)

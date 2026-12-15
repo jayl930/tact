@@ -31,10 +31,10 @@ public enum Motion {
     /// How long "Saved" stays after a change is saved.
     public static let savedFor = Duration.milliseconds(1200)
 
-    /// A new page: fades in and rises; the old one goes at once, so the two never show together.
-    public static func page(reduced: Bool) -> AnyTransition {
-        let appear: AnyTransition = reduced ? .opacity : .opacity.combined(with: .offset(y: 4))
-        return .asymmetric(insertion: appear, removal: .identity)
+    /// A new page: fades in in place; the old one goes at once, so the two never show together. It
+    /// does not rise: every page's header sits in the same band, and a header that moves reads as a jump.
+    public static func page(reduced _: Bool) -> AnyTransition {
+        .asymmetric(insertion: .opacity, removal: .identity)
     }
 
     /// A new detail beside a list: fades in over the old one, which goes at once.

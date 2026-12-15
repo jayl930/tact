@@ -215,7 +215,7 @@ struct PeoplePage: View {
                 Text(tr("Teach voices", "목소리 학습")).textRole(.secondary, emphasized: true)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 32)
+            .frame(height: Metrics.control)
             .background(Palette.faint, in: Capsule())
             .overlay(Capsule(style: .circular).strokeBorder(Palette.outline, lineWidth: 1.5))
             .contentShape(Capsule())
@@ -508,7 +508,7 @@ private struct PersonDetail: View {
                         .foregroundStyle(Palette.secondary)
                     RemoveButton(tr("Remove clip", "샘플 삭제")) { try? library.delete(clip) }
                 }
-                .frame(height: 32)
+                .frame(height: Metrics.row)
             }
             if clips.isEmpty {
                 Text(tr("Teach voices can learn their voice from a meeting or an audio file.",

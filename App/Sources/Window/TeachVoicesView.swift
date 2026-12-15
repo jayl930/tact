@@ -288,6 +288,8 @@ private struct TeachParts: View {
                     HStack(spacing: 5) {
                         Text(person?.name ?? voice.label)
                             .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                            // The weight changes at once: two weights fading into each other split the words.
+                            .transaction { $0.animation = nil }
                             .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .semibold))
