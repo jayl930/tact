@@ -397,8 +397,9 @@ private struct PersonDetail: View {
             }
         }
         .onChange(of: renaming) { _, now in
+            // A refused name keeps the field open; its note goes when the field does.
+            nameTaken = false
             if now {
-                nameTaken = false
                 confirmingDelete = false
             }
         }
@@ -412,7 +413,10 @@ private struct PersonDetail: View {
     private var header: some View {
         HStack(spacing: Space.medium) {
             Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.titleAvatar, ring: .clear)
-            EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming) { name in
+            EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming, refuses: { name in
+                nameTaken = library.person(named: name).map { $0.id != person.id } ?? false
+                return nameTaken
+            }, edited: { nameTaken = false }) { name in
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }

@@ -9,6 +9,10 @@ struct EditableTitle: View {
     let name: String
     let size: CGFloat
     @Binding var editing: Bool
+    /// True for a name that can't be used: the field stays open with it, so it can be changed.
+    var refuses: (String) -> Bool = { _ in false }
+    /// Each change to the text, so a note about the last try can go.
+    var edited: () -> Void = {}
     let save: (String) -> Void
     @State private var text = ""
     /// Set on mouse-down on Cancel, before the click elsewhere would save.
@@ -36,6 +40,7 @@ struct EditableTitle: View {
                 .typing($focused)
                 .onSubmit(commit)
                 .onExitCommand(perform: cancel)
+                .onChange(of: text) { edited() }
                 .onChange(of: focused) { _, now in
                     if !now {
                         // After the click that took the keyboard away has reached Cancel, if it was Cancel.
@@ -78,8 +83,12 @@ struct EditableTitle: View {
         guard editing, !cancelling else {
             return
         }
-        editing = false
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty, typed != name, refuses(typed) {
+            focused = true
+            return
+        }
+        editing = false
         if !typed.isEmpty, typed != name {
             save(typed)
         }

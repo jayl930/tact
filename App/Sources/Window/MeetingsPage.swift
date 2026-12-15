@@ -374,9 +374,10 @@ struct MeetingEditor: View {
             }
         }
         .onChange(of: renaming) { _, now in
+            // A refused name keeps the field open; its note goes when the field does.
+            nameTaken = false
             if now {
                 confirmingDelete = false
-                nameTaken = false
             }
         }
     }
@@ -399,11 +400,10 @@ struct MeetingEditor: View {
         HStack(spacing: 6) {
             MeetingDot(colorIndex: meeting.colorIndex, size: 10)
                 .padding(.trailing, 6)
-            EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming) { name in
-                if let other = library.meeting(named: name), other.id != meeting.id {
-                    nameTaken = true
-                    return
-                }
+            EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming, refuses: { name in
+                nameTaken = library.meeting(named: name).map { $0.id != meeting.id } ?? false
+                return nameTaken
+            }, edited: { nameTaken = false }) { name in
                 change { $0.name = name }
                 saved = true
             }
