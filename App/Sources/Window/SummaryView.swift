@@ -175,7 +175,7 @@ struct SummaryView: View {
                              kind: .quiet) { copy(summary) }
                     // One title, then the other: two titles fading into each other read as a blur.
                     .transaction { $0.animation = nil }
-                RemakeButton(plugins: ready, note: plugin.map(sendingLine)) { make(with: $0) }
+                RemakeButton(plugins: ready, current: summary.pluginID, note: plugin.map(sendingLine)) { make(with: $0) }
             }
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
@@ -269,6 +269,8 @@ struct SummaryView: View {
 /// "Make again": with one plugin it starts at once, with more it asks which.
 private struct RemakeButton: View {
     let plugins: [Plugin]
+    /// The one that wrote the summary shown, ticked in the menu as in the first picker.
+    let current: Plugin.ID?
     /// What will be sent where, shown while the pointer rests on it.
     let note: String?
     let make: (Plugin) -> Void
@@ -286,7 +288,7 @@ private struct RemakeButton: View {
             .help(plugins.count == 1 ? note ?? "" : "")
             .tactMenu(isPresented: $open, width: 220, trailing: true) { _ in
                 ForEach(plugins) { plugin in
-                    MenuRow(plugin.name) { make(plugin) }
+                    MenuRow(plugin.name, trailing: plugin.id == current ? "checkmark" : nil) { make(plugin) }
                 }
             }
         }

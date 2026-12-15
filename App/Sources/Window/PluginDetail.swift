@@ -365,10 +365,15 @@ private struct PluginTestBar: View {
                     ActionButton(showingAnswer ? tr("Hide", "닫기") : answerTitle, kind: .quiet) { showingAnswer.toggle() }
                         .transaction { $0.animation = nil }
                 }
-                ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
-                    runner.test(plugin)
+                if test == .running {
+                    // A test may wait up to thirty seconds: it can be stopped, also with Esc.
+                    ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
+                        runner.test(plugin)
+                    }
                 }
-                .disabled(test == .running)
             }
             .padding(.horizontal, Metrics.inset)
             .frame(height: Metrics.band)
@@ -394,13 +399,16 @@ private struct PluginTestBar: View {
             line(tr("Testing…", "테스트 중…"), note: tr("Sending a sample meeting", "샘플 회의를 보내고 있어요"))
         case .failed(let failure):
             Image(systemName: "exclamationmark.triangle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.warning)
+                .accessibilityHidden(true)
             line(failure.title, note: nil, warning: true)
         case .passed, nil:
             if let testedAt = plugin.testedAt {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.on)
+                    .accessibilityHidden(true)
                 line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))")
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                    .accessibilityHidden(true)
                 line(tr("Not tested", "테스트 전"), note: tr("It can make summaries once it passes the test", "테스트를 통과해야 요약에 쓸 수 있어요"))
             }
         }

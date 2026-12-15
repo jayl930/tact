@@ -80,11 +80,6 @@ struct TranscriptsPage: View {
                 .transition(Motion.detailTransition)
         } else if library.recordings.isEmpty {
             emptyState
-        } else {
-            Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
-                .textRole(.body)
-                .foregroundStyle(Palette.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -127,6 +122,14 @@ struct TranscriptsPage: View {
             }
             .menuAnchor(savingFavorite && canSave)
             searchAndFilter
+            if shown.isEmpty, !library.recordings.isEmpty {
+                // Said where the list is, under the search that emptied it.
+                Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -187,23 +190,26 @@ struct TranscriptsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Titles and names are matched against what is typed at once; the transcripts' own text (`said`)
+    /// follows after the pause, so the list never lags a key behind for what is quick to look up.
     private var filtered: [Recording] {
-        let people = Set(library.people.filter { $0.name.localizedCaseInsensitiveContains(query) }.map(\.id))
+        let typed = search.trimmingCharacters(in: .whitespaces)
+        let people = Set(library.people.filter { $0.name.localizedCaseInsensitiveContains(typed) }.map(\.id))
         return library.recordings.filter { recording in
             guard navigation.filter.matches(recording) else {
                 return false
             }
-            guard !query.isEmpty else {
+            guard !typed.isEmpty else {
                 return true
             }
-            if recording.title.localizedCaseInsensitiveContains(query) {
+            if recording.title.localizedCaseInsensitiveContains(typed) {
                 return true
             }
             let speakers = recording.result?.speakers.compactMap(\.personID) ?? []
             if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
-            return said.contains(recording.id)
+            return !query.isEmpty && said.contains(recording.id)
         }
     }
 
@@ -547,9 +553,28 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").textRole(.small).foregroundStyle(Palette.secondary)
+                .accessibilityHidden(true)
             TextField(hint: prompt, text: $text).textFieldStyle(.plain).textRole(.secondary)
                 .focused($focused)
-                .onExitCommand { focused = false }
+                // Esc empties the search first, then leaves the field, as Finder's does.
+                .onExitCommand {
+                    if text.isEmpty {
+                        focused = false
+                    } else {
+                        text = ""
+                    }
+                }
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Clear search", "검색어 지우기"))
+            }
         }
         // ⌘F
         .onRequest([.find]) { _ in focused = true }

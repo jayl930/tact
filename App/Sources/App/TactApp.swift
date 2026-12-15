@@ -3,6 +3,8 @@ import SwiftUI
 @main
 struct TactApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    /// The same key AppSettings keeps it under: the View menu lists Plugins only while it shows in the sidebar.
+    @AppStorage("pluginsEnabled") private var pluginsEnabled = false
 
     var body: some Scene {
         // Everything lives in the menu bar popover and the main window, both owned by AppDelegate.
@@ -26,7 +28,7 @@ struct TactApp: App {
                     .keyboardShortcut("f")
             }
             CommandGroup(before: .toolbar) {
-                ForEach(Array(Page.main.enumerated()), id: \.element) { index, page in
+                ForEach(Array(Page.sidebar(plugins: pluginsEnabled).enumerated()), id: \.element) { index, page in
                     Button(page.title) { delegate.showWindow(page: page) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
                 }

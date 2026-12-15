@@ -195,6 +195,8 @@ struct MeetingsPage: View {
             withAnimation(Motion.row) { drafting = false }
             selection = meeting.id
             added = meeting.id
+        } problem: { name in
+            library.meeting(named: name) == nil ? nil : Self.nameTaken
         } cancel: {
             withAnimation(Motion.row) { drafting = false }
         } leading: {
@@ -202,6 +204,8 @@ struct MeetingsPage: View {
             MeetingDot(colorIndex: library.meetings.count % Person.colorCount)
         }
     }
+
+    static var nameTaken: String { tr("A meeting already has this name.", "이미 있는 회의 이름이에요.") }
 
     // MARK: Reordering
 
@@ -322,6 +326,7 @@ struct MeetingEditor: View {
     let meeting: Meeting
     @State private var renaming = false
     @State private var confirmingDelete = false
+    @State private var nameTaken = false
     @State private var saved = false
     /// The grid of people to add is open.
     @State private var adding = false
@@ -330,6 +335,14 @@ struct MeetingEditor: View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
                 header
+            }
+            if nameTaken {
+                Text(MeetingsPage.nameTaken)
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.warning)
+                    .padding(.leading, Metrics.inset + 22)
+                    .padding(.bottom, Space.medium)
+                    .transition(Motion.reveal)
             }
             if confirmingDelete {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
@@ -352,6 +365,7 @@ struct MeetingEditor: View {
             }
         }
         .animation(Motion.row, value: confirmingDelete)
+        .animation(Motion.row, value: nameTaken)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true
@@ -362,6 +376,7 @@ struct MeetingEditor: View {
         .onChange(of: renaming) { _, now in
             if now {
                 confirmingDelete = false
+                nameTaken = false
             }
         }
     }
@@ -385,6 +400,10 @@ struct MeetingEditor: View {
             MeetingDot(colorIndex: meeting.colorIndex, size: 10)
                 .padding(.trailing, 6)
             EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming) { name in
+                if let other = library.meeting(named: name), other.id != meeting.id {
+                    nameTaken = true
+                    return
+                }
                 change { $0.name = name }
                 saved = true
             }

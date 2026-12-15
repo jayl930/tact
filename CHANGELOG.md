@@ -53,6 +53,14 @@ The notes of a version are also what people see when Tact offers the update.
 - An API connection plugin can be set up: its address, its headers, the text it sends (with values such as the title, attendees and transcript put in), the JSON that text goes into, and where the summary is in the answer. Header values, such as an API key, are kept in the Mac's Keychain. A plugin has to pass a test before it can be switched on: the test sends a made-up sample meeting, never a real one, and has to get a summary back. Changing its address, headers, JSON or keys means testing it again. Tact sends only to https addresses (or to this Mac) and does not follow a redirect to another server.
 - Summaries: with a plugin that passed its test and is on, a transcript has two sides, Transcript and Summary. Summary says what will be sent to which server before anything is sent, then Summarize sends it; the summary shows in the app, can be copied and made again, and is saved as its own Markdown file, "<transcript's file name> summary.md", that follows the transcript's title and speaker names. Settings › Plugins picks the plugin and the folder for summaries: beside the transcript, or any folder from Folders. Without such a plugin nothing about summaries shows.
 - Automatic summaries: each meeting has a Summary section (shown once a plugin is ready) that says how its recordings are summarized: by hand, right away, or when ready, which waits until the recording has a title, its speakers have names, or both. It also picks the plugin and the folder for that meeting. Settings › Plugins has the same choice for recordings without a meeting; it starts as by hand. While a recording waits, its Summary side lists what is missing, with "Summarize now" and "Turn off automatic summary". Tact asks once per recording, never for recordings made before the rule was set, and a meeting's own plugin that is off is never replaced by another one.
+- View lists Plugins with ⌘6 while plugins are on, as the sidebar does.
+- Two meetings can't share a name any more, as two people can't: their transcripts would get the same file name. New and renamed meetings say so in place.
+- A plugin test that waits can be stopped, with Stop test or Esc.
+- Transcripts: titles and people match as you type, without a beat of delay; the text inside transcripts follows a moment later. The search has a × to clear it, Esc empties it before leaving the field, and "No matching transcripts" shows in the list instead of the empty detail.
+- Esc answers "Cancel" to every delete question asked in place.
+- ⋯ menus open aligned to the right edge of their button instead of running into the window's edge.
+- Make again ticks the plugin that wrote the summary shown.
+- VoiceOver no longer reads the logo's file name or "selected" for the test's check mark.
 
 ## 1.0.0
 

@@ -74,6 +74,13 @@ extension Library {
         return people.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == key }
     }
 
+    /// The saved meeting with this name, ignoring case and spaces at the ends. Two meetings never share
+    /// a name: their transcripts would get the same file name, and the popover could not tell them apart.
+    public func meeting(named name: String) -> Meeting? {
+        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        return meetings.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == key }
+    }
+
     /// Whose voices to look for: the people listed and the user. Nobody listed means everyone.
     func expectedPeople(in recording: Recording) -> [UUID] {
         let listed = recording.attendeeIDs.filter { person($0) != nil }

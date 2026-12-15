@@ -278,7 +278,10 @@ struct InlineConfirm: View {
                 .textRole(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
+            // takes a click.
             ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+                .keyboardShortcut(.cancelAction)
             ActionButton(confirmTitle, kind: .destructive, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
@@ -385,7 +388,8 @@ struct MoreMenu<Content: View>: View {
 
     var body: some View {
         ActionButton(tr("More", "더 보기"), systemImage: "ellipsis", kind: .quiet, iconOnly: true) { open.toggle() }
-            .tactMenu(isPresented: $open, width: width) { _ in content() }
+            // It sits at the right end of a header, so the menu's right edge lines up with the button's.
+            .tactMenu(isPresented: $open, width: width, trailing: true) { _ in content() }
     }
 }
 
