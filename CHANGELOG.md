@@ -71,6 +71,8 @@ The notes of a version are also what people see when Tact offers the update.
 - Summaries: a failed summary says the last one is kept, with "Show the last summary".
 - Settings › About links Tact's source code and its MIT license.
 - Edit no longer shows macOS's Start Dictation.
+- Summaries: while one is made, the time so far shows under the bar and its transcript's row reads "Summarizing". The plugin menu shows each plugin's server beside its name and ends with Plugin settings….
+- Transcript rows are 48 pt, like every two-line row.
 
 ## 1.0.0
 

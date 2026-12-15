@@ -449,6 +449,7 @@ private struct SaveFavorite: View {
 /// Two lines: the title, then the time and length. A status takes their place only while it matters.
 struct TranscriptRow: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Summarizer.self) private var summarizer
     let recording: Recording
     let selected: Bool
     let pick: () -> Void
@@ -466,7 +467,7 @@ struct TranscriptRow: View {
                     // The weight changes at once: two weights fading into each other split the words.
                     .transaction { $0.animation = nil }
                     .lineLimit(1)
-                Text(recording.statusText(queue) ?? time)
+                Text(recording.statusText(queue) ?? summarizing ?? time)
                     .textRole(.small)
                     .monospacedDigit()
                     .foregroundStyle(failed ? Palette.failed : Palette.secondary)
@@ -474,9 +475,17 @@ struct TranscriptRow: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 46)
+            .frame(height: Metrics.twoLineRow)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// While its summary is made, the row says so: it may be asked from another transcript's page.
+    private var summarizing: String? {
+        if case .making = summarizer.states[recording.id] {
+            return tr("Summarizing", "요약 중")
+        }
+        return nil
     }
 
     private var time: String {

@@ -93,6 +93,8 @@ public final class Summarizer {
 
     /// Summaries being made, and ones that failed since Tact opened.
     public private(set) var states: [Recording.ID: State] = [:]
+    /// When each summary being made was asked for, to say how long it has taken so far.
+    public private(set) var startedAt: [Recording.ID: Date] = [:]
     /// Summaries whose file couldn't be written, and why. They are kept in Tact either way.
     public private(set) var fileErrors: [Recording.ID: String] = [:]
 
@@ -140,6 +142,7 @@ public final class Summarizer {
         // Asked for now, by its rule or by hand: the rule has nothing left to wait for.
         stopWaiting(id)
         states[id] = .making(plugin.name)
+        startedAt[id] = now()
         running[id] = Task { [send] in
             let answer = await send(plugin.connection, keys, values)
             if !Task.isCancelled {
@@ -152,6 +155,7 @@ public final class Summarizer {
     public func cancel(_ id: Recording.ID) {
         running[id]?.cancel()
         running[id] = nil
+        startedAt[id] = nil
         states[id] = nil
     }
 
@@ -164,6 +168,7 @@ public final class Summarizer {
 
     private func finish(_ id: Recording.ID, plugin: Plugin, _ answer: Result<String, PluginFailure>, languageName: String) {
         running[id] = nil
+        startedAt[id] = nil
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)
