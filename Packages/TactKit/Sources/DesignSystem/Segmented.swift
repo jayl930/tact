@@ -47,6 +47,9 @@ public struct Segmented<Value: Hashable>: View {
                         .overlay { Text(title(option)).fontWeight(on ? .semibold : .regular).fixedSize() }
                         .font(.system(size: fontSize))
                         .lineLimit(1)
+                        // A narrow row squeezes the text beside it, never a choice: the title would
+                        // run over its neighbour.
+                        .fixedSize(horizontal: !fills, vertical: false)
                         .padding(.horizontal, fills ? 0 : 10)
                         .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: height)

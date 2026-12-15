@@ -4,6 +4,9 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- Teach voices: the page it leaves disappears at once instead of sliding out behind the new one; a voice's detail has the line under its title like every other page; the "who is this" picker opens only when clicked; the how-it-works lines show until a voice has been taught once; Me comes first in the picker.
+- A segmented control never shrinks below its titles, so Keep audio no longer runs into its neighbour in a narrow window.
+- The file name example under its label shows on up to two lines.
 - File > New is named after what it makes on the page showing: New Meeting, New Person, New Group, Add Folder…, Add Plugin…, New Transcript….
 - Text fields on a tile (plugin address, headers, text to send, words to replace, upload name, file name pieces) show a focus ring while typing goes into them.
 - A speaker chip's tooltip says how long they spoke, which is why the chips are in that order.

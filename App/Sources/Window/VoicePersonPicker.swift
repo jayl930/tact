@@ -93,7 +93,9 @@ struct VoicePersonPicker: View {
     private var typed: String { search.trimmingCharacters(in: .whitespaces) }
 
     private var found: [Person] {
-        library.peopleByRecentMeeting.filter {
+        // "Me" first: the one voice in every meeting, which sorted last fell below the two rows that show.
+        let people = library.peopleByRecentMeeting
+        return (people.filter(\.isMe) + people.filter { !$0.isMe }).filter {
             !excluded.contains($0.id) && (typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed))
         }
     }

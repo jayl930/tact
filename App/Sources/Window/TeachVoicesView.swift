@@ -69,6 +69,8 @@ private struct TeachStart: View {
     @Environment(Library.self) private var library
     let done: () -> Void
     @State private var showAll = false
+    /// A voice has been taught here once: the lines on how it works have been read.
+    @AppStorage("teachVoicesUsed") private var taughtBefore = false
 
     private var transcripts: [Recording] {
         library.recordings.filter { $0.status == .done && $0.result?.speakers.isEmpty == false && !$0.audioDeleted }
@@ -84,10 +86,13 @@ private struct TeachStart: View {
             GeometryReader { space in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(tr("Pick a recording to listen to. You choose which parts each voice learns from.",
-                                "녹음을 고르면 참석자별로 나눠서 보여드려요. 학습에 쓸 부분은 직접 선택해요."))
-                            .textRole(.secondary)
-                            .foregroundStyle(Palette.secondary)
+                        // How it works, until it has been used once.
+                        if !taughtBefore {
+                            Text(tr("Pick a recording to listen to. You choose which parts each voice learns from.",
+                                    "녹음을 고르면 참석자별로 나눠서 보여드려요. 학습에 쓸 부분은 직접 선택해요."))
+                                .textRole(.secondary)
+                                .foregroundStyle(Palette.secondary)
+                        }
                         sectionTitle(tr("From a transcript", "회의록에서"), note: tr("Already split by voice", "참석자별로 이미 나뉘어 있어요"))
                         if transcripts.isEmpty {
                             Text(tr("No transcripts with audio yet.", "아직 오디오가 있는 회의록이 없어요."))
@@ -115,10 +120,12 @@ private struct TeachStart: View {
                         }
                         .frame(height: 54)
                         Spacer(minLength: 26)
-                        Text(tr("Tact never adds to a voice by itself. It only learns from the parts you keep.",
-                                "선택한 부분으로만 학습해요. 자동으로 추가되지 않아요."))
-                            .textRole(.small)
-                            .foregroundStyle(Palette.secondary)
+                        if !taughtBefore {
+                            Text(tr("Tact never adds to a voice by itself. It only learns from the parts you keep.",
+                                    "선택한 부분으로만 학습해요. 자동으로 추가되지 않아요."))
+                                .textRole(.small)
+                                .foregroundStyle(Palette.secondary)
+                        }
                     }
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.large)
@@ -145,6 +152,7 @@ private struct TeachStart: View {
         let speakers = recording.result?.speakers ?? []
         let known = speakers.compactMap { $0.personID.flatMap(library.person) }
         return HoverRow(radius: 10, selected: false) {
+            taughtBefore = true
             teacher.start(recording)
         } content: {
             HStack(spacing: 12) {
@@ -197,6 +205,7 @@ private struct TeachStart: View {
         guard panel.runModal() == .OK, let url = panel.url else {
             return
         }
+        taughtBefore = true
         teacher.analyze(url)
     }
 }
@@ -216,12 +225,6 @@ private struct TeachParts: View {
         } detail: {
             if let voice = teacher.voices.first(where: { $0.id == teacher.selected }) {
                 VoicePartsList(voice: voice).id(voice.id)
-            }
-        }
-        .onAppear {
-            // Someone has to be picked before anything can be added.
-            if let voice = teacher.voices.first(where: { $0.id == teacher.selected }), voice.personID == nil {
-                picking = voice.id
             }
         }
     }
@@ -357,6 +360,8 @@ private struct VoicePartsList: View {
                     .padding(.top, -Space.small)
                     .padding(.bottom, Space.medium)
             }
+            // The line under a detail's title, as on every other page.
+            Hairline()
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(voice.parts, content: partRow)
