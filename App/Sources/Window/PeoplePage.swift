@@ -416,7 +416,7 @@ private struct PersonDetail: View {
             EditableTitle(name: person.name, size: TextRole.title.size, editing: $renaming, refuses: { name in
                 nameTaken = library.person(named: name).map { $0.id != person.id } ?? false
                 return nameTaken
-            }, edited: { nameTaken = false }) { name in
+            }, edited: { nameTaken = false }, save: { name in
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
@@ -424,7 +424,7 @@ private struct PersonDetail: View {
                 } catch {
                     nameTaken = error is Library.NameTaken
                 }
-            }
+            })
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
