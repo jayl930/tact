@@ -123,7 +123,7 @@ extension PluginFailure {
         case .invalidResultPath: tr("Can't read where the summary is", "요약이 있는 곳을 읽을 수 없어요")
         case .refused: tr("The key was refused", "키가 맞지 않아요")
         case .notFound: tr("Address not found (404)", "주소를 찾을 수 없어요 (404)")
-        case .status(let code): tr("The server answered with an error (\(code))", "서버가 오류로 답했어요 (\(code))")
+        case .status(let code, _): tr("The server answered with an error (\(code))", "서버가 오류로 답했어요 (\(code))")
         case .redirected: tr("It sent Tact to another server, so Tact stopped", "다른 서버로 넘기려 해서 멈췄어요")
         case .timedOut: tr("No answer within 30 seconds", "30초 안에 답이 없어요")
         case .network: tr("Couldn't connect", "연결하지 못했어요")
@@ -135,7 +135,7 @@ extension PluginFailure {
     var detail: String? {
         switch self {
         case .network(let message): message
-        case .noSummary(let answer): answer.isEmpty ? nil : answer
+        case .noSummary(let answer), .status(_, let answer): answer.isEmpty ? nil : answer
         default: nil
         }
     }

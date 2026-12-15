@@ -54,6 +54,10 @@ final class RecorderController {
     var state: RecordingFlow.State { flow.state }
     var isRecording: Bool { flow.isActive }
 
+    /// How loud it is right now, 0...1, for the level bars. Read on every frame they draw, so it is
+    /// not observed: the bars' own timeline asks for it.
+    var level: Float { isPaused ? 0 : session?.level ?? 0 }
+
     /// Also while a paused recording is being saved.
     var isPaused: Bool { pausedSince != nil }
 

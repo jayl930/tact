@@ -14,6 +14,8 @@ public final class TrackWriter: @unchecked Sendable {
         public var lastLoudHostSeconds: Double?
         /// Anything above digital silence. A mic that gives none is off: a closed MacBook lid, say.
         public var lastSoundHostSeconds: Double?
+        /// The loudest sample of the last chunk, 0...1: how loud it is right now.
+        public var lastPeak: Float = 0
     }
 
     /// The audio can't be written any more (a full disk, say). Called once.
@@ -98,6 +100,7 @@ public final class TrackWriter: @unchecked Sendable {
         }
         stats.lastChunkHostSeconds = chunk.hostSeconds
         let peak = chunk.peak
+        stats.lastPeak = peak
         if peak > 0.0005 {
             stats.lastLoudHostSeconds = chunk.hostSeconds
         }

@@ -139,6 +139,23 @@ public final class RecordingSession: @unchecked Sendable {
         }
     }
 
+    /// How loud the recording is right now, 0...1 on a scale that follows the ear (-50 dB to 0 dB):
+    /// the louder of the mic and the system audio. 0 when nothing has come in for a moment.
+    public var level: Float {
+        let now = HostClock.now
+        let peaks = [micWriter.currentStats, systemWriter?.currentStats].compactMap { stats -> Float? in
+            guard let stats, let last = stats.lastChunkHostSeconds, now - last < 0.3 else {
+                return nil
+            }
+            return stats.lastPeak
+        }
+        guard let peak = peaks.max(), peak > 0 else {
+            return 0
+        }
+        let decibels = 20 * log10(peak)
+        return min(1, max(0, (decibels + 50) / 50))
+    }
+
     public func pause() {
         let now = HostClock.now
         pausing.withLock { $0.isPaused = true }

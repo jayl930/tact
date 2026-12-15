@@ -83,8 +83,8 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case refused
     /// 404.
     case notFound
-    /// Another status that isn't a success.
-    case status(Int)
+    /// Another status that isn't a success, with the start of what the server said about it.
+    case status(Int, String)
     /// It sent Tact on to another server, which Tact doesn't follow.
     case redirected
     case timedOut
@@ -150,7 +150,7 @@ public enum PluginClient {
         case 300..<400: return .failure(.redirected)
         case 401, 403: return .failure(.refused)
         case 404: return .failure(.notFound)
-        default: return .failure(.status(status))
+        default: return .failure(.status(status, String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")))
         }
     }
 

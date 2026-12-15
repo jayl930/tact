@@ -73,6 +73,9 @@ The notes of a version are also what people see when Tact offers the update.
 - Edit no longer shows macOS's Start Dictation.
 - Summaries: while one is made, the time so far shows under the bar and its transcript's row reads "Summarizing". The plugin menu shows each plugin's server beside its name and ends with Plugin settings….
 - Transcript rows are 48 pt, like every two-line row.
+- Popover: the level bars move with what the mic and system audio actually hear, and stay low and still in silence, so a muted mic shows at a glance.
+- A meeting's Summary settings that follow Settings say so in the value, "Same as Settings · Alli", matching the ticked row.
+- A plugin whose server answers with an error shows what the server said under "Show the answer", like the other failures.
 
 ## 1.0.0
 

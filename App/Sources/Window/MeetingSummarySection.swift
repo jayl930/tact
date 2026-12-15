@@ -67,7 +67,10 @@ struct MeetingSummarySection: View {
     private var pluginMenu: some View {
         let own = library.plugins.first { $0.id == rule.pluginID }
         let standard = ready.first { $0.id == settings.summaryPluginID } ?? ready.first
-        return PopUpValue(label: tr("Plugin", "플러그인"), value: (own ?? standard)?.name ?? "", width: 220) {
+        // Left to Settings, the value says so, with what Settings picks now: the ticked row and the
+        // value then agree.
+        let value = own?.name ?? Self.fromSettings(standard?.name ?? "")
+        return PopUpValue(label: tr("Plugin", "플러그인"), value: value, width: 240) {
             choice(tr("Same as Settings", "설정과 동일"), on: own == nil) { change { $0.pluginID = nil } }
             MenuDivider()
             ForEach(ready) { plugin in
@@ -87,7 +90,9 @@ struct MeetingSummarySection: View {
             return nil
         }
         let shown = rule.place == .standard ? settings.summaryRule.place : rule.place
-        return PopUpValue(label: tr("Save summaries in", "요약 저장 위치"), value: folder(shown)?.name ?? beside, width: 240) {
+        let name = folder(shown)?.name ?? beside
+        return PopUpValue(label: tr("Save summaries in", "요약 저장 위치"), value: rule.place == .standard ? Self.fromSettings(name) : name,
+                          width: 260) {
             choice(tr("Same as Settings", "설정과 동일"), on: rule.place == .standard) { change { $0.place = .standard } }
             MenuDivider()
             choice(beside, on: rule.place == .besideTranscript) { change { $0.place = .besideTranscript } }
@@ -95,6 +100,11 @@ struct MeetingSummarySection: View {
                 choice(other.name, on: rule.place == .folder(other.id)) { change { $0.place = .folder(other.id) } }
             }
         }
+    }
+
+    /// "Same as Settings · Alli".
+    private static func fromSettings(_ value: String) -> String {
+        tr("Same as Settings · \(value)", "설정과 동일 · \(value)")
     }
 
     private func choice(_ title: String, on: Bool, pick: @escaping () -> Void) -> some View {
