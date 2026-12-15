@@ -72,6 +72,11 @@ final class PluginRunner {
         }
     }
 
+    /// Stops a test that is still waiting; the plugin stays as it was before it started.
+    func cancelTest(of plugin: Plugin) {
+        forgetTest(of: plugin.id)
+    }
+
     private func finish(_ id: UUID, tested: APIConnection, _ result: Result<String, PluginFailure>) {
         running[id] = nil
         // Changed while the test ran: the answer is about a connection that is no longer there.

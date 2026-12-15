@@ -14,6 +14,8 @@ struct SetupCard: View {
             Image("AppMark")
                 .resizable()
                 .frame(width: 28, height: 28)
+                // The name is beside it; the mark itself says nothing more.
+                .accessibilityHidden(true)
             Text(fraction == nil ? tr("Finish setting up Tact", "Tact 설정을 마쳐 주세요") : tr("Setting up Tact", "Tact 설정 중"))
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 4)

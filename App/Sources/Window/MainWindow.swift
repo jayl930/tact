@@ -12,6 +12,9 @@ enum Page: CaseIterable, Identifiable {
 
     static let main: [Page] = [.upload, .transcripts, .meetings, .people, .folders]
 
+    /// The pages in the sidebar's top part, in its order: Plugins joins them while Settings has it on.
+    static func sidebar(plugins: Bool) -> [Page] { main + (plugins ? [.plugins] : []) }
+
     @MainActor var title: String {
         switch self {
         case .upload: tr("Upload", "업로드")
@@ -200,7 +203,7 @@ struct Sidebar: View {
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
 
     /// Plugins is listed only while Settings has plugins on.
-    private var pages: [Page] { Page.main + (settings.pluginsEnabled ? [.plugins] : []) }
+    private var pages: [Page] { Page.sidebar(plugins: settings.pluginsEnabled) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -208,6 +211,8 @@ struct Sidebar: View {
                 Image("AppMark")
                     .resizable()
                     .frame(width: 22, height: 22)
+                // The name is beside it; the mark itself says nothing more.
+                .accessibilityHidden(true)
                 Text("Tact").textRole(.section)
             }
             .padding(.horizontal, 6)

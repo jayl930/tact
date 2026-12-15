@@ -9,6 +9,10 @@ struct EditableTitle: View {
     let name: String
     let size: CGFloat
     @Binding var editing: Bool
+    /// True for a name that can't be used: the field stays open with it, so it can be changed.
+    var refuses: (String) -> Bool = { _ in false }
+    /// Each change to the text, so a note about the last try can go.
+    var edited: () -> Void = {}
     let save: (String) -> Void
     @State private var text = ""
     /// Set on mouse-down on Cancel, before the click elsewhere would save.
@@ -36,6 +40,7 @@ struct EditableTitle: View {
                 .typing($focused)
                 .onSubmit(commit)
                 .onExitCommand(perform: cancel)
+                .onChange(of: text) { edited() }
                 .onChange(of: focused) { _, now in
                     if !now {
                         // After the click that took the keyboard away has reached Cancel, if it was Cancel.
@@ -78,8 +83,12 @@ struct EditableTitle: View {
         guard editing, !cancelling else {
             return
         }
-        editing = false
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty, typed != name, refuses(typed) {
+            focused = true
+            return
+        }
+        editing = false
         if !typed.isEmpty, typed != name {
             save(typed)
         }
@@ -278,7 +287,10 @@ struct InlineConfirm: View {
                 .textRole(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
+            // takes a click.
             ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+                .keyboardShortcut(.cancelAction)
             ActionButton(confirmTitle, kind: .destructive, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
@@ -385,7 +397,8 @@ struct MoreMenu<Content: View>: View {
 
     var body: some View {
         ActionButton(tr("More", "더 보기"), systemImage: "ellipsis", kind: .quiet, iconOnly: true) { open.toggle() }
-            .tactMenu(isPresented: $open, width: width) { _ in content() }
+            // It sits at the right end of a header, so the menu's right edge lines up with the button's.
+            .tactMenu(isPresented: $open, width: width, trailing: true) { _ in content() }
     }
 }
 
