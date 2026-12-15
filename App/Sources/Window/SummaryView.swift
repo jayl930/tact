@@ -124,6 +124,15 @@ struct SummaryView: View {
     private func making(_ name: String) -> some View {
         Text(tr("Summarizing with \(name)", "\(name)에서 요약 중")).textRole(.section)
         WaitingBar().frame(width: 180)
+        // A long meeting can take minutes: the time so far says it is still going.
+        if let start = summarizer.startedAt[recording.id] {
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                Text(RecorderRow.format(max(0, context.date.timeIntervalSince(start))))
+                    .textRole(.secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
+            }
+        }
         ActionButton(tr("Cancel", "취소"), kind: .quiet) { summarizer.cancel(recording.id) }
     }
 
@@ -226,9 +235,17 @@ struct SummaryView: View {
     @ViewBuilder
     private func pluginPicker(_ plugin: Plugin) -> some View {
         if ready.count > 1 {
-            PopUpValue(label: Page.plugins.title, value: plugin.name, width: 220, trailing: false) {
+            PopUpValue(label: Page.plugins.title, value: plugin.name, width: 260, trailing: false) {
+                // Where each one sends, so two with like names are told apart.
                 ForEach(ready) { other in
-                    MenuRow(other.name, trailing: other.id == plugin.id ? "checkmark" : nil) { pickedID = other.id }
+                    MenuRow(other.name, detail: other.connection.host, trailing: other.id == plugin.id ? "checkmark" : nil) {
+                        pickedID = other.id
+                    }
+                }
+                MenuDivider()
+                MenuRow(tr("Plugin settings…", "플러그인 설정…")) {
+                    navigation.plugin = plugin.id
+                    navigation.page = .plugins
                 }
             }
         } else {
