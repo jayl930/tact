@@ -336,7 +336,6 @@ struct MeetingEditor: View {
     @State private var renaming = false
     @State private var confirmingDelete = false
     @State private var nameTaken = false
-    @State private var saved = false
     /// The grid of people to add is open.
     @State private var adding = false
 
@@ -414,7 +413,6 @@ struct MeetingEditor: View {
                 return nameTaken
             }, edited: { nameTaken = false }, save: { name in
                 change { $0.name = name }
-                saved = true
             })
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
@@ -434,7 +432,7 @@ struct MeetingEditor: View {
     /// The transcripts link, Change name and Delete. `compact` keeps only the icons of the last two,
     /// for a narrow window.
     private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
+        Group {
             HStack(spacing: 6) {
                 let count = transcriptCount
                 if count > 0 {

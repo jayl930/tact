@@ -8,7 +8,6 @@ struct GroupDetail: View {
     let group: PersonGroup
     @State private var renaming = false
     @State private var confirmingDelete = false
-    @State private var saved = false
     /// The grid of people to add is open.
     @State private var adding = false
 
@@ -86,9 +85,7 @@ struct GroupDetail: View {
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
                 var group = group
                 group.name = name
-                if (try? library.update(group)) != nil {
-                    saved = true
-                }
+                try? library.update(group)
             }
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
@@ -112,7 +109,7 @@ struct GroupDetail: View {
     /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
     /// the name never pushes them out.
     private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
+        Group {
             HStack(spacing: 6) {
                 ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
                     confirmingDelete = false

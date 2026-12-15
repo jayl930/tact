@@ -9,7 +9,6 @@ struct PluginDetail: View {
     let plugin: Plugin
     @State private var renaming = false
     @State private var confirmingDelete = false
-    @State private var saved = false
     /// What would be sent shows under the body.
     @State private var previewing = false
     @State private var inserter = ValueInserter()
@@ -69,7 +68,6 @@ struct PluginDetail: View {
                 .padding(.trailing, 6)
             EditableTitle(name: plugin.name, size: TextRole.title.size, editing: $renaming) { name in
                 change { $0.name = name }
-                saved = true
             }
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
@@ -87,7 +85,7 @@ struct PluginDetail: View {
     }
 
     private func buttons(compact: Bool) -> some View {
-        SavedInPlace(saved: $saved) {
+        Group {
             HStack(spacing: 6) {
                 useSwitch
                     .padding(.trailing, 6)
