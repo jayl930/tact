@@ -10,13 +10,14 @@ final class MainWindowController {
     private let model: AppModel
     private let actions: AppActions
     private var window: NSWindow?
-    private let navigation = Navigation()
+    private let navigation: Navigation
     private var clicks: Any?
     private var keys: Any?
 
-    init(model: AppModel, actions: AppActions) {
+    init(model: AppModel, actions: AppActions, navigation: Navigation) {
         self.model = model
         self.actions = actions
+        self.navigation = navigation
     }
 
     func show(page: Page? = nil, meeting: UUID? = nil) {

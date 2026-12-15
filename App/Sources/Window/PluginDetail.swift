@@ -13,6 +13,9 @@ struct PluginDetail: View {
     /// What would be sent shows under the body.
     @State private var previewing = false
     @State private var inserter = ValueInserter()
+    /// The cursor is in the text to send, or in the body around it.
+    @State private var typingText = false
+    @State private var typingBody = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -123,9 +126,10 @@ struct PluginDetail: View {
 
     private var text: some View {
         DetailSection(title: PluginTemplate.textName(.current)) {
-            ValueTextEditor(stored: part(\.text), language: .current, inserter: inserter)
+            ValueTextEditor(stored: part(\.text), language: .current, inserter: inserter, focused: $typingText)
                 .frame(height: 132)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+                .focusRing(typingText)
         } accessory: {
             AddMenu(title: tr("Insert value", "값 넣기")) {
                 ForEach(PluginValue.allCases, id: \.self) { value in
@@ -138,9 +142,10 @@ struct PluginDetail: View {
     private var shape: some View {
         DetailSection(title: tr("What is sent and returned", "주고받는 모양")) {
             VStack(alignment: .leading, spacing: Space.small) {
-                ValueTextEditor(stored: part(\.body), json: true, language: .current)
+                ValueTextEditor(stored: part(\.body), json: true, language: .current, focused: $typingBody)
                     .frame(height: 72)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+                    .focusRing(typingBody)
                 HStack(spacing: Space.medium) {
                     Text(tr("Where the summary is", "요약이 있는 곳")).textRole(.body)
                     PluginField(hint: tr("Empty: the whole answer", "비워 두면 답 전체가 요약이에요"), text: part(\.resultPath))
@@ -196,15 +201,18 @@ struct PluginDetail: View {
 struct PluginField: View {
     let hint: String
     @Binding var text: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         TextField(hint: hint, text: $text)
             .textFieldStyle(.plain)
             .font(.system(size: TextRole.secondary.size, design: .monospaced))
             .autocorrectionDisabled()
+            .focused($focused)
             .padding(.horizontal, Space.small)
             .frame(height: Metrics.control)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .focusRing(focused)
             .accessibilityLabel(hint)
     }
 }
@@ -218,6 +226,8 @@ private struct PluginAddress: View {
     @State private var loaded = false
     /// The Keychain took the keys.
     @State private var keysSaved = true
+    /// The header whose key is being typed.
+    @FocusState private var typingKey: UUID?
 
     struct Row: Identifiable, Equatable {
         let id = UUID()
@@ -271,6 +281,7 @@ private struct PluginAddress: View {
                 SecureField("", text: side(\.value, of: id), prompt: Text(tr("Value", "값")).foregroundStyle(Palette.secondary))
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
+                    .focused($typingKey, equals: id)
                     .accessibilityLabel(tr("Value", "값"))
                 HStack(spacing: 4) {
                     Image(systemName: "lock")
@@ -283,6 +294,7 @@ private struct PluginAddress: View {
             .padding(.horizontal, Space.small)
             .frame(height: Metrics.control)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .focusRing(typingKey == id)
             RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
         }
     }

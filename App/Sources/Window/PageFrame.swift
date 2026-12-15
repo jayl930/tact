@@ -277,3 +277,16 @@ struct FolderLink: View {
         .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
     }
 }
+
+extension View {
+    /// The ring a field gets while typing goes into it. A field set on a tile has no border of its
+    /// own, so without it Tab moves the cursor somewhere nobody can see.
+    func focusRing(_ on: Bool, radius: CGFloat = Radius.control) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+                .opacity(on ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+    }
+}

@@ -91,6 +91,7 @@ struct ReplaceWordsEditor: View {
             .padding(.horizontal, Space.small)
             .frame(height: Metrics.control)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .focusRing(focus == field)
             .focused($focus, equals: field)
             .onSubmit(submit)
             .accessibilityLabel(hint)

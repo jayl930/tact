@@ -17,9 +17,10 @@ struct TactApp: App {
                     .keyboardShortcut(",")
             }
             CommandGroup(replacing: .newItem) {
-                // A person, group or meeting on their pages; elsewhere a file to transcribe.
-                Button(tr("New", "새로 만들기")) { delegate.send(.new) }
+                // Named after what it makes on the page showing: a meeting, a person, a folder.
+                Button(delegate.navigation.newTitle) { delegate.send(.new) }
                     .keyboardShortcut("n")
+                    .disabled(delegate.navigation.page == .settings)
                 Button(tr("Upload File…", "파일 업로드…")) { delegate.send(.upload) }
                     .keyboardShortcut("o")
             }

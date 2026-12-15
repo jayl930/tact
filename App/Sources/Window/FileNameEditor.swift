@@ -26,34 +26,19 @@ struct FileNameRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.medium) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("File name", "파일 이름")).textRole(.body)
-                    if let note {
-                        Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
+            // The name it makes sits beside the pop-up; where it doesn't fit whole, it goes under the
+            // row's name, on up to two lines, rather than lose its middle.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.medium) {
+                    label(showing: false)
+                    Spacer(minLength: Space.medium)
+                    made.fixedSize()
+                    picker
                 }
-                Spacer(minLength: Space.medium)
-                Text(fileName(template))
-                    .textRole(.small)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(-1)
-                PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
-                    ForEach(Self.forms, id: \.stored) { form in
-                        MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
-                            withAnimation(Motion.row) {
-                                making = false
-                                template = form
-                            }
-                        }
-                    }
-                    MenuDivider()
-                    MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
-                        withAnimation(Motion.row) { making = true }
-                    }
+                HStack(spacing: Space.medium) {
+                    label(showing: true)
+                    Spacer(minLength: Space.medium)
+                    picker
                 }
             }
             .padding(.vertical, Space.small)
@@ -62,6 +47,43 @@ struct FileNameRow: View {
                 FileNamePieces(template: $template, example: example, languageName: languageName)
                     .padding(.bottom, Space.medium)
                     .transition(Motion.reveal)
+            }
+        }
+    }
+
+    private func label(showing: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(tr("File name", "파일 이름")).textRole(.body)
+            if let note {
+                Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if showing {
+                made.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var made: some View {
+        Text(fileName(template))
+            .textRole(.small)
+            .monospacedDigit()
+            .foregroundStyle(Palette.secondary)
+            .lineLimit(1)
+    }
+
+    private var picker: some View {
+        PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
+            ForEach(Self.forms, id: \.stored) { form in
+                MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
+                    withAnimation(Motion.row) {
+                        making = false
+                        template = form
+                    }
+                }
+            }
+            MenuDivider()
+            MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
+                withAnimation(Motion.row) { making = true }
             }
         }
     }
@@ -94,6 +116,7 @@ private struct FileNamePieces: View {
     let languageName: String
     @State private var typing = ""
     @State private var adding = false
+    @FocusState private var typingPiece: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 6) {
@@ -107,6 +130,7 @@ private struct FileNamePieces: View {
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
                     .frame(width: 96, height: Metrics.smallControl)
+                    .focused($typingPiece)
                     .onSubmit(addTyped)
                     .accessibilityLabel(tr("Words to add to the file name", "파일 이름에 넣을 글자"))
             }
@@ -140,6 +164,7 @@ private struct FileNamePieces: View {
         .padding(6)
         .frame(minHeight: 36)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+        .focusRing(typingPiece)
     }
 
     private func isTyped(_ piece: FileNameTemplate.Piece) -> Bool {

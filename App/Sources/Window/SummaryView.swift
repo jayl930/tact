@@ -180,23 +180,33 @@ struct SummaryView: View {
 
     private func done(_ summary: MeetingSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.small) {
-                PluginMark(name: summary.pluginName, size: 18)
-                Text("\(summary.pluginName) · \(AppLanguage.current.dayAndTime(summary.createdAt))")
-                    .lineLimit(1)
-                Text("·").foregroundStyle(Palette.off)
-                file
-                Spacer(minLength: Space.small)
-                ActionButton(copied ? tr("Copied", "복사됨") : tr("Copy", "복사"), systemImage: copied ? "checkmark" : "doc.on.doc",
-                             kind: .quiet) { copy(summary) }
-                    // One title, then the other: two titles fading into each other read as a blur.
-                    .transaction { $0.animation = nil }
-                RemakeButton(plugins: ready, current: summary.pluginID, note: plugin.map(sendingLine)) { make(with: $0) }
+            // Narrow, the file goes to a second line rather than cut the plugin's name and the file's.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.small) {
+                    PluginMark(name: summary.pluginName, size: 18)
+                    Text(made(summary)).fixedSize()
+                    Text("·").foregroundStyle(Palette.off)
+                    file.fixedSize()
+                    Spacer(minLength: Space.small)
+                    buttons(summary)
+                }
+                HStack(spacing: Space.small) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: Space.small) {
+                            PluginMark(name: summary.pluginName, size: 18)
+                            Text(made(summary)).lineLimit(1)
+                        }
+                        file
+                    }
+                    Spacer(minLength: Space.small)
+                    buttons(summary)
+                }
+                .padding(.vertical, Space.small)
             }
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
             .padding(.horizontal, Metrics.inset)
-            .frame(height: Metrics.formRow)
+            .frame(minHeight: Metrics.formRow)
             ScrollView {
                 SummaryText(text: summary.text)
                     // Prose stops where it is still easy to read; the rest of the page fills the window.
@@ -204,6 +214,20 @@ struct SummaryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(EdgeInsets(top: Space.tight, leading: Metrics.inset, bottom: Space.large, trailing: Metrics.inset))
             }
+        }
+    }
+
+    private func made(_ summary: MeetingSummary) -> String {
+        "\(summary.pluginName) · \(AppLanguage.current.dayAndTime(summary.createdAt))"
+    }
+
+    private func buttons(_ summary: MeetingSummary) -> some View {
+        HStack(spacing: Space.small) {
+            ActionButton(copied ? tr("Copied", "복사됨") : tr("Copy", "복사"), systemImage: copied ? "checkmark" : "doc.on.doc",
+                         kind: .quiet) { copy(summary) }
+                // One title, then the other: two titles fading into each other read as a blur.
+                .transaction { $0.animation = nil }
+            RemakeButton(plugins: ready, current: summary.pluginID, note: plugin.map(sendingLine)) { make(with: $0) }
         }
     }
 

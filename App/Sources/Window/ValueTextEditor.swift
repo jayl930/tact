@@ -34,20 +34,28 @@ struct ValueTextEditor: NSViewRepresentable {
     var json = false
     let language: AppLanguage
     var inserter: ValueInserter?
+    /// The cursor is in the box: it gets the ring a field gets.
+    var focused: Binding<Bool>?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        guard let view = scroll.documentView as? NSTextView else {
-            return scroll
-        }
+        let view = FocusTextView()
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = view
+        view.focusChanged = { [coordinator = context.coordinator] now in coordinator.parent.focused?.wrappedValue = now }
         view.delegate = context.coordinator
         view.isRichText = false
         view.allowsUndo = true
@@ -120,5 +128,26 @@ struct ValueTextEditor: NSViewRepresentable {
             storage.endEditing()
             view.typingAttributes = plain
         }
+    }
+}
+
+/// A text view that says when the cursor goes into it and leaves it.
+final class FocusTextView: NSTextView {
+    var focusChanged: (@MainActor (Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            focusChanged?(true)
+        }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            focusChanged?(false)
+        }
+        return resigned
     }
 }

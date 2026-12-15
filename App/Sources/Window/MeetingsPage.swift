@@ -474,8 +474,9 @@ struct MeetingEditor: View {
             }
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
+                // As wide as the rows above it: a narrow box left the right half of the page empty.
                 PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { adding = false }
-                    .frame(maxWidth: 320)
+                    .frame(maxWidth: .infinity)
                     // Gone at once on Done: fading out, it would sit over the rows moving up under it.
                     .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
             }
@@ -485,7 +486,10 @@ struct MeetingEditor: View {
                     .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
             }
         } accessory: {
-            if !adding {
+            // Stays in its place while the picker is open, so the header doesn't lose its button.
+            if adding {
+                ActionButton(tr("Close", "닫기"), kind: .quiet) { adding = false }
+            } else {
                 ActionButton(tr("Add", "추가"), systemImage: "plus") { adding = true }
                     .accessibilityLabel(tr("Add attendees", "참석자 추가"))
             }
