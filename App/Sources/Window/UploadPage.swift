@@ -14,6 +14,7 @@ struct UploadPage: View {
     @Environment(ProcessingQueue.self) private var queue
     @State private var choosingPeople = false
     @State private var dropTargeted = false
+    @FocusState private var typingName: Bool
 
     var body: some View {
         ListDetail {
@@ -214,8 +215,10 @@ struct UploadPage: View {
                         .textRole(.secondary)
                         .multilineTextAlignment(.trailing)
                         .padding(.horizontal, Space.small)
+                        .focused($typingName)
                         .frame(width: 260, height: Metrics.control)
                         .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+                        .focusRing(typingName)
                         .accessibilityLabel(tr("Meeting name", "회의 이름"))
                 }
             }

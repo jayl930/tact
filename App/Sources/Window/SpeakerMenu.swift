@@ -8,6 +8,8 @@ struct SpeakerChip: View {
     let person: Person?
     let name: String
     let number: Int
+    /// Seconds they spoke: the chips are in that order, and the tooltip says it.
+    var talkTime: Double = 0
     let open: Bool
     let action: () -> Void
 
@@ -34,9 +36,16 @@ struct SpeakerChip: View {
         }
         .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.2), value: open)
+        .help(Self.spoke(talkTime))
         .accessibilityHint(person == nil
             ? tr("Pick who this is", "누구인지 선택")
             : tr("Change who this is, or learn their voice", "다른 사람으로 변경하거나 목소리 학습"))
+    }
+
+    /// "Spoke 12 min": why the one who spoke most comes first.
+    static func spoke(_ seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes < 1 ? tr("Spoke under a minute", "1분 안 되게 말함") : tr("Spoke \(minutes) min", "\(minutes)분 말함")
     }
 }
 

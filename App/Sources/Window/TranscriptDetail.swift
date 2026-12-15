@@ -350,6 +350,7 @@ struct TranscriptDetail: View {
                     person: speaker.personID.flatMap(library.person),
                     name: label(speaker, in: result),
                     number: TranscriptRenderer.number(of: speaker, in: result, names: library.names),
+                    talkTime: speaker.talkTime,
                     open: open && !measuring
                 ) {
                     openSpeaker = open ? nil : speaker.index

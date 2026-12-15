@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var window: MainWindowController?
     private var hotkey: Hotkey?
+    /// The main window's page. The File menu names what ⌘N makes on it.
+    let navigation = Navigation()
     private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
 
@@ -50,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             quit: { NSApp.terminate(nil) }
         )
         statusItem = StatusItemController(model: model, popover: popover, actions: actions)
-        window = MainWindowController(model: model, actions: actions)
+        window = MainWindowController(model: model, actions: actions, navigation: navigation)
         hotkey = Hotkey { [weak self] in
             if !popover.toggleRecording() {
                 self?.statusItem?.show()
