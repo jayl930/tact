@@ -105,7 +105,8 @@ final class Navigation {
         switch page {
         case .upload, .transcripts: tr("New Transcript…", "새 회의록…")
         case .meetings: tr("New Meeting", "새 회의")
-        case .people: showsGroups ? tr("New Group", "새 그룹") : tr("New Person", "새 사람")
+        case .people where showsGroups: tr("New Group", "새 그룹")
+        case .people: tr("New Person", "새 사람")
         case .folders: tr("Add Folder…", "폴더 추가…")
         case .plugins: tr("Add Plugin…", "플러그인 추가…")
         case .settings: tr("New", "새로 만들기")
