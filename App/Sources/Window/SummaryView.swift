@@ -155,10 +155,17 @@ struct SummaryView: View {
                     navigation.page = .plugins
                 }
             }
-            // The summary made before is still there.
-            if recording.summary != nil || plugin == nil {
+            // The summary made before is still there, and says so.
+            if recording.summary != nil {
+                ActionButton(tr("Show the last summary", "이전 요약 보기"), kind: .quiet) { summarizer.dismiss(recording.id) }
+            } else if plugin == nil {
                 ActionButton(tr("Close", "닫기"), kind: .quiet) { summarizer.dismiss(recording.id) }
             }
+        }
+        if recording.summary != nil {
+            Text(tr("The last summary is kept.", "이전 요약은 그대로 있어요."))
+                .textRole(.small)
+                .foregroundStyle(Palette.secondary)
         }
     }
 

@@ -32,14 +32,6 @@ struct GroupDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 2) {
-                        if members.isEmpty, !adding {
-                            Text(tr("Add the people who meet together. Picking the group in the popover adds them all.",
-                                    "함께 회의하는 사람을 추가하세요. 팝오버에서 그룹을 고르면 모두 한 번에 들어가요."))
-                                .textRole(.secondary)
-                                .foregroundStyle(Palette.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.bottom, Space.small)
-                        }
                         ForEach(members) { person in
                             HStack(spacing: 10) {
                                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)

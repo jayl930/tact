@@ -115,6 +115,15 @@ struct SettingsPage: View {
             row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
                 ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
             }
+            // Tact is open source: where its code lives, and what anyone may do with it.
+            row(tr("Source code", "소스 코드"), detail: " · GitHub") {
+                ActionButton(tr("Open", "열기"), systemImage: "arrow.up.right", kind: .quiet) { Self.open("https://github.com/jayl930/tact") }
+            }
+            row(tr("License", "라이선스"), detail: " · MIT") {
+                ActionButton(tr("Show", "보기"), systemImage: "arrow.up.right", kind: .quiet) {
+                    Self.open("https://github.com/jayl930/tact/blob/main/LICENSE")
+                }
+            }
         }
     }
 
@@ -334,6 +343,12 @@ struct SettingsPage: View {
     }
 
     // MARK: Layout
+
+    private static func open(_ address: String) {
+        if let url = URL(string: address) {
+            NSWorkspace.shared.open(url)
+        }
+    }
 
     private func row(_ title: String, detail: String = "", note: String? = nil, @ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 16) {
