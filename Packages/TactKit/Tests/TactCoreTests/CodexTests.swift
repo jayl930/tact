@@ -167,7 +167,7 @@ import Testing
     @Test func standardTextAsksForTheSummaryInTheMeetingsLanguage() {
         let text = CodexConnection.standardText(.korean)
         #expect(text.contains("{{language}}"))
-        #expect(text.hasPrefix(SummaryPrompt.instructions(.korean)))
+        #expect(text.hasPrefix(SummaryPrompt.instructions))
         #expect(text.hasSuffix("{{transcript}}"))
     }
 }

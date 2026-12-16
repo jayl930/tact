@@ -83,7 +83,7 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     /// What a new Alli plugin sends: the standard request for minutes, then the same lines as an API
     /// connection.
     public static func standardText(_ language: AppLanguage) -> String {
-        SummaryPrompt.instructions(language) + "\n\n" + PluginTemplate.standardText(language)
+        SummaryPrompt.instructions + "\n\n" + PluginTemplate.standardText(language)
     }
 
     /// The server's address, checked: https, or plain http to this Mac; no user, password, query or

@@ -12,11 +12,12 @@ import Testing
     @Test func standardTextAsksForMinutesThenGivesTheMeeting() {
         for language in AppLanguage.allCases {
             let text = AlliConnection.standardText(language)
-            #expect(text.hasPrefix(SummaryPrompt.instructions(language)))
+            #expect(text.hasPrefix(SummaryPrompt.instructions))
             #expect(text.contains("{{language}}"))
             #expect(text.hasSuffix("{{transcript}}"))
         }
-        #expect(SummaryPrompt.instructions(.korean).contains("## 이 회의는"))
+        #expect(SummaryPrompt.instructions.contains("## 이 회의는"))
+        #expect(SummaryPrompt.instructions.contains("{{language}}"))
     }
 
     @Test func runsTheAppOnTheServerItNames() throws {
