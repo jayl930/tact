@@ -508,13 +508,13 @@ private struct UnfinishedTranscript: View {
         switch recording.status {
         case .processing, .queued:
             guard let progress else {
-                return recording.statusText(queue) ?? ""
+                return recording.statusText(queue, paused: recorder.isPaused) ?? ""
             }
             return tr("Transcribing · \(Int(progress.fraction * 100))%", "변환 중 · \(Int(progress.fraction * 100))%")
         case .failed:
             return tr("Couldn’t transcribe this recording", "이 녹음을 변환하지 못했어요")
         default:
-            return recording.statusText(queue) ?? ""
+            return recording.statusText(queue, paused: recorder.isPaused) ?? ""
         }
     }
 }

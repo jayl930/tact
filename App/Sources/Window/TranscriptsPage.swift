@@ -450,6 +450,7 @@ private struct SaveFavorite: View {
 struct TranscriptRow: View {
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Summarizer.self) private var summarizer
+    @Environment(RecorderController.self) private var recorder
     let recording: Recording
     let selected: Bool
     let pick: () -> Void
@@ -467,7 +468,7 @@ struct TranscriptRow: View {
                     // The weight changes at once: two weights fading into each other split the words.
                     .transaction { $0.animation = nil }
                     .lineLimit(1)
-                Text(recording.statusText(queue) ?? summarizing ?? time)
+                Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
                     .textRole(.small)
                     .monospacedDigit()
                     .foregroundStyle(failed ? Palette.failed : Palette.secondary)
@@ -501,9 +502,10 @@ struct TranscriptRow: View {
 extension Recording {
     /// What is going on with it, or nil once it is simply done.
     @MainActor
-    func statusText(_ queue: ProcessingQueue) -> String? {
+    func statusText(_ queue: ProcessingQueue, paused: Bool = false) -> String? {
         switch status {
-        case .recording: return tr("Recording", "녹음 중")
+        // Only one recording runs at a time, so the recorder's pause is this one's.
+        case .recording: return paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중")
         case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
             return waitReason == .onReturn ? tr("Transcribes when you return", "Mac을 깨우면 변환") : tr("Not transcribed", "변환 안 됨")

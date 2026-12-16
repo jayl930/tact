@@ -4,6 +4,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- A paused recording reads Paused in the transcript list too, and the popover words a recording waiting for the Mac the same way the list does.
 - A person's page lists their last five transcripts, with All to see every one in Transcripts.
 - Language names in lists, headers and closed pop-ups are in the app's language ("Korean" in the English UI); the menu that picks a language keeps each one's own name.
 - A summary that fails sends a notification saying which transcript and why.
