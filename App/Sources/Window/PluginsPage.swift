@@ -10,6 +10,8 @@ struct PluginsPage: View {
     @Environment(PluginRunner.self) private var runner
     /// The kinds to add are showing over the page.
     @State private var adding = false
+    /// The plugin whose last test result is showing over the page.
+    @State private var result: UUID?
 
     private var selected: Plugin? {
         library.plugins.first { $0.id == navigation.plugin } ?? library.plugins.first
@@ -23,12 +25,17 @@ struct PluginsPage: View {
                     if adding {
                         AddPluginPanel(add: add) { adding = false }
                             .transition(.opacity)
+                    } else if let plugin = library.plugins.first(where: { $0.id == result }) {
+                        PluginTestResult(plugin: plugin) { result = nil }
+                            .transition(.opacity)
                     }
                 }
                 .animation(Motion.menuIn, value: adding)
+                .animation(Motion.menuIn, value: result)
             }
             .onRequest([.new, .previous, .next]) { command in
                 if command == .new {
+                    result = nil
                     adding = true
                 } else if !adding {
                     navigation.plugin = rowBeside(selected?.id, in: library.plugins.map(\.id), command)
@@ -64,7 +71,7 @@ struct PluginsPage: View {
                 .animation(Motion.row, value: library.plugins.map(\.id))
             } detail: {
                 if let plugin = selected {
-                    PluginDetail(plugin: plugin)
+                    PluginDetail(plugin: plugin, result: $result)
                         .id(plugin.id)
                         .transition(Motion.detailTransition)
                 }
@@ -188,35 +195,10 @@ struct PluginMark: View {
 private struct AddPluginPanel: View {
     let add: (Plugin.Kind) -> Void
     let close: () -> Void
-    @Environment(\.colorScheme) private var scheme
     @Environment(PluginRunner.self) private var runner
 
     var body: some View {
-        ZStack {
-            Button(action: close) {
-                Color.black.opacity(scheme == .dark ? 0.45 : 0.2).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
-            panel
-                .padding(.horizontal, Metrics.inset)
-                .padding(.bottom, 64)
-        }
-    }
-
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.small) {
-                Text(tr("Add plugin", "플러그인 추가"))
-                    .textRole(.section)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Space.small)
-                ActionButton(tr("Close", "닫기"), systemImage: "xmark", kind: .quiet, iconOnly: true, action: close)
-            }
-            .padding(.leading, Space.standard)
-            .padding(.trailing, Space.small)
-            .frame(height: 48)
-            Hairline()
+        PagePanel(title: tr("Add plugin", "플러그인 추가"), close: close) { _ in
             VStack(spacing: 0) {
                 ForEach(Plugin.Kind.allCases, id: \.self) { kind in
                     kindRow(kind)
@@ -224,15 +206,6 @@ private struct AddPluginPanel: View {
             }
             .padding(.horizontal, Space.standard)
             .padding(.vertical, Space.small)
-        }
-        .frame(maxWidth: 480)
-        .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .background {
-            Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
         }
         // Whether Codex is on this Mac shows before it is added.
         .onAppear { runner.codex.refresh(preferred: nil) }

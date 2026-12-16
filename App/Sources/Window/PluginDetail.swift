@@ -7,6 +7,8 @@ import TactCore
 struct PluginDetail: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
+    /// The plugin whose test result shows over the page.
+    @Binding var result: UUID?
     @State private var renaming = false
     @State private var confirmingDelete = false
     /// What would be sent shows under the body.
@@ -50,7 +52,7 @@ struct PluginDetail: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Hairline()
-            PluginTestBar(plugin: plugin)
+            PluginTestBar(plugin: plugin, result: $result)
         }
         .animation(Motion.row, value: confirmingDelete)
         .animation(Motion.row, value: previewing)
@@ -341,13 +343,13 @@ private struct PluginAddress: View {
     }
 }
 
-/// The bottom of a plugin: whether the connection has passed its test, the test itself, and what
-/// came back.
-private struct PluginTestBar: View {
+/// The bottom of a plugin: whether the connection has passed its test, the test itself, and the way to
+/// what came back.
+struct PluginTestBar: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
-    /// What came back shows in a panel over the page.
-    @State private var showingAnswer = false
+    /// The plugin whose test result shows in the middle of the page.
+    @Binding var result: UUID?
 
     private var test: PluginRunner.Test? { runner.tests[plugin.id] }
 
@@ -365,7 +367,7 @@ private struct PluginTestBar: View {
             status
             Spacer(minLength: Space.small)
             if answer != nil {
-                ActionButton(answerTitle, kind: .quiet) { showingAnswer = true }
+                ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
             }
             if test == .running {
                 // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
@@ -377,54 +379,16 @@ private struct PluginTestBar: View {
                 }
             }
         }
-        // Over the page, so the settings stay where they are.
-        .tactMenu(isPresented: $showingAnswer, width: 480, trailing: true) { height in
-            if let answer {
-                answerPanel(answer, height: min(height, 400))
-            }
-        }
         .padding(.horizontal, Metrics.inset)
         .frame(height: Metrics.band)
         // A summary shows by itself, an error's answer only when asked for; a new test puts the last one away.
         .onChange(of: test) { _, _ in
-            showingAnswer = passed
-        }
-    }
-
-    /// What came back, under its name: a summary as it will look in a transcript, or the server's own words.
-    private func answerPanel(_ answer: String, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(passed ? tr("Summary of the sample meeting", "샘플 회의 요약") : tr("What came back", "받은 응답"))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                Spacer(minLength: Space.small)
-                ActionButton(tr("Close", "닫기"), kind: .quiet) { showingAnswer = false }
-            }
-            .padding(.leading, Space.medium)
-            .padding([.top, .trailing], Space.small)
-            // As tall as the answer, up to the room there is; then it scrolls.
-            ScrollView { answerText(answer) }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: max(80, height - 44))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private func answerText(_ answer: String) -> some View {
-        Group {
             if passed {
-                SummaryText(text: answer)
-            } else {
-                Text(answer)
-                    .font(.system(size: TextRole.secondary.size, design: .monospaced))
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
+                result = plugin.id
+            } else if result == plugin.id {
+                result = nil
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.medium)
     }
 
     private var passed: Bool {
