@@ -11,8 +11,8 @@ ROOT=$(pwd)
 T2_REPO=${T2_REPO:-https://github.com/jayl930/transcribe2kr.cpp.git}
 # Pinned: bump both to take a new engine version. The commit is checked, so a moved tag can't
 # change what gets built.
-T2_REF=${T2_REF:-v0.1.0}
-T2_COMMIT=${T2_COMMIT-6d2a6eeb308caf07de79da57768de0bf79aac02d}
+T2_REF=${T2_REF:-3c315a8e412e1ccd560fa7fca2db9be6ed65e12c}
+T2_COMMIT=${T2_COMMIT-3c315a8e412e1ccd560fa7fca2db9be6ed65e12c}
 
 if [ -n "${T2_SRC:-}" ]; then
     SRC=$T2_SRC
