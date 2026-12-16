@@ -22,13 +22,9 @@ struct LauncherView: View {
 
     private var recording: Bool { recorder.isRecording }
 
-    /// Fades in once there is room for it, and out before the tiles slide up over where it was.
-    static var pickerTransition: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
-            removal: .opacity.animation(.easeOut(duration: 0.1))
-        )
-    }
+    /// Fades in as the tiles slide down off it, and out as they slide back up over it: nothing
+    /// leaves a gap for a moment.
+    static var pickerTransition: AnyTransition { .opacity }
     /// Anything opening or closing in the popover, and the popover's own height with it.
     static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
@@ -56,20 +52,25 @@ struct LauncherView: View {
                     .opacity(faded ? 0 : 1)
                     .transition(Self.pickerTransition)
             }
+            // Above the people picker, so when it closes they slide up over it as it fades.
             if !folded {
                 tiles
                     .opacity(faded ? 0 : 1)
                     .transition(.opacity)
+                    .zIndex(1)
             }
             control
+                .zIndex(1)
             if model.asksForMicrophone, !folded {
                 MicrophoneAsk()
                     .padding(.top, -4)
                     .transition(.opacity)
             }
-            if !folded, !faded, !model.asksForMicrophone, let id = recorder.lastSaved, let saved = library.recording(id) {
+            // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
+            if !folded, !model.asksForMicrophone, let id = recorder.lastSaved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
                     .padding(.top, -4)
+                    .opacity(faded ? 0 : 1)
                     .transition(.opacity)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
@@ -94,6 +95,7 @@ struct LauncherView: View {
                     .transition(.opacity)
             }
             bottomRow
+                .zIndex(1)
         }
         .onAppear {
             recorded = recorder.active
