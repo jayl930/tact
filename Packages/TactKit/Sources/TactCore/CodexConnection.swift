@@ -41,9 +41,8 @@ public struct CodexConnection: Codable, Sendable, Hashable {
     /// an answer and nothing else, since Codex can also run commands.
     public static func standardText(_ language: AppLanguage) -> String {
         [
-            SummaryPrompt.instructions(language),
-            language.pick("Don't open files or run commands: only write the minutes.",
-                          "파일을 열거나 명령을 실행하지 말고 회의록만 써 주세요."),
+            SummaryPrompt.instructions,
+            "Don't open files or run commands: only write the minutes.",
             "",
             PluginTemplate.standardText(language),
         ].joined(separator: "\n")
