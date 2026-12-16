@@ -79,9 +79,10 @@ public enum AlliClient {
         }
     }
 
-    /// The request for the list of apps the key can run. Only the key is sent.
-    public static func appsRequest(_ connection: AlliConnection, key: String) -> Result<URLRequest, PluginFailure> {
-        connection.appsURL().map { url in
+    /// The request for a page of the list of apps the key can see. Only the key is sent.
+    public static func appsRequest(_ connection: AlliConnection, key: String, cursor: String? = nil,
+                                   older: Bool = false) -> Result<URLRequest, PluginFailure> {
+        connection.appsURL(cursor: cursor, older: older).map { url in
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: PluginClient.testTimeout)
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -92,13 +93,14 @@ public enum AlliClient {
         }
     }
 
-    /// The apps in an answer to the list request, by name.
-    public static func apps(status: Int, answer: Data) -> Result<[AlliApp], PluginFailure> {
+    /// The apps in one answer to the list request, and where the next page starts. Today's list has
+    /// "apps" and a cursor; an older server's has "result" and no pages.
+    public static func appsPage(status: Int, answer: Data) -> Result<(apps: [AlliApp], cursor: String?), PluginFailure> {
         guard (200..<300).contains(status) else {
             return .failure(failure(status: status, answer: answer))
         }
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
-              let list = json["result"] as? [[String: Any]] else {
+              let list = json["apps"] as? [[String: Any]] ?? json["result"] as? [[String: Any]] else {
             return .failure(.noSummary(start(of: answer)))
         }
         let apps = list.compactMap { item -> AlliApp? in
@@ -108,15 +110,52 @@ public enum AlliClient {
             let name = (item["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
             return AlliApp(id: id, name: name, type: item["type"] as? String ?? "", description: item["description"] as? String ?? "")
         }
-        return .success(apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
+        let cursor = (json["cursor"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return .success((apps, cursor))
     }
 
-    /// Reads the user's list of apps.
-    public static func apps(_ connection: AlliConnection, key: String) async -> Result<[AlliApp], PluginFailure> {
-        switch appsRequest(connection, key: key) {
-        case .success(let request): return await PluginClient.exchange(request).flatMap { apps(status: $0.status, answer: $0.data) }
+    /// The apps in an answer to the list request, by name.
+    public static func apps(status: Int, answer: Data) -> Result<[AlliApp], PluginFailure> {
+        appsPage(status: status, answer: answer).map { sorted($0.apps) }
+    }
+
+    /// Reads the user's list of apps, page by page (at most `maxPages`), from today's list or, where
+    /// the server has none, the older one.
+    public static func apps(_ connection: AlliConnection, key: String, maxPages: Int = 20) async -> Result<[AlliApp], PluginFailure> {
+        var found: [AlliApp] = []
+        var cursor: String?
+        for page in 0..<maxPages {
+            let answer: (status: Int, data: Data)
+            switch await fetch(appsRequest(connection, key: key, cursor: cursor)) {
+            case .success(let got): answer = got
+            case .failure(let failure): return .failure(failure)
+            }
+            if page == 0, answer.status == 404 {
+                return await fetch(appsRequest(connection, key: key, older: true)).flatMap { apps(status: $0.status, answer: $0.data) }
+            }
+            switch appsPage(status: answer.status, answer: answer.data) {
+            case .success(let part):
+                found += part.apps.filter { app in !found.contains { $0.id == app.id } }
+                guard let next = part.cursor, next != cursor else {
+                    return .success(sorted(found))
+                }
+                cursor = next
+            case .failure(let failure):
+                return .failure(failure)
+            }
+        }
+        return .success(sorted(found))
+    }
+
+    private static func fetch(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
+        switch request {
+        case .success(let request): return await PluginClient.exchange(request)
         case .failure(let failure): return .failure(failure)
         }
+    }
+
+    private static func sorted(_ apps: [AlliApp]) -> [AlliApp] {
+        apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     // MARK: - Reading answers

@@ -141,8 +141,25 @@ public struct AlliConnection: Codable, Sendable, Hashable {
             .appendingPathComponent(id).appendingPathComponent("run"))
     }
 
-    /// The address of the list of apps the key can run.
-    func appsURL() -> Result<URL, PluginFailure> {
-        base().map { $0.appendingPathComponent("webapi").appendingPathComponent("apps") }
+    /// The address of a page of the list of apps the key can see: "/webapi/v2/apps", or "/webapi/apps"
+    /// on an older server, which has no pages.
+    func appsURL(cursor: String? = nil, older: Bool = false) -> Result<URL, PluginFailure> {
+        base().flatMap { base in
+            guard !older else {
+                return .success(base.appendingPathComponent("webapi").appendingPathComponent("apps"))
+            }
+            let list = base.appendingPathComponent("webapi").appendingPathComponent("v2").appendingPathComponent("apps")
+            guard var parts = URLComponents(url: list, resolvingAgainstBaseURL: false) else {
+                return .failure(.invalidAddress)
+            }
+            // The cursor is the server's own text: every character but the plain ones is escaped, "&" too.
+            let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+            parts.percentEncodedQuery = "pageSize=100"
+                + (cursor?.addingPercentEncoding(withAllowedCharacters: plain).map { "&cursor=" + $0 } ?? "")
+            guard let url = parts.url else {
+                return .failure(.invalidAddress)
+            }
+            return .success(url)
+        }
     }
 }

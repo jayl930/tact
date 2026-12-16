@@ -185,6 +185,16 @@ import Testing
         #expect(apps.first { $0.id == "c3" }?.name == "c3")
     }
 
+    @Test func readsTodaysListWithItsCursor() throws {
+        let body = #"{"apps":[{"id":"m1","name":"기본 회의록","type":"agent","category":"x","published":true}],"cursor":"next-1"}"#
+        let page = try AlliClient.appsPage(status: 200, answer: Data(body.utf8)).get()
+        #expect(page.apps == [AlliApp(id: "m1", name: "기본 회의록", type: "agent")])
+        #expect(page.cursor == "next-1")
+        let last = try AlliClient.appsPage(status: 200, answer: Data(#"{"apps":[],"cursor":null}"#.utf8)).get()
+        #expect(last.apps.isEmpty)
+        #expect(last.cursor == nil)
+    }
+
     @Test func aNewConnectionSendsNowhere() {
         #expect(AlliConnection().server.isEmpty)
         #expect(AlliConnection().host == nil)
@@ -194,7 +204,11 @@ import Testing
 
     @Test func appListAsksTheSameServerWithTheKeyOnly() throws {
         let request = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k").get()
-        #expect(request.url?.absoluteString == "https://alli.example.com/webapi/apps")
+        #expect(request.url?.absoluteString == "https://alli.example.com/webapi/v2/apps?pageSize=100")
+        let next = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k", cursor: "a b&c").get()
+        #expect(next.url?.absoluteString == "https://alli.example.com/webapi/v2/apps?pageSize=100&cursor=a%20b%26c")
+        let older = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k", older: true).get()
+        #expect(older.url?.absoluteString == "https://alli.example.com/webapi/apps")
         #expect(request.httpMethod == "GET")
         #expect(request.httpBody == nil)
         #expect(request.value(forHTTPHeaderField: "API-KEY") == "k")
