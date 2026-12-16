@@ -161,6 +161,10 @@ public final class MicCapture: @unchecked Sendable {
         if let microphoneID, (Microphone.deviceID(for: microphoneID) == nil) != usingDefaultInstead {
             return true
         }
+        // A chosen microphone that is connected doesn't care which one is the default.
+        if microphoneID != nil, !usingDefaultInstead {
+            return false
+        }
         return defaultInput != Self.defaultInputDevice()
     }
 
