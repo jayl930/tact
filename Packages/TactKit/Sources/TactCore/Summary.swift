@@ -318,6 +318,7 @@ public final class Summarizer {
     /// never sends old meetings anywhere.
     public func transcribed(_ id: Recording.ID) {
         guard isEnabled(), let recording = library.recording(id), recording.summary == nil,
+              let result = recording.result, Transcript.hasSpeech(result),
               rule(for: recording).auto != .manual, plugin(for: recording) != nil else {
             return
         }
@@ -332,7 +333,9 @@ public final class Summarizer {
             return
         }
         let rule = rule(for: recording)
-        guard recording.summary == nil, recording.result != nil, rule.auto != .manual else {
+        // Transcribed again and silent after all: there is nothing to send.
+        guard recording.summary == nil, let result = recording.result, Transcript.hasSpeech(result),
+              rule.auto != .manual else {
             stopWaiting(id)
             return
         }

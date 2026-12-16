@@ -43,7 +43,13 @@ struct CodexSettings: View {
                         SettingRow(title: tr("Account", "계정")) { account }
                     }
                 }
-                if info.searched, !info.finding, info.install == nil || info.catalog?.signedIn == false {
+                if info.searched, !info.finding, info.install == nil, plugin.codex.executable != nil {
+                    Text(tr("The Codex chosen for this plugin isn't there any more. Let Tact find it, or choose it again.",
+                            "이 플러그인에 고른 Codex가 더 이상 없어요. 자동으로 찾거나 다시 골라 주세요."))
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if info.searched, !info.finding, info.install == nil || info.catalog?.signedIn == false {
                     Text(tr("Install Codex and run codex login in Terminal once, then press Find again.",
                             "Codex를 설치하고 터미널에서 codex login을 한 번 한 뒤 다시 찾기를 눌러 주세요."))
                         .textRole(.small)
@@ -78,11 +84,22 @@ struct CodexSettings: View {
             }
             ActionButton(tr("Change…", "바꾸기…")) { pickFile() }
         } else {
-            Text(tr("Can't find Codex", "Codex를 찾지 못했어요")).textRole(.secondary).foregroundStyle(Palette.warning)
-            ActionButton(tr("Find again", "다시 찾기"), systemImage: "arrow.clockwise") {
-                info.refresh(preferred: plugin.codex.executable, force: true)
+            // Short, so the buttons beside it fit the narrowest window; the line below says what to do.
+            Text(tr("Not found", "찾지 못함"))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.warning)
+                .lineLimit(1)
+                .fixedSize()
+            // A chosen Codex that is gone (moved, or a new Node version under nvm) is not found again by
+            // looking in the same place: going back to finding it by itself is the way out.
+            if plugin.codex.executable != nil {
+                ActionButton(tr("Find by itself", "자동으로 찾기")) { choose(nil) }
+            } else {
+                ActionButton(tr("Find again", "다시 찾기")) {
+                    info.refresh(preferred: nil, force: true)
+                }
             }
-            ActionButton(tr("Choose…", "직접 고르기…"), systemImage: "folder") { pickFile() }
+            ActionButton(tr("Choose…", "직접 고르기…"), kind: .quiet) { pickFile() }
         }
     }
 

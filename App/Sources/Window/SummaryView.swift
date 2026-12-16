@@ -65,7 +65,13 @@ struct SummaryView: View {
 
     @ViewBuilder private var none: some View {
         Text(tr("No summary yet", "아직 요약이 없어요")).textRole(.section)
-        if let plugin {
+        // Silence would only cost a request that comes back with nothing to say.
+        if let result = recording.result, !Transcript.hasSpeech(result) {
+            Text(tr("No one speaks in this recording, so there is nothing to summarize.",
+                    "말소리가 없는 녹음이라 요약할 내용이 없어요."))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
+        } else if let plugin {
             HStack(spacing: Space.small) {
                 pluginPicker(plugin)
                 ActionButton(tr("Summarize", "요약 만들기"), systemImage: "sparkles", kind: .primary) { make(with: plugin) }
@@ -152,11 +158,15 @@ struct SummaryView: View {
                     .frame(maxWidth: 420)
             }
         }
-        HStack(spacing: Space.small) {
-            if let plugin {
+        // Trying again on one line, the ways out on the next: in one row they ran into each other in
+        // a narrow window.
+        if let plugin {
+            HStack(spacing: Space.small) {
                 pluginPicker(plugin)
                 ActionButton(tr("Try again", "다시 시도"), systemImage: "arrow.clockwise") { make(with: plugin) }
             }
+        }
+        HStack(spacing: Space.small) {
             // The settings of the one that failed, whichever is picked for the next try.
             if library.plugins.contains(where: { $0.id == asked }) {
                 ActionButton(tr("Open plugin settings", "플러그인 설정 열기"), kind: .quiet) {
@@ -171,6 +181,7 @@ struct SummaryView: View {
                 ActionButton(tr("Close", "닫기"), kind: .quiet) { summarizer.dismiss(recording.id) }
             }
         }
+        .fixedSize()
         if recording.summary != nil {
             Text(tr("The last summary is kept.", "이전 요약은 그대로 있어요."))
                 .textRole(.small)
