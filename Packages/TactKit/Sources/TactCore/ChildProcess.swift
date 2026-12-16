@@ -1,0 +1,265 @@
+import Darwin
+import Foundation
+import os
+
+/// A program Tact starts and talks to through pipes, such as the user's own Codex. It runs in a process
+/// group of its own, so stopping it also stops what it started.
+public final class ChildProcess: @unchecked Sendable {
+    /// How it ended.
+    public enum Exit: Sendable, Equatable {
+        case status(Int32)
+        case signal(Int32)
+
+        public var succeeded: Bool { self == .status(0) }
+    }
+
+    public enum StartError: Error, Equatable {
+        /// The system's error number from posix_spawn or pipe.
+        case failed(Int32)
+    }
+
+    public let pid: pid_t
+    /// Every line it writes to its standard output, as it comes.
+    public let lines: AsyncStream<String>
+    private let input: Int32
+    private let writes = DispatchQueue(label: "Kryptic.Tact.ChildProcess.input")
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    private struct State {
+        var exit: Exit?
+        var waiting: [CheckedContinuation<Exit, Never>] = []
+        var errorTail = Data()
+        var inputClosed = false
+    }
+
+    /// The most of its standard error that is kept: the end, where the reason usually is.
+    static let errorLimit = 16_384
+
+    /// Starts `executable` with exactly these arguments and this environment, in `directory`. Nothing of
+    /// Tact's own file descriptors reaches it.
+    public init(_ executable: URL, arguments: [String], environment: [String: String], directory: URL? = nil) throws {
+        let pipes = try (Self.pipe(), Self.pipe(), Self.pipe())
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, pipes.0.read, 0)
+        posix_spawn_file_actions_adddup2(&actions, pipes.1.write, 1)
+        posix_spawn_file_actions_adddup2(&actions, pipes.2.write, 2)
+        if let directory {
+            posix_spawn_file_actions_addchdir_np(&actions, directory.path)
+        }
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Its own group (so a stop reaches its children), only the three pipes open, signals as new.
+        let flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        posix_spawnattr_setflags(&attributes, Int16(flags))
+        posix_spawnattr_setpgroup(&attributes, 0)
+        var all = sigset_t()
+        sigfillset(&all)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        var none = sigset_t()
+        sigemptyset(&none)
+        posix_spawnattr_setsigmask(&attributes, &none)
+
+        let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            argv.forEach { free($0) }
+            envp.forEach { free($0) }
+        }
+        var pid: pid_t = 0
+        let spawned = posix_spawn(&pid, executable.path, &actions, &attributes, argv, envp)
+        // The child has its ends now.
+        close(pipes.0.read)
+        close(pipes.1.write)
+        close(pipes.2.write)
+        guard spawned == 0 else {
+            close(pipes.0.write)
+            close(pipes.1.read)
+            close(pipes.2.read)
+            throw StartError.failed(spawned)
+        }
+        self.pid = pid
+        input = pipes.0.write
+        // A write after it quit must not stop Tact with SIGPIPE.
+        _ = fcntl(input, F_SETNOSIGPIPE, 1)
+        let (lines, continuation) = AsyncStream<String>.makeStream()
+        self.lines = lines
+        Self.readLines(pipes.1.read, into: continuation)
+        readErrors(pipes.2.read)
+        waitForExit()
+    }
+
+    /// What it wrote to its standard error, its last part.
+    public var errorText: String {
+        Self.text(state.withLock { $0.errorTail })
+    }
+
+    /// Gives it `data` on its standard input, and then closes that if `last`. Writes happen in order,
+    /// off the caller's thread: a big transcript fills the pipe before it is read.
+    public func send(_ data: Data, last: Bool = true) {
+        let input = input
+        writes.async { [self] in
+            guard !state.withLock({ $0.inputClosed }) else {
+                return
+            }
+            data.withUnsafeBytes { buffer in
+                guard let start = buffer.baseAddress else {
+                    return
+                }
+                var offset = 0
+                while offset < buffer.count {
+                    let written = Darwin.write(input, start + offset, buffer.count - offset)
+                    if written < 0 {
+                        if errno == EINTR {
+                            continue
+                        }
+                        break
+                    }
+                    offset += written
+                }
+            }
+            if last {
+                closeInput()
+            }
+        }
+    }
+
+    /// Closes its standard input without sending anything more.
+    public func closeInput() {
+        let close = state.withLock { state -> Bool in
+            defer { state.inputClosed = true }
+            return !state.inputClosed
+        }
+        if close {
+            Darwin.close(input)
+        }
+    }
+
+    /// Waits until it has ended.
+    public func exit() async -> Exit {
+        await withCheckedContinuation { continuation in
+            let ended = state.withLock { state -> Exit? in
+                if state.exit == nil {
+                    state.waiting.append(continuation)
+                }
+                return state.exit
+            }
+            if let ended {
+                continuation.resume(returning: ended)
+            }
+        }
+    }
+
+    public var hasExited: Bool { state.withLock { $0.exit != nil } }
+
+    /// Asks it and everything it started to quit, and makes them after `grace` seconds.
+    public func stop(grace: TimeInterval = 3) {
+        guard !hasExited else {
+            return
+        }
+        killpg(pid, SIGTERM)
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in
+            if !hasExited {
+                killpg(pid, SIGKILL)
+            }
+        }
+    }
+
+    deinit {
+        closeInput()
+        if !hasExited {
+            killpg(pid, SIGKILL)
+        }
+    }
+
+    /// UTF-8 text. The kept end of standard error can start in the middle of a character: that part goes.
+    static func text<Bytes: Collection>(_ bytes: Bytes) -> String where Bytes.Element == UInt8 {
+        for skip in 0...3 where skip <= bytes.count {
+            if let text = String(bytes: bytes.dropFirst(skip), encoding: .utf8) {
+                return text
+            }
+        }
+        return ""
+    }
+
+    // MARK: Pipes
+
+    private static func pipe() throws -> (read: Int32, write: Int32) {
+        var ends: [Int32] = [0, 0]
+        guard Darwin.pipe(&ends) == 0 else {
+            throw StartError.failed(errno)
+        }
+        // Other programs Tact starts in other ways must not get these.
+        _ = fcntl(ends[0], F_SETFD, FD_CLOEXEC)
+        _ = fcntl(ends[1], F_SETFD, FD_CLOEXEC)
+        return (ends[0], ends[1])
+    }
+
+    /// Reads until the end of the pipe, one line at a time.
+    private static func readLines(_ pipeEnd: Int32, into continuation: AsyncStream<String>.Continuation) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var pending = Data()
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while true {
+                let count = read(pipeEnd, &buffer, buffer.count)
+                if count < 0, errno == EINTR {
+                    continue
+                }
+                guard count > 0 else {
+                    break
+                }
+                pending.append(contentsOf: buffer[0..<count])
+                while let newline = pending.firstIndex(of: 0x0A) {
+                    continuation.yield(text(pending[pending.startIndex..<newline]))
+                    pending.removeSubrange(pending.startIndex...newline)
+                }
+            }
+            if !pending.isEmpty {
+                continuation.yield(text(pending))
+            }
+            close(pipeEnd)
+            continuation.finish()
+        }
+    }
+
+    private func readErrors(_ pipeEnd: Int32) {
+        DispatchQueue.global(qos: .utility).async { [state] in
+            var buffer = [UInt8](repeating: 0, count: 16_384)
+            while true {
+                let count = read(pipeEnd, &buffer, buffer.count)
+                if count < 0, errno == EINTR {
+                    continue
+                }
+                guard count > 0 else {
+                    break
+                }
+                state.withLock { state in
+                    state.errorTail.append(contentsOf: buffer[0..<count])
+                    if state.errorTail.count > Self.errorLimit {
+                        state.errorTail.removeFirst(state.errorTail.count - Self.errorLimit)
+                    }
+                }
+            }
+            close(pipeEnd)
+        }
+    }
+
+    private func waitForExit() {
+        let pid = pid
+        DispatchQueue.global(qos: .utility).async { [state] in
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            // The macros of <sys/wait.h>: the low 7 bits name a signal, or are 0 for a normal end.
+            let signal = status & 0x7F
+            let exit: Exit = signal == 0 ? .status((status >> 8) & 0xFF) : .signal(signal)
+            let waiting = state.withLock { state in
+                state.exit = exit
+                defer { state.waiting = [] }
+                return state.waiting
+            }
+            waiting.forEach { $0.resume(returning: exit) }
+        }
+    }
+}

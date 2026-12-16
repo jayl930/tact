@@ -128,14 +128,25 @@ extension PluginFailure {
         case .timedOut: tr("No answer within 30 seconds", "30초 안에 답이 없어요")
         case .network: tr("Couldn't connect", "연결하지 못했어요")
         case .noSummary: tr("It answered, but there is no summary there", "답은 왔지만 요약 글을 못 찾았어요")
+        case .codexMissing: tr("Can't find Codex", "Codex를 찾지 못했어요")
+        case .codexSignedOut: tr("Codex isn't signed in", "Codex에 로그인되어 있지 않아요")
+        case .codexLimit: tr("Codex's usage limit is reached for now", "Codex 사용량 한도에 닿았어요")
+        case .codexTooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
+        case .codexSettings: tr("Codex didn't take this model or effort", "Codex가 이 모델이나 노력을 받지 않았어요")
+        case .codexOutdated: tr("Update Codex", "Codex를 업데이트해 주세요")
+        case .codexTimedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
+        case .codexFailed: tr("Codex stopped with an error", "Codex가 오류로 멈췄어요")
         }
     }
 
     /// More to show under the line: the system's own words, or the start of the answer.
-    var detail: String? {
+    @MainActor var detail: String? {
         switch self {
         case .network(let message): message
         case .noSummary(let answer), .status(_, let answer): answer.isEmpty ? nil : answer
+        case .codexSettings(let said), .codexOutdated(let said), .codexFailed(let said): said.isEmpty ? nil : said
+        case .codexSignedOut: tr("Run codex login in Terminal once, then try again.", "터미널에서 codex login을 한 번 한 뒤 다시 해 주세요.")
+        case .codexMissing: tr("Install Codex, or choose where it is.", "Codex를 설치하거나 있는 곳을 골라 주세요.")
         default: nil
         }
     }

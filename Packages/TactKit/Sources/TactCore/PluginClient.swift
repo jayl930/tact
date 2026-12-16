@@ -92,6 +92,22 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case network(String)
     /// It answered, but there is no text where the summary should be. Holds the start of the answer.
     case noSummary(String)
+    /// Codex isn't on this Mac, or the file chosen for it doesn't run.
+    case codexMissing
+    /// Codex isn't signed in.
+    case codexSignedOut
+    /// The account's Codex usage is used up for now.
+    case codexLimit
+    /// The meeting is longer than the model reads at once.
+    case codexTooLong
+    /// Codex didn't take the model or the effort. Holds what it said.
+    case codexSettings(String)
+    /// This Codex is older than what Tact asks of it. Holds what it said.
+    case codexOutdated(String)
+    /// No answer within this many minutes.
+    case codexTimedOut(Int)
+    /// Codex stopped with another error. Holds what it said.
+    case codexFailed(String)
 }
 
 /// Asks an API connection for a summary. It talks to the one server the user named and no other.
