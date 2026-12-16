@@ -131,7 +131,7 @@ import Testing
 
     @Test func readsTheResponsesOfANewerServerButNotWhatWasSent() {
         let answer = Data(#"{"result":{"type":"agent","responses":[{"sender":"USER","message":"주간 회의"},"#.utf8)
-            + Data(##"{"sender":"BOT","message":"## 요약","completed":true},{"message":"- 다음 회의 금요일"}]}}"##.utf8)
+            + Data(###"{"sender":"BOT","message":"## 요약","completed":true},{"message":"- 다음 회의 금요일"}]}}"###.utf8)
         #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n\n- 다음 회의 금요일"))
     }
 
