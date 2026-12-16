@@ -167,8 +167,15 @@ extension Plugin.Kind {
 
     /// The service's own logo, in the asset catalog, for a kind that has one.
     var logo: String? {
-        self == .alli ? "AlliLogo" : nil
+        switch self {
+        case .api: nil
+        case .codex: "CodexLogo"
+        case .alli: "AlliLogo"
+        }
     }
+
+    /// A one-colour logo, drawn in the text's colour on a tile like a letter; a coloured one stands by itself.
+    var logoIsGlyph: Bool { self == .codex }
 
     /// Where it sends a transcript, which the list of kinds says before one is added: every kind so far
     /// sends it to another computer.
@@ -190,18 +197,28 @@ struct PluginMark: View {
 
     var body: some View {
         Group {
-            if let logo = kind?.logo {
+            if let logo = kind?.logo, kind?.logoIsGlyph == false {
                 Image(logo)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
                     .frame(width: size, height: size)
             } else {
-                Text(name.first.map { String($0).uppercased() } ?? "?")
-                    .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(width: size, height: size)
-                    .background(Palette.control, in: RoundedRectangle(cornerRadius: (size * 0.28).rounded(), style: .continuous))
+                Group {
+                    if let logo = kind?.logo {
+                        Image(logo)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(width: (size * 0.58).rounded(), height: (size * 0.58).rounded())
+                    } else {
+                        Text(name.first.map { String($0).uppercased() } ?? "?")
+                            .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
+                    }
+                }
+                .foregroundStyle(Palette.secondary)
+                .frame(width: size, height: size)
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: (size * 0.28).rounded(), style: .continuous))
             }
         }
         .accessibilityHidden(true)
@@ -247,7 +264,7 @@ private struct AddPluginPanel: View {
 
     @ViewBuilder
     private func kindIcon(_ kind: Plugin.Kind) -> some View {
-        if let logo = kind.logo {
+        if let logo = kind.logo, !kind.logoIsGlyph {
             Image(logo)
                 .resizable()
                 .interpolation(.high)
@@ -255,12 +272,22 @@ private struct AddPluginPanel: View {
                 .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: kind.symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(width: 32, height: 32)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-                .accessibilityHidden(true)
+            Group {
+                if let logo = kind.logo {
+                    Image(logo)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: kind.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                }
+            }
+            .foregroundStyle(Palette.secondary)
+            .frame(width: 32, height: 32)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            .accessibilityHidden(true)
         }
     }
 

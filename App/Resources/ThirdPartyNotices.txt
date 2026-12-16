@@ -7,7 +7,8 @@ BUT Speech@FIT. Licensed under CC BY 4.0, https://creativecommons.org/licenses/b
 Transcription models, downloaded by the app: Cohere Transcribe 2 and Cohere Transcribe 2 Nano by Cohere,
 converted and quantized for transcribe2kr.cpp. Licensed under the Apache License 2.0 (text below).
 
-Alli and the Alli logo are trademarks of Allganize, Inc. The logo marks the Alli plugin only.
+Alli and the Alli logo are trademarks of Allganize, Inc.; OpenAI and the OpenAI logo are trademarks of
+OpenAI. Each logo only marks the plugin that sends to that service.
 
 
 ==============================================================================
