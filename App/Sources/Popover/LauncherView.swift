@@ -261,7 +261,7 @@ struct LauncherView: View {
                 Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,
                      position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
             } else {
-                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), icon: "folder.badge.plus",
+                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), icon: PopoverModel.TileKind.folder.icon,
                          position: 0, count: 0, muted: true,
                          hint: tr("Choose a folder in Finder", "Finder에서 폴더 선택")) { actions.addFolder() }
             }
@@ -403,70 +403,6 @@ struct HoverIconButton: View {
     }
 }
 
-/// The tiles' little dots: which of N options is picked. The picked dot only ever moves forward, like
-/// the tile: from the last option it slides off the right end while the next one comes in from the left,
-/// round and round instead of running back to the start.
-struct PositionDots: View {
-    let position: Int
-    let count: Int
-    /// The position counted without wrapping: it grows by one for every step forward.
-    @State private var turns: Int
-    private let size: CGFloat = 4
-    private let gap: CGFloat = 3
-
-    init(position: Int, count: Int) {
-        self.position = position
-        self.count = count
-        _turns = State(initialValue: position)
-    }
-
-    // More than this is wider than the tile.
-    private var shown: Bool { (2...8).contains(count) }
-
-    var body: some View {
-        HStack(spacing: gap) {
-            if shown {
-                ForEach(0..<count, id: \.self) { _ in
-                    Circle()
-                        .fill(Palette.off)
-                        .frame(width: size, height: size)
-                }
-            }
-        }
-        .overlay(alignment: .leading) {
-            if shown {
-                picked
-            }
-        }
-        .frame(height: 4)
-        .onChange(of: position) { old, new in
-            guard count > 0 else {
-                return
-            }
-            withAnimation(Self.step) { turns += (new - old + count) % count }
-        }
-        .onChange(of: count) { turns = position }
-    }
-
-    static let step = Animation.smooth(duration: 0.35)
-
-    /// One picked dot for this lap and one each for the laps either side, so there is always one
-    /// coming in while the other goes out. The strip is clipped to the dots.
-    private var picked: some View {
-        let lap = turns >= 0 ? turns / count : (turns - count + 1) / count
-        return ZStack(alignment: .leading) {
-            ForEach(lap - 1...lap + 1, id: \.self) { round in
-                Circle()
-                    .fill(Palette.on)
-                    .frame(width: size, height: size)
-                    .offset(x: CGFloat(turns - round * count) * (size + gap))
-            }
-        }
-        .frame(width: CGFloat(count) * size + CGFloat(count - 1) * gap, alignment: .leading)
-        .clipped()
-    }
-}
-
 /// A tile that steps to the next value in a short list on click, wrapping around.
 struct Tile: View {
     @Environment(PopoverModel.self) private var model
@@ -478,7 +414,7 @@ struct Tile: View {
 
     var body: some View {
         let changed = model.isChangedForNow(kind)
-        TileFace(label: label, value: value, icon: kind == .folder ? "folder" : nil,
+        TileFace(label: label, value: value, icon: kind.icon,
                  position: position, count: count, changed: changed,
                  hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
                                                   "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
@@ -503,9 +439,8 @@ struct Tile: View {
     }
 }
 
-/// The look of a tile, centred: a value that slides in from the right when it changes, and position dots.
-/// No label above it: "In person" and "Korean" say what they are, and a folder's name has a folder
-/// icon before it. The label is still read out by VoiceOver and shown in the tooltip.
+/// The look of a tile, centred: a small icon instead of a label, a value that slides in from the right
+/// when it changes, and position dots. The label is read out by VoiceOver and shown in the tooltip.
 struct TileFace: View {
     let label: String
     let value: String
@@ -513,29 +448,36 @@ struct TileFace: View {
     let position: Int
     let count: Int
     var muted = false
-    /// Changed for this recording only, on a saved meeting: a small dot after the value.
+    /// Changed for this recording only, on a saved meeting: a small dot after the icon.
     var changed = false
     var hint = ""
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                SlidingText(value, icon: icon, alignment: .center)
+            VStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(height: 13)
+                        .overlay(alignment: .trailing) {
+                            Circle()
+                                .fill(Palette.text)
+                                .frame(width: 4, height: 4)
+                                .offset(x: 8)
+                                .opacity(changed ? 1 : 0)
+                                .animation(Motion.hover, value: changed)
+                        }
+                }
+                SlidingText(value, alignment: .center)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(muted ? Palette.secondary : Palette.text)
                 PositionDots(position: position, count: count)
-                    .overlay(alignment: .trailing) {
-                        Circle()
-                            .fill(Palette.text)
-                            .frame(width: 4, height: 4)
-                            .offset(x: count > 1 ? 10 : 2)
-                            .opacity(changed ? 1 : 0)
-                            .animation(Motion.hover, value: changed)
-                    }
+                    .padding(.top, 2)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 11)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(RoundedRectangle(cornerRadius: 8))
