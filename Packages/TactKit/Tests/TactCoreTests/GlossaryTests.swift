@@ -70,7 +70,7 @@ private func result(_ lines: [String]) -> MeetingResult {
         #expect(places == [WordPlace(line: 0, word: 0), WordPlace(line: 0, word: 3), WordPlace(line: 1, word: 0)])
         let replaced = Transcript.replacing(places, with: fix, in: transcript)
         #expect(replaced.segments.map(\.text) == ["올거나이즈 쪽 일정, 올거나이즈가 맞춰요.", "올거나이즈 측 검토는 올거나이즈가 해요", "가나다 회의록"])
-        #expect(replaced.edited)
+        #expect(replaced.edited == true)
     }
 
     /// A short word only replaces what it was heard as: a close spelling may be another word.

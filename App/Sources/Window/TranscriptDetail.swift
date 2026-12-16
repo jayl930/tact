@@ -450,6 +450,38 @@ struct TranscriptDetail: View {
         }
     }
 
+}
+
+extension TranscriptDetail {
+    private func startEditing(_ paragraph: TranscriptParagraph, in result: MeetingResult) {
+        saveEdit()
+        offer = nil
+        player.pause()
+        draft = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+        editing = paragraph
+    }
+
+    private func saveEdit() {
+        guard let paragraph = editing else {
+            return
+        }
+        editing = nil
+        let old = recording.result.map { Transcript.text(of: paragraph, in: $0.segments, language: recording.language) } ?? ""
+        checkFile(try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName))
+        guard let result = library.recording(recording.id)?.result else {
+            return
+        }
+        offer = GlossaryOffer.make(recording: recording, paragraph: paragraph, edit: (old, draft), result: result,
+                                   glossary: settings.glossary)
+    }
+
+    private func play(line: Int, of result: MeetingResult) {
+        saveEdit()
+        following = true
+        clickedLine = line
+        player.play(from: result.segments[line].start)
+    }
+
     // MARK: Glossary
 
     @ViewBuilder private func offerLine(under paragraph: TranscriptParagraph) -> some View {
@@ -469,35 +501,6 @@ struct TranscriptDetail: View {
             .padding(.leading, 34)
             .transition(Motion.reveal)
         }
-    }
-
-    private func play(line: Int, of result: MeetingResult) {
-        saveEdit()
-        following = true
-        clickedLine = line
-        player.play(from: result.segments[line].start)
-    }
-
-    private func startEditing(_ paragraph: TranscriptParagraph, in result: MeetingResult) {
-        saveEdit()
-        offer = nil
-        player.pause()
-        draft = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
-        editing = paragraph
-    }
-
-    private func saveEdit() {
-        guard let paragraph = editing else {
-            return
-        }
-        editing = nil
-        let old = recording.result.map { Transcript.text(of: paragraph, in: $0.segments, language: recording.language) } ?? ""
-        checkFile(try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName))
-        guard let result = library.recording(recording.id)?.result else {
-            return
-        }
-        offer = GlossaryOffer.make(recording: recording, paragraph: paragraph, old: old, new: draft, result: result,
-                                   glossary: settings.glossary)
     }
 }
 

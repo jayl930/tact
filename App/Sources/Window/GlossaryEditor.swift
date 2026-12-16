@@ -21,9 +21,7 @@ struct GlossaryEditor: View {
                 DraftRow(prompt: tr("Word", "단어"), inset: 0, create: { word in
                     glossary.add(word)
                     adding = false
-                }, cancel: { adding = false }) {
-                    EmptyView()
-                }
+                }, cancel: { adding = false }, leading: { EmptyView() })
                 .padding(.bottom, Space.small)
             }
             if glossary.isEmpty, !adding {

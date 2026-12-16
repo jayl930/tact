@@ -21,9 +21,9 @@ struct GlossaryOffer: Equatable {
     var transcriptBefore: MeetingResult?
 
     /// Nil when the edit was not a spelling, or there is nothing to offer.
-    static func make(recording: Recording, paragraph: TranscriptParagraph, old: String, new: String,
+    static func make(recording: Recording, paragraph: TranscriptParagraph, edit: (old: String, new: String),
                      result: MeetingResult, glossary: Glossary) -> GlossaryOffer? {
-        guard let correction = Transcript.correction(from: old, to: new, language: recording.language) else {
+        guard let correction = Transcript.correction(from: edit.old, to: edit.new, language: recording.language) else {
             return nil
         }
         let places = Transcript.places(of: correction, in: result, language: recording.language)

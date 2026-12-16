@@ -51,7 +51,7 @@ public struct Glossary: Codable, Sendable, Equatable {
         guard let data = try? JSONEncoder().encode(entries) else {
             return "[]"
         }
-        return String(decoding: data, as: UTF8.self)
+        return String(data: data, encoding: .utf8) ?? "[]"
     }
 
     public var isEmpty: Bool { entries.isEmpty }
@@ -272,9 +272,15 @@ enum Spelling {
         }
         // The closest reading wins, so "올가나이즈가" is "올가나이즈" and "가", not one word.
         let tolerance = max(1, Int(0.34 * Double(word.count)))
-        let best = candidates
-            .map { (particle: $0.1, distance: distance(jamo($0.0), word)) }
-            .min { $0.distance < $1.distance || ($0.distance == $1.distance && $0.particle.count > $1.particle.count) }
+        let readings: [(particle: String, distance: Int)] = candidates.map { candidate in
+            (particle: candidate.1, distance: distance(jamo(candidate.0), word))
+        }
+        let best = readings.min { first, second in
+            if first.distance != second.distance {
+                return first.distance < second.distance
+            }
+            return first.particle.count > second.particle.count
+        }
         guard let best, best.distance <= tolerance else {
             return nil
         }
@@ -310,10 +316,11 @@ enum Spelling {
         }
         var previous = Array(0...b.count)
         var current = previous
-        for i in 1...a.count {
-            current[0] = i
-            for j in stride(from: 1, through: b.count, by: 1) {
-                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+        for row in 1...a.count {
+            current[0] = row
+            for column in stride(from: 1, through: b.count, by: 1) {
+                let change = a[row - 1] == b[column - 1] ? 0 : 1
+                current[column] = min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + change)
             }
             swap(&previous, &current)
         }

@@ -464,6 +464,24 @@ public final class ProcessingQueue {
         return export(id, languageName: languageName, force: false)
     }
 
+    /// Replaces the text of some lines (a paragraph) in one transcript and rewrites its file.
+    /// Returns false if the user edited the file, as `rename` does.
+    @discardableResult
+    public func edit(_ id: Recording.ID, lines: [Int], text: String, languageName: String) throws -> Bool {
+        guard let recording = library.recording(id), let result = recording.result,
+              lines.allSatisfy(result.segments.indices.contains) else {
+            return true
+        }
+        let edited = Transcript.edit(result, lines: lines, text: text, language: recording.language)
+        guard edited != result else {
+            return true
+        }
+        try library.update(id) { $0.result = edited }
+        return export(id, languageName: languageName, force: false)
+    }
+}
+
+extension ProcessingQueue {
     /// Writes a corrected word at those places of one transcript (Replace all) and rewrites its file.
     /// Returns false if the user edited the file, as `rename` does.
     @discardableResult
@@ -485,22 +503,6 @@ public final class ProcessingQueue {
             return true
         }
         try library.update(id) { $0.result = result }
-        return export(id, languageName: languageName, force: false)
-    }
-
-    /// Replaces the text of some lines (a paragraph) in one transcript and rewrites its file.
-    /// Returns false if the user edited the file, as `rename` does.
-    @discardableResult
-    public func edit(_ id: Recording.ID, lines: [Int], text: String, languageName: String) throws -> Bool {
-        guard let recording = library.recording(id), let result = recording.result,
-              lines.allSatisfy(result.segments.indices.contains) else {
-            return true
-        }
-        let edited = Transcript.edit(result, lines: lines, text: text, language: recording.language)
-        guard edited != result else {
-            return true
-        }
-        try library.update(id) { $0.result = edited }
         return export(id, languageName: languageName, force: false)
     }
 }
