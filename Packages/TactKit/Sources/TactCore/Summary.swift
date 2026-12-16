@@ -107,6 +107,8 @@ public final class Summarizer {
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
     /// The name of a recording's language, from its code.
     @ObservationIgnored public var languageName: @MainActor (String) -> String = { $0 }
+    /// A summary that was asked for came back without one: the app says so outside the window too.
+    @ObservationIgnored public var onFailure: (@MainActor (Recording.ID, Plugin, PluginFailure) -> Void)?
     /// The name a recording's transcript file gets while it has none.
     @ObservationIgnored public var transcriptFileName: (@MainActor (Recording, String) -> String)?
     @ObservationIgnored private let library: Library
@@ -172,6 +174,7 @@ public final class Summarizer {
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)
+            onFailure?(id, plugin, failure)
         case .success(let text):
             states[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())

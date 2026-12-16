@@ -176,6 +176,13 @@ enum Languages {
         Locale(identifier: code).localizedString(forLanguageCode: code)?.capitalized(with: Locale(identifier: code)) ?? code
     }
 
+    /// The language as the app's own language calls it: "Korean" in the English UI, "한국어" in the Korean
+    /// one. For lists, headers and a pop-up's value; the menu that picks a language keeps `name`.
+    @MainActor static func shown(_ code: String) -> String {
+        let app = Locale(identifier: AppLanguage.current.rawValue)
+        return app.localizedString(forLanguageCode: code)?.capitalized(with: app) ?? code
+    }
+
     /// What a meeting can be in. Cohere Transcribe 2 knows more; Tact offers these.
     static let supported = ["ko", "en"]
 

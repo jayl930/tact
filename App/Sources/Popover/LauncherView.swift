@@ -247,7 +247,7 @@ struct LauncherView: View {
         return HStack(spacing: 6) {
             Tile(kind: .mode, label: tr("Mode", "방식"), value: draft.mode.title(.current),
                  position: model.modes.firstIndex(of: draft.mode) ?? 0, count: model.modes.count)
-            Tile(kind: .language, label: tr("Language", "언어"), value: Languages.name(draft.language),
+            Tile(kind: .language, label: tr("Language", "언어"), value: Languages.shown(draft.language),
                  position: model.languages.firstIndex(of: draft.language) ?? 0, count: model.languages.count)
             if let folder = library.folder(draft.folderID) {
                 Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,

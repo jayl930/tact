@@ -387,6 +387,7 @@ private struct PersonDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     groups
+                    PersonTranscripts(person: person)
                     voice
                 }
                 .padding(.horizontal, Metrics.inset)

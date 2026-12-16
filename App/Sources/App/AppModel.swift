@@ -105,6 +105,12 @@ final class AppModel {
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
         }
+        // Most summaries are made while nobody is looking at them: a failed one is a notification, nothing more.
+        summarizer.onFailure = { [library] id, plugin, failure in
+            let title = library.recording(id)?.title ?? plugin.name
+            Notifier.post(title: tr("Couldn't make a summary", "요약을 만들지 못했어요"),
+                          body: "\(title) · \(plugin.name): \(SummaryView.reason(failure))")
+        }
         // A new title or a speaker's new name reaches the summary's file with the transcript's.
         queue.onExport = { [weak summarizer] id, languageName in
             summarizer?.follow(id, languageName: languageName)

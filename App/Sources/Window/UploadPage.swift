@@ -224,7 +224,7 @@ struct UploadPage: View {
             }
             setting(tr("Attendees", "참석자")) { people }
             setting(tr("Language", "언어")) {
-                PopUpValue(label: tr("Language", "언어"), value: Languages.name(pickedLanguage)) {
+                PopUpValue(label: tr("Language", "언어"), value: Languages.shown(pickedLanguage)) {
                     ForEach(languages, id: \.self) { code in
                         MenuRow(Languages.name(code), trailing: code == pickedLanguage ? "checkmark" : nil) { uploader.choice.language = code }
                     }
