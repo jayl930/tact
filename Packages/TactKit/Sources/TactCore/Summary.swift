@@ -29,6 +29,7 @@ public enum SummaryRenderer {
         names: [UUID: String],
         languageName: String,
         meetingName: String? = nil,
+        terms: [String] = [],
         language: AppLanguage,
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) -> [PluginValue: String] {
@@ -47,6 +48,7 @@ public enum SummaryRenderer {
             .attendees: TranscriptRenderer.speakingOrder(in: result, names: names, language: language).joined(separator: ", "),
             .language: languageName,
             .meeting: meetingName ?? "",
+            .terms: terms.joined(separator: ", "),
         ]
     }
 
@@ -106,6 +108,8 @@ public final class Summarizer {
     @ObservationIgnored public var defaultRule: @MainActor () -> SummaryRule = { SummaryRule(place: .besideTranscript) }
     /// False while plugins are switched off: no rule asks for anything then.
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
+    /// The glossary's words, as the user wants them written.
+    @ObservationIgnored public var glossary: @MainActor () -> [String] = { [] }
     /// The name of a recording's language, from its code.
     @ObservationIgnored public var languageName: @MainActor (String) -> String = { $0 }
     /// A summary that was asked for came back without one: the app says so outside the window too.
@@ -140,7 +144,7 @@ public final class Summarizer {
             return
         }
         let values = SummaryRenderer.values(for: recording, result: result, names: library.names, languageName: languageName,
-                                            meetingName: meeting(of: recording)?.name, language: appLanguage)
+                                            meetingName: meeting(of: recording)?.name, terms: glossary(), language: appLanguage)
         let keys = secrets.values(of: plugin.id)
         // Asked for now, by its rule or by hand: the rule has nothing left to wait for.
         stopWaiting(id)

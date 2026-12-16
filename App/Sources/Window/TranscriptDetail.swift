@@ -28,6 +28,9 @@ struct TranscriptDetail: View {
     /// The paragraph being corrected, and its text so far.
     @State private var editing: TranscriptParagraph?
     @State private var draft = ""
+    /// The line under a corrected paragraph that offers to remember the word.
+    @State private var offer: GlossaryOffer?
+    @State private var showsPlaces = false
     @State private var fileWasEdited = false
     @State private var confirmingDelete = false
     @State private var confirmingAgain = false
@@ -374,28 +377,27 @@ struct TranscriptDetail: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(paragraphs) { paragraph in
                         let speaker = result.speakers.first { $0.index == paragraph.speaker }
-                        ParagraphView(
-                            recording: recording,
-                            result: result,
-                            paragraph: paragraph,
-                            person: speaker?.personID.flatMap(library.person),
-                            name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
-                            number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
-                            cursor: cursor,
-                            playing: player.isPlaying,
-                            canPlay: player.duration > 0,
-                            canEdit: canEdit,
-                            draft: editing?.id == paragraph.id ? $draft : nil,
-                            play: { line in
-                                saveEdit()
-                                following = true
-                                clickedLine = line
-                                player.play(from: result.segments[line].start)
-                            },
-                            edit: { startEditing(paragraph, in: result) },
-                            save: saveEdit,
-                            cancel: { editing = nil }
-                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            ParagraphView(
+                                recording: recording,
+                                result: result,
+                                paragraph: paragraph,
+                                person: speaker?.personID.flatMap(library.person),
+                                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
+                                number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
+                                cursor: cursor,
+                                playing: player.isPlaying,
+                                canPlay: player.duration > 0,
+                                canEdit: canEdit,
+                                draft: editing?.id == paragraph.id ? $draft : nil,
+                                marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
+                                play: { play(line: $0, of: result) },
+                                edit: { startEditing(paragraph, in: result) },
+                                save: saveEdit,
+                                cancel: { editing = nil }
+                            )
+                            offerLine(under: paragraph)
+                        }
                         .id(paragraph.id)
                         // While a speaker's menu is open, their own lines stand out.
                         .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
@@ -448,8 +450,37 @@ struct TranscriptDetail: View {
         }
     }
 
+    // MARK: Glossary
+
+    @ViewBuilder private func offerLine(under paragraph: TranscriptParagraph) -> some View {
+        if let offer, offer.recordingID == recording.id, offer.paragraphID == paragraph.id, editing == nil {
+            GlossaryOfferLine(offer: offer, showsPlaces: $showsPlaces) {
+                self.offer?.remember(in: settings)
+            } replace: {
+                showsPlaces = false
+                checkFile(self.offer?.replace(in: queue, languageName: languageName))
+            } undo: {
+                checkFile(offer.undo(settings: settings, queue: queue, languageName: languageName))
+                self.offer = nil
+            } close: {
+                self.offer = nil
+            }
+            // Under the text, past the avatar.
+            .padding(.leading, 34)
+            .transition(Motion.reveal)
+        }
+    }
+
+    private func play(line: Int, of result: MeetingResult) {
+        saveEdit()
+        following = true
+        clickedLine = line
+        player.play(from: result.segments[line].start)
+    }
+
     private func startEditing(_ paragraph: TranscriptParagraph, in result: MeetingResult) {
         saveEdit()
+        offer = nil
         player.pause()
         draft = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
         editing = paragraph
@@ -460,7 +491,13 @@ struct TranscriptDetail: View {
             return
         }
         editing = nil
+        let old = recording.result.map { Transcript.text(of: paragraph, in: $0.segments, language: recording.language) } ?? ""
         checkFile(try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName))
+        guard let result = library.recording(recording.id)?.result else {
+            return
+        }
+        offer = GlossaryOffer.make(recording: recording, paragraph: paragraph, old: old, new: draft, result: result,
+                                   glossary: settings.glossary)
     }
 }
 

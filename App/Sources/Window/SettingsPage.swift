@@ -16,7 +16,7 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .general: tr("General", "일반")
         case .recording: tr("Recording", "녹음")
-        case .words: tr("Replace words", "단어 바꾸기")
+        case .words: tr("Glossary", "단어장")
         case .model: tr("Transcription model", "텍스트 변환 모델")
         case .plugins: Page.plugins.title
         case .about: tr("About", "정보")
@@ -27,7 +27,7 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .general: "gearshape"
         case .recording: "mic"
-        case .words: "character.cursor.ibeam"
+        case .words: "character.book.closed"
         case .model: "waveform"
         case .plugins: Page.plugins.icon
         case .about: "info.circle"
@@ -48,7 +48,7 @@ struct SettingsPage: View {
     /// The model whose delete is being asked about.
     @State private var deletingModel: String?
     @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
-    /// Pressed + Add in Replace words' header.
+    /// Pressed + Add in the glossary's header.
     @State private var addWord = 0
 
     var body: some View {
@@ -108,7 +108,7 @@ struct SettingsPage: View {
         switch section {
         case .general: general
         case .recording: recording
-        case .words: ReplaceWordsEditor(text: $settings.termReplacements, addRequest: addWord)
+        case .words: GlossaryEditor(glossary: $settings.glossary, addRequest: addWord)
         case .model: model
         case .plugins: plugins
         case .about:

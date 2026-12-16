@@ -7,6 +7,11 @@ public struct TermReplacements: Sendable, Equatable {
     public struct Rule: Sendable, Equatable {
         public var from: String
         public var to: String
+
+        public init(from: String, to: String) {
+            self.from = from
+            self.to = to
+        }
     }
 
     /// Longest `from` first, so "엘엘엠 모델" wins over "엘엘엠".
@@ -18,6 +23,16 @@ public struct TermReplacements: Sendable, Equatable {
             guard let rule = Self.parse(String(line)) else {
                 continue
             }
+            rules.removeAll { $0.from.lowercased() == rule.from.lowercased() }
+            rules.append(rule)
+        }
+        self.rules = rules.sorted { $0.from.count > $1.from.count }
+    }
+
+    /// Rules already split, such as a glossary's: a later one for the same word wins.
+    public init(rules list: [Rule]) {
+        var rules: [Rule] = []
+        for rule in list where !rule.from.isEmpty && rule.from != rule.to {
             rules.removeAll { $0.from.lowercased() == rule.from.lowercased() }
             rules.append(rule)
         }

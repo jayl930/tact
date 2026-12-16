@@ -4,6 +4,8 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- Replace words is now the Glossary (단어장): a list of words spelled your way. Correct a word in a transcript and a line under the paragraph offers Save "word" and Replace all (N), which fixes the same word, and spellings that sound close, elsewhere in that transcript (hover it to see where). Saved words are favoured while transcribing (2B model), what they were heard as is replaced in new transcripts, and a summary's plugin gets them as [Glossary] (in the standard prompt of new Codex and Alli plugins). Rewriting a sentence asks nothing. Earlier Replace words rules become glossary words.
+
 - A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
 - When a summary fails, Try again sits on its own line above Open plugin settings and Show the last summary, which ran into each other in a narrow window.
 - A Codex plugin whose chosen Codex is gone offers Find by itself, and its location row fits the narrowest window.

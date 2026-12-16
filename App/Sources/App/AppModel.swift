@@ -52,7 +52,8 @@ final class AppModel {
                 modelID: settings.modelID,
                 modelDirectory: models.folder(for: settings.modelID).path,
                 languageName: { Languages.name($0) },
-                terms: TermReplacements(settings.termReplacements),
+                terms: settings.glossary.replacements,
+                words: settings.glossary.words,
                 usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords
             )
         }
@@ -102,6 +103,7 @@ final class AppModel {
         }
         summarizer.appLanguage = settings.appLanguage
         summarizer.languageName = { Languages.name($0) }
+        summarizer.glossary = { [settings] in settings.glossary.words }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
         }
