@@ -165,6 +165,12 @@ public enum AppDatabase {
                 table.add(column: "codex", .jsonText).notNull().defaults(to: "{}")
             }
         }
+        // Which Alli app an Alli plugin runs, and what it sends to it.
+        migrator.registerMigration("v12-plugin-alli") { db in
+            try db.alter(table: "plugin") { table in
+                table.add(column: "alli", .jsonText).notNull().defaults(to: "{}")
+            }
+        }
         return migrator
     }
 }

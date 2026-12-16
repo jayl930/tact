@@ -31,6 +31,45 @@ import Testing
         #expect(json["mode"] as? String == "sync")
         let inputs = try #require(json["inputs"] as? [String: String])
         #expect(inputs == ["input": "제목: 주간 회의\n민지: 안녕하세요", "lang": "언어: 한국어"])
+        #expect(json["chat"] == nil)
+        #expect(json["isStateful"] as? Bool == false)
+    }
+
+    @Test func keepsAHistoryInAlliOnlyWhenAsked() throws {
+        var alli = connection()
+        #expect(!alli.keepsHistory)
+        alli.keepsHistory = true
+        let request = try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["isStateful"] as? Bool == true)
+        var changed = alli
+        changed.keepsHistory = false
+        #expect(!changed.needsTest(after: alli))
+    }
+
+    @Test func sendsTheChatMessageNextToTheVariables() throws {
+        var alli = connection()
+        alli.message = "{{title}} · {{date}}"
+        alli.variables = [.init(name: "meeting", value: "{{text}}")]
+        let request = try AlliClient.request(alli, key: "k", values: [.title: "주간 회의", .date: "12월 16일", .transcript: "민지: 안녕하세요"],
+                                             timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["chat"] as? [String: String] == ["message": "주간 회의 · 12월 16일"])
+        #expect(json["inputs"] as? [String: String] == ["meeting": "제목: 주간 회의\n민지: 안녕하세요"])
+        #expect(json["mode"] as? String == "sync")
+    }
+
+    @Test func aChatAloneIsEnough() throws {
+        var alli = connection()
+        alli.variables = []
+        alli.message = "{{text}}"
+        let request = try AlliClient.request(alli, key: "k", values: [.title: "주간 회의"], timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["inputs"] as? [String: String] == [:])
+        #expect((json["chat"] as? [String: String])?["message"]?.hasPrefix("제목: 주간 회의") == true)
     }
 
     @Test func keepsAServersOwnPathAndDropsTheLastSlash() throws {
@@ -53,9 +92,15 @@ import Testing
         #expect(failure("https://user:pw@backend.alli.ai") == .invalidAddress)
         #expect(failure("https://backend.alli.ai/?next=evil.com") == .invalidAddress)
         #expect(failure("https://backend.alli.ai/#x") == .invalidAddress)
-        for id in ["", "../../other", "a/b", "a?b=1", "a#b", "a%2Fb", "앱", "a b"] {
+        for id in ["", "../../other", "a?b", "a#b", "a%2Fb", "앱", "a b", "a.b"] {
             #expect(failure("https://backend.alli.ai", id) == .invalidAppID)
         }
+    }
+
+    @Test func takesAllisBase64AppIDsAndKeepsThemOnePart() throws {
+        let id = "TExNQXBwOjY3MjBiMWM0ZTlhMzFm+/=="
+        let request = try AlliClient.request(connection(appID: id), key: "k", values: [:], timeout: 30).get()
+        #expect(request.url?.absoluteString == "https://backend.alli.ai/webapi/apps/TExNQXBwOjY3MjBiMWM0ZTlhMzFm+%2F==/run")
     }
 
     @Test func variablesNeedNamesThatDiffer() {
@@ -73,6 +118,14 @@ import Testing
         new.appName = "다른 이름"
         new.variables[1].value = "{{title}}"
         #expect(!new.needsTest(after: old))
+        new.message = "{{title}}"
+        #expect(new.needsTest(after: old))
+        var chatting = old
+        chatting.message = "{{title}}"
+        new = chatting
+        new.message = "{{date}}"
+        #expect(!new.needsTest(after: chatting))
+        new = old
         new.variables[1].name = "language"
         #expect(new.needsTest(after: old))
         new = old
@@ -85,12 +138,17 @@ import Testing
 
     @Test func saysWhichValuesLeaveTheMac() {
         #expect(connection().sentValues == [.title, .transcript, .language])
+        var alli = connection()
+        alli.message = "{{date}} {{title}}"
+        #expect(alli.sentValues == [.date, .title, .transcript, .language])
         #expect(connection().host == "backend.alli.ai")
     }
 
     @Test func aFileWrittenByHandGetsWhatIsMissing() throws {
         let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
         #expect(alli.server.isEmpty)
+        #expect(alli.message.isEmpty)
+        #expect(!alli.keepsHistory)
         #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
         let saved = try JSONEncoder().encode(alli)
         #expect(String(bytes: saved, encoding: .utf8)?.contains("API-KEY") == false)
@@ -101,6 +159,12 @@ import Testing
     @Test func readsTheMessageOfARun() {
         let answer = Data(#"{"result":{"id":"1","type":"single_action","choices":[{"id":"c","type":"llm","message":"  ## 요약\n- 결제 오류 수정  "}]}}"#.utf8)
         #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n- 결제 오류 수정"))
+    }
+
+    @Test func readsTheResponsesOfANewerServerButNotWhatWasSent() {
+        let answer = Data(#"{"result":{"type":"agent","responses":[{"sender":"USER","message":"주간 회의"},"#.utf8)
+            + Data(###"{"sender":"BOT","message":"## 요약","completed":true},{"message":"- 다음 회의 금요일"}]}}"###.utf8)
+        #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n\n- 다음 회의 금요일"))
     }
 
     @Test func readsASkillsBlocksAsMarkdown() throws {
@@ -137,6 +201,16 @@ import Testing
         #expect(failure(403, #"{"code":7004,"message":"Billing error"}"#) == .status(403, "Billing error"))
         #expect(failure(302, "") == .redirected)
         #expect(failure(404, "") == .notFound)
+        #expect(failure(429, #"{"error":"Too many requests"}"#) == .status(429, "Too many requests"))
+        let wrong = "wrongvar isn't valid variable name"
+        #expect(failure(400, #"{"result": [], "errors": "\#(wrong)"}"#) == .invalidInputs(wrong))
+        #expect(failure(400, #"{"errors": "bad mode"}"#) == .status(400, "bad mode"))
+        // Alli answers a missing key with 200.
+        #expect(failure(200, #"{"error":"valid api-key required"}"#) == .refused)
+        #expect(failure(200, #"{"error":"Something else"}"#) == .status(200, "Something else"))
+        #expect(throws: PluginFailure.refused) {
+            try AlliClient.appsPage(status: 200, answer: Data(#"{"error":"valid api-key required"}"#.utf8)).get()
+        }
         #expect(failure(500, #"{"code":7000,"message":"Something went wrong."}"#) == .status(500, "Something went wrong."))
     }
 
@@ -145,10 +219,21 @@ import Testing
             + #"{"id":"a1","name":"회의록 요약","type":"single_action","description":"요약"},"#
             + #"{"id":"../x","name":"이상한 앱"},{"id":"c3","name":""}]}"#
         let apps = try AlliClient.apps(status: 200, answer: Data(body.utf8)).get()
-        // A Korean Mac sorts Hangul before Latin and an English one after it, so c3 is checked apart.
-        #expect(apps.map(\.id).filter { $0 != "c3" } == ["b2", "a1"])
+        // By name in the Mac's own order, which depends on its language.
+        #expect(Set(apps.map(\.id)) == ["a1", "b2", "c3"])
+        #expect(apps.map(\.name) == apps.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
         #expect(!apps.contains { $0.id == "../x" })
         #expect(apps.first { $0.id == "c3" }?.name == "c3")
+    }
+
+    @Test func readsTodaysListWithItsCursor() throws {
+        let body = #"{"apps":[{"id":"m1","name":"기본 회의록","type":"agent","category":"x","published":true}],"cursor":"next-1"}"#
+        let page = try AlliClient.appsPage(status: 200, answer: Data(body.utf8)).get()
+        #expect(page.apps == [AlliApp(id: "m1", name: "기본 회의록", type: "agent")])
+        #expect(page.cursor == "next-1")
+        let last = try AlliClient.appsPage(status: 200, answer: Data(#"{"apps":[],"cursor":null}"#.utf8)).get()
+        #expect(last.apps.isEmpty)
+        #expect(last.cursor == nil)
     }
 
     @Test func aNewConnectionSendsNowhere() {
@@ -160,9 +245,50 @@ import Testing
 
     @Test func appListAsksTheSameServerWithTheKeyOnly() throws {
         let request = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k").get()
-        #expect(request.url?.absoluteString == "https://alli.example.com/webapi/apps")
+        #expect(request.url?.absoluteString == "https://alli.example.com/webapi/v2/apps?pageSize=100")
+        let next = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k", cursor: "a b&c").get()
+        #expect(next.url?.absoluteString == "https://alli.example.com/webapi/v2/apps?pageSize=100&cursor=a%20b%26c")
+        let older = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k", older: true).get()
+        #expect(older.url?.absoluteString == "https://alli.example.com/webapi/apps")
         #expect(request.httpMethod == "GET")
         #expect(request.httpBody == nil)
         #expect(request.value(forHTTPHeaderField: "API-KEY") == "k")
+    }
+}
+
+@MainActor
+@Suite struct AlliPluginTests {
+    @Test func keepsAnAlliPluginsAppVariablesAndText() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Alli", kind: .alli, position: 0,
+                            alli: AlliConnection(server: "https://alli.example.com", appID: "a1", appName: "회의록 요약"))
+        plugin.text = "회의록: {{transcript}}"
+        try library.save(plugin)
+        let saved = try #require(Library(db: db).plugins.first)
+        #expect(saved == plugin)
+        #expect(saved.alli.text == "회의록: {{transcript}}")
+        #expect(saved.connection.text.isEmpty)
+    }
+
+    @Test func aNewAlliPluginSendsNowhereUntilItHasAServer() async {
+        let plugin = Plugin(name: "Alli", kind: .alli, position: 0)
+        #expect(plugin.destination == nil)
+        let result = await plugin.summarize(secrets: ["API-KEY": "k"], values: [:], test: true)
+        #expect(result == .failure(.invalidAddress))
+    }
+
+    @Test func anAlliPluginNamesItsServerAndWhatItSends() {
+        var plugin = Plugin(name: "Alli", kind: .alli, position: 0, alli: AlliConnection(server: "https://alli.example.com", appID: "a1"))
+        plugin.text = "{{title}} {{transcript}}"
+        plugin.alli.variables.append(.init(name: "date", value: "{{date}}"))
+        #expect(plugin.destination == "alli.example.com")
+        #expect(plugin.sentValues == [.title, .transcript, .date])
+        var moved = plugin
+        moved.alli.appID = "b2"
+        #expect(moved.needsTest(after: plugin))
+        moved = plugin
+        moved.text = "{{transcript}}"
+        #expect(!moved.needsTest(after: plugin))
     }
 }
