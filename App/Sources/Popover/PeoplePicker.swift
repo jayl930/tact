@@ -2,9 +2,13 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Who is in a new meeting: people or whole groups to toggle. The panel keeps its size whatever is
-/// searched for, so nothing below it moves.
+/// Who is in a meeting: people or whole groups to toggle. The panel keeps its size whatever is
+/// searched for, so nothing below it moves. Whoever is picked glides to the front, in the order
+/// they were picked, so they are easy to find again to unpick.
 struct PeoplePicker: View {
+    /// Picked people move to the front with this.
+    static let reorder = Animation.spring(duration: 0.42, bounce: 0.18)
+
     private enum Tab: CaseIterable {
         case people, groups
     }
@@ -91,7 +95,7 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private var peopleGrid: some View {
-        let people = people.filter { matches($0.name) }
+        let people = pickedFirst(people.filter { matches($0.name) }) { [$0.id] }
         if people.isEmpty {
             empty(self.people.isEmpty ? tr("Add people in Tact first", "Tact에서 사람을 먼저 추가해 주세요") : tr("No match", "결과 없음"))
         } else {
@@ -107,7 +111,7 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private var groupGrid: some View {
-        let groups = library.groups.filter { matches($0.name) }
+        let groups = pickedFirst(library.groups.filter { matches($0.name) }, members: members)
         if groups.isEmpty {
             empty(library.groups.isEmpty ? tr("No groups yet", "아직 그룹이 없어요") : tr("No match", "결과 없음"))
         } else {
@@ -119,6 +123,25 @@ struct PeoplePicker: View {
                 }
             }
         }
+    }
+
+    /// The picked ones first, in the order they were picked (the order of `ids`), then the rest as
+    /// they were.
+    private func pickedFirst<Item>(_ items: [Item], members: (Item) -> [UUID]) -> [Item] {
+        let rank = Dictionary(ids.enumerated().map { ($1, $0) }) { first, _ in first }
+        let picked = items.compactMap { item -> (Item, Int)? in
+            let wanted = members(item)
+            guard !wanted.isEmpty, wanted.allSatisfy({ rank[$0] != nil }) else {
+                return nil
+            }
+            return (item, wanted.compactMap { rank[$0] }.max() ?? 0)
+        }
+        let first = picked.sorted { $0.1 < $1.1 }.map(\.0)
+        let rest = items.filter { item in
+            let wanted = members(item)
+            return wanted.isEmpty || !wanted.allSatisfy { rank[$0] != nil }
+        }
+        return first + rest
     }
 
     private func matches(_ name: String) -> Bool {
@@ -186,9 +209,14 @@ struct PeoplePicker: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// Keeps the order people were picked in; anyone deleted since drops off.
     private func toggle(_ members: [UUID], on: Bool) {
-        let chosen = on ? Set(ids).union(members) : Set(ids).subtracting(members)
-        ids = people.map(\.id).filter(chosen.contains)
+        let known = Set(people.map(\.id))
+        let kept = ids.filter { known.contains($0) && (on || !members.contains($0)) }
+        let added = on ? members.filter { !kept.contains($0) } : []
+        withAnimation(Self.reorder) {
+            ids = kept + added
+        }
     }
 }
 
