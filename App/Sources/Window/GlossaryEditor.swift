@@ -18,7 +18,7 @@ struct GlossaryEditor: View {
                 .foregroundStyle(Palette.secondary)
                 .padding(.bottom, Space.small)
             if adding {
-                DraftRow(prompt: tr("Word", "단어"), inset: 0, create: { word in
+                DraftRow(prompt: tr("Word", "단어"), inset: 12, create: { word in
                     glossary.add(word)
                     adding = false
                 }, cancel: { adding = false }, leading: { EmptyView() })

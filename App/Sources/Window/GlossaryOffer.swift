@@ -114,7 +114,7 @@ struct GlossaryOfferLine: View {
             guard offer.isDone else {
                 return
             }
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled {
                 close()
             }
