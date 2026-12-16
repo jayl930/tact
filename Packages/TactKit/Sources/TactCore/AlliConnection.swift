@@ -113,12 +113,18 @@ public struct AlliConnection: Codable, Sendable, Hashable {
 
     /// The address of a run of the app: the server, then "/webapi/apps/<id>/run".
     func runURL() -> Result<URL, PluginFailure> {
+        // The server first: with none, the app can't be found anyway.
+        let base: URL
+        switch self.base() {
+        case .success(let found): base = found
+        case .failure(let failure): return .failure(failure)
+        }
         let id = appID.trimmingCharacters(in: .whitespaces)
         guard Self.isAppID(id) else {
             return .failure(.invalidAppID)
         }
-        return base().map { $0.appendingPathComponent("webapi").appendingPathComponent("apps")
-            .appendingPathComponent(id).appendingPathComponent("run") }
+        return .success(base.appendingPathComponent("webapi").appendingPathComponent("apps")
+            .appendingPathComponent(id).appendingPathComponent("run"))
     }
 
     /// The address of the list of apps the key can run.
