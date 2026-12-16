@@ -21,7 +21,15 @@ struct LauncherView: View {
     @State private var recorded: LaunchDraft?
 
     private var recording: Bool { recorder.isRecording }
-    /// Matches the panel's own resize in StatusItemController.fit(height:).
+
+    /// Fades in once there is room for it, and out before the tiles slide up over where it was.
+    static var pickerTransition: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
+            removal: .opacity.animation(.easeOut(duration: 0.1))
+        )
+    }
+    /// Anything opening or closing in the popover, and the popover's own height with it.
     static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
@@ -46,7 +54,7 @@ struct LauncherView: View {
                 PeoplePicker(ids: $model.newAttendees) { withAnimation(Self.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Self.pickerTransition)
             }
             if !folded {
                 tiles
@@ -269,12 +277,10 @@ struct LauncherView: View {
                     shape.strokeBorder(folded ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
                 }
             Button { model.toggleRecording() } label: {
-                HStack(spacing: 8) {
-                    MiniWave()
-                    Text(tr("Record", "녹음")).font(.system(size: 13, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
+                // The wave alone: the tooltip and the recorder it turns into say what it does.
+                MiniWave(scale: 1.25)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
@@ -396,23 +402,67 @@ struct HoverIconButton: View {
     }
 }
 
-/// The tiles' little dots: which of N options is picked.
+/// The tiles' little dots: which of N options is picked. The picked dot only ever moves forward, like
+/// the tile: from the last option it slides off the right end while the next one comes in from the left,
+/// round and round instead of running back to the start.
 struct PositionDots: View {
     let position: Int
     let count: Int
+    /// The position counted without wrapping: it grows by one for every step forward.
+    @State private var turns: Int
+    private let size: CGFloat = 4
+    private let gap: CGFloat = 3
+
+    init(position: Int, count: Int) {
+        self.position = position
+        self.count = count
+        _turns = State(initialValue: position)
+    }
+
+    // More than this is wider than the tile.
+    private var shown: Bool { (2...8).contains(count) }
 
     var body: some View {
-        HStack(spacing: 3) {
-            // More than this is wider than the tile.
-            if (2...8).contains(count) {
-                ForEach(0..<count, id: \.self) { i in
+        HStack(spacing: gap) {
+            if shown {
+                ForEach(0..<count, id: \.self) { _ in
                     Circle()
-                        .fill(i == position ? Palette.on : Palette.off)
-                        .frame(width: 4, height: 4)
+                        .fill(Palette.off)
+                        .frame(width: size, height: size)
                 }
             }
         }
+        .overlay(alignment: .leading) {
+            if shown {
+                picked
+            }
+        }
         .frame(height: 4)
+        .onChange(of: position) { old, new in
+            guard count > 0 else {
+                return
+            }
+            withAnimation(Self.step) { turns += (new - old + count) % count }
+        }
+        .onChange(of: count) { turns = position }
+    }
+
+    static let step = Animation.smooth(duration: 0.35)
+
+    /// One picked dot for this lap and one each for the laps either side, so there is always one
+    /// coming in while the other goes out. The strip is clipped to the dots.
+    private var picked: some View {
+        let lap = turns >= 0 ? turns / count : (turns - count + 1) / count
+        return ZStack(alignment: .leading) {
+            ForEach(lap - 1...lap + 1, id: \.self) { round in
+                Circle()
+                    .fill(Palette.on)
+                    .frame(width: size, height: size)
+                    .offset(x: CGFloat(turns - round * count) * (size + gap))
+            }
+        }
+        .frame(width: CGFloat(count) * size + CGFloat(count - 1) * gap, alignment: .leading)
+        .clipped()
     }
 }
 

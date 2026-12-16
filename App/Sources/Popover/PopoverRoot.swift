@@ -2,25 +2,42 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
+/// The popover, drawn at the top of a panel that is taller and wider than it (see StatusItemController).
+/// Its height changes here, in the same SwiftUI animation as what changes inside it, so the top edge
+/// never moves and the bottom edge, the content and the shadow move together.
 struct PopoverRoot: View {
-    /// The content's height, for the panel to follow in step with SwiftUI's animations.
-    let onHeight: (CGFloat) -> Void
+    static let width: CGFloat = 300
+    /// Room for the shadow beside and below the popover.
+    static let margin: CGFloat = 24
+    /// Room for the shadow above it.
+    static let topMargin: CGFloat = 6
+
+    /// Where the popover is in the panel, so a click beside it can close it.
+    let onFrame: (CGRect) -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         LauncherView()
             .padding(16)
-            .frame(width: 300)
+            .frame(width: Self.width)
             .foregroundStyle(Palette.text)
             .background(Palette.background)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(shape)
             .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.popoverEdge, lineWidth: 1)
+                shape.strokeBorder(Palette.popoverEdge, lineWidth: 1)
+            }
+            // Behind the popover rather than on it, so only the outline is shadowed, not every
+            // label and avatar.
+            .background {
+                shape
+                    .fill(Palette.background)
+                    .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                    .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
-            // Pinned to the top, so a panel that is still resizing only ever clips the bottom.
-            .frame(maxHeight: .infinity, alignment: .top)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame($0) }
+            .padding(.top, Self.topMargin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
