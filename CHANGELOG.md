@@ -4,6 +4,8 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- A saved meeting's people can be changed from the popover with the same small people button as a new meeting; the change is kept with the meeting, since people join and leave recurring meetings.
+- In the people picker, whoever is picked glides to the front in the order they were picked, so they are easy to find and unpick.
 - A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
 - When a summary fails, Try again sits on its own line above Open plugin settings and Show the last summary, which ran into each other in a narrow window.
 - A Codex plugin whose chosen Codex is gone offers Find by itself, and its location row fits the narrowest window.

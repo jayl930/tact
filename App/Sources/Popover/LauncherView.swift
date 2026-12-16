@@ -50,9 +50,9 @@ struct LauncherView: View {
             header
             meetingSlide
                 .allowsHitTesting(!recording)
-            if model.pickerShown && model.isNew && !folded {
+            if model.pickerShown && !folded {
                 @Bindable var model = model
-                PeoplePicker(ids: $model.newAttendees) { withAnimation(Self.fold) { model.pickerShown = false } }
+                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Self.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
                     .transition(Self.pickerTransition)
@@ -222,23 +222,14 @@ struct LauncherView: View {
                     .lineLimit(1)
                     .frame(height: 24)
             }
-            if model.isNew {
-                Button { withAnimation(Self.fold) { model.pickerShown.toggle() } } label: {
-                    peopleRow(shown.attendeeIDs, empty: tr("Add people", "사람 추가"))
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
-            } else if shown.attendeeIDs.isEmpty, let id = shown.meetingID {
-                // Nobody saved with it: the Meetings page is where to add them.
-                Button { actions.openMeeting(id) } label: {
-                    peopleRow([], empty: tr("No attendees", "참석자 없음"))
-                }
-                .buttonStyle(.pressableRow)
-                .disabled(locked)
-                .help(tr("Add attendees on the Meetings page", "회의 페이지에서 참석자 추가"))
-            } else {
-                peopleRow(shown.attendeeIDs, empty: "")
+            // The same small button for a saved meeting: people join and leave recurring meetings.
+            Button { withAnimation(Self.fold) { model.pickerShown.toggle() } } label: {
+                peopleRow(shown.attendeeIDs, empty: tr("Add people", "사람 추가"))
             }
+            .buttonStyle(.plain)
+            .help(model.isNew ? "" : tr("Change who is in this meeting. The meeting keeps the change.",
+                                        "이 회의의 참석자를 바꿔요. 바꾼 내용은 회의에 저장돼요."))
+            .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
@@ -251,12 +242,10 @@ struct LauncherView: View {
     private func peopleRow(_ ids: [UUID], empty: String) -> some View {
         HStack(spacing: 8) {
             if ids.isEmpty {
-                if model.isNew {
-                    Image(systemName: "plus")
-                        .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 20, height: 20)
-                        .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
-                }
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 20, height: 20)
+                    .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
             } else {
                 PeopleAvatars(ids: ids)
             }
