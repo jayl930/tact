@@ -278,7 +278,7 @@ private struct AlliVariablesSection: View {
                 var changed = plugin
                 changed.alli.message = message
                 runner.save(changed)
-            }))
+            }), label: tr("Message", "메시지"))
             .frame(maxWidth: .infinity)
             // Lines up with the variables' ×.
             Color.clear.frame(width: 24, height: 24)
@@ -293,7 +293,7 @@ private struct AlliVariablesSection: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
-            AlliValueField(stored: side(\.value, of: id))
+            AlliValueField(stored: side(\.value, of: id), label: tr("Variable value", "변수 값"))
                 .frame(maxWidth: .infinity)
             RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
                 .disabled(rows.count == 1 && !plugin.alli.sendsChat)
@@ -315,12 +315,14 @@ private struct AlliVariablesSection: View {
 /// What goes in one variable: a one-line box with values, and a menu to put one in.
 private struct AlliValueField: View {
     @Binding var stored: String
+    /// What VoiceOver calls the box.
+    let label: String
     @State private var inserter = ValueInserter()
     @State private var typing = false
 
     var body: some View {
         HStack(spacing: 4) {
-            ValueTextEditor(stored: $stored, json: true, language: .current, inserter: inserter, focused: $typing)
+            ValueTextEditor(stored: $stored, json: true, language: .current, inserter: inserter, focused: $typing, label: label)
                 .frame(height: Metrics.control)
             AddMenu(title: tr("Value", "값"), label: tr("Insert value", "값 넣기"), iconOnly: true) {
                 MenuRow(PluginTemplate.textName(.current)) { inserter.insert(PluginTemplate.textName(.current)) }
