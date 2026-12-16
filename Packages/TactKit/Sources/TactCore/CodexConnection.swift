@@ -44,7 +44,7 @@ public struct CodexConnection: Codable, Sendable, Hashable {
             SummaryPrompt.instructions,
             "Don't open files or run commands: only write the minutes.",
             "",
-            PluginTemplate.standardText(language),
+            SummaryPrompt.meeting(language),
         ].joined(separator: "\n")
     }
 }
