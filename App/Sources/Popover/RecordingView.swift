@@ -106,16 +106,17 @@ struct LevelBars: View {
 
 /// The small five-bar wave glyph on the Record button.
 struct MiniWave: View {
+    var scale: CGFloat = 1
     private let heights: [CGFloat] = [5, 10, 7, 12, 6]
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 2 * scale) {
             ForEach(heights.indices, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 1)
-                    .frame(width: 2, height: heights[i])
+                RoundedRectangle(cornerRadius: scale)
+                    .frame(width: 2 * scale, height: heights[i] * scale)
             }
         }
-        .frame(height: 12)
+        .frame(height: 12 * scale)
         .accessibilityHidden(true)
     }
 }

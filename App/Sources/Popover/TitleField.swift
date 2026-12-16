@@ -7,6 +7,9 @@ import SwiftUI
 struct TitleField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    /// Set on the AppKit field itself: SwiftUI's .accessibilityLabel on this view sent its label
+    /// question back and forth with the field's until the app ran out of stack.
+    let label: String
     let editable: Bool
 
     private static let font = NSFont.systemFont(ofSize: 19, weight: .semibold)
@@ -36,6 +39,9 @@ struct TitleField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.text = $text
+        if field.accessibilityLabel() != label {
+            field.setAccessibilityLabel(label)
+        }
         if field.placeholderAttributedString?.string != placeholder {
             field.placeholderAttributedString = NSAttributedString(
                 string: placeholder,
