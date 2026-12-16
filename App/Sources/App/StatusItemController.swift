@@ -77,19 +77,20 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         }
         popoverModel.prepare()
         let iconFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        anchor = NSPoint(x: iconFrame.midX, y: iconFrame.minY - 4)
+        // A small gap under the menu bar itself (not just the icon, which can be shorter than the
+        // bar), like the system's own menus.
+        anchor = NSPoint(x: iconFrame.midX, y: min(buttonWindow.frame.minY, iconFrame.minY) - 5)
         pin(screen: buttonWindow.screen)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         NSApp.activate()
-        // Fades in over 0.12 s and out over 0.15 s, like a system menu (R1Motion).
-        panel.alphaValue = 0
+        popoverModel.isOpen = false
+        panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
         // Nothing starts focused: the meeting name only takes the cursor when clicked.
         panel.makeFirstResponder(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
+        // On the next turn, so the closed state is drawn first and the opening has a start.
+        DispatchQueue.main.async { [popoverModel] in
+            withAnimation(PopoverRoot.opening) { popoverModel.isOpen = true }
         }
         startMonitors()
     }
@@ -103,6 +104,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         model.recorder.clearError()
         fadingOut = true
         panel.ignoresMouseEvents = true
+        withAnimation(PopoverRoot.closing) { popoverModel.isOpen = false }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -120,6 +122,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         }
         fadingOut = false
         panel.orderOut(nil)
+        popoverModel.isOpen = false
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
     }

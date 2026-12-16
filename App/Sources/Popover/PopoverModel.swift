@@ -25,6 +25,9 @@ final class PopoverModel {
     /// +1 when moving forward, −1 back: drives the slide direction.
     private(set) var direction = 1
     var pickerShown = false
+    /// The popover has come in: false while the panel is ordered out, so each opening starts from
+    /// the same small, see-through state (PopoverRoot).
+    var isOpen = false
     var newAttendees: [UUID] = []
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""

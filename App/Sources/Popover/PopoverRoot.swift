@@ -12,6 +12,13 @@ struct PopoverRoot: View {
     /// Room for the shadow above it.
     static let topMargin: CGFloat = 6
 
+    /// Opening: it drops 6 pt from under the menu bar, grows from 96 % and fades in, settling
+    /// without a bounce. Closing is quicker and only fades and shrinks a little (with the panel's fade).
+    static let opening = Animation.spring(duration: 0.3, bounce: 0)
+    static let closing = Animation.easeOut(duration: 0.15)
+
+    @Environment(PopoverModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where the popover is in the panel, so a click beside it can close it.
     let onFrame: (CGRect) -> Void
 
@@ -36,6 +43,9 @@ struct PopoverRoot: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame($0) }
+            .scaleEffect(model.isOpen || reduceMotion ? 1 : 0.96, anchor: .top)
+            .offset(y: model.isOpen || reduceMotion ? 0 : -6)
+            .opacity(model.isOpen ? 1 : 0)
             .padding(.top, Self.topMargin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
