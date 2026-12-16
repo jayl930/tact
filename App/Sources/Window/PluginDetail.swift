@@ -346,7 +346,7 @@ private struct PluginAddress: View {
 private struct PluginTestBar: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
-    /// What came back shows above the bar.
+    /// What came back shows in a panel over the page.
     @State private var showingAnswer = false
 
     private var test: PluginRunner.Test? { runner.tests[plugin.id] }
@@ -361,55 +361,81 @@ private struct PluginTestBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showingAnswer, let answer {
-                ScrollView {
-                    Text(answer)
-                        .textRole(.secondary)
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Space.medium)
-                }
-                .frame(maxHeight: 132)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                .padding(.horizontal, Metrics.inset)
-                .padding(.top, Space.medium)
-                .transition(Motion.reveal)
+        HStack(spacing: Space.small) {
+            status
+            Spacer(minLength: Space.small)
+            if answer != nil {
+                ActionButton(answerTitle, kind: .quiet) { showingAnswer = true }
             }
-            HStack(spacing: Space.small) {
-                status
-                Spacer(minLength: Space.small)
-                if answer != nil {
-                    ActionButton(showingAnswer ? tr("Hide", "닫기") : answerTitle, kind: .quiet) { showingAnswer.toggle() }
-                        .transaction { $0.animation = nil }
-                }
-                if test == .running {
-                    // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
-                    ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
-                        .keyboardShortcut(.cancelAction)
-                } else {
-                    ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
-                        runner.test(plugin)
-                    }
+            if test == .running {
+                // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
+                ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
+                    .keyboardShortcut(.cancelAction)
+            } else {
+                ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
+                    runner.test(plugin)
                 }
             }
-            .padding(.horizontal, Metrics.inset)
-            .frame(height: Metrics.band)
         }
-        .animation(Motion.row, value: showingAnswer)
-        // A new answer shows by itself; a new test puts the last one away.
+        // Over the page, so the settings stay where they are.
+        .tactMenu(isPresented: $showingAnswer, width: 480, trailing: true) { height in
+            if let answer {
+                answerPanel(answer, height: min(height, 400))
+            }
+        }
+        .padding(.horizontal, Metrics.inset)
+        .frame(height: Metrics.band)
+        // A summary shows by itself, an error's answer only when asked for; a new test puts the last one away.
         .onChange(of: test) { _, _ in
-            showingAnswer = answer != nil
+            showingAnswer = passed
         }
     }
 
-    private var answerTitle: String {
-        if case .passed = test {
-            return tr("Show the summary", "받은 요약 보기")
+    /// What came back, under its name: a summary as it will look in a transcript, or the server's own words.
+    private func answerPanel(_ answer: String, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(passed ? tr("Summary of the sample meeting", "샘플 회의 요약") : tr("What came back", "받은 응답"))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                Spacer(minLength: Space.small)
+                ActionButton(tr("Close", "닫기"), kind: .quiet) { showingAnswer = false }
+            }
+            .padding(.leading, Space.medium)
+            .padding([.top, .trailing], Space.small)
+            // As tall as the answer, up to the room there is; then it scrolls.
+            ScrollView { answerText(answer) }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: max(80, height - 44))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        return tr("Show the answer", "받은 응답 보기")
+    }
+
+    @ViewBuilder
+    private func answerText(_ answer: String) -> some View {
+        Group {
+            if passed {
+                SummaryText(text: answer)
+            } else {
+                Text(answer)
+                    .font(.system(size: TextRole.secondary.size, design: .monospaced))
+                    .lineSpacing(2)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Space.medium)
+    }
+
+    private var passed: Bool {
+        if case .passed = test {
+            return true
+        }
+        return false
+    }
+
+    private var answerTitle: String {
+        passed ? tr("Show the summary", "받은 요약 보기") : tr("Show the answer", "받은 응답 보기")
     }
 
     @ViewBuilder private var status: some View {
