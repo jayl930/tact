@@ -214,7 +214,8 @@ private struct AlliConnectionSection: View {
     }
 }
 
-/// The app's variables, each with what Tact puts in it: the text to send, a value, or typed text.
+/// What a run carries: the chat message, and the app's variables, each with what Tact puts in it: the
+/// text to send, a value, or typed text.
 private struct AlliVariablesSection: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
@@ -230,12 +231,13 @@ private struct AlliVariablesSection: View {
     var body: some View {
         DetailSection(title: tr("App variables", "앱 변수")) {
             VStack(alignment: .leading, spacing: Space.small) {
+                messageLine
                 ForEach(rows) { row in
                     line(row.id)
                         .transition(Motion.reveal)
                 }
-                Text(tr("Use the names the app gave its variables. A value is the text to send or a meeting value (title, date…).",
-                        "앱에서 정한 변수 이름을 적어요. 값은 보낼 글이나 회의 값(제목, 날짜 등)이에요."))
+                Text(tr("The message goes in the app's chat; leave it empty to send none. Variables use the names the app gave them.",
+                        "메시지는 앱 대화창에 들어가요. 비워 두면 보내지 않아요. 변수 이름은 앱에서 정한 대로 적어요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -260,6 +262,29 @@ private struct AlliVariablesSection: View {
         }
     }
 
+    /// The run's chat message. It has no name to type, so its label sits where a variable's name does.
+    private var messageLine: some View {
+        HStack(spacing: Space.small) {
+            Text(tr("Message", "메시지"))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
+                .padding(.horizontal, Space.small)
+                .frame(width: 112, height: Metrics.control, alignment: .leading)
+            Image(systemName: "arrow.left")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Palette.secondary)
+                .accessibilityHidden(true)
+            AlliValueField(stored: Binding(get: { plugin.alli.message }, set: { message in
+                var changed = plugin
+                changed.alli.message = message
+                runner.save(changed)
+            }))
+            .frame(maxWidth: .infinity)
+            // Lines up with the variables' ×.
+            Color.clear.frame(width: 24, height: 24)
+        }
+    }
+
     private func line(_ id: UUID) -> some View {
         HStack(spacing: Space.small) {
             PluginField(hint: tr("Variable name", "변수 이름"), text: side(\.name, of: id))
@@ -271,8 +296,8 @@ private struct AlliVariablesSection: View {
             AlliValueField(stored: side(\.value, of: id))
                 .frame(maxWidth: .infinity)
             RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
-                .disabled(rows.count == 1)
-                .opacity(rows.count == 1 ? 0.3 : 1)
+                .disabled(rows.count == 1 && !plugin.alli.sendsChat)
+                .opacity(rows.count == 1 && !plugin.alli.sendsChat ? 0.3 : 1)
         }
     }
 

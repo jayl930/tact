@@ -29,15 +29,20 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     public var appName: String
     /// The app's variables and what Tact puts in each.
     public var variables: [Variable]
+    /// What goes in the app's chat box (the run's "chat.message"), with values as in `text`. Empty sends
+    /// no chat at all, for an app that only takes variables.
+    public var message: String
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
     public var text: String
 
     public init(server: String = "", appID: String = "", appName: String = "",
-                variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], text: String = "") {
+                variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], message: String = "",
+                text: String = "") {
         self.server = server
         self.appID = appID
         self.appName = appName
         self.variables = variables
+        self.message = message
         self.text = text
     }
 
@@ -49,6 +54,7 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         appID = try values.decodeIfPresent(String.self, forKey: .appID) ?? ""
         appName = try values.decodeIfPresent(String.self, forKey: .appName) ?? ""
         variables = try values.decodeIfPresent([Variable].self, forKey: .variables) ?? new.variables
+        message = try values.decodeIfPresent(String.self, forKey: .message) ?? ""
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
     }
 
@@ -57,12 +63,13 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         (try? base().get())?.host?.lowercased()
     }
 
-    /// The values of a meeting it sends, in the order they come up: the ones in the variables, and
-    /// the ones in the text where a variable takes the text. Nothing else about a meeting leaves the Mac.
+    /// The values of a meeting it sends, in the order they come up: the ones in the message and the
+    /// variables, and the ones in the text where one of those takes the text. Nothing else about a
+    /// meeting leaves the Mac.
     public var sentValues: [PluginValue] {
         var values: [PluginValue] = []
-        for variable in variables {
-            for token in PluginTemplate.tokens(in: variable.value) {
+        for template in [message] + variables.map(\.value) {
+            for token in PluginTemplate.tokens(in: template) {
                 let found = token == PluginTemplate.text ? PluginTemplate.tokens(in: text) : [token]
                 for value in found.compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
                     values.append(value)
@@ -73,11 +80,18 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     }
 
     /// Whether a change from `old` means it has to pass its test again: another server, app or variable
-    /// may not answer. The text, what goes in each variable and the app's shown name can change freely.
+    /// may not answer, and so may an app that gets a chat where it had none, or the other way round. The
+    /// text, the message's words, what goes in each variable and the app's shown name can change freely.
     public func needsTest(after old: AlliConnection) -> Bool {
         server.trimmingCharacters(in: .whitespacesAndNewlines) != old.server.trimmingCharacters(in: .whitespacesAndNewlines)
             || appID.trimmingCharacters(in: .whitespaces) != old.appID.trimmingCharacters(in: .whitespaces)
             || variables.map(\.name) != old.variables.map(\.name)
+            || sendsChat != old.sendsChat
+    }
+
+    /// Whether a run has a chat message.
+    public var sendsChat: Bool {
+        !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// What a new Alli plugin sends: the same lines as an API connection.

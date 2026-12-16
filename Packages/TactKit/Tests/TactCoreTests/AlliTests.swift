@@ -20,6 +20,31 @@ import Testing
         #expect(json["mode"] as? String == "sync")
         let inputs = try #require(json["inputs"] as? [String: String])
         #expect(inputs == ["input": "제목: 주간 회의\n민지: 안녕하세요", "lang": "언어: 한국어"])
+        #expect(json["chat"] == nil)
+    }
+
+    @Test func sendsTheChatMessageNextToTheVariables() throws {
+        var alli = connection()
+        alli.message = "{{title}} · {{date}}"
+        alli.variables = [.init(name: "meeting", value: "{{text}}")]
+        let request = try AlliClient.request(alli, key: "k", values: [.title: "주간 회의", .date: "12월 16일", .transcript: "민지: 안녕하세요"],
+                                             timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["chat"] as? [String: String] == ["message": "주간 회의 · 12월 16일"])
+        #expect(json["inputs"] as? [String: String] == ["meeting": "제목: 주간 회의\n민지: 안녕하세요"])
+        #expect(json["mode"] as? String == "sync")
+    }
+
+    @Test func aChatAloneIsEnough() throws {
+        var alli = connection()
+        alli.variables = []
+        alli.message = "{{text}}"
+        let request = try AlliClient.request(alli, key: "k", values: [.title: "주간 회의"], timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["inputs"] as? [String: String] == [:])
+        #expect((json["chat"] as? [String: String])?["message"]?.hasPrefix("제목: 주간 회의") == true)
     }
 
     @Test func keepsAServersOwnPathAndDropsTheLastSlash() throws {
@@ -62,6 +87,14 @@ import Testing
         new.appName = "다른 이름"
         new.variables[1].value = "{{title}}"
         #expect(!new.needsTest(after: old))
+        new.message = "{{title}}"
+        #expect(new.needsTest(after: old))
+        var chatting = old
+        chatting.message = "{{title}}"
+        new = chatting
+        new.message = "{{date}}"
+        #expect(!new.needsTest(after: chatting))
+        new = old
         new.variables[1].name = "language"
         #expect(new.needsTest(after: old))
         new = old
@@ -74,12 +107,16 @@ import Testing
 
     @Test func saysWhichValuesLeaveTheMac() {
         #expect(connection().sentValues == [.title, .transcript, .language])
+        var alli = connection()
+        alli.message = "{{date}} {{title}}"
+        #expect(alli.sentValues == [.date, .title, .transcript, .language])
         #expect(connection().host == "backend.alli.ai")
     }
 
     @Test func aFileWrittenByHandGetsWhatIsMissing() throws {
         let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
         #expect(alli.server.isEmpty)
+        #expect(alli.message.isEmpty)
         #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
         let saved = try JSONEncoder().encode(alli)
         #expect(String(bytes: saved, encoding: .utf8)?.contains("API-KEY") == false)
@@ -90,6 +127,12 @@ import Testing
     @Test func readsTheMessageOfARun() {
         let answer = Data(#"{"result":{"id":"1","type":"single_action","choices":[{"id":"c","type":"llm","message":"  ## 요약\n- 결제 오류 수정  "}]}}"#.utf8)
         #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n- 결제 오류 수정"))
+    }
+
+    @Test func readsTheResponsesOfANewerServerButNotWhatWasSent() {
+        let answer = Data(#"{"result":{"type":"agent","responses":[{"sender":"USER","message":"주간 회의"},"#.utf8)
+            + Data(#"{"sender":"BOT","message":"## 요약","completed":true},{"message":"- 다음 회의 금요일"}]}}"#.utf8)
+        #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n\n- 다음 회의 금요일"))
     }
 
     @Test func readsASkillsBlocksAsMarkdown() throws {
@@ -126,6 +169,7 @@ import Testing
         #expect(failure(403, #"{"code":7004,"message":"Billing error"}"#) == .status(403, "Billing error"))
         #expect(failure(302, "") == .redirected)
         #expect(failure(404, "") == .notFound)
+        #expect(failure(429, #"{"error":"Too many requests"}"#) == .status(429, "Too many requests"))
         #expect(failure(500, #"{"code":7000,"message":"Something went wrong."}"#) == .status(500, "Something went wrong."))
     }
 

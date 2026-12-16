@@ -28,7 +28,8 @@ public enum AlliClient {
         case .failure(let failure): return .failure(failure)
         }
         let names = connection.variables.map { $0.name.trimmingCharacters(in: .whitespaces) }
-        guard !names.isEmpty, !names.contains(""), Set(names).count == names.count else {
+        // A run needs something to work on: a variable or a chat message.
+        guard !names.isEmpty || connection.sendsChat, !names.contains(""), Set(names).count == names.count else {
             return .failure(.invalidInputs(""))
         }
         let text = PluginTemplate.fill(connection.text, with: values)
@@ -36,7 +37,10 @@ public enum AlliClient {
         for (name, variable) in zip(names, connection.variables) {
             inputs[name] = PluginTemplate.fill(variable.value, with: values, text: text)
         }
-        let body: [String: Any] = ["inputs": inputs, "mode": "sync"]
+        var body: [String: Any] = ["inputs": inputs, "mode": "sync"]
+        if connection.sendsChat {
+            body["chat"] = ["message": PluginTemplate.fill(connection.message, with: values, text: text)]
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]) else {
             return .failure(.invalidBody)
         }
@@ -117,15 +121,17 @@ public enum AlliClient {
 
     // MARK: - Reading answers
 
-    /// The text of a run: every choice's message, one after another. A skill's message is blocks of an
-    /// editor as JSON, which are read into Markdown.
+    /// The text of a run: every response's message, one after another ("responses" today, "choices"
+    /// in older servers). What the user sent, if it comes back, is left out. A skill's message is
+    /// blocks of an editor as JSON, which are read into Markdown.
     static func summary(in answer: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
-              let result = json["result"] as? [String: Any], let choices = result["choices"] as? [[String: Any]] else {
+              let result = json["result"] as? [String: Any],
+              let items = result["responses"] as? [[String: Any]] ?? result["choices"] as? [[String: Any]] else {
             return nil
         }
-        let parts = choices.compactMap { choice -> String? in
-            guard let message = choice["message"] as? String else {
+        let parts = items.compactMap { item -> String? in
+            guard let message = item["message"] as? String, (item["sender"] as? String)?.lowercased() != "user" else {
                 return nil
             }
             let text = (blocks(message) ?? message).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -186,7 +192,7 @@ public enum AlliClient {
     static func failure(status: Int, answer: Data) -> PluginFailure {
         let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
         let code = said?["code"] as? Int
-        let message = said?["message"] as? String ?? start(of: answer)
+        let message = said?["message"] as? String ?? said?["error"] as? String ?? start(of: answer)
         switch (status, code) {
         case (_, 7001), (401, _), (403, nil): return .refused
         case (_, 7003): return .invalidInputs(message)
