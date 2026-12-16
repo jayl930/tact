@@ -14,8 +14,18 @@ struct TeachVoicesView: View {
     /// "From an audio file" is picked in the list, and no file is chosen yet.
     @State private var choosingFile = false
 
-    private var transcripts: [Recording] {
+    private var transcripts: [Recording] { Self.sources(in: library) }
+
+    /// Transcripts with voices and audio to teach from, newest first.
+    static func sources(in library: Library) -> [Recording] {
         library.recordings.filter { $0.status == .done && $0.result?.speakers.isEmpty == false && !$0.audioDeleted }
+    }
+
+    /// Opens the newest transcript, the one most often taught from.
+    static func begin(_ teacher: VoiceTeacher, library: Library) {
+        if teacher.phase == .idle, let first = sources(in: library).first {
+            teacher.start(first)
+        }
     }
 
     var body: some View {
@@ -247,16 +257,18 @@ private struct TeachVoices: View {
     /// The voice whose parts are open under it, and the one whose "who is this" is open.
     @State private var open: Int?
     @State private var picking: Int?
+    /// Narrow: the parts button drops its seconds, so the name keeps some room.
+    @State private var compact = false
 
     var body: some View {
-        let ready = teacher.voices.filter(teacher.canAdd)
+        let ready = teacher.voices.filter(teacher.needsLearning)
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
                 PageTitle(teacher.title)
                 Spacer(minLength: Space.small)
-                if ready.count > 1 {
-                    ActionButton(teacher.adding == nil ? tr("Learn all \(ready.count)", "\(ready.count)명 모두 학습") : tr("Learning…", "학습 중…"),
-                                 kind: .primary) { teacher.addAll() }
+                // The title stays while learning, so the button keeps its size.
+                if ready.count > 1 || (teacher.adding != nil && !ready.isEmpty) {
+                    ActionButton(tr("Learn all \(ready.count)", "\(ready.count)명 모두 학습"), kind: .primary) { teacher.addAll() }
                         .disabled(teacher.adding != nil)
                         .transaction { $0.animation = nil }
                 }
@@ -271,7 +283,7 @@ private struct TeachVoices: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(teacher.voices) { voice in
-                        VoiceRow(voice: voice, open: $open, picking: $picking, name: { name(voice, as: $0) })
+                        VoiceRow(voice: voice, compact: compact, open: $open, picking: $picking, name: { name(voice, as: $0) })
                     }
                 }
                 .padding(.horizontal, Metrics.inset)
@@ -279,6 +291,7 @@ private struct TeachVoices: View {
                 .animation(Motion.row, value: open)
                 .animation(Motion.row, value: picking)
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { compact = $0 }
         }
         .onChange(of: teacher.recordingID) {
             open = nil
@@ -296,81 +309,156 @@ private struct TeachVoices: View {
     }
 }
 
-/// One voice: who, how well it is known, a listen, its picked parts and Learn.
+/// One voice: who, how well it is known, a listen, its picked parts and Learn. The listen, parts and
+/// Learn sit in columns of their own, so they line up from row to row whatever the row says.
 private struct VoiceRow: View {
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(Library.self) private var library
     let voice: VoiceTeacher.Voice
+    let compact: Bool
     @Binding var open: Int?
     @Binding var picking: Int?
     let name: (UUID) -> Void
 
+    private static let actionWidth: CGFloat = 104
+    private var partsWidth: CGFloat { compact ? 84 : 124 }
+
     var body: some View {
         let person = voice.personID.flatMap(library.person)
         let kept = teacher.keptParts(of: voice)
+        let learned = teacher.added[voice.id] != nil
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.medium) {
+            HStack(spacing: Space.small) {
                 SpeakerAvatar(person: person, number: voice.number, size: 28)
+                    .padding(.trailing, Space.tight)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(person.map(teachName) ?? voice.label)
-                        .textRole(.body, emphasized: true)
-                        .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
-                    Text(state(person)).textRole(.small).foregroundStyle(stateColor(person))
+                    who(person)
+                    Text(state(person))
+                        .textRole(.small)
+                        .foregroundStyle(stateColor(person))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .lineLimit(1)
-                Spacer(minLength: Space.small)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 listen(kept.first ?? voice.parts.first)
-                trailing(person: person, kept: kept)
+                    .frame(width: 26)
+                Group {
+                    if !learned {
+                        partsButton(kept)
+                    }
+                }
+                .frame(width: partsWidth, alignment: .trailing)
+                action(person: person, learned: learned)
+                    .frame(width: Self.actionWidth, alignment: .trailing)
             }
+            .padding(.vertical, 10)
             .frame(minHeight: 56)
             if picking == voice.id {
                 VoicePersonPicker(current: voice.personID, taken: taken, pick: name, cancel: { picking = nil })
+                    .frame(maxWidth: 360, alignment: .leading)
+                    .padding(.leading, 40)
                     .padding(.bottom, Space.medium)
-                    .transition(Motion.reveal)
+                    .transition(.opacity)
             }
             if open == voice.id {
-                VStack(spacing: 0) {
-                    ForEach(voice.parts) { part in
-                        PartRow(voice: voice, part: part)
-                    }
-                }
-                .padding(.bottom, Space.small)
-                .transition(Motion.reveal)
+                parts
+                    .padding(.bottom, Space.small)
+                    .transition(Motion.reveal)
             }
             Hairline()
         }
+        .clipped()
+    }
+
+    /// The name, and a way to change who it is: a wrong pick can be put right here.
+    @ViewBuilder
+    private func who(_ person: Person?) -> some View {
+        if let person {
+            Button {
+                picking = picking == voice.id ? nil : voice.id
+                open = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Text(teachName(person)).textRole(.body, emphasized: true)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(Palette.secondary)
+                }
+                .lineLimit(1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(tr("Change who this is", "다른 사람으로 바꾸기"))
+        } else {
+            Text(voice.label)
+                .textRole(.body, emphasized: true)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    /// "4 parts · 48 s ⌄": opens the parts to change them.
+    private func partsButton(_ kept: [VoicePart]) -> some View {
+        let count = tr("\(kept.count) parts", "구간 \(kept.count)개")
+        let seconds = AppLanguage.current.secondsLength(VoiceParts.seconds(kept))
+        return Button {
+            open = open == voice.id ? nil : voice.id
+            picking = nil
+        } label: {
+            HStack(spacing: 5) {
+                Text(compact ? count : count + " · " + seconds)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .rotationEffect(.degrees(open == voice.id ? 180 : 0))
+            }
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+        }
+        .buttonStyle(ActionStyle(kind: .quiet))
+        .help(tr("Choose the parts · \(seconds)", "구간 고르기 · \(seconds)"))
     }
 
     @ViewBuilder
-    private func trailing(person: Person?, kept: [VoicePart]) -> some View {
+    private func action(person: Person?, learned: Bool) -> some View {
         if person == nil {
             ActionButton(tr("Who is this?", "누구인지 선택")) {
                 picking = picking == voice.id ? nil : voice.id
                 open = nil
             }
-        } else if teacher.added[voice.id] != nil {
-            Label(tr("Learned", "학습 완료"), systemImage: "checkmark").textRole(.secondary).foregroundStyle(Palette.secondary)
-        } else {
-            Button {
-                open = open == voice.id ? nil : voice.id
-                picking = nil
-            } label: {
-                HStack(spacing: 5) {
-                    Text(tr("\(kept.count) parts · \(AppLanguage.current.secondsLength(VoiceParts.seconds(kept)))",
-                            "구간 \(kept.count)개 · \(AppLanguage.current.secondsLength(VoiceParts.seconds(kept)))"))
-                        .monospacedDigit()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .rotationEffect(.degrees(open == voice.id ? 180 : 0))
-                }
+        } else if learned {
+            Label(tr("Learned", "학습 완료"), systemImage: "checkmark")
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
-            }
-            .buttonStyle(ActionStyle(kind: .quiet))
-            .help(tr("Choose the parts", "구간 고르기"))
+                .lineLimit(1)
+        } else {
             ActionButton(teacher.adding == voice.id ? tr("Learning…", "학습 중…") : tr("Learn", "학습")) { teacher.add(voice) }
                 .disabled(!teacher.canAdd(voice) || teacher.adding != nil)
                 .transaction { $0.animation = nil }
+        }
+    }
+
+    /// The picked parts first, so what will be learned is in sight; then the others, by time.
+    private var parts: some View {
+        let picked = VoiceParts.pick(voice.parts)
+        let first = voice.parts.filter { picked.contains($0.id) }
+        let rest = voice.parts.filter { !picked.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(first) { part in
+                PartRow(voice: voice, part: part)
+            }
+            if !rest.isEmpty {
+                Text(tr("Other parts", "다른 구간"))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.top, Space.medium)
+                    .padding(.bottom, Space.tight)
+                ForEach(rest) { part in
+                    PartRow(voice: voice, part: part)
+                }
+            }
         }
     }
 

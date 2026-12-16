@@ -105,6 +105,13 @@ final class VoiceTeacher {
             )
         }
         keepClearParts()
+        // Already learned from this transcript, here or with Learn voice: learning it again would only
+        // add the same parts a second time.
+        for voice in voices {
+            if let person = voice.personID, let clip = library.clips(of: person).last(where: { $0.recordingID == recording.id }) {
+                added[voice.id] = clip
+            }
+        }
         selected = voices.first?.id
         phase = .ready
     }
@@ -241,12 +248,12 @@ final class VoiceTeacher {
         Task { await addNow(voice, session: session) }
     }
 
-    /// "Learn all": every voice that has a person and parts and isn't learned yet, one after another.
+    /// "Learn all": every voice that still needs it, one after another.
     func addAll() {
         guard adding == nil else {
             return
         }
-        let ids = voices.filter(canAdd).map(\.id)
+        let ids = voices.filter(needsLearning).map(\.id)
         let session = session
         Task {
             for id in ids {
@@ -261,6 +268,14 @@ final class VoiceTeacher {
     /// Someone picked, something kept, and not added yet here.
     func canAdd(_ voice: Voice) -> Bool {
         voice.personID != nil && added[voice.id] == nil && !(kept[voice.id] ?? []).isEmpty
+    }
+
+    /// Can be added, and the person's voice isn't strong yet: what "Learn all" takes.
+    func needsLearning(_ voice: Voice) -> Bool {
+        guard canAdd(voice), let person = voice.personID else {
+            return false
+        }
+        return library.voiceStrength(of: person) != .strong
     }
 
     private func addNow(_ voice: Voice, session: UUID) async {
