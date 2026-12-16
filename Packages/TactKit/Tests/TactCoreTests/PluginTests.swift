@@ -187,6 +187,33 @@ import Testing
         #expect(library.plugins[0].isReady)
     }
 
+    @Test func keepsACodexPluginsModelEffortAndText() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Codex", kind: .codex, position: 0, codex: CodexConnection(model: "gpt-6.2-sol", effort: "low"))
+        plugin.text = "요약해 주세요 {{transcript}}"
+        try library.save(plugin)
+        #expect(Library(db: db).plugins == [plugin])
+        #expect(Library(db: db).plugins[0].codex.text == "요약해 주세요 {{transcript}}")
+        #expect(Library(db: db).plugins[0].connection.text.isEmpty)
+    }
+
+    @Test func aCodexChangeNeedsATestButItsTextDoesNot() {
+        let old = Plugin(name: "Codex", kind: .codex, position: 0, codex: CodexConnection(model: "gpt-6.2-sol", text: "a"))
+        var new = old
+        new.text = "b"
+        #expect(!new.needsTest(after: old))
+        new.codex.model = "gpt-6-luna"
+        #expect(new.needsTest(after: old))
+    }
+
+    @Test func aCodexPluginSendsToOpenAIWhatItsTextNames() {
+        var plugin = Plugin(name: "Codex", kind: .codex, position: 0)
+        plugin.text = "{{title}} {{transcript}} {{title}}"
+        #expect(plugin.destination == "OpenAI")
+        #expect(plugin.sentValues == [.title, .transcript])
+    }
+
     @Test func secretsAreKeptApartFromThePlugin() {
         let secrets = MemoryPluginSecrets()
         let (first, second) = (UUID(), UUID())

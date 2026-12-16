@@ -7,6 +7,7 @@ import TactCore
 struct PluginsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
+    @Environment(PluginRunner.self) private var runner
     /// The kinds to add are showing over the page.
     @State private var adding = false
 
@@ -90,7 +91,10 @@ struct PluginsPage: View {
                 PluginMark(name: plugin.name)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(plugin.name).textRole(.section).lineLimit(1)
-                    Text("\(plugin.kind.title) · \(plugin.state)").textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Text("\(plugin.kind.title) · \(runner.tests[plugin.id] == .running ? tr("Testing", "테스트 중") : plugin.state)")
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -102,9 +106,9 @@ struct PluginsPage: View {
 
     /// A new plugin is named after its kind until the user names it.
     private func add(_ kind: Plugin.Kind) {
-        let plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
-                            position: (library.plugins.map(\.position).max() ?? -1) + 1,
-                            connection: APIConnection(text: PluginTemplate.standardText(.current)))
+        var plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
+                            position: (library.plugins.map(\.position).max() ?? -1) + 1)
+        plugin.text = kind == .codex ? CodexConnection.standardText(.current) : PluginTemplate.standardText(.current)
         try? library.save(plugin)
         navigation.plugin = plugin.id
         adding = false
@@ -125,6 +129,7 @@ extension Plugin.Kind {
     @MainActor var title: String {
         switch self {
         case .api: tr("API connection", "API 직접 연결")
+        case .codex: "Codex"
         }
     }
 
@@ -134,19 +139,25 @@ extension Plugin.Kind {
         case .api:
             tr("Connects any summary API: you set its address, its headers and what is sent.",
                "주소, 헤더, 보낼 글을 직접 정해서 어떤 요약 API든 연결해요.")
+        case .codex:
+            tr("Summarizes with the Codex you are signed in to on this Mac. No API key needed.",
+               "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
         }
     }
 
     var symbol: String {
         switch self {
         case .api: "curlybraces"
+        case .codex: "terminal"
         }
     }
 
-    /// It can send a transcript to another computer, which the list of kinds says before one is added.
-    var leavesTheMac: Bool {
+    /// Where it sends a transcript, which the list of kinds says before one is added: every kind so far
+    /// sends it to another computer.
+    @MainActor var sendsTo: String {
         switch self {
-        case .api: true
+        case .api: tr("Outside server", "외부 서버")
+        case .codex: "OpenAI"
         }
     }
 }
@@ -171,6 +182,7 @@ private struct AddPluginPanel: View {
     let add: (Plugin.Kind) -> Void
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(PluginRunner.self) private var runner
 
     var body: some View {
         ZStack {
@@ -215,6 +227,25 @@ private struct AddPluginPanel: View {
         .background {
             Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
         }
+        // Whether Codex is on this Mac shows before it is added.
+        .onAppear { runner.codex.refresh(preferred: nil) }
+    }
+
+    /// Whether Codex is on this Mac, from the first frame: the line is there while it looks, so the panel
+    /// doesn't move when the answer comes.
+    @ViewBuilder private var codexFound: some View {
+        let codex = runner.codex
+        Group {
+            if let install = codex.install, !codex.finding {
+                Label(install.version.map { tr("Found · \($0)", "찾았어요 · \($0)") } ?? tr("Found", "찾았어요"), systemImage: "checkmark")
+            } else if codex.searched, !codex.finding {
+                Text(tr("Not found on this Mac", "이 Mac에서 찾지 못했어요"))
+            } else {
+                Text(tr("Looking…", "찾는 중…"))
+            }
+        }
+        .textRole(.small)
+        .foregroundStyle(Palette.secondary)
     }
 
     private func kindRow(_ kind: Plugin.Kind) -> some View {
@@ -228,20 +259,21 @@ private struct AddPluginPanel: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.small) {
                     Text(kind.title).textRole(.section)
-                    if kind.leavesTheMac {
-                        HStack(spacing: 4) {
-                            Image(systemName: "cloud")
-                                .font(.system(size: 9, weight: .semibold))
-                                .accessibilityHidden(true)
-                            Text(tr("Outside server", "외부 서버")).textRole(.small)
-                        }
-                        .foregroundStyle(Palette.warning)
+                    HStack(spacing: 4) {
+                        Image(systemName: "cloud")
+                            .font(.system(size: 9, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text(kind.sendsTo).textRole(.small)
                     }
+                    .foregroundStyle(Palette.warning)
                 }
                 Text(kind.note)
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if kind == .codex {
+                    codexFound
+                }
             }
             Spacer(minLength: Space.small)
             ActionButton(tr("Add", "추가")) { add(kind) }

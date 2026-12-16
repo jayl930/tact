@@ -15,6 +15,11 @@ final class PluginRunner {
 
     /// The last test of each plugin since Tact opened.
     private(set) var tests: [UUID: Test] = [:]
+    /// When the test that runs now started, and how long the last one that ended took.
+    private(set) var testStarted: [UUID: Date] = [:]
+    private(set) var testTook: [UUID: TimeInterval] = [:]
+    /// The user's own Codex, for Codex plugins.
+    @ObservationIgnored let codex = CodexInfo()
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
@@ -47,13 +52,19 @@ final class PluginRunner {
     }
 
     /// Saves a change to a plugin. A change to where or how it sends means it has to pass its test again.
+    /// Codex tests itself again at once: a model or effort is picked from a menu, so the change is whole.
     func save(_ plugin: Plugin) {
         var plugin = plugin
-        if let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.connection.needsTest(after: old.connection) {
-            plugin.testedAt = nil
-            forgetTest(of: plugin.id)
+        guard let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.needsTest(after: old) else {
+            try? library.update(plugin)
+            return
         }
+        plugin.testedAt = nil
+        forgetTest(of: plugin.id)
         try? library.update(plugin)
+        if plugin.kind == .codex {
+            test(plugin)
+        }
     }
 
     /// Sends the made-up meeting, never a real one, and reads what comes back.
@@ -61,13 +72,13 @@ final class PluginRunner {
         running[plugin.id]?.cancel()
         tests[plugin.id] = .running
         let id = plugin.id
-        let connection = plugin.connection
         let keys = secrets.values(of: id)
         let values = PluginSample.values(.current)
+        testStarted[id] = Date()
         running[id] = Task {
-            let result = await PluginClient.summarize(connection, secrets: keys, values: values, timeout: PluginClient.testTimeout)
+            let result = await plugin.summarize(secrets: keys, values: values, test: true)
             if !Task.isCancelled {
-                finish(id, tested: connection, result)
+                finish(id, tested: plugin, result)
             }
         }
     }
@@ -77,10 +88,11 @@ final class PluginRunner {
         forgetTest(of: plugin.id)
     }
 
-    private func finish(_ id: UUID, tested: APIConnection, _ result: Result<String, PluginFailure>) {
+    private func finish(_ id: UUID, tested: Plugin, _ result: Result<String, PluginFailure>) {
         running[id] = nil
+        testTook[id] = testStarted.removeValue(forKey: id).map { Date().timeIntervalSince($0) }
         // Changed while the test ran: the answer is about a connection that is no longer there.
-        guard var plugin = library.plugins.first(where: { $0.id == id }), !plugin.connection.needsTest(after: tested) else {
+        guard var plugin = library.plugins.first(where: { $0.id == id }), !plugin.needsTest(after: tested) else {
             tests[id] = nil
             return
         }
@@ -103,6 +115,7 @@ final class PluginRunner {
         running[id]?.cancel()
         running[id] = nil
         tests[id] = nil
+        testStarted[id] = nil
     }
 
     /// Its keys go with it.
@@ -130,14 +143,25 @@ extension PluginFailure {
         case .noSummary: tr("It answered, but there is no summary there", "답은 왔지만 요약 글을 못 찾았어요")
         case .invalidAppID: tr("Check the app ID", "앱 ID를 확인해 주세요")
         case .invalidInputs: tr("The app doesn't take these variables", "앱이 받는 변수 이름이 아니에요")
+        case .codexMissing: tr("Can't find Codex", "Codex를 찾지 못했어요")
+        case .codexSignedOut: tr("Codex isn't signed in", "Codex에 로그인되어 있지 않아요")
+        case .codexLimit: tr("Codex's usage limit is reached for now", "Codex 사용량 한도에 닿았어요")
+        case .codexTooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
+        case .codexSettings: tr("Codex didn't take this model or effort", "Codex가 이 모델이나 노력을 받지 않았어요")
+        case .codexOutdated: tr("Update Codex", "Codex를 업데이트해 주세요")
+        case .codexTimedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
+        case .codexFailed: tr("Codex stopped with an error", "Codex가 오류로 멈췄어요")
         }
     }
 
     /// More to show under the line: the system's own words, or the start of the answer.
-    var detail: String? {
+    @MainActor var detail: String? {
         switch self {
         case .network(let message): message
         case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer): answer.isEmpty ? nil : answer
+        case .codexSettings(let said), .codexOutdated(let said), .codexFailed(let said): said.isEmpty ? nil : said
+        case .codexSignedOut: tr("Run codex login in Terminal once, then try again.", "터미널에서 codex login을 한 번 한 뒤 다시 해 주세요.")
+        case .codexMissing: tr("Install Codex, or choose where it is.", "Codex를 설치하거나 있는 곳을 골라 주세요.")
         default: nil
         }
     }
