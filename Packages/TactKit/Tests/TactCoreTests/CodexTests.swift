@@ -168,7 +168,7 @@ import Testing
         let text = CodexConnection.standardText(.korean)
         #expect(text.contains("{{language}}"))
         #expect(text.hasPrefix(SummaryPrompt.instructions))
-        #expect(text.hasSuffix("{{transcript}}"))
+        #expect(text.hasSuffix("<transcript>\n{{transcript}}\n</transcript>"))
     }
 }
 
