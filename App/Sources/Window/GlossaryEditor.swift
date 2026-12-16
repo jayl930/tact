@@ -13,7 +13,7 @@ struct GlossaryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(tr("Transcripts and summaries write these words as shown.", "받아쓸 때와 요약할 때 이 표기로 맞춰요."))
+            Text(tr("Transcripts and summaries write these words as shown.", "변환할 때와 요약할 때 이 표기로 맞춰요."))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .padding(.bottom, Space.small)
