@@ -176,6 +176,12 @@ import Testing
         #expect(failure(302, "") == .redirected)
         #expect(failure(404, "") == .notFound)
         #expect(failure(429, #"{"error":"Too many requests"}"#) == .status(429, "Too many requests"))
+        // Alli answers a missing key with 200.
+        #expect(failure(200, #"{"error":"valid api-key required"}"#) == .refused)
+        #expect(failure(200, #"{"error":"Something else"}"#) == .status(200, "Something else"))
+        #expect(throws: PluginFailure.refused) {
+            try AlliClient.appsPage(status: 200, answer: Data(#"{"error":"valid api-key required"}"#.utf8)).get()
+        }
         #expect(failure(500, #"{"code":7000,"message":"Something went wrong."}"#) == .status(500, "Something went wrong."))
     }
 

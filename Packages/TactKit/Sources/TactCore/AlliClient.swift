@@ -62,7 +62,7 @@ public enum AlliClient {
             if let summary = summary(in: answer) {
                 return .success(summary)
             }
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(said(answer) ?? .noSummary(start(of: answer)))
         default:
             return .failure(failure(status: status, answer: answer))
         }
@@ -101,7 +101,7 @@ public enum AlliClient {
         }
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
               let list = json["apps"] as? [[String: Any]] ?? json["result"] as? [[String: Any]] else {
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(said(answer) ?? .noSummary(start(of: answer)))
         }
         let apps = list.compactMap { item -> AlliApp? in
             guard let id = item["id"] as? String, AlliConnection.isAppID(id) else {
@@ -241,6 +241,16 @@ public enum AlliClient {
         case (404, _): return .notFound
         default: return .status(status, message)
         }
+    }
+
+    /// The error an answer that looks fine carries: Alli says "valid api-key required" with status 200.
+    static func said(_ answer: Data) -> PluginFailure? {
+        guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
+              let error = json["error"] as? String, !error.isEmpty else {
+            return nil
+        }
+        let words = error.lowercased()
+        return words.contains("api-key") || words.contains("api key") ? .refused : .status(200, error)
     }
 
     private static func start(of answer: Data) -> String {
