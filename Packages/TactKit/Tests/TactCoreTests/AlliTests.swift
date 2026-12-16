@@ -67,9 +67,15 @@ import Testing
         #expect(failure("https://user:pw@backend.alli.ai") == .invalidAddress)
         #expect(failure("https://backend.alli.ai/?next=evil.com") == .invalidAddress)
         #expect(failure("https://backend.alli.ai/#x") == .invalidAddress)
-        for id in ["", "../../other", "a/b", "a?b=1", "a#b", "a%2Fb", "앱", "a b"] {
+        for id in ["", "../../other", "a?b", "a#b", "a%2Fb", "앱", "a b", "a.b"] {
             #expect(failure("https://backend.alli.ai", id) == .invalidAppID)
         }
+    }
+
+    @Test func takesAllisBase64AppIDsAndKeepsThemOnePart() throws {
+        let id = "TExNQXBwOjY3MjBiMWM0ZTlhMzFm+/=="
+        let request = try AlliClient.request(connection(appID: id), key: "k", values: [:], timeout: 30).get()
+        #expect(request.url?.absoluteString == "https://backend.alli.ai/webapi/apps/TExNQXBwOjY3MjBiMWM0ZTlhMzFm+%2F==/run")
     }
 
     @Test func variablesNeedNamesThatDiffer() {

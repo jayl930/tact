@@ -120,9 +120,10 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         return .success(url)
     }
 
-    /// An app id is letters, digits, "-" and "_" only, so it can't reach another path on the server.
+    /// An app id is base64, as Alli gives them ("TExNQXBwOj…=="): ASCII letters, digits and "-", "_",
+    /// "=", "+", "/" only. Nothing else, so with its "/" escaped it can't reach another path on the server.
     static func isAppID(_ id: String) -> Bool {
-        !id.isEmpty && id.count <= 200 && id.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" || $0 == "_" }
+        !id.isEmpty && id.count <= 200 && id.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || "-_=+/".contains($0) }
     }
 
     /// The address of a run of the app: the server, then "/webapi/apps/<id>/run".
@@ -137,8 +138,15 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         guard Self.isAppID(id) else {
             return .failure(.invalidAppID)
         }
-        return .success(base.appendingPathComponent("webapi").appendingPathComponent("apps")
-            .appendingPathComponent(id).appendingPathComponent("run"))
+        // One part of the path: a "/" in the id is sent as %2F, so it is never a step to another path.
+        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            return .failure(.invalidAddress)
+        }
+        parts.percentEncodedPath += "/webapi/apps/" + id.replacingOccurrences(of: "/", with: "%2F") + "/run"
+        guard let url = parts.url else {
+            return .failure(.invalidAddress)
+        }
+        return .success(url)
     }
 
     /// The address of a page of the list of apps the key can see: "/webapi/v2/apps", or "/webapi/apps"

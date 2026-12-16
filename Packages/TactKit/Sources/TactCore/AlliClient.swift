@@ -120,7 +120,7 @@ public enum AlliClient {
     }
 
     /// Reads the user's list of apps, page by page (at most `maxPages`), from today's list or, where
-    /// the server has none, the older one.
+    /// the server doesn't give it, the older one.
     public static func apps(_ connection: AlliConnection, key: String, maxPages: Int = 20) async -> Result<[AlliApp], PluginFailure> {
         var found: [AlliApp] = []
         var cursor: String?
@@ -130,7 +130,8 @@ public enum AlliClient {
             case .success(let got): answer = got
             case .failure(let failure): return .failure(failure)
             }
-            if page == 0, answer.status == 404 {
+            // A server without today's list, or one that won't show it to this key, is asked the older way.
+            if page == 0, !(200..<300).contains(answer.status) {
                 return await fetch(appsRequest(connection, key: key, older: true)).flatMap { apps(status: $0.status, answer: $0.data) }
             }
             switch appsPage(status: answer.status, answer: answer.data) {
