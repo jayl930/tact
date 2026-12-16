@@ -99,9 +99,9 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// What a new Alli plugin sends: the same lines as an API connection.
+    /// What a new Alli plugin sends: the standard request for minutes, then the meeting.
     public static func standardText(_ language: AppLanguage) -> String {
-        PluginTemplate.standardText(language)
+        SummaryPrompt.instructions + "\n\n" + SummaryPrompt.meeting(language)
     }
 
     /// The server's address, checked: https, or plain http to this Mac; no user, password, query or

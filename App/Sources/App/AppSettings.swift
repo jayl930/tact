@@ -83,8 +83,8 @@ final class AppSettings {
     }
     /// Lets recordings that waited for a model start once one is picked.
     @ObservationIgnored var onModelChange: (() -> Void)?
-    /// One rule per line, `엘엘엠 → LLM`. See `TermReplacements`.
-    var termReplacements: String { didSet { defaults.set(termReplacements, forKey: "termReplacements") } }
+    /// Words to spell the user's way, mostly remembered from corrections in transcripts.
+    var glossary: Glossary { didSet { defaults.set(glossary.stored, forKey: "glossary") } }
     /// How files of recordings without a meeting are named, as `FileNameTemplate.stored`.
     var fileName: FileNameTemplate {
         didSet {
@@ -139,7 +139,9 @@ final class AppSettings {
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
-        termReplacements = defaults.string(forKey: "termReplacements") ?? ""
+        // The Replace words rules of earlier versions become the glossary's first words.
+        glossary = defaults.string(forKey: "glossary").map { Glossary(stored: $0) }
+            ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))

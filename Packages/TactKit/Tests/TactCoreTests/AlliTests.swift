@@ -9,6 +9,17 @@ import Testing
                        text: "제목: {{title}}\n{{transcript}}")
     }
 
+    @Test func standardTextAsksForMinutesThenGivesTheMeeting() {
+        for language in AppLanguage.allCases {
+            let text = AlliConnection.standardText(language)
+            #expect(text.hasPrefix(SummaryPrompt.instructions))
+            #expect(text.contains("{{language}}"))
+            #expect(text.hasSuffix("<transcript>\n{{transcript}}\n</transcript>"))
+        }
+        #expect(SummaryPrompt.instructions.contains("## 이 회의는"))
+        #expect(SummaryPrompt.instructions.contains("{{language}}"))
+    }
+
     @Test func runsTheAppOnTheServerItNames() throws {
         let request = try AlliClient.request(connection(), key: "secret", values: [.title: "주간 회의", .transcript: "민지: 안녕하세요", .language: "한국어"],
                                              timeout: 30).get()
