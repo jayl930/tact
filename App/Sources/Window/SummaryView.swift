@@ -189,12 +189,17 @@ struct SummaryView: View {
         }
     }
 
+    /// The kind of the plugin that made a summary, while that plugin is still there.
+    private func kind(of summary: MeetingSummary) -> Plugin.Kind? {
+        library.plugins.first { $0.id == summary.pluginID }?.kind
+    }
+
     private func done(_ summary: MeetingSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Narrow, the file goes to a second line rather than cut the plugin's name and the file's.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.small) {
-                    PluginMark(name: summary.pluginName, size: 18)
+                    PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
                     Text(made(summary)).fixedSize()
                     Text("·").foregroundStyle(Palette.off)
                     file.fixedSize()
@@ -204,7 +209,7 @@ struct SummaryView: View {
                 HStack(spacing: Space.small) {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: Space.small) {
-                            PluginMark(name: summary.pluginName, size: 18)
+                            PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
                             Text(made(summary)).lineLimit(1)
                         }
                         file
@@ -285,7 +290,7 @@ struct SummaryView: View {
             }
         } else {
             HStack(spacing: 6) {
-                PluginMark(name: plugin.name, size: 18)
+                PluginMark(name: plugin.name, kind: plugin.kind, size: 18)
                 Text(plugin.name).textRole(.secondary).lineLimit(1)
             }
         }

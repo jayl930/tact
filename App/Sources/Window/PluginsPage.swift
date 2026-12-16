@@ -95,7 +95,7 @@ struct PluginsPage: View {
             navigation.plugin = plugin.id
         } content: {
             HStack(spacing: 10) {
-                PluginMark(name: plugin.name)
+                PluginMark(name: plugin.name, kind: plugin.kind)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(plugin.name).textRole(.section).lineLimit(1)
                     Text("\(plugin.kind.title) · \(runner.tests[plugin.id] == .running ? tr("Testing", "테스트 중") : plugin.state)")
@@ -165,6 +165,11 @@ extension Plugin.Kind {
         }
     }
 
+    /// The service's own logo, in the asset catalog, for a kind that has one.
+    var logo: String? {
+        self == .alli ? "AlliLogo" : nil
+    }
+
     /// Where it sends a transcript, which the list of kinds says before one is added: every kind so far
     /// sends it to another computer.
     @MainActor var sendsTo: String {
@@ -179,15 +184,27 @@ extension Plugin.Kind {
 /// A plugin's mark: the first letter of its name on a rounded square, where a person has a round one.
 struct PluginMark: View {
     let name: String
+    /// A kind with a logo of its own shows it in place of the first letter.
+    var kind: Plugin.Kind?
     var size: CGFloat = Metrics.rowAvatar
 
     var body: some View {
-        Text(name.first.map { String($0).uppercased() } ?? "?")
-            .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
-            .foregroundStyle(Palette.secondary)
-            .frame(width: size, height: size)
-            .background(Palette.control, in: RoundedRectangle(cornerRadius: (size * 0.28).rounded(), style: .continuous))
-            .accessibilityHidden(true)
+        Group {
+            if let logo = kind?.logo {
+                Image(logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+            } else {
+                Text(name.first.map { String($0).uppercased() } ?? "?")
+                    .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: size, height: size)
+                    .background(Palette.control, in: RoundedRectangle(cornerRadius: (size * 0.28).rounded(), style: .continuous))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -228,14 +245,28 @@ private struct AddPluginPanel: View {
         .foregroundStyle(Palette.secondary)
     }
 
-    private func kindRow(_ kind: Plugin.Kind) -> some View {
-        HStack(spacing: Space.medium) {
+    @ViewBuilder
+    private func kindIcon(_ kind: Plugin.Kind) -> some View {
+        if let logo = kind.logo {
+            Image(logo)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+        } else {
             Image(systemName: kind.symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.secondary)
                 .frame(width: 32, height: 32)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
                 .accessibilityHidden(true)
+        }
+    }
+
+    private func kindRow(_ kind: Plugin.Kind) -> some View {
+        HStack(spacing: Space.medium) {
+            kindIcon(kind)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.small) {
                     Text(kind.title).textRole(.section)
