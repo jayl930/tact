@@ -154,3 +154,39 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "API-KEY") == "k")
     }
 }
+
+@Suite struct AlliPluginTests {
+    @Test func keepsAnAlliPluginsAppVariablesAndText() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Alli", kind: .alli, position: 0,
+                            alli: AlliConnection(server: "https://alli.example.com", appID: "a1", appName: "회의록 요약"))
+        plugin.text = "회의록: {{transcript}}"
+        try library.save(plugin)
+        let saved = try #require(Library(db: db).plugins.first)
+        #expect(saved == plugin)
+        #expect(saved.alli.text == "회의록: {{transcript}}")
+        #expect(saved.connection.text.isEmpty)
+    }
+
+    @Test func aNewAlliPluginSendsNowhereUntilItHasAServer() async {
+        let plugin = Plugin(name: "Alli", kind: .alli, position: 0)
+        #expect(plugin.destination == nil)
+        let result = await plugin.summarize(secrets: ["API-KEY": "k"], values: [:], test: true)
+        #expect(result == .failure(.invalidAddress))
+    }
+
+    @Test func anAlliPluginNamesItsServerAndWhatItSends() {
+        var plugin = Plugin(name: "Alli", kind: .alli, position: 0, alli: AlliConnection(server: "https://alli.example.com", appID: "a1"))
+        plugin.text = "{{title}} {{transcript}}"
+        plugin.alli.variables.append(.init(name: "date", value: "{{date}}"))
+        #expect(plugin.destination == "alli.example.com")
+        #expect(plugin.sentValues == [.title, .transcript, .date])
+        var moved = plugin
+        moved.alli.appID = "b2"
+        #expect(moved.needsTest(after: plugin))
+        moved = plugin
+        moved.text = "{{transcript}}"
+        #expect(!moved.needsTest(after: plugin))
+    }
+}

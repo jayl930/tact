@@ -105,6 +105,7 @@ struct PluginsPage: View {
         var plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
                             position: (library.plugins.map(\.position).max() ?? -1) + 1)
         plugin.text = kind == .codex ? CodexConnection.standardText(.current) : PluginTemplate.standardText(.current)
+        // Its key and app are the user's to fill in; until then it sends nowhere.
         try? library.save(plugin)
         navigation.plugin = plugin.id
         adding = false
@@ -126,6 +127,7 @@ extension Plugin.Kind {
         switch self {
         case .api: tr("API connection", "API 직접 연결")
         case .codex: "Codex"
+        case .alli: "Alli"
         }
     }
 
@@ -138,6 +140,9 @@ extension Plugin.Kind {
         case .codex:
             tr("Summarizes with the Codex you are signed in to on this Mac. No API key needed.",
                "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
+        case .alli:
+            tr("Summarizes with an Alli app. Just enter the server and API key, then pick the app.",
+               "Alli 앱으로 요약해요. API 키와 앱만 정하면 돼요.")
         }
     }
 
@@ -145,6 +150,7 @@ extension Plugin.Kind {
         switch self {
         case .api: "curlybraces"
         case .codex: "terminal"
+        case .alli: "sparkles"
         }
     }
 
@@ -154,6 +160,7 @@ extension Plugin.Kind {
         switch self {
         case .api: tr("Outside server", "외부 서버")
         case .codex: "OpenAI"
+        case .alli: tr("Outside server", "외부 서버")
         }
     }
 }

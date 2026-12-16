@@ -10,6 +10,8 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         case api
         /// The user's own Codex on this Mac, signed in with their own account.
         case codex
+        /// An app in the user's Alli, run with Alli's Run App API.
+        case alli
     }
 
     public var id: UUID
@@ -21,6 +23,8 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     public var connection: APIConnection
     /// How to run it, for Codex.
     public var codex: CodexConnection
+    /// Which Alli app to run and what it gets, for Alli. Its key is in the Keychain, under its id.
+    public var alli: AlliConnection
     /// The user's own switch. It only counts once the connection passed its test.
     public var isOn: Bool
     /// When the connection as it is now last gave a summary in a test; nil before, and after a change
@@ -28,30 +32,37 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     public var testedAt: Date?
 
     public init(id: UUID = UUID(), name: String, kind: Kind, position: Int, connection: APIConnection = APIConnection(),
-                codex: CodexConnection = CodexConnection()) {
+                codex: CodexConnection = CodexConnection(), alli: AlliConnection = AlliConnection()) {
         self.id = id
         self.name = name
         self.kind = kind
         self.position = position
         self.connection = connection
         self.codex = codex
+        self.alli = alli
         self.isOn = false
     }
 
     /// Whether a change from `old` means it has to pass its test again: it would send somewhere else,
     /// in another way, or to another model.
     public func needsTest(after old: Plugin) -> Bool {
-        connection.needsTest(after: old.connection) || codex.needsTest(after: old.codex)
+        connection.needsTest(after: old.connection) || codex.needsTest(after: old.codex) || alli.needsTest(after: old.alli)
     }
 
     /// The text it sends, with `{{title}}` for values.
     public var text: String {
-        get { kind == .codex ? codex.text : connection.text }
+        get {
+            switch kind {
+            case .api: connection.text
+            case .codex: codex.text
+            case .alli: alli.text
+            }
+        }
         set {
-            if kind == .codex {
-                codex.text = newValue
-            } else {
-                connection.text = newValue
+            switch kind {
+            case .api: connection.text = newValue
+            case .codex: codex.text = newValue
+            case .alli: alli.text = newValue
             }
         }
     }
@@ -62,13 +73,20 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
 
     /// Where a summary goes to be written, for the user: the server's name, or OpenAI for Codex.
     public var destination: String? {
-        kind == .codex ? "OpenAI" : connection.host
+        switch kind {
+        case .api: connection.host
+        case .codex: "OpenAI"
+        case .alli: alli.host
+        }
     }
 
     /// The values of a meeting it sends, in the order they first appear.
     public var sentValues: [PluginValue] {
-        guard kind == .codex else {
+        if kind == .api {
             return connection.sentValues
+        }
+        if kind == .alli {
+            return alli.sentValues
         }
         var values: [PluginValue] = []
         for value in PluginTemplate.tokens(in: codex.text).compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
@@ -88,6 +106,9 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         case .codex:
             await CodexClient.summarize(codex, values: values, timeout: test ? CodexClient.testTimeout : CodexClient.summaryTimeout,
                                         oneAtATime: !test)
+        case .alli:
+            await AlliClient.summarize(alli, key: secrets[AlliConnection.keyHeader] ?? "", values: values,
+                                       timeout: test ? PluginClient.testTimeout : PluginClient.summaryTimeout)
         }
     }
 

@@ -39,6 +39,9 @@ struct PluginDetail: View {
                     case .codex:
                         CodexSettings(plugin: plugin)
                         text
+                    case .alli:
+                        AlliSettings(plugin: plugin)
+                        text
                     }
                 }
                 .padding(.horizontal, Metrics.inset)
