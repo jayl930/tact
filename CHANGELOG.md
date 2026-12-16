@@ -7,7 +7,9 @@ The notes of a version are also what people see when Tact offers the update.
 - The menu bar popover grows and shrinks smoothly from the top when the people picker opens or closes, instead of its top jumping down and back.
 - A tile's dots go round like a circle: after the last option the dot slides off the right and comes back in from the left, instead of running back to the start.
 - The Record button is the wave icon alone.
-- The popover opens with a short drop and grow from under the menu bar instead of popping in, and hangs just below the menu bar like the system's menus. The people picker fades while the tiles slide over it, and after Stop the popover settles in one motion.
+- The popover opens with a short drop and grow from under the menu bar instead of popping in, and hangs just below the menu bar like the system's menus. The people picker fades while the tiles slide over it, and after Stop the popover settles in one motion. The saved-recording line and the silent-mic warning come and go smoothly too.
+- The timing word at the bottom of the popover no longer slides sideways when clicked right after the pointer arrives.
+- Fixed a crash when VoiceOver or another accessibility app read the popover during a recording.
 - The popover's tiles show a small icon (people, globe, folder) instead of a label above the value. The tooltip still names each tile.
 - Teach voices is one page: recordings and "From an audio file…" on the left, and one row per voice on the right with listen, its clear parts picked for you (up to six, about 45 seconds) and Learn. Open a row to change the parts, click a name to change who it is, or learn every voice that still needs it at once with Learn all. A voice already learned from a transcript shows Learned when you come back to it.
 - Recording with Bluetooth earphones as the microphone no longer switches them between music and call mode about every second, which cut the call's sound with beeps and left the microphone track nearly empty. After a change the microphone carries on with the same engine, and changes that keep coming are left to the watchdog.

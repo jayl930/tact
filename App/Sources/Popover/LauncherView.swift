@@ -19,6 +19,11 @@ struct LauncherView: View {
     @State private var folded = false
     /// What was recorded, kept while the recorder folds away after Stop.
     @State private var recorded: LaunchDraft?
+    /// The recording just saved, shown under Record. Kept when the next recording starts (which
+    /// clears the recorder's) until the tiles fold away, so it goes in the same motion.
+    @State private var saved: UUID?
+    /// The mic-silent warning, set inside the fold so the popover's height follows smoothly.
+    @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
 
@@ -67,14 +72,14 @@ struct LauncherView: View {
                     .transition(.opacity)
             }
             // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
-            if !folded, !model.asksForMicrophone, let id = recorder.lastSaved, let saved = library.recording(id) {
+            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
                     .transition(.opacity)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
-            if folded, recording, recorder.micSilent {
+            if folded, recording, silent {
                 Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.warning)
@@ -98,13 +103,22 @@ struct LauncherView: View {
                 .zIndex(1)
         }
         .onAppear {
+            saved = recorder.lastSaved
+            silent = recorder.micSilent && recording
             recorded = recorder.active
             faded = recording
             folded = recording
         }
         .onChange(of: recording) { _, now in follow(now) }
+        .onChange(of: recorder.lastSaved) { _, id in
+            if let id {
+                withAnimation(Self.fold) { saved = id }
+            }
+        }
+        .onChange(of: recorder.micSilent && recording) { _, now in
+            withAnimation(Self.fold) { silent = now }
+        }
         .animation(Self.fold, value: model.asksForMicrophone)
-        .animation(Self.fold, value: recorder.micSilent)
     }
 
     /// The meeting being recorded, or the one Record would start.
@@ -129,7 +143,10 @@ struct LauncherView: View {
                 guard recorder.isRecording else {
                     return
                 }
-                withAnimation(Self.fold) { folded = true }
+                withAnimation(Self.fold) {
+                    folded = true
+                    saved = nil
+                }
             }
         } else {
             withAnimation(Self.fold) { folded = false } completion: {
@@ -186,12 +203,12 @@ struct LauncherView: View {
                 TitleField(
                     text: locked ? .constant(shown.title) : $model.newTitle,
                     placeholder: tr("New meeting", "새 회의"),
+                    label: tr("Meeting name", "회의 이름"),
                     editable: !locked
                 )
                 .frame(height: 24)
                 .help(tr("Name this meeting, or leave it empty for one like \"11 Dec morning meeting\".",
                          "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\"처럼 저장돼요."))
-                .accessibilityLabel(tr("Meeting name", "회의 이름"))
             } else {
                 Text(shown.title)
                     .font(.system(size: 19, weight: .semibold))
@@ -275,6 +292,8 @@ struct LauncherView: View {
         let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
         return ZStack {
             shape
+                .fill(Palette.background)
+            shape
                 .fill(folded ? Palette.tile : Palette.faint)
                 .overlay {
                     shape.strokeBorder(folded ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
@@ -319,14 +338,14 @@ struct LauncherView: View {
                 SlidingText(settings.timing.title, alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
-                    .foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary)
+                    // Only the colour follows the pointer: an animated hover also slid the word.
+                    .animation(Motion.hover) { $0.foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary) }
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
-            .animation(Motion.hover, value: hoveringTiming)
             // Nothing to transcribe with yet.
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
@@ -337,6 +356,7 @@ struct LauncherView: View {
             HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
+        .background(Palette.background)
         .padding(.top, -2)
     }
 }
@@ -482,6 +502,8 @@ struct TileFace: View {
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+            // Opaque, so the people picker doesn't show through as the tiles slide over it.
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
