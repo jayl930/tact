@@ -134,7 +134,9 @@ import Testing
             + #"{"id":"a1","name":"회의록 요약","type":"single_action","description":"요약"},"#
             + #"{"id":"../x","name":"이상한 앱"},{"id":"c3","name":""}]}"#
         let apps = try AlliClient.apps(status: 200, answer: Data(body.utf8)).get()
-        #expect(apps.map(\.id) == ["c3", "b2", "a1"])
+        // By name in the Mac's own order, which depends on its language.
+        #expect(Set(apps.map(\.id)) == ["a1", "b2", "c3"])
+        #expect(apps.map(\.name) == apps.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
         #expect(!apps.contains { $0.id == "../x" })
         #expect(apps.first { $0.id == "c3" }?.name == "c3")
     }
