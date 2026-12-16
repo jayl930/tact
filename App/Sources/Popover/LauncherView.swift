@@ -74,12 +74,15 @@ struct LauncherView: View {
             // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
+                    .background(Palette.background)
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
+                    .zIndex(1)
                     .transition(.opacity)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
-            if folded, recording, silent {
+            // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
+            if folded, silent {
                 Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.warning)
@@ -149,7 +152,10 @@ struct LauncherView: View {
                 }
             }
         } else {
-            withAnimation(Self.fold) { folded = false } completion: {
+            withAnimation(Self.fold) {
+                folded = false
+                silent = false
+            } completion: {
                 guard !recorder.isRecording else {
                     return
                 }
