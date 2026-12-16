@@ -51,7 +51,7 @@ public final class MicCapture: @unchecked Sendable {
             guard !stopped else {
                 return
             }
-            if let engine, defaultInput == Self.defaultInputDevice(), (try? resume(engine)) != nil {
+            if !chosenIsBack, let engine, defaultInput == Self.defaultInputDevice(), (try? resume(engine)) != nil {
                 return
             }
             try build()
@@ -150,6 +150,11 @@ public final class MicCapture: @unchecked Sendable {
         logger.info("Mic resumed at \(format.sampleRate) Hz, \(format.channelCount) ch")
     }
 
+    /// Recording from the default because the chosen microphone was missing, and it is connected again.
+    private var chosenIsBack: Bool {
+        usingDefaultInstead && microphoneID.flatMap(Microphone.deviceID) != nil
+    }
+
     /// Route changes acted on lately, to stop if they keep coming.
     private var recentChanges: [Double] = []
 
@@ -199,6 +204,15 @@ public final class MicCapture: @unchecked Sendable {
             pendingRestart?.cancel()
             let work = DispatchWorkItem { [weak self] in
                 guard let self, !stopped else {
+                    return
+                }
+                if chosenIsBack {
+                    logger.info("The chosen microphone is back; rebuilding mic engine")
+                    do {
+                        try build()
+                    } catch {
+                        logger.error("Mic rebuild failed: \(error.localizedDescription, privacy: .public)")
+                    }
                     return
                 }
                 if engine?.isRunning == true, onlyIfStopped || defaultInput == Self.defaultInputDevice() {
