@@ -44,10 +44,14 @@ public final class MicCapture: @unchecked Sendable {
         }
     }
 
-    /// Rebuilds the engine (used by the watchdog when callbacks stop).
+    /// Starts the microphone again when callbacks stop (the watchdog): the same engine first, as for a
+    /// configuration change, and a new one only if that fails or the default input changed.
     public func restart() throws {
         try queue.sync {
             guard !stopped else {
+                return
+            }
+            if let engine, defaultInput == Self.defaultInputDevice(), (try? resume(engine)) != nil {
                 return
             }
             try build()
@@ -119,9 +123,10 @@ public final class MicCapture: @unchecked Sendable {
         }
     }
 
-    /// Starts the same engine again after a configuration change, keeping voice processing on. Building a
-    /// new one turned voice processing off and on, which flips Bluetooth earphones between their music and
-    /// call modes: that is a change of its own, and so on about every second, cutting the call's sound.
+    /// Starts the same engine again after a configuration change. Opening a Bluetooth microphone puts the
+    /// earphones in call mode, which is a change that stops the engine; throwing it away let go of the
+    /// microphone, the earphones went back to music mode, and the next build started it all again, about
+    /// every second, cutting the call's sound. The same engine, started again quickly, keeps hold of it.
     private func resume(_ engine: AVAudioEngine) throws {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -221,7 +226,8 @@ public final class MicCapture: @unchecked Sendable {
                 }
             }
             pendingRestart = work
-            queue.asyncAfter(deadline: .now() + 0.5, execute: work)
+            // Short: the microphone is let go while the engine stays stopped.
+            queue.asyncAfter(deadline: .now() + 0.15, execute: work)
         }
     }
 
