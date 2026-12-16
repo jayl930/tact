@@ -65,7 +65,10 @@ struct SavedRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
+            // The status stays whole on one line; the title gives way, in its middle.
             status
+                .lineLimit(1)
+                .fixedSize()
         }
         .font(.system(size: 12))
         .padding(.horizontal, 10)
@@ -85,7 +88,7 @@ struct SavedRow: View {
         case .queued:
             Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
         case .waiting where recording.waitReason == .onReturn:
-            Text(tr("Transcribes when your Mac wakes", "Mac을 깨우면 변환")).foregroundStyle(Palette.secondary)
+            Text(tr("Transcribes when you return", "Mac을 깨우면 변환")).foregroundStyle(Palette.secondary)
         case .waiting:
             Button { queue.transcribeNow(recording.id) } label: {
                 Text(tr("Transcribe", "변환"))
