@@ -100,9 +100,15 @@ public enum PluginTemplate {
         return tokens
     }
 
-    /// The text to send for one meeting. A value the meeting doesn't have leaves nothing.
-    public static func fill(_ stored: String, with values: [PluginValue: String]) -> String {
-        replacing(stored) { token in PluginValue(rawValue: token).map { values[$0] ?? "" } }
+    /// The text to send for one meeting. A value the meeting doesn't have leaves nothing. With `text`,
+    /// `{{text}}` is the text to send too, as where an app's variable takes it.
+    public static func fill(_ stored: String, with values: [PluginValue: String], text: String? = nil) -> String {
+        replacing(stored) { token in
+            if token == Self.text, let text {
+                return text
+            }
+            return PluginValue(rawValue: token).map { values[$0] ?? "" }
+        }
     }
 
     /// The body to send: every token becomes a JSON string, whether or not quotes were typed around it.

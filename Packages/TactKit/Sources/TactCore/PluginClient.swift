@@ -92,6 +92,10 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case network(String)
     /// It answered, but there is no text where the summary should be. Holds the start of the answer.
     case noSummary(String)
+    /// An Alli app's id that can't be one: only letters, digits, "-" and "_".
+    case invalidAppID
+    /// An Alli app didn't take the variables it was sent. Holds what Alli said.
+    case invalidInputs(String)
     /// Codex isn't on this Mac, or the file chosen for it doesn't run.
     case codexMissing
     /// Codex isn't signed in.
@@ -172,6 +176,15 @@ public enum PluginClient {
 
     /// Sends the request and reads the summary out of the answer. Nothing is kept: no cookies, no cache.
     public static func send(_ request: URLRequest, resultPath: String) async -> Result<String, PluginFailure> {
+        switch await exchange(request) {
+        case .success(let answer): return summary(status: answer.status, answer: answer.data, resultPath: resultPath)
+        case .failure(let failure): return .failure(failure)
+        }
+    }
+
+    /// Sends a request and hands back the answer as it came: its status and what it said. A redirect
+    /// to another server is not followed. Nothing is kept: no cookies, no cache.
+    public static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
         let configuration = URLSessionConfiguration.ephemeral
         // The whole answer has this long, not only each part of it.
         configuration.timeoutIntervalForResource = request.timeoutInterval
@@ -182,7 +195,7 @@ public enum PluginClient {
             guard let status = (response as? HTTPURLResponse)?.statusCode else {
                 return .failure(.network("No HTTP answer"))
             }
-            return summary(status: status, answer: data, resultPath: resultPath)
+            return .success((status: status, data: data))
         } catch let error as URLError where error.code == .timedOut {
             return .failure(.timedOut)
         } catch {

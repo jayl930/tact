@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import TactCore
+
+@Suite struct AlliConnectionTests {
+    private func connection(server: String = "https://backend.alli.ai", appID: String = "6720b1c4e9a31f") -> AlliConnection {
+        AlliConnection(server: server, appID: appID, appName: "회의록 요약",
+                       variables: [.init(name: "input", value: "{{text}}"), .init(name: "lang", value: "언어: {{language}}")],
+                       text: "제목: {{title}}\n{{transcript}}")
+    }
+
+    @Test func runsTheAppOnTheServerItNames() throws {
+        let request = try AlliClient.request(connection(), key: "secret", values: [.title: "주간 회의", .transcript: "민지: 안녕하세요", .language: "한국어"],
+                                             timeout: 30).get()
+        #expect(request.url?.absoluteString == "https://backend.alli.ai/webapi/apps/6720b1c4e9a31f/run")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "API-KEY") == "secret")
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["mode"] as? String == "sync")
+        let inputs = try #require(json["inputs"] as? [String: String])
+        #expect(inputs == ["input": "제목: 주간 회의\n민지: 안녕하세요", "lang": "언어: 한국어"])
+    }
+
+    @Test func keepsAServersOwnPathAndDropsTheLastSlash() throws {
+        let request = try AlliClient.request(connection(server: " https://alli.example.com/api/ "), key: "", values: [:], timeout: 30).get()
+        #expect(request.url?.absoluteString == "https://alli.example.com/api/webapi/apps/6720b1c4e9a31f/run")
+        #expect(request.value(forHTTPHeaderField: "API-KEY") == nil)
+    }
+
+    @Test func refusesAddressesThatCouldGoElsewhere() {
+        func failure(_ server: String, _ appID: String = "app_1") -> PluginFailure? {
+            if case .failure(let failure) = AlliClient.request(connection(server: server, appID: appID), key: "k", values: [:], timeout: 30) {
+                return failure
+            }
+            return nil
+        }
+        #expect(failure("http://backend.alli.ai") == .insecureAddress)
+        #expect(failure("http://localhost:8765") == nil)
+        #expect(failure("backend.alli.ai") == .invalidAddress)
+        #expect(failure("ftp://backend.alli.ai") == .invalidAddress)
+        #expect(failure("https://user:pw@backend.alli.ai") == .invalidAddress)
+        #expect(failure("https://backend.alli.ai/?next=evil.com") == .invalidAddress)
+        #expect(failure("https://backend.alli.ai/#x") == .invalidAddress)
+        for id in ["", "../../other", "a/b", "a?b=1", "a#b", "a%2Fb", "앱", "a b"] {
+            #expect(failure("https://backend.alli.ai", id) == .invalidAppID)
+        }
+    }
+
+    @Test func variablesNeedNamesThatDiffer() {
+        var alli = connection()
+        alli.variables = [.init(name: "input", value: "{{text}}"), .init(name: " input", value: "x")]
+        #expect(throws: PluginFailure.self) { try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get() }
+        alli.variables = []
+        #expect(throws: PluginFailure.self) { try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get() }
+    }
+
+    @Test func testAgainOnlyWhenWhereOrWhatItTakesChanges() {
+        let old = connection()
+        var new = old
+        new.text = "다른 글"
+        new.appName = "다른 이름"
+        new.variables[1].value = "{{title}}"
+        #expect(!new.needsTest(after: old))
+        new.variables[1].name = "language"
+        #expect(new.needsTest(after: old))
+        new = old
+        new.appID = "other"
+        #expect(new.needsTest(after: old))
+        new = old
+        new.server = "https://alli.example.com"
+        #expect(new.needsTest(after: old))
+    }
+
+    @Test func saysWhichValuesLeaveTheMac() {
+        #expect(connection().sentValues == [.title, .transcript, .language])
+        #expect(connection().host == "backend.alli.ai")
+    }
+
+    @Test func aFileWrittenByHandGetsWhatIsMissing() throws {
+        let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
+        #expect(alli.server.isEmpty)
+        #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
+        let saved = try JSONEncoder().encode(alli)
+        #expect(String(bytes: saved, encoding: .utf8)?.contains("API-KEY") == false)
+    }
+}
+
+@Suite struct AlliAnswerTests {
+    @Test func readsTheMessageOfARun() {
+        let answer = Data(#"{"result":{"id":"1","type":"single_action","choices":[{"id":"c","type":"llm","message":"  ## 요약\n- 결제 오류 수정  "}]}}"#.utf8)
+        #expect(AlliClient.summary(status: 200, answer: answer) == .success("## 요약\n- 결제 오류 수정"))
+    }
+
+    @Test func readsASkillsBlocksAsMarkdown() throws {
+        let blocks = #"{"blocks":[{"type":"header","data":{"text":"회의 요약","level":2}},"#
+            + #"{"type":"paragraph","data":{"text":"결제 <b>오류</b>를 고쳐요 &amp; 배포해요"}},"#
+            + #"{"type":"list","data":{"style":"ordered","items":["시안 공유","인터뷰"]}}]}"#
+        let body = try JSONSerialization.data(withJSONObject: ["result": ["type": "skill", "choices": [["message": blocks]]]])
+        #expect(AlliClient.summary(status: 200, answer: body) == .success("## 회의 요약\n\n결제 오류를 고쳐요 & 배포해요\n\n1. 시안 공유\n2. 인터뷰"))
+    }
+
+    @Test func aMessageThatOnlyLooksLikeJSONStaysText() {
+        #expect(AlliClient.blocks("{ 회의 }") == nil)
+        #expect(AlliClient.blocks("{\"a\":1}") == nil)
+    }
+
+    @Test func noMessageIsNoSummary() {
+        let empty = Data(#"{"result":{"choices":[{"message":"   "}]}}"#.utf8)
+        if case .failure(.noSummary) = AlliClient.summary(status: 200, answer: empty) {} else {
+            Issue.record("expected noSummary")
+        }
+    }
+
+    @Test func readsAllisErrorCodes() {
+        func failure(_ status: Int, _ body: String) -> PluginFailure? {
+            if case .failure(let failure) = AlliClient.summary(status: status, answer: Data(body.utf8)) {
+                return failure
+            }
+            return nil
+        }
+        #expect(failure(403, #"{"type":"APIError","code":7001,"message":"API-KEY is not valid"}"#) == .refused)
+        #expect(failure(403, "") == .refused)
+        let said = "Requested parameters are not valid."
+        #expect(failure(400, #"{"code":7003,"message":"\#(said)"}"#) == .invalidInputs(said))
+        #expect(failure(403, #"{"code":7004,"message":"Billing error"}"#) == .status(403, "Billing error"))
+        #expect(failure(302, "") == .redirected)
+        #expect(failure(404, "") == .notFound)
+        #expect(failure(500, #"{"code":7000,"message":"Something went wrong."}"#) == .status(500, "Something went wrong."))
+    }
+
+    @Test func listsAppsByNameAndDropsIdsThatCantBeOne() throws {
+        let body = #"{"result":[{"id":"b2","name":"주간 보고","type":"single_action"},"#
+            + #"{"id":"a1","name":"회의록 요약","type":"single_action","description":"요약"},"#
+            + #"{"id":"../x","name":"이상한 앱"},{"id":"c3","name":""}]}"#
+        let apps = try AlliClient.apps(status: 200, answer: Data(body.utf8)).get()
+        #expect(apps.map(\.id) == ["c3", "b2", "a1"])
+        #expect(!apps.contains { $0.id == "../x" })
+        #expect(apps.first { $0.id == "c3" }?.name == "c3")
+    }
+
+    @Test func aNewConnectionSendsNowhere() {
+        #expect(AlliConnection().server.isEmpty)
+        #expect(AlliConnection().host == nil)
+        #expect(throws: PluginFailure.self) { try AlliClient.request(AlliConnection(appID: "a1"), key: "k", values: [:], timeout: 30).get() }
+        #expect(throws: PluginFailure.self) { try AlliClient.appsRequest(AlliConnection(), key: "k").get() }
+    }
+
+    @Test func appListAsksTheSameServerWithTheKeyOnly() throws {
+        let request = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/"), key: "k").get()
+        #expect(request.url?.absoluteString == "https://alli.example.com/webapi/apps")
+        #expect(request.httpMethod == "GET")
+        #expect(request.httpBody == nil)
+        #expect(request.value(forHTTPHeaderField: "API-KEY") == "k")
+    }
+}
