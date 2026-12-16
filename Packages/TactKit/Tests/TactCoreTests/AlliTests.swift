@@ -79,7 +79,7 @@ import Testing
 
     @Test func aFileWrittenByHandGetsWhatIsMissing() throws {
         let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
-        #expect(alli.server == AlliConnection.standardServer)
+        #expect(alli.server.isEmpty)
         #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
         let saved = try JSONEncoder().encode(alli)
         #expect(String(bytes: saved, encoding: .utf8)?.contains("API-KEY") == false)
@@ -137,6 +137,13 @@ import Testing
         #expect(apps.map(\.id) == ["c3", "b2", "a1"])
         #expect(!apps.contains { $0.id == "../x" })
         #expect(apps.first { $0.id == "c3" }?.name == "c3")
+    }
+
+    @Test func aNewConnectionSendsNowhere() {
+        #expect(AlliConnection().server.isEmpty)
+        #expect(AlliConnection().host == nil)
+        #expect(throws: PluginFailure.self) { try AlliClient.request(AlliConnection(appID: "a1"), key: "k", values: [:], timeout: 30).get() }
+        #expect(throws: PluginFailure.self) { try AlliClient.appsRequest(AlliConnection(), key: "k").get() }
     }
 
     @Test func appListAsksTheSameServerWithTheKeyOnly() throws {

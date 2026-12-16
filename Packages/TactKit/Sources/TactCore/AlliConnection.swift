@@ -17,12 +17,11 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         }
     }
 
-    /// Alli's own server. A company that runs Alli itself has its own address.
-    public static let standardServer = "https://backend.alli.ai"
     /// The header the key goes in.
     public static let keyHeader = "API-KEY"
 
-    /// The server's address, without the part Tact adds: "https://backend.alli.ai".
+    /// The server's address, without the part Tact adds. Empty until the user types it: Tact names no
+    /// server of its own, so nothing is sent before the user says where.
     public var server: String
     /// The app's id, as Alli gives it.
     public var appID: String
@@ -33,7 +32,7 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
     public var text: String
 
-    public init(server: String = AlliConnection.standardServer, appID: String = "", appName: String = "",
+    public init(server: String = "", appID: String = "", appName: String = "",
                 variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], text: String = "") {
         self.server = server
         self.appID = appID
@@ -46,14 +45,14 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let new = AlliConnection()
-        server = try values.decodeIfPresent(String.self, forKey: .server) ?? new.server
+        server = try values.decodeIfPresent(String.self, forKey: .server) ?? ""
         appID = try values.decodeIfPresent(String.self, forKey: .appID) ?? ""
         appName = try values.decodeIfPresent(String.self, forKey: .appName) ?? ""
         variables = try values.decodeIfPresent([Variable].self, forKey: .variables) ?? new.variables
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
     }
 
-    /// The server it sends to: "backend.alli.ai".
+    /// The server it sends to: "alli.example.com".
     public var host: String? {
         (try? base().get())?.host?.lowercased()
     }
