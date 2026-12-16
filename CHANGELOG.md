@@ -5,6 +5,7 @@ The notes of a version are also what people see when Tact offers the update.
 ## Unreleased
 
 - Teach voices is one page: recordings and "From an audio file…" on the left, and one row per voice on the right with listen, its clear parts picked for you (up to six, about 45 seconds) and Teach. Open a row to change the parts, click a name to change who it is, or teach every voice that still needs it at once. A voice already learned from a transcript shows Learned when you come back to it.
+- Recording with Bluetooth earphones as the microphone no longer switches them between music and call mode about every second, which cut the call's sound with beeps and left the microphone track nearly empty. After a change the microphone carries on with the same engine, and changes that keep coming are left to the watchdog.
 - Starting an online recording logs the real reason when macOS refuses system audio, and asks for Screen & System Audio Recording only when that is the reason.
 - A paused recording reads Paused in the transcript list too, and the popover words a recording waiting for the Mac the same way the list does.
 - A person's page lists their last five transcripts, with All to see every one in Transcripts.
