@@ -37,14 +37,13 @@ public struct CodexConnection: Codable, Sendable, Hashable {
         return same != self
     }
 
-    /// What a new Codex plugin sends: what to write, then the meeting. It asks for an answer and
-    /// nothing else, since Codex can also run commands.
+    /// What a new Codex plugin sends: the standard request for minutes, then the meeting. It asks for
+    /// an answer and nothing else, since Codex can also run commands.
     public static func standardText(_ language: AppLanguage) -> String {
         [
-            language.pick("Write a summary of the meeting below in Markdown, in {{language}}.",
-                          "아래 회의를 {{language}}로 Markdown 요약해 주세요."),
-            language.pick("Keep a short meeting short. Don't open files or run commands: only write the summary.",
-                          "짧은 회의는 짧게 써 주세요. 파일을 열거나 명령을 실행하지 말고 요약만 써 주세요."),
+            SummaryPrompt.instructions(language),
+            language.pick("Don't open files or run commands: only write the minutes.",
+                          "파일을 열거나 명령을 실행하지 말고 회의록만 써 주세요."),
             "",
             PluginTemplate.standardText(language),
         ].joined(separator: "\n")
