@@ -35,7 +35,7 @@ private struct AlliConnectionSection: View {
         DetailSection(title: tr("Connection", "연결"), detail: alli.host.map { tr("Sends to: \($0)", "보내는 곳: \($0)") }, rule: false) {
             VStack(alignment: .leading, spacing: Space.small) {
                 row(tr("Server", "서버 주소")) {
-                    PluginField(hint: tr("Your Alli server, starting with https://", "https://로 시작하는 Alli 서버 주소"), text: Binding(
+                    PluginField(hint: "https://", text: Binding(
                         get: { alli.server }, set: { server in change { $0.server = server } }))
                 }
                 row(tr("API key", "API 키")) { keyField }
@@ -130,7 +130,7 @@ private struct AlliConnectionSection: View {
             }
             Spacer(minLength: 0)
             if key.isEmpty {
-                Text(tr("Enter the API key to load your apps", "API 키를 넣으면 앱 목록을 불러와요"))
+                Text(tr("Shows after the key", "키를 넣으면 보여요"))
                     .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             } else if loadingApps {
                 ProgressView().controlSize(.small)
@@ -263,12 +263,13 @@ private struct AlliVariablesSection: View {
     private func line(_ id: UUID) -> some View {
         HStack(spacing: Space.small) {
             PluginField(hint: tr("Variable name", "변수 이름"), text: side(\.name, of: id))
-                .frame(width: 160)
+                .frame(width: 112)
             Image(systemName: "arrow.left")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
             AlliValueField(stored: side(\.value, of: id))
+                .frame(maxWidth: .infinity)
             RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
                 .disabled(rows.count == 1)
                 .opacity(rows.count == 1 ? 0.3 : 1)
@@ -296,7 +297,7 @@ private struct AlliValueField: View {
         HStack(spacing: 4) {
             ValueTextEditor(stored: $stored, json: true, language: .current, inserter: inserter, focused: $typing)
                 .frame(height: Metrics.control)
-            AddMenu(title: tr("Value", "값"), label: tr("Insert value", "값 넣기")) {
+            AddMenu(title: tr("Value", "값"), label: tr("Insert value", "값 넣기"), iconOnly: true) {
                 MenuRow(PluginTemplate.textName(.current)) { inserter.insert(PluginTemplate.textName(.current)) }
                 ForEach(PluginValue.allCases, id: \.self) { value in
                     MenuRow(value.name(.current)) { inserter.insert(value.name(.current)) }

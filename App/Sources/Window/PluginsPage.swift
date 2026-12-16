@@ -146,7 +146,7 @@ extension Plugin.Kind {
                "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
         case .alli:
             tr("Summarizes with an Alli app. Just enter the server and API key, then pick the app.",
-               "Alli 앱으로 요약해요. API 키와 앱만 정하면 돼요.")
+               "Alli 앱으로 요약해요. 서버 주소와 API 키를 넣고 앱을 골라요.")
         }
     }
 
