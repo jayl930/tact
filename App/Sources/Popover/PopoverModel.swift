@@ -108,6 +108,22 @@ final class PopoverModel {
 
     var hasFolder: Bool { draft.folderID != nil }
 
+    /// Who is in the shown meeting. For a saved meeting the change is kept with the meeting, so the
+    /// next time it is recorded the same people are there; people come and go in recurring meetings.
+    var attendeeIDs: [UUID] {
+        get { draft.attendeeIDs }
+        set {
+            guard var meeting else {
+                newAttendees = newValue
+                return
+            }
+            // The user is never on the picker; keep them if an older list had them.
+            let me = meeting.attendeeIDs.filter { app.library.person($0)?.isMe == true }
+            meeting.attendeeIDs = newValue + me
+            try? app.library.update(meeting)
+        }
+    }
+
     func cycle(_ tile: TileKind, by step: Int) {
         let key = meeting?.id
         var override = overrides[key] ?? Override()
