@@ -4,6 +4,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- Transcription is about 10% faster on Apple silicon, with the same transcripts: the engine takes the newest Metal speed-ups of transcribe2.cpp.
 - A saved meeting's people can be changed from the popover with the same small people button as a new meeting; the change is kept with the meeting, since people join and leave recurring meetings.
 - In the people picker, whoever is picked glides to the front in the order they were picked, so they are easy to find and unpick.
 - A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
