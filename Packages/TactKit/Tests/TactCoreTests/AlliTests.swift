@@ -155,6 +155,7 @@ import Testing
     }
 }
 
+@MainActor
 @Suite struct AlliPluginTests {
     @Test func keepsAnAlliPluginsAppVariablesAndText() throws {
         let db = try AppDatabase.inMemory()
