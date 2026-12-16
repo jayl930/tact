@@ -21,6 +21,11 @@ public struct TranscriptWord: Hashable, Sendable {
 
 /// Reading, following and correcting a finished transcript.
 public enum Transcript {
+    /// Whether anyone says anything in it. A recording of silence has nothing to summarize.
+    public static func hasSpeech(_ result: MeetingResult) -> Bool {
+        result.segments.contains { !trimmed($0).isEmpty }
+    }
+
     /// Two voices named as the same person (Tact split them) read as one speaker.
     public static func paragraphs(_ result: MeetingResult) -> [TranscriptParagraph] {
         let people = Dictionary(result.speakers.map { ($0.index, $0.personID) }) { first, _ in first }

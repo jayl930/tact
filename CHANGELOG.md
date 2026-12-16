@@ -4,6 +4,10 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
+- When a summary fails, Try again sits on its own line above Open plugin settings and Show the last summary, which ran into each other in a narrow window.
+- A Codex plugin whose chosen Codex is gone offers Find by itself, and its location row fits the narrowest window.
+
 - The menu bar popover grows and shrinks smoothly from the top when the people picker opens or closes, instead of its top jumping down and back.
 - A tile's dots go round like a circle: after the last option the dot slides off the right and comes back in from the left, instead of running back to the start.
 - The Record button is the wave icon alone.

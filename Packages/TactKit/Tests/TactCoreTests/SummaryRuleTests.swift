@@ -191,6 +191,16 @@ private final class Asked: @unchecked Sendable {
         #expect(world.asked.urls.count == 1)
     }
 
+    @Test func aSilentRecordingIsNeverSentByItself() async throws {
+        let world = try make()
+        world.summarizer.defaultRule = { SummaryRule(auto: .immediately) }
+        try world.library.update(world.id) { $0.result?.segments = [Segment(start: 0, end: 1, text: "  ", speaker: 0, track: .mic)] }
+        world.summarizer.transcribed(world.id)
+        await settle(world)
+        #expect(world.asked.urls.isEmpty)
+        #expect(!waiting(world))
+    }
+
     @Test func whenReadyWaitsForTheTitleAndTheNames() async throws {
         let world = try make()
         world.summarizer.defaultRule = { SummaryRule(auto: .whenReady) }
