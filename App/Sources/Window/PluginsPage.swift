@@ -7,6 +7,7 @@ import TactCore
 struct PluginsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
+    @Environment(PluginRunner.self) private var runner
     /// The kinds to add are showing over the page.
     @State private var adding = false
 
@@ -90,7 +91,10 @@ struct PluginsPage: View {
                 PluginMark(name: plugin.name)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(plugin.name).textRole(.section).lineLimit(1)
-                    Text("\(plugin.kind.title) · \(plugin.state)").textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                    Text("\(plugin.kind.title) · \(runner.tests[plugin.id] == .running ? tr("Testing", "테스트 중") : plugin.state)")
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -234,6 +238,23 @@ private struct AddPluginPanel: View {
         .onAppear { runner.codex.refresh(preferred: nil) }
     }
 
+    /// Whether Codex is on this Mac, from the first frame: the line is there while it looks, so the panel
+    /// doesn't move when the answer comes.
+    @ViewBuilder private var codexFound: some View {
+        let codex = runner.codex
+        Group {
+            if let install = codex.install, !codex.finding {
+                Label(install.version.map { tr("Found · \($0)", "찾았어요 · \($0)") } ?? tr("Found", "찾았어요"), systemImage: "checkmark")
+            } else if codex.searched, !codex.finding {
+                Text(tr("Not found on this Mac", "이 Mac에서 찾지 못했어요"))
+            } else {
+                Text(tr("Looking…", "찾는 중…"))
+            }
+        }
+        .textRole(.small)
+        .foregroundStyle(Palette.secondary)
+    }
+
     private func kindRow(_ kind: Plugin.Kind) -> some View {
         HStack(spacing: Space.medium) {
             Image(systemName: kind.symbol)
@@ -257,10 +278,8 @@ private struct AddPluginPanel: View {
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if kind == .codex, let version = runner.codex.install?.version {
-                    Label(tr("Found · \(version)", "찾았어요 · \(version)"), systemImage: "checkmark")
-                        .textRole(.small)
-                        .foregroundStyle(Palette.secondary)
+                if kind == .codex {
+                    codexFound
                 }
             }
             Spacer(minLength: Space.small)

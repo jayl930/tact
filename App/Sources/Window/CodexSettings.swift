@@ -175,7 +175,12 @@ struct CodexSettings: View {
     /// A model's name as Codex knows it, for one the list doesn't have yet.
     private var typedModelRow: some View {
         HStack(spacing: Space.small) {
-            PluginField(hint: "gpt-6.2-sol", text: Binding(get: { typedModel ?? "" }, set: { typedModel = $0 }))
+            // The field writes its text back once more as it goes away: that must not bring it back.
+            PluginField(hint: "gpt-6.2-sol", text: Binding(get: { typedModel ?? "" }, set: { text in
+                if typedModel != nil {
+                    typedModel = text
+                }
+            }))
                 .onSubmit(commitTypedModel)
             ActionButton(tr("Cancel", "취소"), kind: .quiet) { typedModel = nil }
             ActionButton(tr("Use", "사용"), kind: .primary, action: commitTypedModel)
