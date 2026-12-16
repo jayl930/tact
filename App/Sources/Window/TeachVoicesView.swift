@@ -257,7 +257,7 @@ private struct TeachVoices: View {
     /// The voice whose parts are open under it, and the one whose "who is this" is open.
     @State private var open: Int?
     @State private var picking: Int?
-    /// Narrow: the parts button drops its seconds, so the name keeps some room.
+    /// Narrow: the parts button shows only how many, so the name keeps some room.
     @State private var compact = false
 
     var body: some View {
@@ -321,7 +321,7 @@ private struct VoiceRow: View {
     let name: (UUID) -> Void
 
     private static let actionWidth: CGFloat = 104
-    private var partsWidth: CGFloat { compact ? 84 : 124 }
+    private var partsWidth: CGFloat { compact ? 48 : 124 }
 
     var body: some View {
         let person = voice.personID.flatMap(library.person)
@@ -407,7 +407,7 @@ private struct VoiceRow: View {
             picking = nil
         } label: {
             HStack(spacing: 5) {
-                Text(compact ? count : count + " · " + seconds)
+                Text(compact ? "\(kept.count)" : count + " · " + seconds)
                     .monospacedDigit()
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -418,7 +418,8 @@ private struct VoiceRow: View {
             .foregroundStyle(Palette.secondary)
         }
         .buttonStyle(ActionStyle(kind: .quiet))
-        .help(tr("Choose the parts · \(seconds)", "구간 고르기 · \(seconds)"))
+        .help(tr("Choose the parts · \(count) · \(seconds)", "구간 고르기 · \(count) · \(seconds)"))
+        .accessibilityLabel(count + " · " + seconds)
     }
 
     @ViewBuilder
