@@ -3,6 +3,13 @@ import SwiftUI
 
 /// The menu bar icon and its panel. The icon is the Tact mark in every state: recording stays discreet.
 /// A borderless panel instead of NSPopover, so there is no anchor arrow.
+///
+/// The popover is drawn by SwiftUI at the top of a see-through view as tall as the screen allows, and
+/// SwiftUI grows and shrinks it in the same animation as everything inside it. That view hangs from the
+/// top of a flipped container, so the panel around it can be cut to the popover's size at once (bigger
+/// before it grows, smaller after it has shrunk) without the content moving or being laid out again.
+/// Animating the window's frame instead let the content lag a frame behind the window's edge, so the
+/// top jumped down and back.
 @MainActor
 final class StatusItemController: NSObject, NSWindowDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -15,10 +22,16 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     private var anchor = NSPoint.zero
     /// Clicking the icon while open first takes key focus away; this stops that click reopening it.
     private var closedAt = Date.distantPast
-    /// The content's latest height, as the SwiftUI root reports it.
-    private var contentHeight: CGFloat = 0
+    /// Where the popover is drawn in the panel, in SwiftUI's top-down window coordinates.
+    private var contentFrame = CGRect.zero
     /// Fading out after `closePopover`; it is ordered out at the end.
     private var fadingOut = false
+    private var hosting: NSView?
+    private var retainedHosting: NSViewController?
+    /// The hosting view's height: from just above the popover to the bottom of the screen.
+    private var fullHeight: CGFloat = 720
+    /// Cuts the panel down once the popover has finished shrinking.
+    private var shrink: DispatchWorkItem?
 
     init(model: AppModel, popover popoverModel: PopoverModel, actions: AppActions) {
         self.model = model
@@ -34,7 +47,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             button.target = self
             button.action = #selector(toggle)
         }
-        var follow: (CGFloat) -> Void = { _ in }
+        var follow: (CGRect) -> Void = { _ in }
         let root = PopoverRoot { follow($0) }
             .environment(model)
             .environment(model.settings)
@@ -46,31 +59,18 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(popoverModel)
             .environment(\.appActions, actions)
         let hosting = NSHostingController(rootView: root)
-        // The panel's height follows the content in `fit`, animated, instead of jumping to the end size.
+        // The panel's size never comes from the content; see `fit`.
         hosting.sizingOptions = []
-        panel.contentViewController = hosting
+        hosting.view.autoresizingMask = []
+        let container = FlippedView()
+        container.addSubview(hosting.view)
+        panel.contentView = container
+        self.hosting = hosting.view
+        retainedHosting = hosting
         panel.delegate = self
-        follow = { [weak self] height in
-            self?.fit(height: height)
-        }
-    }
-
-    /// Moves the bottom edge to the content's new height over the same time as the popover's own
-    /// animations, keeping the top under the icon.
-    private func fit(height: CGFloat) {
-        contentHeight = height
-        guard panel.isVisible, abs(panel.frame.height - height) > 0.5 else {
-            return
-        }
-        let frame = NSRect(x: panel.frame.minX, y: anchor.y - height, width: panel.frame.width, height: height)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.35
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1)
-            panel.animator().setFrame(frame, display: true)
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                self?.panel.invalidateShadow()
-            }
+        follow = { [weak self] frame in
+            self?.contentFrame = frame
+            self?.fit()
         }
     }
 
@@ -91,19 +91,20 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         }
         popoverModel.prepare()
         let iconFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        anchor = NSPoint(x: iconFrame.midX, y: iconFrame.minY - 4)
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        pin(size: NSSize(width: 300, height: contentHeight > 0 ? contentHeight : panel.frame.height), screen: buttonWindow.screen)
+        // A small gap under the menu bar itself (not just the icon, which can be shorter than the
+        // bar), like the system's own menus.
+        anchor = NSPoint(x: iconFrame.midX, y: min(buttonWindow.frame.minY, iconFrame.minY) - 2)
+        pin(screen: buttonWindow.screen)
+        hosting?.layoutSubtreeIfNeeded()
         NSApp.activate()
-        // Fades in over 0.12 s and out over 0.15 s, like a system menu (R1Motion).
-        panel.alphaValue = 0
+        popoverModel.isOpen = false
+        panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
         // Nothing starts focused: the meeting name only takes the cursor when clicked.
         panel.makeFirstResponder(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
+        // On the next turn, so the closed state is drawn first and the opening has a start.
+        DispatchQueue.main.async { [popoverModel] in
+            withAnimation(PopoverRoot.opening) { popoverModel.isOpen = true }
         }
         startMonitors()
     }
@@ -117,6 +118,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         model.recorder.clearError()
         fadingOut = true
         panel.ignoresMouseEvents = true
+        withAnimation(PopoverRoot.closing) { popoverModel.isOpen = false }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -134,26 +136,67 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         }
         fadingOut = false
         panel.orderOut(nil)
+        popoverModel.isOpen = false
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
     }
 
-    /// Keeps the panel hanging from the icon, inside the screen, whatever its height.
-    private func pin(size: NSSize, screen: NSScreen?) {
-        var x = anchor.x - size.width / 2
+    /// Hangs the panel from the icon, inside the screen. The popover's shadow is drawn inside the
+    /// panel, so the panel is wider than the popover by `PopoverRoot.margin` on each side and starts
+    /// `PopoverRoot.topMargin` above it.
+    private func pin(screen: NSScreen?) {
+        let margin = PopoverRoot.margin
+        let width = PopoverRoot.width + margin * 2
+        let top = anchor.y + PopoverRoot.topMargin
+        var x = anchor.x - width / 2
+        fullHeight = 720
         if let visible = (screen ?? NSScreen.main)?.visibleFrame {
-            x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
+            x = min(max(x, visible.minX + 8 - margin), visible.maxX - width + margin - 8)
+            fullHeight = top - visible.minY
         }
-        panel.setFrame(NSRect(x: x, y: anchor.y - size.height, width: size.width, height: size.height), display: true)
+        hosting?.frame = NSRect(x: 0, y: 0, width: width, height: fullHeight)
+        shrink?.cancel()
+        let height = wantedHeight
+        panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: true)
     }
 
-    // The panel grows and shrinks with its SwiftUI content; keep the top edge fixed.
-    func windowDidResize(_ notification: Notification) {
-        guard panel.isVisible, abs(panel.frame.maxY - anchor.y) > 0.5 else {
+    /// The popover and its shadow, and no more, so a click below it reaches what is underneath.
+    private var wantedHeight: CGFloat {
+        contentFrame.isEmpty ? fullHeight : min(fullHeight, contentFrame.maxY + PopoverRoot.margin + 8)
+    }
+
+    /// Called with the popover's end size as soon as it starts to change. Growing: the panel takes the
+    /// new size at once, so nothing is cut off. Shrinking: only after the animation, for the same reason.
+    private func fit() {
+        guard panel.isVisible else {
             return
         }
-        panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: anchor.y))
-        panel.invalidateShadow()
+        shrink?.cancel()
+        let height = wantedHeight
+        if height > panel.frame.height + 0.5 {
+            setHeight(height)
+        } else if height < panel.frame.height - 0.5 {
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.setHeight(height) }
+            }
+            shrink = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+    }
+
+    private func setHeight(_ height: CGFloat) {
+        let frame = panel.frame
+        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+    }
+
+    /// A click on the see-through edge of the panel, where the popover's shadow is.
+    private func isOutsidePopover(_ event: NSEvent) -> Bool {
+        guard event.window === panel, !contentFrame.isEmpty else {
+            return false
+        }
+        let point = event.locationInWindow
+        let topDown = CGPoint(x: point.x, y: panel.frame.height - point.y)
+        return !contentFrame.contains(topDown)
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -163,11 +206,18 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     /// Arrow keys and trackpad swipes switch meetings; Esc closes the people picker, then the popover.
     private func startMonitors() {
         stopMonitors()
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown, .rightMouseDown]) { [weak self] event in
             // Only a Bool crosses the isolation boundary; NSEvent isn't Sendable.
             let consumed = MainActor.assumeIsolated {
                 guard let self, self.panel.isVisible, event.window === self.panel else {
                     return false
+                }
+                if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                    guard self.isOutsidePopover(event) else {
+                        return false
+                    }
+                    self.closePopover()
+                    return true
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
                     if self.popoverModel.pickerShown {
@@ -199,7 +249,12 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Borderless, shadowed panel that can take keyboard focus (for arrow keys and the search field).
+/// Lays its subviews out from the top, so the hosting view stays put when the panel's height changes.
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// Borderless panel that can take keyboard focus (for arrow keys and the search field).
 final class MenuBarPanel: NSPanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300),
@@ -208,7 +263,8 @@ final class MenuBarPanel: NSPanel {
         level = .statusBar
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = true
+        // The popover draws its own shadow: the window's would outline the whole see-through panel.
+        hasShadow = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]

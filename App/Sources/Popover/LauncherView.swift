@@ -19,9 +19,18 @@ struct LauncherView: View {
     @State private var folded = false
     /// What was recorded, kept while the recorder folds away after Stop.
     @State private var recorded: LaunchDraft?
+    /// The recording just saved, shown under Record. Kept when the next recording starts (which
+    /// clears the recorder's) until the tiles fold away, so it goes in the same motion.
+    @State private var saved: UUID?
+    /// The mic-silent warning, set inside the fold so the popover's height follows smoothly.
+    @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
-    /// Matches the panel's own resize in StatusItemController.fit(height:).
+
+    /// Fades in as the tiles slide down off it, and out as they slide back up over it: nothing
+    /// leaves a gap for a moment.
+    static var pickerTransition: AnyTransition { .opacity }
+    /// Anything opening or closing in the popover, and the popover's own height with it.
     static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
@@ -46,26 +55,34 @@ struct LauncherView: View {
                 PeoplePicker(ids: $model.newAttendees) { withAnimation(Self.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Self.pickerTransition)
             }
+            // Above the people picker, so when it closes they slide up over it as it fades.
             if !folded {
                 tiles
                     .opacity(faded ? 0 : 1)
                     .transition(.opacity)
+                    .zIndex(1)
             }
             control
+                .zIndex(1)
             if model.asksForMicrophone, !folded {
                 MicrophoneAsk()
                     .padding(.top, -4)
                     .transition(.opacity)
             }
-            if !folded, !faded, !model.asksForMicrophone, let id = recorder.lastSaved, let saved = library.recording(id) {
+            // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
+            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
+                    .background(Palette.background)
                     .padding(.top, -4)
+                    .opacity(faded ? 0 : 1)
+                    .zIndex(1)
                     .transition(.opacity)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
-            if folded, recording, recorder.micSilent {
+            // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
+            if folded, silent {
                 Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.warning)
@@ -86,15 +103,25 @@ struct LauncherView: View {
                     .transition(.opacity)
             }
             bottomRow
+                .zIndex(1)
         }
         .onAppear {
+            saved = recorder.lastSaved
+            silent = recorder.micSilent && recording
             recorded = recorder.active
             faded = recording
             folded = recording
         }
         .onChange(of: recording) { _, now in follow(now) }
+        .onChange(of: recorder.lastSaved) { _, id in
+            if let id {
+                withAnimation(Self.fold) { saved = id }
+            }
+        }
+        .onChange(of: recorder.micSilent && recording) { _, now in
+            withAnimation(Self.fold) { silent = now }
+        }
         .animation(Self.fold, value: model.asksForMicrophone)
-        .animation(Self.fold, value: recorder.micSilent)
     }
 
     /// The meeting being recorded, or the one Record would start.
@@ -107,7 +134,7 @@ struct LauncherView: View {
         if let error = recorder.lastError {
             return ErrorText.show(error)
         }
-        return model.isSetUp && !model.hasFolder ? tr("Add a folder first. Click Save to.", "저장할 폴더를 먼저 추가해 주세요.") : nil
+        return model.isSetUp && !model.hasFolder ? tr("Add a folder to save to first.", "저장할 폴더를 먼저 추가해 주세요.") : nil
     }
 
     private func follow(_ now: Bool) {
@@ -119,10 +146,16 @@ struct LauncherView: View {
                 guard recorder.isRecording else {
                     return
                 }
-                withAnimation(Self.fold) { folded = true }
+                withAnimation(Self.fold) {
+                    folded = true
+                    saved = nil
+                }
             }
         } else {
-            withAnimation(Self.fold) { folded = false } completion: {
+            withAnimation(Self.fold) {
+                folded = false
+                silent = false
+            } completion: {
                 guard !recorder.isRecording else {
                     return
                 }
@@ -176,12 +209,12 @@ struct LauncherView: View {
                 TitleField(
                     text: locked ? .constant(shown.title) : $model.newTitle,
                     placeholder: tr("New meeting", "새 회의"),
+                    label: tr("Meeting name", "회의 이름"),
                     editable: !locked
                 )
                 .frame(height: 24)
                 .help(tr("Name this meeting, or leave it empty for one like \"11 Dec morning meeting\".",
                          "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\"처럼 저장돼요."))
-                .accessibilityLabel(tr("Meeting name", "회의 이름"))
             } else {
                 Text(shown.title)
                     .font(.system(size: 19, weight: .semibold))
@@ -253,7 +286,8 @@ struct LauncherView: View {
                 Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,
                      position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
             } else {
-                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true,
+                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), icon: PopoverModel.TileKind.folder.icon,
+                         position: 0, count: 0, muted: true,
                          hint: tr("Choose a folder in Finder", "Finder에서 폴더 선택")) { actions.addFolder() }
             }
         }
@@ -264,17 +298,17 @@ struct LauncherView: View {
         let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
         return ZStack {
             shape
+                .fill(Palette.background)
+            shape
                 .fill(folded ? Palette.tile : Palette.faint)
                 .overlay {
                     shape.strokeBorder(folded ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
                 }
             Button { model.toggleRecording() } label: {
-                HStack(spacing: 8) {
-                    MiniWave()
-                    Text(tr("Record", "녹음")).font(.system(size: 13, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
+                // The wave alone: the tooltip and the recorder it turns into say what it does.
+                MiniWave(scale: 1.25)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
@@ -310,14 +344,14 @@ struct LauncherView: View {
                 SlidingText(settings.timing.title, alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
-                    .foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary)
+                    // Only the colour follows the pointer: an animated hover also slid the word.
+                    .animation(Motion.hover) { $0.foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary) }
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
-            .animation(Motion.hover, value: hoveringTiming)
             // Nothing to transcribe with yet.
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
@@ -328,6 +362,8 @@ struct LauncherView: View {
             HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
+        // Down through the popover's bottom padding too, so the closing picker never shows below it.
+        .background { Palette.background.padding(.bottom, -16) }
         .padding(.top, -2)
     }
 }
@@ -396,26 +432,6 @@ struct HoverIconButton: View {
     }
 }
 
-/// The tiles' little dots: which of N options is picked.
-struct PositionDots: View {
-    let position: Int
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            // More than this is wider than the tile.
-            if (2...8).contains(count) {
-                ForEach(0..<count, id: \.self) { i in
-                    Circle()
-                        .fill(i == position ? Palette.on : Palette.off)
-                        .frame(width: 4, height: 4)
-                }
-            }
-        }
-        .frame(height: 4)
-    }
-}
-
 /// A tile that steps to the next value in a short list on click, wrapping around.
 struct Tile: View {
     @Environment(PopoverModel.self) private var model
@@ -427,7 +443,8 @@ struct Tile: View {
 
     var body: some View {
         let changed = model.isChangedForNow(kind)
-        TileFace(label: label, value: value, position: position, count: count, changed: changed,
+        TileFace(label: label, value: value, icon: kind.icon,
+                 position: position, count: count, changed: changed,
                  hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
                                                   "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
             guard count > 1 else {
@@ -451,45 +468,53 @@ struct Tile: View {
     }
 }
 
-/// The look of a tile, centred: label, a value that slides in from the right when it changes, position dots.
+/// The look of a tile, centred: a small icon instead of a label, a value that slides in from the right
+/// when it changes, and position dots. The label is read out by VoiceOver and shown in the tooltip.
 struct TileFace: View {
     let label: String
     let value: String
+    var icon: String?
     let position: Int
     let count: Int
     var muted = false
-    /// Changed for this recording only, on a saved meeting: a small dot after the label.
+    /// Changed for this recording only, on a saved meeting: a small dot after the icon.
     var changed = false
     var hint = ""
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Text(label)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.secondary)
-                    .overlay(alignment: .trailing) {
-                        Circle()
-                            .fill(Palette.text)
-                            .frame(width: 4, height: 4)
-                            .offset(x: 7)
-                            .opacity(changed ? 1 : 0)
-                            .animation(Motion.hover, value: changed)
-                    }
+            VStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(height: 13)
+                        .overlay(alignment: .trailing) {
+                            Circle()
+                                .fill(Palette.text)
+                                .frame(width: 4, height: 4)
+                                .offset(x: 8)
+                                .opacity(changed ? 1 : 0)
+                                .animation(Motion.hover, value: changed)
+                        }
+                }
                 SlidingText(value, alignment: .center)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(muted ? Palette.secondary : Palette.text)
                 PositionDots(position: position, count: count)
-                    .padding(.top, 3)
+                    .padding(.top, 2)
             }
-            .padding(8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+            // Opaque, so the people picker doesn't show through as the tiles slide over it.
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(hint)
+        .help(hint.isEmpty ? label : label + "\n" + hint)
         .accessibilityLabel("\(label): \(value)")
     }
 }
@@ -499,20 +524,30 @@ struct TileFace: View {
 /// over a few points past each edge instead of being cut off, so it reads as one moving piece.
 struct SlidingText: View {
     let text: String
+    /// A small symbol before the text that moves with it, like a folder's.
+    var icon: String?
     let alignment: Alignment
     private let fade: CGFloat = 8
 
-    init(_ text: String, alignment: Alignment = .leading) {
+    init(_ text: String, icon: String? = nil, alignment: Alignment = .leading) {
         self.text = text
+        self.icon = icon
         self.alignment = alignment
     }
 
     var body: some View {
         ZStack(alignment: alignment) {
-            Text(text)
-                .lineLimit(1)
-                .id(text)
-                .transition(.push(from: .trailing))
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Palette.secondary)
+                }
+                Text(text)
+                    .lineLimit(1)
+            }
+            .id(text)
+            .transition(.push(from: .trailing))
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .padding(.horizontal, fade)
