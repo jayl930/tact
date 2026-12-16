@@ -451,6 +451,8 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko",
                           folderID: nil, attendeeIDs: [me.id, minsu.id, UUID()], audioDirectory: "/tmp", hasSystemTrack: false)
         #expect(queue.hotwords(for: recording) == ["김민수"])
+        // The glossary's words come after, once each.
+        #expect(queue.hotwords(for: recording, words: ["올거나이즈", "김민수"]) == ["김민수", "올거나이즈"])
     }
 }
 

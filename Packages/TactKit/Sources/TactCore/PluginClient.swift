@@ -257,6 +257,7 @@ public enum PluginSample {
             .attendees: language.pick("Mina, Joon", "민지, 준호"),
             .language: language.pick("English", "한국어"),
             .meeting: language.pick("Weekly meeting", "주간 회의"),
+            .terms: language.pick("Tact, RAG", "Tact, RAG"),
         ]
     }
 }

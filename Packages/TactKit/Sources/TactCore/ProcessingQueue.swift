@@ -16,8 +16,10 @@ public final class ProcessingQueue {
         public var modelID: String
         public var modelDirectory: String
         public var languageName: @Sendable (String) -> String
-        /// Applied to each new transcript before it is saved.
+        /// Applied to each new transcript before it is saved: what the glossary's words were heard as.
         public var terms: TermReplacements
+        /// The glossary's words, favoured like the attendees' names.
+        public var words: [String]
         /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
         public var usesHotwords: Bool
 
@@ -26,12 +28,14 @@ public final class ProcessingQueue {
             modelDirectory: String,
             languageName: @escaping @Sendable (String) -> String,
             terms: TermReplacements = TermReplacements(),
+            words: [String] = [],
             usesHotwords: Bool = false
         ) {
             self.modelID = modelID
             self.modelDirectory = modelDirectory
             self.languageName = languageName
             self.terms = terms
+            self.words = words
             self.usesHotwords = usesHotwords
         }
     }
@@ -278,7 +282,7 @@ public final class ProcessingQueue {
             modelDirectory: context.modelDirectory,
             voiceprints: library.voiceprints + named,
             expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
-            hotwords: context.usesHotwords ? hotwords(for: recording) : []
+            hotwords: context.usesHotwords ? hotwords(for: recording, words: context.words) : []
         ))
 
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
@@ -331,15 +335,21 @@ public final class ProcessingQueue {
         }
     }
 
-    /// The attendees' names, so the model spells them right. The unnamed default "Me" is no help.
-    func hotwords(for recording: Recording) -> [String] {
-        recording.attendeeIDs.compactMap { id in
+    /// The attendees' names and the glossary's words, so the model spells them right. The unnamed
+    /// default "Me" is no help.
+    func hotwords(for recording: Recording, words: [String] = []) -> [String] {
+        let names = recording.attendeeIDs.compactMap { id -> String? in
             guard let person = library.person(id), !person.isUnnamedMe else {
                 return nil
             }
             let name = person.name.trimmingCharacters(in: .whitespaces)
             return name.isEmpty ? nil : name
         }
+        var all: [String] = []
+        for word in names + words where !all.contains(word) {
+            all.append(word)
+        }
+        return all
     }
 
     /// Saves the transcript, then its file.
@@ -467,6 +477,32 @@ public final class ProcessingQueue {
             return true
         }
         try library.update(id) { $0.result = edited }
+        return export(id, languageName: languageName, force: false)
+    }
+}
+
+extension ProcessingQueue {
+    /// Writes a corrected word at those places of one transcript (Replace all) and rewrites its file.
+    /// Returns false if the user edited the file, as `rename` does.
+    @discardableResult
+    public func replace(_ id: Recording.ID, places: [WordPlace], with correction: WordCorrection, languageName: String) throws -> Bool {
+        guard let result = library.recording(id)?.result else {
+            return true
+        }
+        return try put(id, Transcript.replacing(places, with: correction, in: result), languageName: languageName)
+    }
+
+    /// Puts a transcript back as it was before a change (Undo), and rewrites its file.
+    @discardableResult
+    public func restore(_ id: Recording.ID, to result: MeetingResult, languageName: String) throws -> Bool {
+        try put(id, result, languageName: languageName)
+    }
+
+    private func put(_ id: Recording.ID, _ result: MeetingResult, languageName: String) throws -> Bool {
+        guard library.recording(id)?.result != result else {
+            return true
+        }
+        try library.update(id) { $0.result = result }
         return export(id, languageName: languageName, force: false)
     }
 }
