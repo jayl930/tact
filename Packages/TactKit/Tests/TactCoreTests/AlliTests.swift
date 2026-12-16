@@ -176,6 +176,9 @@ import Testing
         #expect(failure(302, "") == .redirected)
         #expect(failure(404, "") == .notFound)
         #expect(failure(429, #"{"error":"Too many requests"}"#) == .status(429, "Too many requests"))
+        let wrong = "wrongvar isn't valid variable name"
+        #expect(failure(400, #"{"result": [], "errors": "\#(wrong)"}"#) == .invalidInputs(wrong))
+        #expect(failure(400, #"{"errors": "bad mode"}"#) == .status(400, "bad mode"))
         // Alli answers a missing key with 200.
         #expect(failure(200, #"{"error":"valid api-key required"}"#) == .refused)
         #expect(failure(200, #"{"error":"Something else"}"#) == .status(200, "Something else"))
