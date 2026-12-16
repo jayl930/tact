@@ -340,9 +340,10 @@ private struct VoiceRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                listen(kept.first ?? voice.parts.first)
+                // ZStacks, not Groups: an empty Group is no view at all, and its column would go with it.
+                ZStack { listen(kept.first ?? voice.parts.first) }
                     .frame(width: 26)
-                Group {
+                ZStack {
                     if !learned {
                         partsButton(kept)
                     }

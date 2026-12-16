@@ -30,7 +30,7 @@ public final class SystemAudioCapture: NSObject, SCStreamOutput, @unchecked Send
             let failure = error as NSError
             let reason = "\(failure.domain) \(failure.code): \(failure.localizedDescription)"
             logger.error("Shareable content failed: \(reason, privacy: .public)")
-            if failure.code == SCStreamError.Code.userDeclined.rawValue {
+            if failure.domain == SCStreamErrorDomain, failure.code == SCStreamError.Code.userDeclined.rawValue {
                 throw CaptureError.screenRecordingDenied
             }
             throw error
