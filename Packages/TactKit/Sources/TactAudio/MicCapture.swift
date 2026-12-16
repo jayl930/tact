@@ -1,10 +1,13 @@
 import AVFoundation
+import CoreAudio
 import os
 
 /// The Mac's microphone via AVAudioEngine.
 ///
-/// Every (re)start builds a fresh engine; one is never reused. With voice processing the input is a
-/// multichannel layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
+/// A configuration change starts the same engine again, holding on to the microphone; a new engine is
+/// built when the input itself changed (AirPods in or out, the chosen microphone gone or back) or when
+/// starting the same one didn't bring audio back. With voice processing the input is a multichannel
+/// layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
 public final class MicCapture: @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
 
@@ -21,6 +24,8 @@ public final class MicCapture: @unchecked Sendable {
     /// Set by `stop`, so a watchdog restart or a route change that is already on its way can't
     /// turn the microphone back on.
     private var stopped = false
+    /// The Mac's default input when the engine was built: a change of it is AirPods in or out.
+    private var defaultInput: AudioDeviceID?
 
     public init() {}
 
@@ -41,10 +46,16 @@ public final class MicCapture: @unchecked Sendable {
         }
     }
 
-    /// Rebuilds the engine (used by the watchdog when callbacks stop).
+    /// Starts the microphone again when callbacks stop (the watchdog): the same engine first, as for a
+    /// configuration change, and a new one only if that fails or the default input changed.
     public func restart() throws {
         try queue.sync {
             guard !stopped else {
+                return
+            }
+            // The same engine once; if the watchdog comes back, it didn't help, so a new one.
+            if !watchdogResumed, !inputChanged, let engine, (try? resume(engine)) != nil {
+                watchdogResumed = true
                 return
             }
             try build()
@@ -68,6 +79,7 @@ public final class MicCapture: @unchecked Sendable {
 
     private func build() throws {
         teardown()
+        watchdogResumed = false
         generation += 1
         let current = generation
         let engine = AVAudioEngine()
@@ -82,6 +94,7 @@ public final class MicCapture: @unchecked Sendable {
         // Looked up on every build, so unplugging the chosen mic falls back to the Mac's default.
         let device = microphoneID.flatMap(Microphone.deviceID)
         usingDefaultInstead = microphoneID != nil && device == nil
+        defaultInput = Self.defaultInputDevice()
         if let device {
             try Self.setInput(device, on: input)
         }
@@ -111,9 +124,55 @@ public final class MicCapture: @unchecked Sendable {
             object: engine,
             queue: nil
         ) { [weak self] _ in
-            self?.scheduleRestart(onlyIfStopped: device != nil)
+            self?.scheduleRestart()
         }
     }
+
+    /// Starts the same engine again after a configuration change. Opening a Bluetooth microphone puts the
+    /// earphones in call mode, which is a change that stops the engine; throwing it away let go of the
+    /// microphone, the earphones went back to music mode, and the next build started it all again, about
+    /// every second, cutting the call's sound. The same engine, started again quickly, keeps hold of it.
+    private func resume(_ engine: AVAudioEngine) throws {
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw CaptureError.noMicrophone
+        }
+        let current = generation
+        let mixdown = !voiceProcessing
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 4_096, format: nil) { [weak self] buffer, time in
+            guard let self, current == self.generationSnapshot else {
+                return
+            }
+            let host = time.isHostTimeValid ? HostClock.seconds(time.hostTime) : HostClock.now
+            if let chunk = AudioChunk(copying: buffer, hostSeconds: host, mixdown: mixdown) {
+                self.onChunk?(chunk)
+            }
+        }
+        engine.prepare()
+        try engine.start()
+        logger.info("Mic resumed at \(format.sampleRate) Hz, \(format.channelCount) ch")
+    }
+
+    /// The input isn't the one the engine was built for: the default changed, or the chosen microphone
+    /// went missing or came back. Starting the same engine again would keep the old one.
+    private var inputChanged: Bool {
+        if let microphoneID, (Microphone.deviceID(for: microphoneID) == nil) != usingDefaultInstead {
+            return true
+        }
+        // A chosen microphone that is connected doesn't care which one is the default.
+        if microphoneID != nil, !usingDefaultInstead {
+            return false
+        }
+        return defaultInput != Self.defaultInputDevice()
+    }
+
+    /// The watchdog's last restart started the same engine again, without building a new one.
+    private var watchdogResumed = false
+
+    /// Route changes acted on lately, to stop if they keep coming.
+    private var recentChanges: [Double] = []
 
     private static func setInput(_ device: AudioDeviceID, on input: AVAudioInputNode) throws {
         guard let unit = input.audioUnit else {
@@ -150,10 +209,10 @@ public final class MicCapture: @unchecked Sendable {
         generationLock.withLock { generationValue = -1 }
     }
 
-    /// Device changed (AirPods in or out, default input switched). Rebuild once the burst settles.
-    /// Picking a microphone makes the engine report a change itself, every time, and go on recording.
-    /// Rebuilding for that one would never end, and cut a piece out of the recording each time.
-    private func scheduleRestart(onlyIfStopped: Bool = false) {
+    /// A configuration change, once the burst settles: a new engine if the input itself changed, else the
+    /// same one started again. Picking a microphone makes the engine report a change itself and go on
+    /// recording: a running engine is left alone, since rebuilding for that would never end.
+    private func scheduleRestart() {
         queue.async { [weak self] in
             guard let self else {
                 return
@@ -163,19 +222,54 @@ public final class MicCapture: @unchecked Sendable {
                 guard let self, !stopped else {
                     return
                 }
-                if onlyIfStopped, engine?.isRunning == true {
+                if inputChanged {
+                    logger.info("Microphone input changed; rebuilding mic engine")
+                    do {
+                        try build()
+                    } catch {
+                        logger.error("Mic rebuild failed: \(error.localizedDescription, privacy: .public)")
+                    }
                     return
                 }
-                logger.info("Audio route changed; rebuilding mic engine")
+                if engine?.isRunning == true {
+                    return
+                }
+                // Changes that keep coming are the engine answering itself: leave it to the watchdog,
+                // which waits longer each time, rather than flip the microphone every second.
+                let now = HostClock.now
+                recentChanges = recentChanges.filter { now - $0 < 10 } + [now]
+                guard recentChanges.count <= 3 else {
+                    logger.warning("Audio route keeps changing; leaving the mic to the watchdog")
+                    return
+                }
                 do {
-                    try build()
+                    if let engine {
+                        logger.info("Audio configuration changed; resuming the mic engine")
+                        try resume(engine)
+                    } else {
+                        try build()
+                    }
                 } catch {
-                    logger.error("Mic rebuild failed: \(error.localizedDescription, privacy: .public)")
+                    logger.error("Mic restart after a route change failed: \(error.localizedDescription, privacy: .public)")
+                    try? build()
                 }
             }
             pendingRestart = work
-            queue.asyncAfter(deadline: .now() + 0.5, execute: work)
+            // Short: the microphone is let go while the engine stays stopped.
+            queue.asyncAfter(deadline: .now() + 0.15, execute: work)
         }
+    }
+
+    static func defaultInputDevice() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
     // The tap runs on a real-time thread: read the generation without touching `queue`.

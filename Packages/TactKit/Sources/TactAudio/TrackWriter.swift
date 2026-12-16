@@ -110,6 +110,11 @@ public final class TrackWriter: @unchecked Sendable {
         let frames = Int(converted.frameLength)
         switch timeline.place(frames: frames, atHostSeconds: chunk.hostSeconds) {
         case .drop:
+            // While paused every chunk is dropped on purpose.
+            guard !timeline.isPaused else {
+                return
+            }
+            logger.info("Late chunk of \(Double(frames) / Self.sampleRate, format: .fixed(precision: 2)) s dropped")
             return
         case .write(let silence):
             if silence > 0 {
@@ -119,6 +124,10 @@ public final class TrackWriter: @unchecked Sendable {
             writeSilence(silence)
             writeBuffer(converted)
         case .trim(let overlap):
+            // Small overlaps are clock jitter; only one a listener could hear is worth a line.
+            if Double(overlap) / Self.sampleRate > 0.05 {
+                logger.info("Overlap of \(Double(overlap) / Self.sampleRate, format: .fixed(precision: 2)) s trimmed")
+            }
             guard let trimmed = Self.dropFirst(overlap, of: converted) else {
                 return
             }

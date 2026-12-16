@@ -105,6 +105,13 @@ final class VoiceTeacher {
             )
         }
         keepClearParts()
+        // Already learned from this transcript, here or with Learn voice: learning it again would only
+        // add the same parts a second time.
+        for voice in voices {
+            if let person = voice.personID, let clip = library.clips(of: person).last(where: { $0.recordingID == recording.id }) {
+                added[voice.id] = clip
+            }
+        }
         selected = voices.first?.id
         phase = .ready
     }
@@ -158,10 +165,10 @@ final class VoiceTeacher {
         }
     }
 
-    /// Parts marked too short, noisy or overlapping start unticked.
+    /// A few of the longest clear parts start ticked; too short, noisy or overlapping ones never do.
     private func keepClearParts() {
         kept = Dictionary(uniqueKeysWithValues: voices.map { voice in
-            (voice.id, Set(voice.parts.filter(\.isClear).map(\.id)))
+            (voice.id, VoiceParts.pick(voice.parts))
         })
     }
 
@@ -234,33 +241,65 @@ final class VoiceTeacher {
 
     /// Learns from the kept parts and adds them to the person's voice as one sample.
     func add(_ voice: Voice) {
-        guard let person = voice.personID, adding == nil else {
+        guard canAdd(voice), adding == nil else {
+            return
+        }
+        let session = session
+        Task { await addNow(voice, session: session) }
+    }
+
+    /// "Learn all": every voice that still needs it, one after another.
+    func addAll() {
+        guard adding == nil else {
+            return
+        }
+        let ids = voices.filter(needsLearning).map(\.id)
+        let session = session
+        Task {
+            for id in ids {
+                guard session == self.session, let voice = voices.first(where: { $0.id == id }), canAdd(voice) else {
+                    continue
+                }
+                await addNow(voice, session: session)
+            }
+        }
+    }
+
+    /// Someone picked, something kept, and not added yet here.
+    func canAdd(_ voice: Voice) -> Bool {
+        voice.personID != nil && added[voice.id] == nil && !(kept[voice.id] ?? []).isEmpty
+    }
+
+    /// Can be added, and the person's voice isn't strong yet: what "Learn all" takes.
+    func needsLearning(_ voice: Voice) -> Bool {
+        guard canAdd(voice), let person = voice.personID else {
+            return false
+        }
+        return library.voiceStrength(of: person) != .strong
+    }
+
+    private func addNow(_ voice: Voice, session: UUID) async {
+        guard let person = voice.personID else {
             return
         }
         let parts = keptParts(of: voice)
-        guard !parts.isEmpty else {
-            return
-        }
         adding = voice.id
         addErrors[voice.id] = nil
         stopPlaying()
-        let session = session
-        Task {
-            var problem: String?
-            var clip: VoiceClip?
-            do {
-                clip = try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
-            } catch {
-                logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
-                problem = error.localizedDescription
-            }
-            guard session == self.session else {
-                return
-            }
-            adding = nil
-            addErrors[voice.id] = problem
-            added[voice.id] = clip
+        var problem: String?
+        var clip: VoiceClip?
+        do {
+            clip = try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
+        } catch {
+            logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
+            problem = error.localizedDescription
         }
+        guard session == self.session else {
+            return
+        }
+        adding = nil
+        addErrors[voice.id] = problem
+        added[voice.id] = clip
     }
 
     struct SpeakerKey: Hashable {

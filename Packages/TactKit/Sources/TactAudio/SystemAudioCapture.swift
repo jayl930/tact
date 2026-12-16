@@ -26,7 +26,14 @@ public final class SystemAudioCapture: NSObject, SCStreamOutput, @unchecked Send
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
-            throw CaptureError.screenRecordingDenied
+            // Logged as it is: every failure here used to read as "not allowed", whatever it was.
+            let failure = error as NSError
+            let reason = "\(failure.domain) \(failure.code): \(failure.localizedDescription)"
+            logger.error("Shareable content failed: \(reason, privacy: .public)")
+            if failure.domain == SCStreamErrorDomain, failure.code == SCStreamError.Code.userDeclined.rawValue {
+                throw CaptureError.screenRecordingDenied
+            }
+            throw error
         }
         guard let display = content.displays.first else {
             throw CaptureError.noDisplay

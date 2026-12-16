@@ -241,6 +241,31 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         #expect(VoiceParts.seconds(parts.filter(\.isClear)) == 20)
     }
 
+    @Test func picksTheLongestClearPartsUpToEnough() {
+        // Twenty clear parts of 3 to 22 s, every fifth one noisy.
+        var segments: [Segment] = []
+        for index in 0..<20 {
+            let start = Double(index) * 30
+            let quality: Float = index % 5 == 4 ? 0.2 : 0.9
+            segments.append(line(start, start + 3 + Double(index), speaker: 0, quality: quality))
+        }
+        let result = MeetingResult(
+            segments: segments,
+            speakers: [],
+            modelID: "m",
+            embeddingModelID: "e"
+        )
+        let parts: [VoicePart] = VoiceParts.parts(of: 0, in: result) { _ in "?" }
+        let chosen: Set<Int> = VoiceParts.pick(parts)
+        let picked: [VoicePart] = parts.filter { chosen.contains($0.id) }
+        #expect(picked.allSatisfy { $0.isClear })
+        #expect(picked.count <= VoiceParts.pickedParts)
+        #expect(VoiceParts.seconds(picked) >= VoiceParts.picked)
+        // The longest clear one is always in.
+        #expect(picked.contains { $0.range.duration == 21 })
+        #expect(VoiceParts.pick([]).isEmpty)
+    }
+
     @Test func strengthGrowsWithSeconds() {
         #expect(VoiceStrength(seconds: 0) == .none)
         #expect(VoiceStrength(seconds: 12) == .learning)

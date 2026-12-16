@@ -86,8 +86,12 @@ struct VoicePersonPicker: View {
             }
         }
         .padding(12)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
-        .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+        // The shadow is the card's alone: on the whole view it fell under every field and face in it too.
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Palette.tile)
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+        }
     }
 
     private var typed: String { search.trimmingCharacters(in: .whitespaces) }
@@ -109,7 +113,7 @@ struct VoicePersonPicker: View {
             VStack(spacing: 9) {
                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 30, ring: .clear)
                     .overlay(Circle().inset(by: -3.5).strokeBorder(mine ? Palette.on : .clear, lineWidth: 1.5))
-                Text(person.name)
+                Text(teachName(person))
                     .textRole(.small)
                     .lineLimit(1)
             }
@@ -119,7 +123,7 @@ struct VoicePersonPicker: View {
             .opacity(mine ? 1 : taken.contains(person.id) ? 0.3 : 0.75)
         }
         .buttonStyle(.pressableIcon)
-        .help(person.name)
+        .help(teachName(person))
         .accessibilityAddTraits(mine ? .isSelected : [])
     }
 

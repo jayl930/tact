@@ -97,4 +97,25 @@ public enum VoiceParts {
     public static func seconds(_ parts: [VoicePart]) -> Double {
         parts.reduce(0) { $0 + $1.range.duration }
     }
+
+    /// About this much clear speech is picked for a voice: well past `recommended`, far from all of it.
+    public static let picked = 45.0
+    /// And no more parts than this, so the list stays short enough to check by ear.
+    public static let pickedParts = 6
+
+    /// The clear parts a voice learns from unless the user picks others: the longest first, until there
+    /// is `picked` seconds or `pickedParts` of them. Every clear part was kept before, over a hundred
+    /// for someone who spoke a lot.
+    public static func pick(_ parts: [VoicePart]) -> Set<Int> {
+        var chosen = Set<Int>()
+        var seconds = 0.0
+        for part in parts.filter(\.isClear).sorted(by: { $0.range.duration > $1.range.duration }) {
+            guard seconds < picked, chosen.count < pickedParts else {
+                break
+            }
+            chosen.insert(part.id)
+            seconds += part.range.duration
+        }
+        return chosen
+    }
 }

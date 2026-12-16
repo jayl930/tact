@@ -215,7 +215,11 @@ struct PeoplePage: View {
                 }
             }
         }
-        Button { teaching = true } label: {
+        Button {
+            // Started first, so the page slides in whole instead of its detail appearing mid-slide.
+            TeachVoicesView.begin(teacher, library: library)
+            teaching = true
+        } label: {
             HStack(spacing: 8) {
                 Image(systemName: "waveform").textRole(.secondary)
                 Text(tr("Teach voices", "목소리 학습")).textRole(.secondary, emphasized: true)
