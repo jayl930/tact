@@ -4,8 +4,10 @@ import os
 
 /// The Mac's microphone via AVAudioEngine.
 ///
-/// Every (re)start builds a fresh engine; one is never reused. With voice processing the input is a
-/// multichannel layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
+/// A configuration change starts the same engine again, holding on to the microphone; a new engine is
+/// built when the input itself changed (AirPods in or out, the chosen microphone gone or back) or when
+/// starting the same one didn't bring audio back. With voice processing the input is a multichannel
+/// layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
 public final class MicCapture: @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
 
@@ -51,7 +53,9 @@ public final class MicCapture: @unchecked Sendable {
             guard !stopped else {
                 return
             }
-            if !chosenIsBack, let engine, defaultInput == Self.defaultInputDevice(), (try? resume(engine)) != nil {
+            // The same engine once; if the watchdog comes back, it didn't help, so a new one.
+            if !watchdogResumed, !inputChanged, let engine, (try? resume(engine)) != nil {
+                watchdogResumed = true
                 return
             }
             try build()
@@ -75,6 +79,7 @@ public final class MicCapture: @unchecked Sendable {
 
     private func build() throws {
         teardown()
+        watchdogResumed = false
         generation += 1
         let current = generation
         let engine = AVAudioEngine()
@@ -119,7 +124,7 @@ public final class MicCapture: @unchecked Sendable {
             object: engine,
             queue: nil
         ) { [weak self] _ in
-            self?.scheduleRestart(onlyIfStopped: device != nil)
+            self?.scheduleRestart()
         }
     }
 
@@ -150,10 +155,17 @@ public final class MicCapture: @unchecked Sendable {
         logger.info("Mic resumed at \(format.sampleRate) Hz, \(format.channelCount) ch")
     }
 
-    /// Recording from the default because the chosen microphone was missing, and it is connected again.
-    private var chosenIsBack: Bool {
-        usingDefaultInstead && microphoneID.flatMap(Microphone.deviceID) != nil
+    /// The input isn't the one the engine was built for: the default changed, or the chosen microphone
+    /// went missing or came back. Starting the same engine again would keep the old one.
+    private var inputChanged: Bool {
+        if let microphoneID, (Microphone.deviceID(for: microphoneID) == nil) != usingDefaultInstead {
+            return true
+        }
+        return defaultInput != Self.defaultInputDevice()
     }
+
+    /// The watchdog's last restart started the same engine again, without building a new one.
+    private var watchdogResumed = false
 
     /// Route changes acted on lately, to stop if they keep coming.
     private var recentChanges: [Double] = []
@@ -193,10 +205,10 @@ public final class MicCapture: @unchecked Sendable {
         generationLock.withLock { generationValue = -1 }
     }
 
-    /// Device changed (AirPods in or out, default input switched). Rebuild once the burst settles.
-    /// Picking a microphone makes the engine report a change itself, every time, and go on recording.
-    /// Rebuilding for that one would never end, and cut a piece out of the recording each time.
-    private func scheduleRestart(onlyIfStopped: Bool = false) {
+    /// A configuration change, once the burst settles: a new engine if the input itself changed, else the
+    /// same one started again. Picking a microphone makes the engine report a change itself and go on
+    /// recording: a running engine is left alone, since rebuilding for that would never end.
+    private func scheduleRestart() {
         queue.async { [weak self] in
             guard let self else {
                 return
@@ -206,8 +218,8 @@ public final class MicCapture: @unchecked Sendable {
                 guard let self, !stopped else {
                     return
                 }
-                if chosenIsBack {
-                    logger.info("The chosen microphone is back; rebuilding mic engine")
+                if inputChanged {
+                    logger.info("Microphone input changed; rebuilding mic engine")
                     do {
                         try build()
                     } catch {
@@ -215,7 +227,7 @@ public final class MicCapture: @unchecked Sendable {
                     }
                     return
                 }
-                if engine?.isRunning == true, onlyIfStopped || defaultInput == Self.defaultInputDevice() {
+                if engine?.isRunning == true {
                     return
                 }
                 // Changes that keep coming are the engine answering itself: leave it to the watchdog,
@@ -227,11 +239,10 @@ public final class MicCapture: @unchecked Sendable {
                     return
                 }
                 do {
-                    if let engine, defaultInput == Self.defaultInputDevice() {
+                    if let engine {
                         logger.info("Audio configuration changed; resuming the mic engine")
                         try resume(engine)
                     } else {
-                        logger.info("Audio route changed; rebuilding mic engine")
                         try build()
                     }
                 } catch {
