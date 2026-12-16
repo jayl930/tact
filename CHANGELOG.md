@@ -7,6 +7,7 @@ The notes of a version are also what people see when Tact offers the update.
 - The menu bar popover grows and shrinks smoothly from the top when the people picker opens or closes, instead of its top jumping down and back.
 - A tile's dots go round like a circle: after the last option the dot slides off the right and comes back in from the left, instead of running back to the start.
 - The Record button is the wave icon alone.
+- The popover's tiles have no labels above them: the values say what they are, and the folder's name has a folder icon before it. The tooltip still names each tile.
 - Teach voices is one page: recordings and "From an audio file…" on the left, and one row per voice on the right with listen, its clear parts picked for you (up to six, about 45 seconds) and Learn. Open a row to change the parts, click a name to change who it is, or learn every voice that still needs it at once with Learn all. A voice already learned from a transcript shows Learned when you come back to it.
 - Recording with Bluetooth earphones as the microphone no longer switches them between music and call mode about every second, which cut the call's sound with beeps and left the microphone track nearly empty. After a change the microphone carries on with the same engine, and changes that keep coming are left to the watchdog.
 - Starting an online recording logs the real reason when macOS refuses system audio, and asks for Screen & System Audio Recording only when that is the reason.

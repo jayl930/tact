@@ -115,7 +115,7 @@ struct LauncherView: View {
         if let error = recorder.lastError {
             return ErrorText.show(error)
         }
-        return model.isSetUp && !model.hasFolder ? tr("Add a folder first. Click Save to.", "저장할 폴더를 먼저 추가해 주세요.") : nil
+        return model.isSetUp && !model.hasFolder ? tr("Add a folder to save to first.", "저장할 폴더를 먼저 추가해 주세요.") : nil
     }
 
     private func follow(_ now: Bool) {
@@ -261,7 +261,8 @@ struct LauncherView: View {
                 Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,
                      position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
             } else {
-                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), position: 0, count: 0, muted: true,
+                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), icon: "folder.badge.plus",
+                         position: 0, count: 0, muted: true,
                          hint: tr("Choose a folder in Finder", "Finder에서 폴더 선택")) { actions.addFolder() }
             }
         }
@@ -477,7 +478,8 @@ struct Tile: View {
 
     var body: some View {
         let changed = model.isChangedForNow(kind)
-        TileFace(label: label, value: value, position: position, count: count, changed: changed,
+        TileFace(label: label, value: value, icon: kind == .folder ? "folder" : nil,
+                 position: position, count: count, changed: changed,
                  hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
                                                   "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
             guard count > 1 else {
@@ -501,45 +503,45 @@ struct Tile: View {
     }
 }
 
-/// The look of a tile, centred: label, a value that slides in from the right when it changes, position dots.
+/// The look of a tile, centred: a value that slides in from the right when it changes, and position dots.
+/// No label above it: "In person" and "Korean" say what they are, and a folder's name has a folder
+/// icon before it. The label is still read out by VoiceOver and shown in the tooltip.
 struct TileFace: View {
     let label: String
     let value: String
+    var icon: String?
     let position: Int
     let count: Int
     var muted = false
-    /// Changed for this recording only, on a saved meeting: a small dot after the label.
+    /// Changed for this recording only, on a saved meeting: a small dot after the value.
     var changed = false
     var hint = ""
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Text(label)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.secondary)
+            VStack(spacing: 6) {
+                SlidingText(value, icon: icon, alignment: .center)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(muted ? Palette.secondary : Palette.text)
+                PositionDots(position: position, count: count)
                     .overlay(alignment: .trailing) {
                         Circle()
                             .fill(Palette.text)
                             .frame(width: 4, height: 4)
-                            .offset(x: 7)
+                            .offset(x: count > 1 ? 10 : 2)
                             .opacity(changed ? 1 : 0)
                             .animation(Motion.hover, value: changed)
                     }
-                SlidingText(value, alignment: .center)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(muted ? Palette.secondary : Palette.text)
-                PositionDots(position: position, count: count)
-                    .padding(.top, 3)
             }
-            .padding(8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 11)
             .frame(maxWidth: .infinity)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(hint)
+        .help(hint.isEmpty ? label : label + "\n" + hint)
         .accessibilityLabel("\(label): \(value)")
     }
 }
@@ -549,20 +551,30 @@ struct TileFace: View {
 /// over a few points past each edge instead of being cut off, so it reads as one moving piece.
 struct SlidingText: View {
     let text: String
+    /// A small symbol before the text that moves with it, like a folder's.
+    var icon: String?
     let alignment: Alignment
     private let fade: CGFloat = 8
 
-    init(_ text: String, alignment: Alignment = .leading) {
+    init(_ text: String, icon: String? = nil, alignment: Alignment = .leading) {
         self.text = text
+        self.icon = icon
         self.alignment = alignment
     }
 
     var body: some View {
         ZStack(alignment: alignment) {
-            Text(text)
-                .lineLimit(1)
-                .id(text)
-                .transition(.push(from: .trailing))
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Palette.secondary)
+                }
+                Text(text)
+                    .lineLimit(1)
+            }
+            .id(text)
+            .transition(.push(from: .trailing))
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .padding(.horizontal, fade)
