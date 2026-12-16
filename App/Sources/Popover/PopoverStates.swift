@@ -65,7 +65,10 @@ struct SavedRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
+            // The status stays whole on one line; the title gives way, in its middle.
             status
+                .lineLimit(1)
+                .fixedSize()
         }
         .font(.system(size: 12))
         .padding(.horizontal, 10)
