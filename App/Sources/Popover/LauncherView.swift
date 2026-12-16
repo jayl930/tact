@@ -362,7 +362,8 @@ struct LauncherView: View {
             HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
-        .background(Palette.background)
+        // Down through the popover's bottom padding too, so the closing picker never shows below it.
+        .background { Palette.background.padding(.bottom, -16) }
         .padding(.top, -2)
     }
 }
