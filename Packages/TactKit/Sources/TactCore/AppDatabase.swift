@@ -159,6 +159,12 @@ public enum AppDatabase {
                 table.add(column: "summaryWaiting", .boolean)
             }
         }
+        // How a Codex plugin runs: which Codex, model and effort, and the text it sends.
+        migrator.registerMigration("v11-plugin-codex") { db in
+            try db.alter(table: "plugin") { table in
+                table.add(column: "codex", .jsonText).notNull().defaults(to: "{}")
+            }
+        }
         return migrator
     }
 }

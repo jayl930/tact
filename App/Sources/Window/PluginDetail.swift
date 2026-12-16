@@ -31,9 +31,15 @@ struct PluginDetail: View {
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    PluginAddress(plugin: plugin)
-                    text
-                    shape
+                    switch plugin.kind {
+                    case .api:
+                        PluginAddress(plugin: plugin)
+                        text
+                        shape
+                    case .codex:
+                        CodexSettings(plugin: plugin)
+                        text
+                    }
                 }
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
@@ -124,7 +130,8 @@ struct PluginDetail: View {
 
     private var text: some View {
         DetailSection(title: PluginTemplate.textName(.current)) {
-            ValueTextEditor(stored: part(\.text), language: .current, inserter: inserter, focused: $typingText)
+            ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
+                            inserter: inserter, focused: $typingText)
                 .frame(height: 132)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
                 .focusRing(typingText)
@@ -376,7 +383,7 @@ private struct PluginTestBar: View {
                         .transaction { $0.animation = nil }
                 }
                 if test == .running {
-                    // A test may wait up to thirty seconds: it can be stopped, also with Esc.
+                    // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
                     ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
                         .keyboardShortcut(.cancelAction)
                 } else {
@@ -407,6 +414,15 @@ private struct PluginTestBar: View {
         case .running:
             ProgressView().controlSize(.small)
             line(tr("Testing…", "테스트 중…"), note: tr("Sending a sample meeting", "샘플 회의를 보내고 있어요"))
+            // Codex can think for a minute or more: the time so far says it is still going.
+            if let start = runner.testStarted[plugin.id] {
+                TimelineView(.periodic(from: start, by: 1)) { context in
+                    Text(Self.seconds(context.date.timeIntervalSince(start)))
+                        .textRole(.secondary)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.secondary)
+                }
+            }
         case .failed(let failure):
             Image(systemName: "exclamationmark.triangle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.warning)
                 .accessibilityHidden(true)
@@ -415,13 +431,24 @@ private struct PluginTestBar: View {
             if let testedAt = plugin.testedAt {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.on)
                     .accessibilityHidden(true)
-                line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))")
+                let took = runner.testTook[plugin.id].map { " · " + tr("took \(Self.seconds($0))", "\(Self.seconds($0)) 걸림") } ?? ""
+                line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))" + took)
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
                 line(tr("Not tested", "테스트 전"), note: tr("It can make summaries once it passes the test", "테스트를 통과해야 요약에 쓸 수 있어요"))
             }
         }
+    }
+
+    /// "18 s", "1 min 5 s".
+    static func seconds(_ interval: TimeInterval) -> String {
+        let total = max(0, Int(interval.rounded()))
+        let (minutes, seconds) = (total / 60, total % 60)
+        if minutes == 0 {
+            return tr("\(seconds) s", "\(seconds)초")
+        }
+        return tr("\(minutes) min \(seconds) s", "\(minutes)분 \(seconds)초")
     }
 
     @ViewBuilder

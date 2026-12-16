@@ -15,6 +15,11 @@ final class PluginRunner {
 
     /// The last test of each plugin since Tact opened.
     private(set) var tests: [UUID: Test] = [:]
+    /// When the test that runs now started, and how long the last one that ended took.
+    private(set) var testStarted: [UUID: Date] = [:]
+    private(set) var testTook: [UUID: TimeInterval] = [:]
+    /// The user's own Codex, for Codex plugins.
+    @ObservationIgnored let codex = CodexInfo()
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
@@ -47,13 +52,19 @@ final class PluginRunner {
     }
 
     /// Saves a change to a plugin. A change to where or how it sends means it has to pass its test again.
+    /// Codex tests itself again at once: a model or effort is picked from a menu, so the change is whole.
     func save(_ plugin: Plugin) {
         var plugin = plugin
-        if let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.connection.needsTest(after: old.connection) {
-            plugin.testedAt = nil
-            forgetTest(of: plugin.id)
+        guard let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.needsTest(after: old) else {
+            try? library.update(plugin)
+            return
         }
+        plugin.testedAt = nil
+        forgetTest(of: plugin.id)
         try? library.update(plugin)
+        if plugin.kind == .codex {
+            test(plugin)
+        }
     }
 
     /// Sends the made-up meeting, never a real one, and reads what comes back.
@@ -61,13 +72,13 @@ final class PluginRunner {
         running[plugin.id]?.cancel()
         tests[plugin.id] = .running
         let id = plugin.id
-        let connection = plugin.connection
         let keys = secrets.values(of: id)
         let values = PluginSample.values(.current)
+        testStarted[id] = Date()
         running[id] = Task {
-            let result = await PluginClient.summarize(connection, secrets: keys, values: values, timeout: PluginClient.testTimeout)
+            let result = await plugin.summarize(secrets: keys, values: values, test: true)
             if !Task.isCancelled {
-                finish(id, tested: connection, result)
+                finish(id, tested: plugin, result)
             }
         }
     }
@@ -77,10 +88,11 @@ final class PluginRunner {
         forgetTest(of: plugin.id)
     }
 
-    private func finish(_ id: UUID, tested: APIConnection, _ result: Result<String, PluginFailure>) {
+    private func finish(_ id: UUID, tested: Plugin, _ result: Result<String, PluginFailure>) {
         running[id] = nil
+        testTook[id] = testStarted.removeValue(forKey: id).map { Date().timeIntervalSince($0) }
         // Changed while the test ran: the answer is about a connection that is no longer there.
-        guard var plugin = library.plugins.first(where: { $0.id == id }), !plugin.connection.needsTest(after: tested) else {
+        guard var plugin = library.plugins.first(where: { $0.id == id }), !plugin.needsTest(after: tested) else {
             tests[id] = nil
             return
         }
@@ -103,6 +115,7 @@ final class PluginRunner {
         running[id]?.cancel()
         running[id] = nil
         tests[id] = nil
+        testStarted[id] = nil
     }
 
     /// Its keys go with it.

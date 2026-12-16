@@ -89,7 +89,8 @@ public final class Summarizer {
         case failed(PluginFailure, plugin: Plugin.ID)
     }
 
-    public typealias Send = @Sendable (APIConnection, [String: String], [PluginValue: String]) async -> Result<String, PluginFailure>
+    /// Asks a plugin, with its keys, for the summary of these values.
+    public typealias Send = @Sendable (Plugin, [String: String], [PluginValue: String]) async -> Result<String, PluginFailure>
 
     /// Summaries being made, and ones that failed since Tact opened.
     public private(set) var states: [Recording.ID: State] = [:]
@@ -124,7 +125,7 @@ public final class Summarizer {
         secrets: any PluginSecrets,
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
-        send: @escaping Send = { await PluginClient.summarize($0, secrets: $1, values: $2) }
+        send: @escaping Send = { await $0.summarize(secrets: $1, values: $2) }
     ) {
         self.library = library
         self.secrets = secrets
@@ -146,7 +147,7 @@ public final class Summarizer {
         states[id] = .making(plugin.name)
         startedAt[id] = now()
         running[id] = Task { [send] in
-            let answer = await send(plugin.connection, keys, values)
+            let answer = await send(plugin, keys, values)
             if !Task.isCancelled {
                 finish(id, plugin: plugin, answer, languageName: languageName)
             }

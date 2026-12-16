@@ -262,7 +262,7 @@ struct SummaryView: View {
             PopUpValue(label: Page.plugins.title, value: plugin.name, width: 260, trailing: false) {
                 // Where each one sends, so two with like names are told apart.
                 ForEach(ready) { other in
-                    MenuRow(other.name, detail: other.connection.host, trailing: other.id == plugin.id ? "checkmark" : nil) {
+                    MenuRow(other.name, detail: other.destination, trailing: other.id == plugin.id ? "checkmark" : nil) {
                         pickedID = other.id
                     }
                 }
@@ -298,8 +298,8 @@ struct SummaryView: View {
 
     /// "Sends the title, date and transcript to backend.example.com": what leaves the Mac, and where to.
     private func sendingLine(_ plugin: Plugin) -> String {
-        let host = plugin.connection.host ?? plugin.name
-        let names = plugin.connection.sentValues.map { $0.name(.current) }
+        let host = plugin.destination ?? plugin.name
+        let names = plugin.sentValues.map { $0.name(.current) }
         guard !names.isEmpty else {
             return tr("Sends nothing from this meeting to \(host)", "\(host)에 이 회의의 내용은 보내지 않아요")
         }

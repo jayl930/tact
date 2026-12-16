@@ -124,9 +124,26 @@ public enum CodexClient {
         return String(trimmed.prefix(2000))
     }
 
-    /// Finds Codex, fills in the text and asks for the summary.
+    /// Finds Codex, fills in the text and asks for the summary. With `oneAtATime`, it first waits for
+    /// another such summary to end: recordings that end together don't use the plan all at once. The
+    /// time limit starts when it runs.
     public static func summarize(_ connection: CodexConnection, values: [PluginValue: String],
-                                 timeout: TimeInterval = summaryTimeout) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = summaryTimeout, oneAtATime: Bool = true) async -> Result<String, PluginFailure> {
+        guard oneAtATime else {
+            return await summarizeNow(connection, values: values, timeout: timeout)
+        }
+        await CodexTurns.shared.take()
+        var result = Result<String, PluginFailure>.failure(.codexFailed(""))
+        // Stopped while it waited: nothing is sent.
+        if !Task.isCancelled {
+            result = await summarizeNow(connection, values: values, timeout: timeout)
+        }
+        await CodexTurns.shared.give()
+        return result
+    }
+
+    private static func summarizeNow(_ connection: CodexConnection, values: [PluginValue: String],
+                                     timeout: TimeInterval) async -> Result<String, PluginFailure> {
         guard let install = await CodexLocator.find(preferred: connection.executable) else {
             return .failure(.codexMissing)
         }
@@ -206,5 +223,29 @@ public enum CodexClient {
             return .failure(.codexFailed("\(exit)"))
         }
         return .failure(failure(reason))
+    }
+}
+
+/// Whose turn it is to run Codex for a summary: one at a time, in the order they asked.
+actor CodexTurns {
+    static let shared = CodexTurns()
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func take() async {
+        guard busy else {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    /// The next one in line gets the turn as it is, still busy.
+    func give() {
+        if waiting.isEmpty {
+            busy = false
+        } else {
+            waiting.removeFirst().resume()
+        }
     }
 }

@@ -89,6 +89,24 @@ import Testing
         #expect(catalog.defaultEffort(of: nil) == "low")
     }
 
+    @Test func summariesTakeTurns() async throws {
+        let turns = CodexTurns()
+        await turns.take()
+        let second = Task {
+            await turns.take()
+            return Date()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let given = Date()
+        await turns.give()
+        let got = await second.value
+        #expect(got >= given)
+        await turns.give()
+        // Free again: a third one doesn't wait.
+        await turns.take()
+        await turns.give()
+    }
+
     @Test func aCodexThatIsNotThereIsMissing() async {
         let install = CodexInstall(executable: URL(fileURLWithPath: "/nonexistent/codex"), version: nil, environment: [:])
         let result = await CodexClient.run(install, connection: CodexConnection(), text: "글", timeout: 5)
