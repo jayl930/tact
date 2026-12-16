@@ -19,9 +19,6 @@ public enum SummaryPrompt {
         bullets only for real lists. When a section has several parts, start each with a bold lead-in (for example "**Background.** ...", \
         "**Schedule.** ...").
         - Number alternatives ①②③. In Korean, end sentences in the plain "~다" form, never "~함" or "~임".
-        - If there are tasks or open questions, end with a short "## Next steps" checklist (in Korean: "## 할 일과 남은 질문"): each task \
-        with its owner and date when said, then each unresolved question, one line each, without repeating the sections. Leave it out \
-        when there are none.
         - Match the length to the content: keep a short meeting short, and don't shorten a long one: cover it to the end. If the \
         transcript has almost nothing to record, say so in one line instead of filling the format.
 
