@@ -4,6 +4,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- Tact is now licensed under the Apache License 2.0 (previously MIT). Settings › About shows the new license.
 - Replace words is now the Glossary (단어장): a list of words spelled your way. Correct a word in a transcript and a line under the paragraph offers Save "word" and Replace all (N), which fixes the same word, and spellings that sound close, elsewhere in that transcript (hover it to see where). Saved words are favoured while transcribing (2B model), what they were heard as is replaced in new transcripts, and a summary's plugin gets them as [Glossary] (in the standard prompt of new Codex and Alli plugins). Rewriting a sentence asks nothing. Earlier Replace words rules become glossary words.
 - Transcription is about 10% faster on Apple silicon, with the same transcripts: the engine takes the newest Metal speed-ups of transcribe2.cpp.
 - A saved meeting's people can be changed from the popover with the same small people button as a new meeting; the change is kept with the meeting, since people join and leave recurring meetings.

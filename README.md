@@ -86,5 +86,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions, the QA harness and the r
 
 ## License
 
-[MIT](LICENSE). Third-party notices are in
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE). Third-party notices are in
 [App/Resources/ThirdPartyNotices.txt](App/Resources/ThirdPartyNotices.txt).
