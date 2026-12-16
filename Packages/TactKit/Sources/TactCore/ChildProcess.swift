@@ -235,8 +235,9 @@ public final class ChildProcess: @unchecked Sendable {
                 guard count > 0 else {
                     break
                 }
+                let chunk = Array(buffer[0..<count])
                 state.withLock { state in
-                    state.errorTail.append(contentsOf: buffer[0..<count])
+                    state.errorTail.append(contentsOf: chunk)
                     if state.errorTail.count > Self.errorLimit {
                         state.errorTail.removeFirst(state.errorTail.count - Self.errorLimit)
                     }
