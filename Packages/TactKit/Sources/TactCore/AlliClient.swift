@@ -1,0 +1,203 @@
+import Foundation
+
+/// An app in the user's Alli, as the list of apps gives it.
+public struct AlliApp: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    /// Alli's word for it: "single_action", "skill", …
+    public var type: String
+    public var description: String
+
+    public init(id: String, name: String, type: String = "", description: String = "") {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.description = description
+    }
+}
+
+/// Asks an Alli app for a summary with the Run App API, and reads the user's list of apps. It talks to
+/// the one server the user named and no other, with the rules of `PluginClient`.
+public enum AlliClient {
+    /// The request for one meeting, or why it can't be made.
+    public static func request(_ connection: AlliConnection, key: String, values: [PluginValue: String],
+                               timeout: TimeInterval) -> Result<URLRequest, PluginFailure> {
+        let url: URL
+        switch connection.runURL() {
+        case .success(let found): url = found
+        case .failure(let failure): return .failure(failure)
+        }
+        let names = connection.variables.map { $0.name.trimmingCharacters(in: .whitespaces) }
+        guard !names.isEmpty, !names.contains(""), Set(names).count == names.count else {
+            return .failure(.invalidInputs(""))
+        }
+        let text = PluginTemplate.fill(connection.text, with: values)
+        var inputs: [String: String] = [:]
+        for (name, variable) in zip(names, connection.variables) {
+            inputs[name] = PluginTemplate.fill(variable.value, with: values, text: text)
+        }
+        let body: [String: Any] = ["inputs": inputs, "mode": "sync"]
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]) else {
+            return .failure(.invalidBody)
+        }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !key.isEmpty {
+            request.setValue(key, forHTTPHeaderField: AlliConnection.keyHeader)
+        }
+        return .success(request)
+    }
+
+    /// What a run's answer means: the summary, or why there is none.
+    public static func summary(status: Int, answer: Data) -> Result<String, PluginFailure> {
+        switch status {
+        case 200..<300:
+            if let summary = summary(in: answer) {
+                return .success(summary)
+            }
+            return .failure(.noSummary(start(of: answer)))
+        default:
+            return .failure(failure(status: status, answer: answer))
+        }
+    }
+
+    /// Makes the request for one meeting and sends it.
+    public static func summarize(_ connection: AlliConnection, key: String, values: [PluginValue: String],
+                                 timeout: TimeInterval = PluginClient.summaryTimeout) async -> Result<String, PluginFailure> {
+        switch request(connection, key: key, values: values, timeout: timeout) {
+        case .success(let request):
+            return await PluginClient.exchange(request).flatMap { summary(status: $0.status, answer: $0.data) }
+        case .failure(let failure):
+            return .failure(failure)
+        }
+    }
+
+    /// The request for the list of apps the key can run. Only the key is sent.
+    public static func appsRequest(_ connection: AlliConnection, key: String) -> Result<URLRequest, PluginFailure> {
+        connection.appsURL().map { url in
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: PluginClient.testTimeout)
+            request.httpMethod = "GET"
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            if !key.isEmpty {
+                request.setValue(key, forHTTPHeaderField: AlliConnection.keyHeader)
+            }
+            return request
+        }
+    }
+
+    /// The apps in an answer to the list request, by name.
+    public static func apps(status: Int, answer: Data) -> Result<[AlliApp], PluginFailure> {
+        guard (200..<300).contains(status) else {
+            return .failure(failure(status: status, answer: answer))
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
+              let list = json["result"] as? [[String: Any]] else {
+            return .failure(.noSummary(start(of: answer)))
+        }
+        let apps = list.compactMap { item -> AlliApp? in
+            guard let id = item["id"] as? String, AlliConnection.isAppID(id) else {
+                return nil
+            }
+            let name = (item["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+            return AlliApp(id: id, name: name, type: item["type"] as? String ?? "", description: item["description"] as? String ?? "")
+        }
+        return .success(apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
+    }
+
+    /// Reads the user's list of apps.
+    public static func apps(_ connection: AlliConnection, key: String) async -> Result<[AlliApp], PluginFailure> {
+        switch appsRequest(connection, key: key) {
+        case .success(let request): return await PluginClient.exchange(request).flatMap { apps(status: $0.status, answer: $0.data) }
+        case .failure(let failure): return .failure(failure)
+        }
+    }
+
+    // MARK: - Reading answers
+
+    /// The text of a run: every choice's message, one after another. A skill's message is blocks of an
+    /// editor as JSON, which are read into Markdown.
+    static func summary(in answer: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
+              let result = json["result"] as? [String: Any], let choices = result["choices"] as? [[String: Any]] else {
+            return nil
+        }
+        let parts = choices.compactMap { choice -> String? in
+            guard let message = choice["message"] as? String else {
+                return nil
+            }
+            let text = (blocks(message) ?? message).trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// Editor blocks ({"blocks": [{"type": "header", "data": {"text": …, "level": 2}}, …]}) as Markdown;
+    /// nil when the message isn't blocks.
+    static func blocks(_ message: String) -> String? {
+        guard message.first == "{" || message.first == "[",
+              let json = try? JSONSerialization.jsonObject(with: Data(message.utf8)) else {
+            return nil
+        }
+        let list = (json as? [String: Any])?["blocks"] as? [[String: Any]] ?? json as? [[String: Any]]
+        guard let list else {
+            return nil
+        }
+        var lines: [String] = []
+        for block in list {
+            let data = block["data"] as? [String: Any] ?? [:]
+            let type = (block["type"] as? String ?? "").lowercased()
+            if let items = data["items"] as? [Any] {
+                let ordered = (data["style"] as? String) == "ordered"
+                for (index, item) in items.enumerated() {
+                    let text = (item as? String) ?? ((item as? [String: Any])?["content"] as? String) ?? ""
+                    lines.append((ordered ? "\(index + 1). " : "- ") + plain(text))
+                }
+            } else if let text = data["text"] as? String {
+                if type == "header" || type == "heading" {
+                    let level = min(max(data["level"] as? Int ?? 2, 1), 6)
+                    lines.append(String(repeating: "#", count: level) + " " + plain(text))
+                } else {
+                    lines.append(plain(text))
+                }
+            } else {
+                continue
+            }
+            lines.append("")
+        }
+        let markdown = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return markdown.isEmpty ? nil : markdown
+    }
+
+    /// Text without the HTML an editor keeps in it.
+    private static func plain(_ html: String) -> String {
+        var text = html.replacingOccurrences(of: "<br>", with: "\n").replacingOccurrences(of: "<br/>", with: "\n")
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (entity, character) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: entity, with: character)
+        }
+        return text
+    }
+
+    /// Why an answer that isn't a success has no summary. Alli says what was wrong with a code: 7001 a
+    /// wrong key, 7003 a variable the app doesn't take.
+    static func failure(status: Int, answer: Data) -> PluginFailure {
+        let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
+        let code = said?["code"] as? Int
+        let message = said?["message"] as? String ?? start(of: answer)
+        switch (status, code) {
+        case (_, 7001), (401, _), (403, nil): return .refused
+        case (_, 7003): return .invalidInputs(message)
+        case (300..<400, _): return .redirected
+        case (403, _): return .status(403, message)
+        case (404, _): return .notFound
+        default: return .status(status, message)
+        }
+    }
+
+    private static func start(of answer: Data) -> String {
+        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
+    }
+}
