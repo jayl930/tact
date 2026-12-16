@@ -32,17 +32,21 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     /// What goes in the app's chat box (the run's "chat.message"), with values as in `text`. Empty sends
     /// no chat at all, for an app that only takes variables.
     public var message: String
+    /// Whether Alli keeps the run in its conversation history ("isStateful"). Off unless the user
+    /// turns it on, so a meeting leaves no record there by default.
+    public var keepsHistory: Bool
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
     public var text: String
 
     public init(server: String = "", appID: String = "", appName: String = "",
                 variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], message: String = "",
-                text: String = "") {
+                keepsHistory: Bool = false, text: String = "") {
         self.server = server
         self.appID = appID
         self.appName = appName
         self.variables = variables
         self.message = message
+        self.keepsHistory = keepsHistory
         self.text = text
     }
 
@@ -55,6 +59,7 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         appName = try values.decodeIfPresent(String.self, forKey: .appName) ?? ""
         variables = try values.decodeIfPresent([Variable].self, forKey: .variables) ?? new.variables
         message = try values.decodeIfPresent(String.self, forKey: .message) ?? ""
+        keepsHistory = try values.decodeIfPresent(Bool.self, forKey: .keepsHistory) ?? false
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
     }
 

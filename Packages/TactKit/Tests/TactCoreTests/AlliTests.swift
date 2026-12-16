@@ -21,6 +21,20 @@ import Testing
         let inputs = try #require(json["inputs"] as? [String: String])
         #expect(inputs == ["input": "제목: 주간 회의\n민지: 안녕하세요", "lang": "언어: 한국어"])
         #expect(json["chat"] == nil)
+        #expect(json["isStateful"] as? Bool == false)
+    }
+
+    @Test func keepsAHistoryInAlliOnlyWhenAsked() throws {
+        var alli = connection()
+        #expect(!alli.keepsHistory)
+        alli.keepsHistory = true
+        let request = try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get()
+        let sent = try #require(request.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(json["isStateful"] as? Bool == true)
+        var changed = alli
+        changed.keepsHistory = false
+        #expect(!changed.needsTest(after: alli))
     }
 
     @Test func sendsTheChatMessageNextToTheVariables() throws {
@@ -123,6 +137,7 @@ import Testing
         let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
         #expect(alli.server.isEmpty)
         #expect(alli.message.isEmpty)
+        #expect(!alli.keepsHistory)
         #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
         let saved = try JSONEncoder().encode(alli)
         #expect(String(bytes: saved, encoding: .utf8)?.contains("API-KEY") == false)

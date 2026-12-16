@@ -37,7 +37,7 @@ public enum AlliClient {
         for (name, variable) in zip(names, connection.variables) {
             inputs[name] = PluginTemplate.fill(variable.value, with: values, text: text)
         }
-        var body: [String: Any] = ["inputs": inputs, "mode": "sync"]
+        var body: [String: Any] = ["inputs": inputs, "mode": "sync", "isStateful": connection.keepsHistory]
         if connection.sendsChat {
             body["chat"] = ["message": PluginTemplate.fill(connection.message, with: values, text: text)]
         }

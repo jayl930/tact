@@ -40,6 +40,16 @@ private struct AlliConnectionSection: View {
                 }
                 row(tr("API key", "API 키")) { keyField }
                 row(tr("App", "앱")) { appPicker }
+                row(tr("History", "기록")) {
+                    Text(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"))
+                        .textRole(.secondary)
+                        .foregroundStyle(Palette.text)
+                    Spacer(minLength: Space.small)
+                    Toggle(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"), isOn: Binding(
+                        get: { alli.keepsHistory }, set: { on in change { $0.keepsHistory = on } }))
+                        .toggleStyle(PlainSwitch())
+                }
+                .frame(height: Metrics.control)
                 if !keySaved {
                     Text(tr("The Keychain didn't take the key, so it isn't saved.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
