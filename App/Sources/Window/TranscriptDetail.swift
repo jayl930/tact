@@ -467,6 +467,7 @@ struct TranscriptDetail: View {
 /// A transcript that isn't there yet: it is being made, failed, or waits.
 private struct UnfinishedTranscript: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(RecorderController.self) private var recorder
     let recording: Recording
 
     var body: some View {
