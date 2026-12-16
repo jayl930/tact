@@ -19,6 +19,8 @@ struct ParagraphView: View {
     let canEdit: Bool
     /// The text being corrected, while it is.
     let draft: Binding<String>?
+    /// Words to mark, by line and place in the line: where Replace all would write a corrected word.
+    var marks: [Int: Set<Int>] = [:]
     let play: (Int) -> Void
     let edit: () -> Void
     let save: () -> Void
@@ -149,13 +151,15 @@ struct ParagraphView: View {
             let upcoming = playing && line > (cursor?.line ?? -1)
             let color = upcoming ? Palette.upcoming : Palette.text
             var sentence: Text
-            if let cursor, cursor.line == line {
+            let marked = marks[line] ?? []
+            if cursor?.line == line || !marked.isEmpty {
                 sentence = Text(verbatim: "")
                 for (index, word) in Transcript.words(of: result.segments[line], language: recording.language).enumerated() {
                     if index > 0 {
-                        sentence = Text("\(sentence)\(piece(gap, line: line, color: color).customAttribute(PlayHighlight(word: false)))")
+                        sentence = Text("\(sentence)\(mark(piece(gap, line: line, color: color), word: nil, in: line))")
                     }
-                    let part = piece(word.text, line: line, color: color).customAttribute(PlayHighlight(word: index == cursor.word))
+                    let part = mark(piece(word.text, line: line, color: color), word: index, in: line)
+                        .customAttribute(WordMark(on: marked.contains(index)))
                     sentence = Text("\(sentence)\(part)")
                 }
             } else {
@@ -167,6 +171,14 @@ struct ParagraphView: View {
             text = Text("\(text)\(sentence)")
         }
         return text
+    }
+
+    /// In the sentence being played, every piece is marked, and the word being said as such.
+    private func mark(_ text: Text, word: Int?, in line: Int) -> Text {
+        guard let cursor, cursor.line == line else {
+            return text
+        }
+        return text.customAttribute(PlayHighlight(word: word == cursor.word))
     }
 
     /// Part of a sentence, linked to the sentence's time.
@@ -185,6 +197,11 @@ struct PlayHighlight: TextAttribute {
     let word: Bool
 }
 
+/// Marks a word Replace all would change.
+struct WordMark: TextAttribute {
+    let on: Bool
+}
+
 /// Draws the highlight behind the sentence being played, with the same room above and below its text
 /// on every line it wraps to. A background color in the text itself also covers the line spacing under
 /// it, which left more room below than above.
@@ -197,6 +214,9 @@ struct HighlightRenderer: TextRenderer {
             var marked: CGRect?
             var words: [CGRect] = []
             for run in line {
+                if run[WordMark.self]?.on == true {
+                    words.append(run.typographicBounds.rect)
+                }
                 guard let mark = run[PlayHighlight.self] else {
                     continue
                 }

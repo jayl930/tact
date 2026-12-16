@@ -10,6 +10,8 @@ public enum PluginValue: String, CaseIterable, Sendable {
     case attendees
     case language
     case meeting
+    /// The glossary's words: how the user wants names and terms written.
+    case terms
 
     /// What it is called in the text box and its menu.
     public func name(_ language: AppLanguage) -> String {
@@ -22,6 +24,7 @@ public enum PluginValue: String, CaseIterable, Sendable {
         case .attendees: language.pick("Attendees", "참석자")
         case .language: language.pick("Language", "언어")
         case .meeting: language.pick("Meeting name", "회의 이름")
+        case .terms: language.pick("Glossary", "단어장")
         }
     }
 }

@@ -367,11 +367,13 @@ struct AddMenu<Content: View>: View {
     let title: String
     /// What VoiceOver says, when the title alone is too short to tell.
     var label: String?
+    /// Just the plus, where a row has no room for the title.
+    var iconOnly = false
     @ViewBuilder let content: () -> Content
     @State private var open = false
 
     var body: some View {
-        ActionButton(title, systemImage: "plus") { open.toggle() }
+        ActionButton(iconOnly ? label ?? title : title, systemImage: "plus", iconOnly: iconOnly) { open.toggle() }
             .accessibilityLabel(label ?? title)
             .tactMenu(isPresented: $open) { height in
                 ScrollView {

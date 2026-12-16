@@ -29,15 +29,24 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     public var appName: String
     /// The app's variables and what Tact puts in each.
     public var variables: [Variable]
+    /// What goes in the app's chat box (the run's "chat.message"), with values as in `text`. Empty sends
+    /// no chat at all, for an app that only takes variables.
+    public var message: String
+    /// Whether Alli keeps the run in its conversation history ("isStateful"). Off unless the user
+    /// turns it on, so a meeting leaves no record there by default.
+    public var keepsHistory: Bool
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
     public var text: String
 
     public init(server: String = "", appID: String = "", appName: String = "",
-                variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], text: String = "") {
+                variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], message: String = "",
+                keepsHistory: Bool = false, text: String = "") {
         self.server = server
         self.appID = appID
         self.appName = appName
         self.variables = variables
+        self.message = message
+        self.keepsHistory = keepsHistory
         self.text = text
     }
 
@@ -49,6 +58,8 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         appID = try values.decodeIfPresent(String.self, forKey: .appID) ?? ""
         appName = try values.decodeIfPresent(String.self, forKey: .appName) ?? ""
         variables = try values.decodeIfPresent([Variable].self, forKey: .variables) ?? new.variables
+        message = try values.decodeIfPresent(String.self, forKey: .message) ?? ""
+        keepsHistory = try values.decodeIfPresent(Bool.self, forKey: .keepsHistory) ?? false
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
     }
 
@@ -57,12 +68,13 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         (try? base().get())?.host?.lowercased()
     }
 
-    /// The values of a meeting it sends, in the order they come up: the ones in the variables, and
-    /// the ones in the text where a variable takes the text. Nothing else about a meeting leaves the Mac.
+    /// The values of a meeting it sends, in the order they come up: the ones in the message and the
+    /// variables, and the ones in the text where one of those takes the text. Nothing else about a
+    /// meeting leaves the Mac.
     public var sentValues: [PluginValue] {
         var values: [PluginValue] = []
-        for variable in variables {
-            for token in PluginTemplate.tokens(in: variable.value) {
+        for template in [message] + variables.map(\.value) {
+            for token in PluginTemplate.tokens(in: template) {
                 let found = token == PluginTemplate.text ? PluginTemplate.tokens(in: text) : [token]
                 for value in found.compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
                     values.append(value)
@@ -73,11 +85,18 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     }
 
     /// Whether a change from `old` means it has to pass its test again: another server, app or variable
-    /// may not answer. The text, what goes in each variable and the app's shown name can change freely.
+    /// may not answer, and so may an app that gets a chat where it had none, or the other way round. The
+    /// text, the message's words, what goes in each variable and the app's shown name can change freely.
     public func needsTest(after old: AlliConnection) -> Bool {
         server.trimmingCharacters(in: .whitespacesAndNewlines) != old.server.trimmingCharacters(in: .whitespacesAndNewlines)
             || appID.trimmingCharacters(in: .whitespaces) != old.appID.trimmingCharacters(in: .whitespaces)
             || variables.map(\.name) != old.variables.map(\.name)
+            || sendsChat != old.sendsChat
+    }
+
+    /// Whether a run has a chat message.
+    public var sendsChat: Bool {
+        !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// What a new Alli plugin sends: the standard request for minutes, then the meeting.
@@ -106,23 +125,54 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         return .success(url)
     }
 
-    /// An app id is letters, digits, "-" and "_" only, so it can't reach another path on the server.
+    /// An app id is base64, as Alli gives them ("TExNQXBwOj…=="): ASCII letters, digits and "-", "_",
+    /// "=", "+", "/" only. Nothing else, so with its "/" escaped it can't reach another path on the server.
     static func isAppID(_ id: String) -> Bool {
-        !id.isEmpty && id.count <= 200 && id.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" || $0 == "_" }
+        !id.isEmpty && id.count <= 200 && id.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || "-_=+/".contains($0) }
     }
 
     /// The address of a run of the app: the server, then "/webapi/apps/<id>/run".
     func runURL() -> Result<URL, PluginFailure> {
+        // The server first: with none, the app can't be found anyway.
+        let base: URL
+        switch self.base() {
+        case .success(let found): base = found
+        case .failure(let failure): return .failure(failure)
+        }
         let id = appID.trimmingCharacters(in: .whitespaces)
         guard Self.isAppID(id) else {
             return .failure(.invalidAppID)
         }
-        return base().map { $0.appendingPathComponent("webapi").appendingPathComponent("apps")
-            .appendingPathComponent(id).appendingPathComponent("run") }
+        // One part of the path: a "/" in the id is sent as %2F, so it is never a step to another path.
+        guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+            return .failure(.invalidAddress)
+        }
+        parts.percentEncodedPath += "/webapi/apps/" + id.replacingOccurrences(of: "/", with: "%2F") + "/run"
+        guard let url = parts.url else {
+            return .failure(.invalidAddress)
+        }
+        return .success(url)
     }
 
-    /// The address of the list of apps the key can run.
-    func appsURL() -> Result<URL, PluginFailure> {
-        base().map { $0.appendingPathComponent("webapi").appendingPathComponent("apps") }
+    /// The address of a page of the list of apps the key can see: "/webapi/v2/apps", or "/webapi/apps"
+    /// on an older server, which has no pages.
+    func appsURL(cursor: String? = nil, older: Bool = false) -> Result<URL, PluginFailure> {
+        base().flatMap { base in
+            guard !older else {
+                return .success(base.appendingPathComponent("webapi").appendingPathComponent("apps"))
+            }
+            let list = base.appendingPathComponent("webapi").appendingPathComponent("v2").appendingPathComponent("apps")
+            guard var parts = URLComponents(url: list, resolvingAgainstBaseURL: false) else {
+                return .failure(.invalidAddress)
+            }
+            // The cursor is the server's own text: every character but the plain ones is escaped, "&" too.
+            let plain = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+            parts.percentEncodedQuery = "pageSize=100"
+                + (cursor?.addingPercentEncoding(withAllowedCharacters: plain).map { "&cursor=" + $0 } ?? "")
+            guard let url = parts.url else {
+                return .failure(.invalidAddress)
+            }
+            return .success(url)
+        }
     }
 }

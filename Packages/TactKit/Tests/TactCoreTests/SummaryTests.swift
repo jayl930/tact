@@ -103,7 +103,7 @@ private final class FakePlugin: @unchecked Sendable {
         let library = world.library, recording = world.recording
         let result = try #require(recording.result)
         let values = SummaryRenderer.values(for: recording, result: result, names: library.names, languageName: "한국어",
-                                            meetingName: "Daily", language: .english, calendar: utc)
+                                            meetingName: "Daily", terms: ["올거나이즈", "RAG"], language: .english, calendar: utc)
         #expect(values[.transcript] == "지수: 다들 들어오셨죠?\nSpeaker 1: 네.")
         #expect(values[.timedTranscript] == "[00:00:04] 지수: 다들 들어오셨죠?\n[00:00:12] Speaker 1: 네.")
         #expect(values[.title] == "Standup")
@@ -112,6 +112,7 @@ private final class FakePlugin: @unchecked Sendable {
         #expect(values[.attendees] == "지수, Speaker 1")
         #expect(values[.language] == "한국어")
         #expect(values[.meeting] == "Daily")
+        #expect(values[.terms] == "올거나이즈, RAG")
         #expect(Set(values.keys) == Set(PluginValue.allCases))
     }
 

@@ -7,6 +7,8 @@ import TactCore
 struct PluginDetail: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
+    /// The plugin whose test result shows over the page.
+    @Binding var result: UUID?
     @State private var renaming = false
     @State private var confirmingDelete = false
     /// What would be sent shows under the body.
@@ -39,6 +41,9 @@ struct PluginDetail: View {
                     case .codex:
                         CodexSettings(plugin: plugin)
                         text
+                    case .alli:
+                        AlliSettings(plugin: plugin)
+                        text
                     }
                 }
                 .padding(.horizontal, Metrics.inset)
@@ -47,7 +52,7 @@ struct PluginDetail: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Hairline()
-            PluginTestBar(plugin: plugin)
+            PluginTestBar(plugin: plugin, result: $result)
         }
         .animation(Motion.row, value: confirmingDelete)
         .animation(Motion.row, value: previewing)
@@ -338,13 +343,13 @@ private struct PluginAddress: View {
     }
 }
 
-/// The bottom of a plugin: whether the connection has passed its test, the test itself, and what
-/// came back.
-private struct PluginTestBar: View {
+/// The bottom of a plugin: whether the connection has passed its test, the test itself, and the way to
+/// what came back.
+struct PluginTestBar: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
-    /// What came back shows above the bar.
-    @State private var showingAnswer = false
+    /// The plugin whose test result shows in the middle of the page.
+    @Binding var result: UUID?
 
     private var test: PluginRunner.Test? { runner.tests[plugin.id] }
 
@@ -358,55 +363,43 @@ private struct PluginTestBar: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showingAnswer, let answer {
-                ScrollView {
-                    Text(answer)
-                        .textRole(.secondary)
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Space.medium)
-                }
-                .frame(maxHeight: 132)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                .padding(.horizontal, Metrics.inset)
-                .padding(.top, Space.medium)
-                .transition(Motion.reveal)
+        HStack(spacing: Space.small) {
+            status
+            Spacer(minLength: Space.small)
+            if answer != nil {
+                ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
             }
-            HStack(spacing: Space.small) {
-                status
-                Spacer(minLength: Space.small)
-                if answer != nil {
-                    ActionButton(showingAnswer ? tr("Hide", "닫기") : answerTitle, kind: .quiet) { showingAnswer.toggle() }
-                        .transaction { $0.animation = nil }
-                }
-                if test == .running {
-                    // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
-                    ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
-                        .keyboardShortcut(.cancelAction)
-                } else {
-                    ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
-                        runner.test(plugin)
-                    }
+            if test == .running {
+                // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
+                ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
+                    .keyboardShortcut(.cancelAction)
+            } else {
+                ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
+                    runner.test(plugin)
                 }
             }
-            .padding(.horizontal, Metrics.inset)
-            .frame(height: Metrics.band)
         }
-        .animation(Motion.row, value: showingAnswer)
-        // A new answer shows by itself; a new test puts the last one away.
+        .padding(.horizontal, Metrics.inset)
+        .frame(height: Metrics.band)
+        // A summary shows by itself, an error's answer only when asked for; a new test puts the last one away.
         .onChange(of: test) { _, _ in
-            showingAnswer = answer != nil
+            if passed {
+                result = plugin.id
+            } else if result == plugin.id {
+                result = nil
+            }
         }
     }
 
-    private var answerTitle: String {
+    private var passed: Bool {
         if case .passed = test {
-            return tr("Show the summary", "받은 요약 보기")
+            return true
         }
-        return tr("Show the answer", "받은 응답 보기")
+        return false
+    }
+
+    private var answerTitle: String {
+        passed ? tr("Show the summary", "받은 요약 보기") : tr("Show the answer", "받은 응답 보기")
     }
 
     @ViewBuilder private var status: some View {

@@ -36,6 +36,8 @@ struct ValueTextEditor: NSViewRepresentable {
     var inserter: ValueInserter?
     /// The cursor is in the box: it gets the ring a field gets.
     var focused: Binding<Bool>?
+    /// What VoiceOver calls it, where the box is not the text or the JSON to send.
+    var label: String?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -69,7 +71,7 @@ struct ValueTextEditor: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.string = PluginTemplate.shown(stored, in: language, body: json)
-        view.setAccessibilityLabel(json ? tr("What is sent", "주고받는 모양") : PluginTemplate.textName(language))
+        view.setAccessibilityLabel(label ?? (json ? tr("What is sent", "주고받는 모양") : PluginTemplate.textName(language)))
         context.coordinator.style(view)
         inserter?.view = view
         return scroll
