@@ -119,7 +119,7 @@ struct SettingsPage: View {
             row(tr("Source code", "소스 코드"), detail: " · GitHub") {
                 ActionButton(tr("Open", "열기"), systemImage: "arrow.up.right", kind: .quiet) { Self.open("https://github.com/jayl930/tact") }
             }
-            row(tr("License", "라이선스"), detail: " · MIT") {
+            row(tr("License", "라이선스"), detail: " · Apache 2.0") {
                 ActionButton(tr("Show", "보기"), systemImage: "arrow.up.right", kind: .quiet) {
                     Self.open("https://github.com/jayl930/tact/blob/main/LICENSE")
                 }
