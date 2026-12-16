@@ -140,7 +140,7 @@ struct SummaryView: View {
     private func failed(_ failure: PluginFailure, asked: Plugin.ID) -> some View {
         Text(tr("Couldn’t make the summary", "요약을 만들지 못했어요")).textRole(.section)
         VStack(spacing: Space.tight) {
-            Label(reason(failure), systemImage: "xmark")
+            Label(Self.reason(failure), systemImage: "xmark")
                 .textRole(.secondary)
                 .foregroundStyle(Palette.failed)
             if let detail = failure.detail {
@@ -309,7 +309,7 @@ struct SummaryView: View {
     }
 
     /// A summary of a real meeting may take up to five minutes, where a test takes thirty seconds.
-    private func reason(_ failure: PluginFailure) -> String {
+    static func reason(_ failure: PluginFailure) -> String {
         failure == .timedOut ? tr("No answer within 5 minutes", "5분 안에 답이 없어요") : failure.title
     }
 }

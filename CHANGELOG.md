@@ -4,6 +4,10 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+- A person's page lists their last five transcripts, with All to see every one in Transcripts.
+- Language names in lists, headers and closed pop-ups are in the app's language ("Korean" in the English UI); the menu that picks a language keeps each one's own name.
+- A summary that fails sends a notification saying which transcript and why.
+- After a recording stops, the popover names it with its length instead of "Saved".
 - Renaming a meeting, person, group or plugin no longer flashes "Saved ✓": the new name in place says it.
 - Teach voices: the page it leaves disappears at once instead of sliding out behind the new one; a voice's detail has the line under its title like every other page; the "who is this" picker opens only when clicked; the how-it-works lines show until a voice has been taught once; Me comes first in the picker.
 - A segmented control never shrinks below its titles, so Keep audio no longer runs into its neighbour in a narrow window.

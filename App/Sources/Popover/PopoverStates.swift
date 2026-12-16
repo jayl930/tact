@@ -53,16 +53,17 @@ struct SetupCard: View {
     }
 }
 
-/// Under Record after Stop: the recording is saved, and how its transcript is coming along.
+/// Under Record after Stop: which recording it was, and how its transcript is coming along. No
+/// "Saved": a recording that wasn't saved would say so instead.
 struct SavedRow: View {
     @Environment(ProcessingQueue.self) private var queue
     let recording: Recording
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-            Text(tr("Saved", "저장됨") + " · " + AppLanguage.current.length(recording.duration))
+            Text(recording.title + " · " + AppLanguage.current.length(recording.duration))
                 .lineLimit(1)
+                .truncationMode(.middle)
             Spacer(minLength: 8)
             status
         }

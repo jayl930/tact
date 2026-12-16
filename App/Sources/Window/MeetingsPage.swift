@@ -176,7 +176,7 @@ struct MeetingsPage: View {
     /// "In person · Korean · 5 people". The folder is in the detail.
     private func subtitle(_ meeting: Meeting) -> String {
         let count = library.attendees(of: meeting).count
-        return [meeting.mode.title(.current), Languages.name(Languages.offered(meeting.language)),
+        return [meeting.mode.title(.current), Languages.shown(Languages.offered(meeting.language)),
                 count > 0 ? AppLanguage.people(count) : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -514,7 +514,7 @@ struct MeetingEditor: View {
                     }
                 }
                 setting(tr("Language", "언어")) {
-                    PopUpValue(label: tr("Language", "언어"), value: Languages.name(Languages.offered(meeting.language))) {
+                    PopUpValue(label: tr("Language", "언어"), value: Languages.shown(Languages.offered(meeting.language))) {
                         ForEach(Languages.supported, id: \.self) { code in
                             MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
                                 change { $0.language = code }
