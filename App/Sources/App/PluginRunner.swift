@@ -128,6 +128,8 @@ extension PluginFailure {
         case .timedOut: tr("No answer within 30 seconds", "30초 안에 답이 없어요")
         case .network: tr("Couldn't connect", "연결하지 못했어요")
         case .noSummary: tr("It answered, but there is no summary there", "답은 왔지만 요약 글을 못 찾았어요")
+        case .invalidAppID: tr("Check the app ID", "앱 ID를 확인해 주세요")
+        case .invalidInputs: tr("The app doesn't take these variables", "앱이 받는 변수 이름이 아니에요")
         }
     }
 
@@ -135,7 +137,7 @@ extension PluginFailure {
     var detail: String? {
         switch self {
         case .network(let message): message
-        case .noSummary(let answer), .status(_, let answer): answer.isEmpty ? nil : answer
+        case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer): answer.isEmpty ? nil : answer
         default: nil
         }
     }
