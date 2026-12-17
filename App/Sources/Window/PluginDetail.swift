@@ -75,7 +75,7 @@ struct PluginDetail: View {
     /// Mark, name, its switch, and the buttons, which shrink to icons before the name is cut.
     private var header: some View {
         HStack(spacing: 6) {
-            PluginMark(name: plugin.name, size: Metrics.titleAvatar)
+            PluginMark(name: plugin.name, kind: plugin.kind, size: Metrics.titleAvatar)
                 .padding(.trailing, 6)
             EditableTitle(name: plugin.name, size: TextRole.title.size, editing: $renaming) { name in
                 change { $0.name = name }
