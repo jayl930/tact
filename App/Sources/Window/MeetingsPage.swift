@@ -462,13 +462,16 @@ struct MeetingEditor: View {
         let attendees = library.attendees(of: meeting)
         let ids = attendees.map(\.id)
         return DetailSection(title: tr("Attendees", "참석자"), rule: false) {
-            if !attendees.isEmpty {
+            // The picker shows who is picked itself; a row growing above it would push it down
+            // under the pointer.
+            if !attendees.isEmpty, !adding {
                 FlowLayout(spacing: 4) {
                     ForEach(attendees) { person in
                         AttendeeCell(person: person) { set(ids.filter { $0 != person.id }) }
                     }
                 }
                 .animation(Motion.row, value: ids)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
