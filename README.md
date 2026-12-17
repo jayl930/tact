@@ -1,8 +1,8 @@
 # Tact
 
 A menu bar meeting recorder for macOS that transcribes on device. Record a meeting, and Tact writes a
-Markdown transcript with every speaker named into a folder you choose. Audio and transcripts never leave
-your Mac.
+Markdown transcript with every speaker named into a folder you choose. Audio never leaves your Mac, and
+transcripts leave it only if you turn on a summary plugin.
 
 ## Features
 
@@ -18,6 +18,12 @@ your Mac.
   voice once and it names that person in later meetings. Only a voice print is kept, never the audio.
 - **Transcript editor**: play the recording along with the text, click a sentence to hear it, correct
   words, rename speakers, search every transcript.
+- **Glossary**: save a word spelled your way when you correct it. Saved words are favoured while
+  transcribing and fixed in new transcripts.
+- **Neural Engine**: the recommended model can run its encoder on the Apple Neural Engine, which is faster
+  and keeps the Mac cooler. A switch goes back to the GPU.
+- **Summaries with plugins** (optional, off until turned on): send a transcript to Codex, Alli or any API
+  you set up, by hand or automatically per meeting.
 - **Upload** audio or video recorded elsewhere.
 - **Presentation Mode** hides the menu bar while you record.
 - English and Korean UI.
@@ -27,6 +33,7 @@ your Mac.
 - macOS 15 or later on Apple Silicon
 - About 0.5 GB or 2.3 GB of disk for the transcription model, downloaded on first launch from
   [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF)
+- 1.8 GB more for the optional Neural Engine encoder of the recommended model
 
 ## Install
 
