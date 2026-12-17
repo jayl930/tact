@@ -94,6 +94,8 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case noSummary(String)
     /// An Alli app's id that can't be one: only letters, digits, "-" and "_".
     case invalidAppID
+    /// An Alli plugin has no account email, or one that can't be an email.
+    case invalidAgentEmail
     /// An Alli app didn't take the variables it was sent. Holds what Alli said.
     case invalidInputs(String)
     /// Codex isn't on this Mac, or the file chosen for it doesn't run.

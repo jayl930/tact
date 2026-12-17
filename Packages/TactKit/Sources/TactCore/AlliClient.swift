@@ -27,6 +27,10 @@ public enum AlliClient {
         case .success(let found): url = found
         case .failure(let failure): return .failure(failure)
         }
+        // Whose run it is: Tact sends none without it.
+        guard let email = connection.email else {
+            return .failure(.invalidAgentEmail)
+        }
         let names = connection.variables.map { $0.name.trimmingCharacters(in: .whitespaces) }
         // A run needs something to work on: a variable or a chat message.
         guard !names.isEmpty || connection.sendsChat, !names.contains(""), Set(names).count == names.count else {
@@ -52,6 +56,7 @@ public enum AlliClient {
         if !key.isEmpty {
             request.setValue(key, forHTTPHeaderField: AlliConnection.keyHeader)
         }
+        request.setValue(email, forHTTPHeaderField: AlliConnection.emailHeader)
         return .success(request)
     }
 
@@ -79,7 +84,8 @@ public enum AlliClient {
         }
     }
 
-    /// The request for a page of the list of apps the key can see. Only the key is sent.
+    /// The request for a page of the list of apps the key can see. Only the key is sent, and the
+    /// account's email once it is one.
     public static func appsRequest(_ connection: AlliConnection, key: String, cursor: String? = nil,
                                    older: Bool = false) -> Result<URLRequest, PluginFailure> {
         connection.appsURL(cursor: cursor, older: older).map { url in
@@ -88,6 +94,9 @@ public enum AlliClient {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             if !key.isEmpty {
                 request.setValue(key, forHTTPHeaderField: AlliConnection.keyHeader)
+            }
+            if let email = connection.email {
+                request.setValue(email, forHTTPHeaderField: AlliConnection.emailHeader)
             }
             return request
         }

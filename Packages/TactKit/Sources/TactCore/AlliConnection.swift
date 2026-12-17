@@ -19,10 +19,15 @@ public struct AlliConnection: Codable, Sendable, Hashable {
 
     /// The header the key goes in.
     public static let keyHeader = "API-KEY"
+    /// The header the account's email goes in. Alli takes a run without it, but then it can't say whose
+    /// run it was, so Tact asks for it.
+    public static let emailHeader = "AGENT-EMAIL"
 
     /// The server's address, without the part Tact adds. Empty until the user types it: Tact names no
     /// server of its own, so nothing is sent before the user says where.
     public var server: String
+    /// The email of the Alli account the runs are made as. Sent with every run; a run is not made without it.
+    public var agentEmail: String
     /// The app's id, as Alli gives it.
     public var appID: String
     /// What the app is called in Alli, to show which one this is. Not sent.
@@ -38,10 +43,11 @@ public struct AlliConnection: Codable, Sendable, Hashable {
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
     public var text: String
 
-    public init(server: String = "", appID: String = "", appName: String = "",
+    public init(server: String = "", agentEmail: String = "", appID: String = "", appName: String = "",
                 variables: [Variable] = [Variable(name: "input", value: "{{\(PluginTemplate.text)}}")], message: String = "",
                 keepsHistory: Bool = false, text: String = "") {
         self.server = server
+        self.agentEmail = agentEmail
         self.appID = appID
         self.appName = appName
         self.variables = variables
@@ -55,6 +61,7 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let new = AlliConnection()
         server = try values.decodeIfPresent(String.self, forKey: .server) ?? ""
+        agentEmail = try values.decodeIfPresent(String.self, forKey: .agentEmail) ?? ""
         appID = try values.decodeIfPresent(String.self, forKey: .appID) ?? ""
         appName = try values.decodeIfPresent(String.self, forKey: .appName) ?? ""
         variables = try values.decodeIfPresent([Variable].self, forKey: .variables) ?? new.variables
@@ -84,14 +91,29 @@ public struct AlliConnection: Codable, Sendable, Hashable {
         return values
     }
 
-    /// Whether a change from `old` means it has to pass its test again: another server, app or variable
-    /// may not answer, and so may an app that gets a chat where it had none, or the other way round. The
+    /// Whether a change from `old` means it has to pass its test again: another server, account, app or
+    /// variable may not answer, and so may an app that gets a chat where it had none, or the other way round. The
     /// text, the message's words, what goes in each variable and the app's shown name can change freely.
     public func needsTest(after old: AlliConnection) -> Bool {
         server.trimmingCharacters(in: .whitespacesAndNewlines) != old.server.trimmingCharacters(in: .whitespacesAndNewlines)
+            || email != old.email
             || appID.trimmingCharacters(in: .whitespaces) != old.appID.trimmingCharacters(in: .whitespaces)
             || variables.map(\.name) != old.variables.map(\.name)
             || sendsChat != old.sendsChat
+    }
+
+    /// The account's email as it is sent, or nil while it isn't one: one "@" with something on both
+    /// sides, a dot in the domain, and no spaces or other characters a header can't carry.
+    public var email: String? {
+        let email = agentEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        guard email.count <= 254, parts.count == 2, !parts[0].isEmpty, parts[1].contains("."),
+              !parts[1].hasPrefix("."), !parts[1].hasSuffix("."),
+              email.unicodeScalars.allSatisfy({ (33..<127).contains($0.value) })
+        else {
+            return nil
+        }
+        return email
     }
 
     /// Whether a run has a chat message.
