@@ -87,10 +87,3 @@ enum ErrorText {
         ("Tact can't find the folder: ", "폴더를 찾을 수 없어요: "),
     ]
 }
-
-extension String {
-    /// For a menu item: a macOS menu grows as wide as its longest item, past the window.
-    var menuItem: String {
-        count > 40 ? String(prefix(39)) + "…" : self
-    }
-}

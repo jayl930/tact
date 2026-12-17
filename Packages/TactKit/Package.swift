@@ -14,7 +14,7 @@ let package = Package(
         .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
     ],
     targets: [
-        // Shared with the XPC helper: job/result types, engine protocols, stubs, pure pipeline.
+        // Shared with the XPC helper: job/result types, engine protocols, pure pipeline, XPC client.
         .target(name: "TactEngineKit"),
         // Library, queue policy, recording flow, transcript rendering. No audio, no UI.
         .target(
@@ -23,7 +23,7 @@ let package = Package(
         ),
         // Mic + system audio capture and track writing. Does not know about TactCore.
         .target(name: "TactAudio"),
-        // Colors, avatars, tiles shared by popover and window.
+        // Colors, spacing, motion and small views shared by popover and window.
         .target(name: "DesignSystem"),
         // QA harness (scripts/qa): queue files into a scratch library and dump the results.
         .executableTarget(

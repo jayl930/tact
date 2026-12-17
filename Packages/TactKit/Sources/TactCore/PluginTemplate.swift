@@ -39,7 +39,7 @@ public enum PluginTemplate {
         language.pick("Text to send", "보낼 글")
     }
 
-    /// What a new connection sends: the lines Jay asked for, in the app's language.
+    /// What a new connection sends: the meeting's title, attendees, date and transcript, in the app's language.
     public static func standardText(_ language: AppLanguage) -> String {
         [
             language.pick("Title", "제목") + ": {{title}}",

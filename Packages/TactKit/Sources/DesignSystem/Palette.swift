@@ -15,7 +15,6 @@ public enum Palette {
     public static let warning = dynamic(light: 0x9A5B00, dark: 0xF0B35A)
     public static let buttonBackground = dynamic(light: 0x111113, dark: 0xF2F2F3)
     public static let buttonForeground = dynamic(light: 0xF5F5F6, dark: 0x111113)
-    public static let buttonSubtle = dynamic(light: 0xA1A1A8, dark: 0x5A5A60)
     public static let hairline = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.isDark ? NSColor(white: 1, alpha: 0.07) : NSColor(white: 0, alpha: 0.07)
     })
