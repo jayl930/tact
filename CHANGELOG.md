@@ -38,7 +38,7 @@ The notes of a version are also what people see when Tact offers the update.
 - File > New is named after what it makes on the page showing: New Meeting, New Person, New Group, Add Folder…, Add Plugin…, New Transcript….
 - Text fields on a tile (plugin address, headers, text to send, words to replace, upload name, file name pieces) show a focus ring while typing goes into them.
 - A speaker chip's tooltip says how long they spoke, which is why the chips are in that order.
-- A meeting's attendee picker is as wide as the page, and the header keeps a Close button while it is open.
+- A meeting's attendee picker is as wide as the page, and the header keeps a Close button while it is open. It stays in place while you pick: the faces above it come back when it closes.
 - The file name example and a summary's file go to the next line in a narrow window instead of being cut in the middle.
 - Every page sits on the same frame: titles in one band at the same height, lists 280 pt wide, one-column pages start at the left, and text comes in six sizes.
 - Every button shows when it is pressed.
