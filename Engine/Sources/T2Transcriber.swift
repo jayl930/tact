@@ -10,6 +10,8 @@ import transcribe2
 struct T2Transcriber: Transcriber {
     let modelID: String
     let modelPath: String
+    /// Runs the encoder on the Neural Engine; the engine goes back to the GPU by itself if that fails.
+    let encoderPath: String?
     let vadPath: String?
 
     func transcribe(
@@ -29,6 +31,7 @@ struct T2Transcriber: Transcriber {
                     speakerChanges: changes,
                     hotwords: hotwords,
                     modelPath: modelPath,
+                    encoderPath: encoderPath,
                     vadPath: vadPath
                 ),
                 cancel: flag,
@@ -59,6 +62,7 @@ final class T2Runtime: @unchecked Sendable {
     private let lock = NSLock()
     private var context: OpaquePointer?
     private var contextPath: String?
+    private var contextEncoder: String?
     private var vad: OpaquePointer?
     private var vadLoadedPath: String?
     private let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Transcriber")
@@ -79,6 +83,7 @@ final class T2Runtime: @unchecked Sendable {
         var speakerChanges: [Double]
         var hotwords: [String]
         var modelPath: String
+        var encoderPath: String?
         var vadPath: String?
     }
 
@@ -87,7 +92,7 @@ final class T2Runtime: @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: request.modelPath) else {
                 throw EngineError.failed("The transcription model is not installed. Download it in Settings.")
             }
-            let ctx = try loadModel(request.modelPath)
+            let ctx = try loadModel(request.modelPath, encoder: request.encoderPath)
             if cancel.isSet {
                 throw CancellationError()
             }
@@ -95,6 +100,7 @@ final class T2Runtime: @unchecked Sendable {
                 return []
             }
             let code = String(request.language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+            let start = ContinuousClock.now
             let status = withoutActuallyEscaping(progress) { progress in
                 let callbacks = CallbackBox(progress: progress, cancel: cancel)
                 // The C side holds the box unretained until t2_full returns.
@@ -108,6 +114,9 @@ final class T2Runtime: @unchecked Sendable {
             guard status == 0 else {
                 throw EngineError.failed("Transcription failed (\(status)).")
             }
+            let seconds = (ContinuousClock.now - start) / .seconds(1)
+            let encoder = request.encoderPath == nil ? "GPU" : "Neural Engine"
+            logger.notice("Transcribed \(request.audio.duration) s in \(seconds) s, encoder: \(encoder, privacy: .public)")
             return utterances(ctx, joiner: ["ja", "zh"].contains(code) ? "" : " ")
         }
     }
@@ -196,24 +205,36 @@ final class T2Runtime: @unchecked Sendable {
             }
             context = nil
             contextPath = nil
+            contextEncoder = nil
             vad = nil
             vadLoadedPath = nil
         }
     }
 
-    private func loadModel(_ path: String) throws -> OpaquePointer {
-        if let context, contextPath == path {
+    private func loadModel(_ path: String, encoder: String?) throws -> OpaquePointer {
+        if let context, contextPath == path, contextEncoder == encoder {
             return context
         }
         if let context {
             t2_free(context)
             self.context = nil
         }
-        guard let ctx = t2_init_from_file(path, t2_context_default_params()) else {
+        var params = t2_context_default_params()
+        let loaded = if let encoder {
+            // Read while loading only.
+            encoder.withCString { directory in
+                params.coreml_encoder = directory
+                return t2_init_from_file(path, params)
+            }
+        } else {
+            t2_init_from_file(path, params)
+        }
+        guard let ctx = loaded else {
             throw EngineError.failed("Could not load the transcription model.")
         }
         context = ctx
         contextPath = path
+        contextEncoder = encoder
         return ctx
     }
 

@@ -6,6 +6,7 @@ public struct EnginePipeline: Sendable {
     public var transcriber: (any Transcriber)?
     public var diarizer: any Diarizer
     public var loader: any AudioLoading
+    public var encoder: (any EncoderPreparing)?
     public var matchThreshold: Float
     /// Called when speaker finding fails; the meeting is then transcribed as one speaker.
     public var onDiarizerError: @Sendable (any Error) -> Void
@@ -14,12 +15,14 @@ public struct EnginePipeline: Sendable {
         transcriber: (any Transcriber)?,
         diarizer: any Diarizer,
         loader: any AudioLoading,
+        encoder: (any EncoderPreparing)? = nil,
         matchThreshold: Float = VoiceMatching.defaultThreshold,
         onDiarizerError: @escaping @Sendable (any Error) -> Void = { _ in }
     ) {
         self.transcriber = transcriber
         self.diarizer = diarizer
         self.loader = loader
+        self.encoder = encoder
         self.matchThreshold = matchThreshold
         self.onDiarizerError = onDiarizerError
     }
@@ -34,6 +37,8 @@ public struct EnginePipeline: Sendable {
             try await installSpeakerModels(progress: progress)
         case .embedParts(let parts):
             .voice(try await run(parts, progress: progress))
+        case .prepareEncoder(let job):
+            try prepare(job, progress: progress)
         }
     }
 
@@ -226,6 +231,16 @@ public struct EnginePipeline: Sendable {
                 talkTime: time
             )
         }
+    }
+
+    func prepare(_ job: EncoderJob, progress: @escaping @Sendable (EngineProgress) -> Void) throws -> EngineResult {
+        guard let encoder else {
+            throw EngineError.failed("Nothing prepares the encoder here.")
+        }
+        try encoder.prepare(directory: job.directory) { fraction in
+            progress(EngineProgress(stage: .loading, fraction: fraction))
+        }
+        return .installed
     }
 
     func installSpeakerModels(progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {

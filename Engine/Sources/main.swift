@@ -32,6 +32,7 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
             transcriber = T2Transcriber(
                 modelID: meeting.modelID,
                 modelPath: URL(fileURLWithPath: meeting.modelDirectory).appendingPathComponent("model.bin").path,
+                encoderPath: meeting.encoderDirectory,
                 vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")
             )
         }
@@ -40,6 +41,7 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
             transcriber: transcriber,
             diarizer: FluidDiarizer(),
             loader: AudioFileLoader(),
+            encoder: NeuralEncoder(),
             onDiarizerError: { error in
                 logger.error("Speaker finding failed, one speaker: \(error.localizedDescription, privacy: .public)")
             }

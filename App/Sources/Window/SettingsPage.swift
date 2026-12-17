@@ -39,6 +39,7 @@ struct SettingsPage: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
     @Environment(ModelStore.self) private var models
+    @Environment(NeuralEngineStore.self) private var neuralEngine
     @Environment(\.appActions) private var actions
     @Environment(Navigation.self) private var navigation
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
@@ -238,6 +239,14 @@ struct SettingsPage: View {
                 row(model.name, detail: detail(model)) {
                     modelControl(model)
                 }
+                if let encoder = model.encoder, models.isInstalled(model.id) {
+                    // The progress bar needs the room in a narrow window.
+                    let downloading = models.downloading[encoder.id] != nil
+                    row("Neural Engine", detail: downloading ? "" : " · \(encoder.size)",
+                        note: downloading ? nil : tr("Transcribes faster and keeps the Mac cooler.", "변환이 더 빨라지고 Mac이 덜 뜨거워져요.")) {
+                        encoderControl(encoder, of: model)
+                    }
+                }
                 if deletingModel == model.id {
                     InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(model.size) again.",
                                                "\(model.name)을 지울까요? 다시 쓰려면 \(model.size)를 다시 받아야 해요."),
@@ -320,7 +329,53 @@ struct SettingsPage: View {
                     MenuRow(tr("Delete (frees \(model.size))", "삭제 (\(model.size) 확보)"), danger: true) { deletingModel = model.id }
                 }
             }
-        } else if let download = models.downloading[model.id] {
+        } else {
+            downloadControl(model.id) { models.download(model) }
+        }
+    }
+
+    @ViewBuilder
+    private func encoderControl(_ encoder: EncoderInfo, of model: ModelInfo) -> some View {
+        if !models.hasEncoder(model.id) {
+            downloadControl(encoder.id) { models.downloadEncoder(of: model) }
+        } else if settings.modelID != model.id {
+            status(tr("Installed", "설치됨"))
+        } else {
+            HStack(spacing: 10) {
+                if settings.usesNeuralEngine {
+                    preparation
+                }
+                Toggle("Neural Engine", isOn: Binding(
+                    get: { settings.usesNeuralEngine },
+                    set: { settings.usesNeuralEngine = $0 }
+                ))
+                .toggleStyle(PlainSwitch())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preparation: some View {
+        if let progress = neuralEngine.progress {
+            status(tr("Preparing · \(Int(progress * 100))%", "준비 중 · \(Int(progress * 100))%"))
+        } else if neuralEngine.failed {
+            status(tr("Couldn’t prepare it.", "준비하지 못했어요."))
+            ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
+        }
+    }
+
+    private func status(_ text: String) -> some View {
+        Text(text)
+            .textRole(.secondary)
+            .monospacedDigit()
+            .foregroundStyle(Palette.secondary)
+            .frame(height: Metrics.control)
+    }
+
+    /// Download, how far it is, or Retry, for a model or its encoder.
+    @ViewBuilder
+    private func downloadControl(_ id: String, download start: @escaping () -> Void) -> some View {
+        if let download = models.downloading[id] {
             HStack(spacing: Space.small) {
                 ProgressBar(fraction: download.fraction).frame(width: 120)
                 Text("\(Int(download.fraction * 100))%")
@@ -330,15 +385,15 @@ struct SettingsPage: View {
                     .frame(width: 34, alignment: .trailing)
             }
             .frame(height: Metrics.control)
-        } else if models.stopped[model.id] != nil {
+        } else if models.stopped[id] != nil {
             HStack(spacing: 10) {
                 Text(models.outOfSpace ? tr("Not enough free space.", "저장 공간이 부족해요.") : tr("Download stopped.", "다운로드가 중단됐어요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
-                ActionButton(tr("Retry", "다시 시도")) { models.download(model) }
+                ActionButton(tr("Retry", "다시 시도"), action: start)
             }
         } else {
-            ActionButton(tr("Download", "다운로드")) { models.download(model) }
+            ActionButton(tr("Download", "다운로드"), action: start)
         }
     }
 

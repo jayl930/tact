@@ -82,6 +82,15 @@ struct SetupPage: View {
                 }
                 .frame(minHeight: 28)
                 .padding(.top, 10)
+
+                if let encoder = ModelCatalog.info(settings.modelID).encoder {
+                    Text(tr("After this, \(encoder.size) more downloads in the background, so your Mac transcribes faster and stays cooler.",
+                            "설치가 끝나면 \(encoder.size)를 뒤에서 더 내려받아요. 변환이 빨라지고 Mac이 덜 뜨거워져요."))
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
             }
             .frame(maxWidth: 504, alignment: .leading)
         }

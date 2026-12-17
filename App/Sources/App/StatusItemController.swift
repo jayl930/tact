@@ -56,6 +56,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(model.presentation)
             .environment(model.queue)
             .environment(model.models)
+            .environment(model.neuralEngine)
             .environment(popoverModel)
             .environment(\.appActions, actions)
         let hosting = NSHostingController(rootView: root)
