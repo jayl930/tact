@@ -32,7 +32,6 @@ struct PeoplePage: View {
                     list
                 } detail: {
                     detail
-                        .animation(Motion.detail, value: shownID)
                 }
                 .onChange(of: tab) {
                     added = nil
@@ -109,7 +108,6 @@ struct PeoplePage: View {
             if let person = people.first(where: { $0.id == selection }) ?? people.first {
                 PersonDetail(person: person, addGroup: { addGroup([person.id]) })
                     .id(person.id)
-                    .transition(Motion.detailTransition)
                     // The list is sorted by name, so "the first one" changes when they are renamed.
                     .onAppear { selection = person.id }
             }
@@ -117,7 +115,6 @@ struct PeoplePage: View {
             if let group = groups.first(where: { $0.id == selection }) ?? groups.first {
                 GroupDetail(group: group)
                     .id(group.id)
-                    .transition(Motion.detailTransition)
                     .onAppear { selection = group.id }
             } else if library.groups.isEmpty, drafting == nil {
                 EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
@@ -170,38 +167,39 @@ struct PeoplePage: View {
 
     @ViewBuilder
     private var peopleList: some View {
-        let selected = (people.first { $0.id == selection } ?? people.first)?.id
+        let picked = (people.first { $0.id == selection } ?? people.first)?.id
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    if drafting != nil {
-                        personDraft
-                    } else if people.isEmpty {
-                        noMatch
-                    }
-                    ForEach(people) { person in
-                        HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
-                            HStack(spacing: 10) {
-                                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(person.name).textRole(.section).lineLimit(1)
-                                    if let group = library.groups(of: person.id).first {
-                                        Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(height: Metrics.twoLineRow)
+                Highlight(picked, order: people.map(\.id)) { selected in
+                    LazyVStack(spacing: 2) {
+                        if drafting != nil {
+                            personDraft
+                        } else if people.isEmpty {
+                            noMatch
                         }
-                        .accessibilityAddTraits(person.id == selected ? .isSelected : [])
+                        ForEach(people) { person in
+                            HoverRow(radius: 8, selected: person.id == selected) { select(person.id) } content: {
+                                HStack(spacing: 10) {
+                                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(person.name).textRole(.section).lineLimit(1)
+                                        if let group = library.groups(of: person.id).first {
+                                            Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(height: Metrics.twoLineRow)
+                            }
+                            .accessibilityAddTraits(person.id == selected ? .isSelected : [])
+                        }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .environment(\.selectionSpace, selectionSpace)
+                    .animation(Motion.row, value: people.map(\.id))
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .environment(\.selectionSpace, selectionSpace)
-                .animation(Motion.selection, value: selected)
-                .animation(Motion.row, value: people.map(\.id))
             }
             .onChange(of: added) { _, id in
                 if let id {
@@ -210,8 +208,8 @@ struct PeoplePage: View {
             }
             // Back on the page, the picked person is in sight again.
             .onAppear {
-                if let selected {
-                    scroll.scrollTo(selected)
+                if let picked {
+                    scroll.scrollTo(picked)
                 }
             }
         }
@@ -241,23 +239,24 @@ struct PeoplePage: View {
         if library.groups.isEmpty, drafting == nil {
             Spacer(minLength: 0)
         } else {
-            let selected = (groups.first { $0.id == selection } ?? groups.first)?.id
+            let picked = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
-                VStack(spacing: 2) {
-                    if drafting != nil {
-                        groupDraft
-                    } else if groups.isEmpty {
-                        noMatch
+                Highlight(picked, order: groups.map(\.id)) { selected in
+                    VStack(spacing: 2) {
+                        if drafting != nil {
+                            groupDraft
+                        } else if groups.isEmpty {
+                            noMatch
+                        }
+                        ForEach(groups) { group in
+                            groupRow(group, selected: group.id == selected)
+                        }
                     }
-                    ForEach(groups) { group in
-                        groupRow(group, selected: group.id == selected)
-                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .environment(\.selectionSpace, selectionSpace)
+                    .animation(Motion.row, value: groups.map(\.id))
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
-                .environment(\.selectionSpace, selectionSpace)
-                .animation(Motion.selection, value: selected)
-                .animation(Motion.row, value: groups.map(\.id))
             }
         }
     }

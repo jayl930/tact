@@ -44,25 +44,26 @@ struct FoldersPage: View {
                 ListColumn(title: Page.folders.title) {
                     addButton
                 } rows: {
-                    ForEach(library.folders) { folder in
-                        PickRow(title: folder.name, subtitle: subtitle(folder), warning: Self.missing(folder),
-                                selected: folder.id == selected?.id) {
-                            navigation.folder = folder.id
-                        } icon: {
-                            Image(systemName: "folder")
+                    Highlight(selected?.id, order: library.folders.map(\.id)) { lit in
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(library.folders) { folder in
+                                PickRow(title: folder.name, subtitle: subtitle(folder), warning: Self.missing(folder),
+                                        selected: folder.id == lit) {
+                                    navigation.folder = folder.id
+                                } icon: {
+                                    Image(systemName: "folder")
+                                }
+                            }
                         }
                     }
                 }
-                .animation(Motion.selection, value: selected?.id)
                 .animation(Motion.row, value: library.folders.map(\.id))
             } detail: {
                 if let folder = selected {
                     FolderDetail(folder: folder)
                         .id(folder.id)
-                        .transition(Motion.detailTransition)
                 }
             }
-            .animation(Motion.detail, value: selected?.id)
             // A removed folder's place goes to the one below it.
             .onChange(of: library.folders.map(\.id)) { old, new in
                 navigation.folder = rowAfterDeleting(navigation.folder ?? old.first, from: old, to: new) ?? navigation.folder

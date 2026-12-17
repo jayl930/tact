@@ -55,15 +55,18 @@ struct SettingsPage: View {
     var body: some View {
         ListDetail {
             ListColumn(title: Page.settings.title) {
-                ForEach(SettingsSection.allCases, id: \.self) { section in
-                    PickRow(title: section.title, selected: section == picked) {
-                        navigation.settingsSection = section
-                    } icon: {
-                        Image(systemName: section.symbol)
+                Highlight(picked, order: SettingsSection.allCases) { lit in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(SettingsSection.allCases, id: \.self) { section in
+                            PickRow(title: section.title, selected: section == lit) {
+                                navigation.settingsSection = section
+                            } icon: {
+                                Image(systemName: section.symbol)
+                            }
+                        }
                     }
                 }
             }
-            .animation(Motion.selection, value: picked)
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
                 HeaderBand {
@@ -86,9 +89,7 @@ struct SettingsPage: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
             .id(picked)
-            .transition(Motion.detailTransition)
         }
-        .animation(Motion.detail, value: picked)
         .onRequest([.previous, .next]) { command in
             navigation.settingsSection = rowBeside(picked, in: SettingsSection.allCases, command) ?? picked
         }

@@ -63,20 +63,21 @@ struct PluginsPage: View {
                 ListColumn(title: Page.plugins.title) {
                     addButton
                 } rows: {
-                    ForEach(library.plugins) { plugin in
-                        row(plugin)
+                    Highlight(selected?.id, order: library.plugins.map(\.id)) { lit in
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(library.plugins) { plugin in
+                                row(plugin, lit: lit)
+                            }
+                        }
                     }
                 }
-                .animation(Motion.selection, value: selected?.id)
                 .animation(Motion.row, value: library.plugins.map(\.id))
             } detail: {
                 if let plugin = selected {
                     PluginDetail(plugin: plugin, result: $result)
                         .id(plugin.id)
-                        .transition(Motion.detailTransition)
                 }
             }
-            .animation(Motion.detail, value: selected?.id)
             // A deleted plugin's place goes to the one below it.
             .onChange(of: library.plugins.map(\.id)) { old, new in
                 navigation.plugin = rowAfterDeleting(navigation.plugin ?? old.first, from: old, to: new) ?? navigation.plugin
@@ -89,8 +90,8 @@ struct PluginsPage: View {
         ActionButton(tr("Add plugin", "플러그인 추가"), systemImage: "plus", kind: .quiet, iconOnly: true) { adding = true }
     }
 
-    private func row(_ plugin: Plugin) -> some View {
-        let on = plugin.id == selected?.id
+    private func row(_ plugin: Plugin, lit: UUID?) -> some View {
+        let on = plugin.id == lit
         return HoverRow(radius: Radius.row, selected: on) {
             navigation.plugin = plugin.id
         } content: {
