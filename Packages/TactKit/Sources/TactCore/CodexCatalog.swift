@@ -11,7 +11,7 @@ public struct CodexEffort: Codable, Sendable, Hashable {
         self.about = about
     }
 
-    /// The words Claude's Korean screens use for effort. A value Tact doesn't know stays as Codex says it.
+    /// The effort levels' names in the app's language. A value Tact doesn't know stays as Codex says it.
     public static func name(_ value: String, _ language: AppLanguage) -> String {
         switch value {
         case "low": language.pick("Low", "낮음")

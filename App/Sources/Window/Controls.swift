@@ -132,7 +132,7 @@ extension ButtonStyle where Self == PressStyle {
     static var pressableIcon: PressStyle { PressStyle(scale: 0.92) }
 }
 
-/// The kinds of button in the window (R1Controls). Each comes in one shape, `Metrics.control` tall, and
+/// The kinds of button in the window. Each comes in one shape, `Metrics.control` tall, and
 /// shows hover, press, off and keyboard focus the same way.
 enum ButtonKind {
     /// The one main step on a screen: Save, Transcribe, an empty page's first step.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Every movement in the window, by what it is for (R1Motion). Short, 0.12 to 0.3 s, and the same
+/// Every movement in the window, by what it is for. Short, 0.12 to 0.3 s, and the same
 /// kind of change always moves the same way. With Reduce Motion on, things only fade: nothing slides,
 /// grows or moves.
 public enum Motion {

@@ -15,7 +15,6 @@ The notes of a version are also what people see when Tact offers the update.
 - A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
 - When a summary fails, Try again sits on its own line above Open plugin settings and Show the last summary, which ran into each other in a narrow window.
 - A Codex plugin whose chosen Codex is gone offers Find by itself, and its location row fits the narrowest window.
-
 - The menu bar popover grows and shrinks smoothly from the top when the people picker opens or closes, instead of its top jumping down and back.
 - A tile's dots go round like a circle: after the last option the dot slides off the right and comes back in from the left, instead of running back to the start.
 - The Record button is the wave icon alone.
@@ -103,7 +102,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Meetings: a new meeting is named at the end of the list, where it will be, and the picked meeting stops standing out meanwhile.
 - Groups: the number of people sits beside the group's name.
 - Summaries: a failed summary says the last one is kept, with "Show the last summary".
-- Settings › About links Tact's source code and its MIT license.
+- Settings › About links Tact's source code and its license.
 - Edit no longer shows macOS's Start Dictation.
 - Summaries: while one is made, the time so far shows under the bar and its transcript's row reads "Summarizing". The plugin menu shows each plugin's server beside its name and ends with Plugin settings….
 - Transcript rows are 48 pt, like every two-line row.

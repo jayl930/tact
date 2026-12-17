@@ -17,10 +17,6 @@ public enum MeetingMode: String, Codable, Sendable, CaseIterable, DatabaseValueC
 
     /// Online and Hybrid also record what the Mac plays.
     public var capturesSystemAudio: Bool { self != .inPerson }
-
-    /// Voice cleanup (echo/noise removal) is offered for In person and Hybrid. Online stays raw so
-    /// remote people hear an unprocessed mic.
-    public var allowsVoiceCleanup: Bool { self != .online }
 }
 
 public struct Folder: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {

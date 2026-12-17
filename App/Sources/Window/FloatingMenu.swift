@@ -102,7 +102,7 @@ extension View {
     }
 }
 
-/// How every menu looks (R1Controls): radius 10, one shadow, rows of 28. VoiceOver stays inside it
+/// How every menu looks: radius 10, one shadow, rows of 28. VoiceOver stays inside it
 /// while it is open; Esc closes it.
 struct MenuPanel<Content: View>: View {
     let width: CGFloat

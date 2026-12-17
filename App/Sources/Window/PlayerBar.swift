@@ -4,7 +4,7 @@ import TactAudio
 import TactCore
 import TactEngineKit
 
-/// Play, the time, and the speed, over one plain bar (R5Player, option E). The button at the end opens
+/// Play, the time, and the speed, over one plain bar. The button at the end opens
 /// one thin lane per speaker above it: where each one spoke, and for how long. Whether the lanes are
 /// open is remembered.
 struct PlayerBar: View {

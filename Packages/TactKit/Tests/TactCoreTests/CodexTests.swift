@@ -138,7 +138,7 @@ import Testing
         #expect(CodexCatalogReader.Answer(line: #"{"method":"account/updated","params":{}}"#) == nil)
     }
 
-    @Test func effortsHaveTheWordsClaudeUsesAndUnknownOnesStay() {
+    @Test func effortsHaveTheirKoreanNamesAndUnknownOnesStay() {
         #expect(CodexEffort.name("low", .korean) == "낮음")
         #expect(CodexEffort.name("xhigh", .korean) == "매우 높음")
         #expect(CodexEffort.name("max", .english) == "Max")
