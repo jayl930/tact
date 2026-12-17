@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct AlliConnectionTests {
     private func connection(server: String = "https://backend.alli.ai", appID: String = "6720b1c4e9a31f") -> AlliConnection {
-        AlliConnection(server: server, appID: appID, appName: "회의록 요약",
+        AlliConnection(server: server, agentEmail: "jay@example.com", appID: appID, appName: "회의록 요약",
                        variables: [.init(name: "input", value: "{{text}}"), .init(name: "lang", value: "언어: {{language}}")],
                        text: "제목: {{title}}\n{{transcript}}")
     }
@@ -26,6 +26,7 @@ import Testing
         #expect(request.url?.absoluteString == "https://backend.alli.ai/webapi/apps/6720b1c4e9a31f/run")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "API-KEY") == "secret")
+        #expect(request.value(forHTTPHeaderField: "AGENT-EMAIL") == "jay@example.com")
         let sent = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
         #expect(json["mode"] as? String == "sync")
@@ -97,6 +98,25 @@ import Testing
         }
     }
 
+    @Test func sendsNoRunWithoutTheAccountsEmail() throws {
+        var alli = connection()
+        for email in ["", " ", "jay", "jay@", "@example.com", "jay@example", "jay@@example.com", "jay @example.com",
+                      "jay@example.com\r\nX-Other: 1", "제이@example.com", "jay@.com", "jay@example."] {
+            alli.agentEmail = email
+            #expect(alli.email == nil)
+            #expect(throws: PluginFailure.invalidAgentEmail) { try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get() }
+        }
+        alli.agentEmail = " jay.lee+tact@sub.example.co.kr "
+        let request = try AlliClient.request(alli, key: "k", values: [:], timeout: 30).get()
+        #expect(request.value(forHTTPHeaderField: "AGENT-EMAIL") == "jay.lee+tact@sub.example.co.kr")
+        // Another account may not run the app: the test runs again.
+        var other = alli
+        other.agentEmail = "minji@example.com"
+        #expect(other.needsTest(after: alli))
+        other.agentEmail = "jay.lee+tact@sub.example.co.kr"
+        #expect(!other.needsTest(after: alli))
+    }
+
     @Test func takesAllisBase64AppIDsAndKeepsThemOnePart() throws {
         let id = "TExNQXBwOjY3MjBiMWM0ZTlhMzFm+/=="
         let request = try AlliClient.request(connection(appID: id), key: "k", values: [:], timeout: 30).get()
@@ -147,6 +167,7 @@ import Testing
     @Test func aFileWrittenByHandGetsWhatIsMissing() throws {
         let alli = try JSONDecoder().decode(AlliConnection.self, from: Data(#"{ "appID": "abc" }"#.utf8))
         #expect(alli.server.isEmpty)
+        #expect(alli.agentEmail.isEmpty)
         #expect(alli.message.isEmpty)
         #expect(!alli.keepsHistory)
         #expect(alli.variables == [.init(name: "input", value: "{{text}}")])
@@ -253,6 +274,9 @@ import Testing
         #expect(request.httpMethod == "GET")
         #expect(request.httpBody == nil)
         #expect(request.value(forHTTPHeaderField: "API-KEY") == "k")
+        #expect(request.value(forHTTPHeaderField: "AGENT-EMAIL") == nil)
+        let signed = try AlliClient.appsRequest(AlliConnection(server: "https://alli.example.com/", agentEmail: "jay@example.com"), key: "k").get()
+        #expect(signed.value(forHTTPHeaderField: "AGENT-EMAIL") == "jay@example.com")
     }
 }
 

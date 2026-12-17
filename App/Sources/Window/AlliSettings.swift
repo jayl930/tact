@@ -39,6 +39,10 @@ private struct AlliConnectionSection: View {
                         get: { alli.server }, set: { server in change { $0.server = server } }))
                 }
                 row(tr("API key", "API 키")) { keyField }
+                row(tr("Account email", "계정 이메일")) {
+                    PluginField(hint: "name@company.com", text: Binding(
+                        get: { alli.agentEmail }, set: { email in change { $0.agentEmail = email } }))
+                }
                 row(tr("App", "앱")) { appPicker }
                 row(tr("History", "기록")) {
                     Text(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"))
@@ -55,7 +59,14 @@ private struct AlliConnectionSection: View {
                         .textRole(.small)
                         .foregroundStyle(Palette.warning)
                 }
-                Text(tr("The API key is in Alli's dashboard under Settings › General.", "API 키는 Alli 대시보드 설정 › 일반에 있어요."))
+                if !alli.agentEmail.trimmingCharacters(in: .whitespaces).isEmpty, alli.email == nil {
+                    Text(tr("This isn't an email address.", "이메일 주소 모양이 아니에요."))
+                        .textRole(.small)
+                        .foregroundStyle(Palette.warning)
+                }
+                Text(tr("The API key is in Alli's dashboard under Settings › General. "
+                        + "The account email is the one you sign in to that dashboard with.",
+                        "API 키는 Alli 대시보드 설정 › 일반에 있어요. 계정 이메일은 그 대시보드에 로그인하는 이메일이에요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +109,10 @@ private struct AlliConnectionSection: View {
                 .textFieldStyle(.plain)
                 .textRole(.secondary)
                 .focused($typingKey)
-                .onSubmit { loadApps() }
+                .onSubmit {
+                    typingKey = false
+                    loadApps()
+                }
                 .accessibilityLabel(tr("API key", "API 키"))
             HStack(spacing: 4) {
                 Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)

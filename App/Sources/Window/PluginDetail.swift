@@ -219,6 +219,8 @@ struct PluginField: View {
             .font(.system(size: TextRole.secondary.size, design: .monospaced))
             .autocorrectionDisabled()
             .focused($focused)
+            // Return ends the typing, as a click elsewhere does.
+            .onSubmit { focused = false }
             .padding(.horizontal, Space.small)
             .frame(height: Metrics.control)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
@@ -292,6 +294,7 @@ private struct PluginAddress: View {
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
                     .focused($typingKey, equals: id)
+                    .onSubmit { typingKey = nil }
                     .accessibilityLabel(tr("Value", "값"))
                 HStack(spacing: 4) {
                     Image(systemName: "lock")

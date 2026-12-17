@@ -106,8 +106,9 @@ final class MainWindowController {
         }
     }
 
-    /// Tells the field being typed in about a click elsewhere, so `typing` can end it. SwiftUI only ends
-    /// it when the click lands on something else that takes the keyboard.
+    /// Ends typing on a click elsewhere: tells `typing` fields, and takes the keyboard from any field the
+    /// click leaves it in. AppKit only moves it when the click lands on something else that takes it, so
+    /// a field kept its ring after a click on a button or an empty part of the page.
     private func watchClicks(in window: NSWindow) {
         clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak window] event in
             MainActor.assumeIsolated {
@@ -115,6 +116,12 @@ final class MainWindowController {
                 if let window, event.window === window, let editor = window.firstResponder as? NSTextView,
                    !editor.bounds.insetBy(dx: -14, dy: -10).contains(editor.convert(event.locationInWindow, from: nil)) {
                     NotificationCenter.default.post(name: Self.clickedElsewhere, object: nil)
+                    // After the click: a click on another field has given it the keyboard by then.
+                    DispatchQueue.main.async { [weak window, weak editor] in
+                        if let window, let editor, window.firstResponder === editor {
+                            window.makeFirstResponder(nil)
+                        }
+                    }
                 }
             }
             return event
