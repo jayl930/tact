@@ -1,39 +1,71 @@
-# Tact
+<p align="center">
+  <img src="App/Resources/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width="96" alt="Tact icon">
+</p>
 
-A menu bar meeting recorder for macOS that transcribes on device. Record a meeting, and Tact writes a
-Markdown transcript with every speaker named into a folder you choose. Audio never leaves your Mac, and
-transcripts leave it only if you turn on a summary plugin.
+<h1 align="center">Tact</h1>
 
-## Features
+<p align="center"><b>Your meetings, by speaker, in your folder.</b></p>
 
-- **One-click recording** from the menu bar. Saved meetings remember their attendees, language and
-  folder. Global shortcut ⌥⇧R.
-- **In person, online and hybrid.** Online and hybrid meetings record the microphone and what the Mac
-  plays on separate tracks on a shared clock, and hybrid recordings drop the remote side's echo picked up
-  by the microphone.
-- **Local transcription** with Cohere Transcribe 2 through
-  [transcribe2kr.cpp](https://github.com/jayl930/transcribe2kr.cpp) (ggml, Metal), in Korean and English.
-  Attendee names are passed to the model as hints.
-- **Speaker diarization** with [FluidAudio](https://github.com/FluidInference/FluidAudio). Teach Tact a
-  voice once and it names that person in later meetings. Only a voice print is kept, never the audio.
-- **Transcript editor**: play the recording along with the text, click a sentence to hear it, correct
-  words, rename speakers, search every transcript.
-- **Glossary**: save a word spelled your way when you correct it. Saved words are favoured while
-  transcribing and fixed in new transcripts.
-- **Neural Engine**: the recommended model can run its encoder on the Apple Neural Engine, which is faster
-  and keeps the Mac cooler. A switch goes back to the GPU.
-- **Summaries with plugins** (optional, off until turned on): send a transcript to Codex, Alli or any API
-  you set up, by hand or automatically per meeting.
+<p align="center">
+  <a href="https://github.com/jayl930/tact/releases/latest">Download</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#for-developers">For developers</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/jayl930/tact/actions/workflows/ci.yml"><img src="https://github.com/jayl930/tact/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/jayl930/tact/releases/latest"><img src="https://img.shields.io/github/v/release/jayl930/tact" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-lightgrey" alt="macOS 15 or later on Apple Silicon">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache 2.0 license"></a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/shot-1-hero.png" width="860" alt="Tact's menu bar popover over its main window, showing a transcript with each speaker named">
+</p>
+
+Tact sits in your menu bar. Pick a meeting, click record, and when you stop, a Markdown transcript
+with every speaker named is waiting in your folder. It works for in-person, online and hybrid
+meetings, in Korean and English.
+
+Runs entirely on your Mac: no account, no server, no audio uploads. [Privacy](#privacy)
+
+## What it does
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/shot-2-presets.png" alt="A saved meeting in the popover, with its attendees picker open"></td>
+<td width="50%"><img src="docs/screenshots/shot-3-speakers.png" alt="A transcript with a speaker menu open on Learn voice"></td>
+</tr>
+<tr>
+<td><b>Presets for your regular meetings.</b> Attendees, language, and save folder stay set for recurring calls, so you can start in a click.</td>
+<td><b>Knows who's talking.</b> Tag a voice in one transcript, and Tact labels that speaker automatically in future meetings.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/shot-4-summaries.png" alt="A meeting summary made by Codex, next to the transcript tab"></td>
+<td><img src="docs/screenshots/shot-5-vocabulary.png" alt="A corrected word in a transcript, with Save and Replace all buttons"></td>
+</tr>
+<tr>
+<td><b>Summarize when you want.</b> Send a transcript to Codex or Alli manually, or set summaries to run after every call.</td>
+<td><b>Gets names and jargon right.</b> Fix a product name or acronym in your transcript to replace it everywhere and save the spelling for next time.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/shot-6-performance.png" alt="A one-hour meeting transcribes in 80 seconds on the Neural Engine of a MacBook Air M4"></td>
+<td><img src="docs/screenshots/shot-7-korean.png" alt="A Korean meeting transcript with each speaker named"></td>
+</tr>
+<tr>
+<td><b>Fast and local on your Mac.</b> An hour-long meeting transcribes in about 80 seconds, and nothing leaves your machine.</td>
+<td><b>한국어 회의도 화자별로 깔끔하게.</b> 한국어와 영어 모두 누가 말했는지 구분해 지정한 폴더에 바로 저장해요.</td>
+</tr>
+</table>
+
+- **In person, online and hybrid.** Online and hybrid meetings record your microphone and the Mac's
+  sound on separate tracks, and hybrid recordings drop the remote side's echo.
+- **Play along.** Click a sentence to hear it, rename speakers, and search every transcript.
 - **Upload** audio or video recorded elsewhere.
 - **Presentation Mode** hides the menu bar while you record.
-- English and Korean UI.
-
-## Requirements
-
-- macOS 15 or later on Apple Silicon
-- About 0.5 GB or 2.3 GB of disk for the transcription model, downloaded on first launch from
-  [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF)
-- 1.8 GB more for the optional Neural Engine encoder of the recommended model
+- **One shortcut.** <kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> starts and stops a recording from anywhere.
+- English and Korean interface.
 
 ## Install
 
@@ -45,9 +77,28 @@ transcripts leave it only if you turn on a summary plugin.
 4. macOS asks for the microphone at the first recording. Online and hybrid meetings also need Tact
    enabled in System Settings › Privacy & Security › Screen & System Audio Recording.
 
-Updates are delivered with [Sparkle](https://sparkle-project.org).
+Tact needs macOS 15 or later on Apple Silicon. The transcription model takes about 2.3 GB of disk
+(0.5 GB for the smaller one), and the Neural Engine encoder 1.8 GB more. Updates arrive through
+[Sparkle](https://sparkle-project.org).
 
-## How it works
+## Privacy
+
+- Recordings, transcripts and voice prints stay on your Mac. Tact has no account and no server.
+- Tact goes online only to download its models from
+  [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF) and to check
+  for updates.
+- Summary plugins are off until you turn one on. A plugin sends the transcript text, never the audio,
+  to the service you set up: Codex, Alli or your own API.
+- Teaching Tact a voice keeps a voice print, not the audio.
+
+## For developers
+
+Tact transcribes with Cohere Transcribe 2 through
+[transcribe2kr.cpp](https://github.com/jayl930/transcribe2kr.cpp) (ggml, Metal, with the encoder on the
+Apple Neural Engine) and names speakers with [FluidAudio](https://github.com/FluidInference/FluidAudio).
+Attendee names and saved words are passed to the model as hints.
+
+### How it works
 
 ```
 Tact.app ──────────────────────────────────────────┐      TactEngine.xpc ─────────────────────┐
@@ -74,7 +125,7 @@ recorder down. The SQLite library is the source of truth; Markdown files are ren
 | `Packages/TactKit/Sources/DesignSystem` | Colors and small shared views |
 | `scripts/` | Engine build, release packaging, QA harness |
 
-## Building
+### Building
 
 ```sh
 brew install xcodegen cmake
