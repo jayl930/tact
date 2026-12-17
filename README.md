@@ -24,13 +24,11 @@
   <img src="docs/screenshots/shot-1-hero.png" width="860" alt="Tact's menu bar popover over its main window, showing a transcript with each speaker named">
 </p>
 
-Tact sits in your menu bar. Pick a meeting, click record, and when you stop, a Markdown transcript
-with every speaker named is waiting in your folder. It works for in-person, online and hybrid
-meetings, in Korean and English.
+A macOS menu bar app that records in-person, online, and hybrid meetings in Korean and English, and
+saves speaker-labeled Markdown transcripts to a folder you choose. Runs locally on your Mac with no
+account, server, or audio uploads. [Privacy](#privacy)
 
-Runs entirely on your Mac: no account, no server, no audio uploads. [Privacy](#privacy)
-
-## What it does
+## Features
 
 <table>
 <tr>
@@ -38,58 +36,60 @@ Runs entirely on your Mac: no account, no server, no audio uploads. [Privacy](#p
 <td width="50%"><img src="docs/screenshots/shot-3-speakers.png" alt="A transcript with a speaker menu open on Learn voice"></td>
 </tr>
 <tr>
-<td><b>Presets for your regular meetings.</b> Attendees, language, and save folder stay set for recurring calls, so you can start in a click.</td>
-<td><b>Knows who's talking.</b> Tag a voice in one transcript, and Tact labels that speaker automatically in future meetings.</td>
+<td><b>Meeting presets.</b> Save attendees, language, and output folder for recurring calls.</td>
+<td><b>Speaker recognition.</b> Label a voice once and Tact identifies that speaker in future meetings.</td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/shot-4-summaries.png" alt="A meeting summary made by Codex, next to the transcript tab"></td>
 <td><img src="docs/screenshots/shot-5-vocabulary.png" alt="A corrected word in a transcript, with Save and Replace all buttons"></td>
 </tr>
 <tr>
-<td><b>Summarize when you want.</b> Send a transcript to Codex or Alli manually, or set summaries to run after every call.</td>
-<td><b>Gets names and jargon right.</b> Fix a product name or acronym in your transcript to replace it everywhere and save the spelling for next time.</td>
+<td><b>Summaries.</b> Send transcripts to Codex or Alli manually, or run them automatically after each call.</td>
+<td><b>Custom vocabulary.</b> Fix a name or acronym once to replace it across the transcript and save it for future recordings.</td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/shot-6-performance.png" alt="A one-hour meeting transcribes in 80 seconds on the Neural Engine of a MacBook Air M4"></td>
 <td><img src="docs/screenshots/shot-7-korean.png" alt="A Korean meeting transcript with each speaker named"></td>
 </tr>
 <tr>
-<td><b>Fast and local on your Mac.</b> An hour-long meeting transcribes in about 80 seconds, and nothing leaves your machine.</td>
-<td><b>한국어 회의도 화자별로 깔끔하게.</b> 한국어와 영어 모두 누가 말했는지 구분해 지정한 폴더에 바로 저장해요.</td>
+<td><b>Local transcription.</b> Transcribes an hour-long meeting in about 80 seconds on Apple Silicon.</td>
+<td><b>한국어 지원.</b> 한국어와 영어 회의 모두 화자를 구분해 지정한 폴더에 바로 저장해요.</td>
 </tr>
 </table>
 
-- **In person, online and hybrid.** Online and hybrid meetings record your microphone and the Mac's
-  sound on separate tracks, and hybrid recordings drop the remote side's echo.
-- **Play along.** Click a sentence to hear it, rename speakers, and search every transcript.
-- **Upload** audio or video recorded elsewhere.
-- **Presentation Mode** hides the menu bar while you record.
-- **One shortcut.** <kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> starts and stops a recording from anywhere.
-- English and Korean interface.
+- **In-person, online, and hybrid.** Online and hybrid meetings record your microphone and system
+  audio on separate tracks; hybrid mode removes echo from the remote side.
+- **Playback and search.** Click any sentence to jump to its audio, rename speakers, and search
+  across transcripts.
+- **Import.** Transcribe audio or video files recorded elsewhere.
+- **Presentation Mode.** Hides the menu bar while recording.
+- **Global shortcut.** <kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> starts and stops recording.
+- English and Korean UI.
 
 ## Install
 
-1. Download `Tact-v….dmg` from the [latest release](https://github.com/jayl930/tact/releases/latest),
-   open it and drag Tact to Applications.
+1. Download `Tact-v….dmg` from the [latest release](https://github.com/jayl930/tact/releases/latest)
+   and drag Tact to Applications.
 2. Tact is not notarized yet, so macOS blocks the first launch. Open System Settings › Privacy &
    Security and click **Open Anyway**.
-3. The setup window downloads the models. After that, Tact lives in the menu bar.
-4. macOS asks for the microphone at the first recording. Online and hybrid meetings also need Tact
-   enabled in System Settings › Privacy & Security › Screen & System Audio Recording.
+3. First launch downloads the models, then Tact runs from the menu bar.
+4. macOS prompts for microphone access on your first recording. Online and hybrid meetings also
+   require enabling Tact under System Settings › Privacy & Security › Screen & System Audio
+   Recording.
 
-Tact needs macOS 15 or later on Apple Silicon. The transcription model takes about 2.3 GB of disk
-(0.5 GB for the smaller one), and the Neural Engine encoder 1.8 GB more. Updates arrive through
+Requires macOS 15 or later on Apple Silicon. The transcription model uses about 2.3 GB of disk space
+(0.5 GB for the smaller model), plus 1.8 GB for the Neural Engine encoder. Updates are delivered via
 [Sparkle](https://sparkle-project.org).
 
 ## Privacy
 
-- Recordings, transcripts and voice prints stay on your Mac. Tact has no account and no server.
-- Tact goes online only to download its models from
-  [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF) and to check
+- Recordings, transcripts, and voice prints stay on your Mac. No account or server is used.
+- Network access is only used to download models from
+  [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF) and check
   for updates.
-- Summary plugins are off until you turn one on. A plugin sends the transcript text, never the audio,
-  to the service you set up: Codex, Alli or your own API.
-- Teaching Tact a voice keeps a voice print, not the audio.
+- Summary plugins are disabled by default. When enabled, they send transcript text (never audio) to
+  the configured provider (Codex, Alli, or your own API).
+- Voice recognition stores a voice print, not the original audio.
 
 ## For developers
 
