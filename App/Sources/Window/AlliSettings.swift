@@ -109,7 +109,10 @@ private struct AlliConnectionSection: View {
                 .textFieldStyle(.plain)
                 .textRole(.secondary)
                 .focused($typingKey)
-                .onSubmit { loadApps() }
+                .onSubmit {
+                    typingKey = false
+                    loadApps()
+                }
                 .accessibilityLabel(tr("API key", "API 키"))
             HStack(spacing: 4) {
                 Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
