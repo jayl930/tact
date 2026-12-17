@@ -12,34 +12,6 @@ public final class ProcessingQueue {
         public var progress: EngineProgress
     }
 
-    public struct Context: Sendable {
-        public var modelID: String
-        public var modelDirectory: String
-        public var languageName: @Sendable (String) -> String
-        /// Applied to each new transcript before it is saved: what the glossary's words were heard as.
-        public var terms: TermReplacements
-        /// The glossary's words, favoured like the attendees' names.
-        public var words: [String]
-        /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
-        public var usesHotwords: Bool
-
-        public init(
-            modelID: String,
-            modelDirectory: String,
-            languageName: @escaping @Sendable (String) -> String,
-            terms: TermReplacements = TermReplacements(),
-            words: [String] = [],
-            usesHotwords: Bool = false
-        ) {
-            self.modelID = modelID
-            self.modelDirectory = modelDirectory
-            self.languageName = languageName
-            self.terms = terms
-            self.words = words
-            self.usesHotwords = usesHotwords
-        }
-    }
-
     public private(set) var current: Current?
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
@@ -280,6 +252,7 @@ public final class ProcessingQueue {
             language: recording.language,
             modelID: context.modelID,
             modelDirectory: context.modelDirectory,
+            encoderDirectory: context.encoderDirectory,
             voiceprints: library.voiceprints + named,
             expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
             hotwords: context.usesHotwords ? hotwords(for: recording, words: context.words) : []
@@ -504,5 +477,40 @@ extension ProcessingQueue {
         }
         try library.update(id) { $0.result = result }
         return export(id, languageName: languageName, force: false)
+    }
+}
+
+extension ProcessingQueue {
+    /// What a transcription needs from the app's settings and installed models.
+    public struct Context: Sendable {
+        public var modelID: String
+        public var modelDirectory: String
+        /// Set once the Neural Engine models are prepared; nil transcribes on the GPU.
+        public var encoderDirectory: String?
+        public var languageName: @Sendable (String) -> String
+        /// Applied to each new transcript before it is saved: what the glossary's words were heard as.
+        public var terms: TermReplacements
+        /// The glossary's words, favoured like the attendees' names.
+        public var words: [String]
+        /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
+        public var usesHotwords: Bool
+
+        public init(
+            modelID: String,
+            modelDirectory: String,
+            encoderDirectory: String? = nil,
+            languageName: @escaping @Sendable (String) -> String,
+            terms: TermReplacements = TermReplacements(),
+            words: [String] = [],
+            usesHotwords: Bool = false
+        ) {
+            self.modelID = modelID
+            self.modelDirectory = modelDirectory
+            self.encoderDirectory = encoderDirectory
+            self.languageName = languageName
+            self.terms = terms
+            self.words = words
+            self.usesHotwords = usesHotwords
+        }
     }
 }

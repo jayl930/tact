@@ -36,6 +36,7 @@ final class MainWindowController {
                 .environment(model.recorder)
                 .environment(model.queue)
                 .environment(model.models)
+                .environment(model.neuralEngine)
                 .environment(model.voices)
                 .environment(model.uploader)
                 .environment(model.plugins)

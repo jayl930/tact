@@ -85,6 +85,21 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(try String(contentsOfFile: path, encoding: .utf8).contains("**Speaker 1**: hello"))
     }
 
+    @Test func aPreparedEncoderReachesTheJob() async throws {
+        let (library, _) = try makeLibrary()
+        var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
+                          folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+        recording.status = .queued
+        try library.save(recording)
+        let engine = FakeEngine()
+        let queue = ProcessingQueue(library: library, engine: engine) {
+            .init(modelID: "fake", modelDirectory: "/m", encoderDirectory: "/m/coreml-encoder", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(engine.jobs.value.first?.encoderDirectory == "/m/coreml-encoder")
+    }
+
     @Test func failedJobIsRetriedLater() async throws {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",

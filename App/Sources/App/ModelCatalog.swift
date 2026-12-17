@@ -16,10 +16,24 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
     let sha256: String
     /// Attendee names as hotwords help the 2B model only.
     let usesHotwords: Bool
+    /// Its encoder for the Neural Engine, which makes it faster and cooler. Optional: without it the GPU does all.
+    var encoder: EncoderInfo?
 
     var url: URL {
         // One fixed revision, so a later change in the repo can't break the check against `sha256`.
         ModelCatalog.repository.appendingPathComponent("resolve/943fb874e70bb41db5c71fc56df53d3ec7dac328/\(file)")
+    }
+}
+
+/// Core ML models for part of a transcription model, in one zip archive.
+struct EncoderInfo: Hashable, Sendable {
+    let id: String
+    let size: String
+    let file: String
+    let sha256: String
+
+    var url: URL {
+        ModelCatalog.repository.appendingPathComponent("resolve/f8716db4740c722d51858f0eb77df117d8d0f8ad/\(file)")
     }
 }
 
@@ -32,7 +46,11 @@ enum ModelCatalog {
         ModelInfo(id: "cohere-2b-q8", name: "Cohere Transcribe 2", size: "2.3 GB",
                   isRecommended: true,
                   file: "cohere-transcribe-2.0-q8_0.gguf",
-                  sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true),
+                  sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true,
+                  encoder: EncoderInfo(
+                      id: "cohere-2b-encoder", size: "1.8 GB", file: "cohere-transcribe-2.0-encoder-coreml.zip",
+                      sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874"
+                  )),
         ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", size: "0.5 GB",
                   isRecommended: false,
                   file: "cohere-transcribe-2.0-nano-q8_0.gguf",
@@ -78,7 +96,7 @@ final class ModelStore {
         }
     }
 
-    /// Downloads by transcription model id.
+    /// Downloads by the id of the transcription model or of its encoder.
     private(set) var downloading: [String: Download] = [:]
     /// Install progress of the speaker models, nil when idle.
     private(set) var speakerProgress: Double?
@@ -157,42 +175,99 @@ final class ModelStore {
         }
     }
 
+    /// The model, then its encoder for the Neural Engine. Tact opens after the first; the second goes on
+    /// in the background.
     func download(_ model: ModelInfo) {
-        guard downloading[model.id] == nil else {
+        fetch(model.url, as: model.id, sha256: model.sha256) { [folder = folder(for: model.id)] file in
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let destination = folder.appendingPathComponent("model.bin")
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: file, to: destination)
+        } then: {
+            self.downloadEncoder(of: model)
+        }
+    }
+
+    func encoderFolder(for id: String) -> URL {
+        folder(for: id).appendingPathComponent("coreml-encoder", isDirectory: true)
+    }
+
+    func hasEncoder(_ id: String) -> Bool {
+        _ = changes
+        return FileManager.default.fileExists(atPath: encoderFolder(for: id).appendingPathComponent("encoder.json").path)
+    }
+
+    func downloadEncoder(of model: ModelInfo) {
+        guard let encoder = model.encoder, isInstalled(model.id), !hasEncoder(model.id) else {
+            return
+        }
+        fetch(encoder.url, as: encoder.id, sha256: encoder.sha256) { [folder = folder(for: model.id)] file in
+            // Unpacked beside its place first, so a folder that is there is complete.
+            let unpacked = folder.appendingPathComponent("unpacking", isDirectory: true)
+            try? FileManager.default.removeItem(at: unpacked)
+            defer { try? FileManager.default.removeItem(at: unpacked) }
+            try Self.unpack(file, into: unpacked)
+            let destination = folder.appendingPathComponent("coreml-encoder", isDirectory: true)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: unpacked.appendingPathComponent("coreml-encoder"), to: destination)
+        }
+    }
+
+    /// Downloads a file, checks it and hands it to `install`. `key` names it in `downloading` and `stopped`.
+    private func fetch(
+        _ url: URL,
+        as key: String,
+        sha256: String,
+        install: @escaping @Sendable (URL) throws -> Void,
+        then: (@MainActor () -> Void)? = nil
+    ) {
+        guard downloading[key] == nil else {
             return
         }
         outOfSpace = false
-        downloading[model.id] = stopped.removeValue(forKey: model.id).map {
+        downloading[key] = stopped.removeValue(forKey: key).map {
             Download(received: $0.received, total: $0.total)
         } ?? Download()
-        let target = folder(for: model.id)
-        let resume = resumeData.removeValue(forKey: model.id)
+        let resume = resumeData.removeValue(forKey: key)
         Task {
+            var installed = false
             do {
-                let temp = try await Self.fetch(model.url, resume: resume) { received, total in
+                let temp = try await Self.fetch(url, resume: resume) { received, total in
                     Task { @MainActor in
-                        self.downloading[model.id]?.update(received: received, total: total)
+                        self.downloading[key]?.update(received: received, total: total)
                     }
                 }
                 defer { try? FileManager.default.removeItem(at: temp) }
-                guard try await Self.sha256(of: temp) == model.sha256 else {
+                guard try await Self.sha256(of: temp) == sha256 else {
                     throw EngineError.failed("The download was damaged.")
                 }
-                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-                let destination = target.appendingPathComponent("model.bin")
-                try? FileManager.default.removeItem(at: destination)
-                try FileManager.default.moveItem(at: temp, to: destination)
+                try await Task.detached(priority: .utility) { try install(temp) }.value
+                installed = true
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
-                if let download = downloading[model.id], download.total > 0 {
+                if let download = downloading[key], download.total > 0 {
                     outOfSpace = lacksSpace(for: max(download.total - download.received, 100_000_000))
                 }
-                resumeData[model.id] = (error as? URLError)?.downloadTaskResumeData
-                stopped[model.id] = resumeData[model.id] == nil ? Download() : downloading[model.id]
+                resumeData[key] = (error as? URLError)?.downloadTaskResumeData
+                stopped[key] = resumeData[key] == nil ? Download() : downloading[key]
             }
-            downloading[model.id] = nil
+            downloading[key] = nil
             changes += 1
             onChange?()
+            if installed {
+                then?()
+            }
+        }
+    }
+
+    private nonisolated static func unpack(_ archive: URL, into folder: URL) throws {
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", archive.path, folder.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        guard ditto.terminationStatus == 0 else {
+            throw EngineError.failed("The download could not be unpacked.")
         }
     }
 

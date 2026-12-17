@@ -9,6 +9,8 @@ public enum EngineJob: Codable, Sendable, Equatable {
     case installSpeakerModels(UUID)
     /// Voice learning: one voice embedding from the parts of a file the user kept.
     case embedParts(PartsJob)
+    /// Have macOS prepare the Neural Engine models, which takes about a minute, before a meeting needs them.
+    case prepareEncoder(EncoderJob)
 
     public var id: UUID {
         switch self {
@@ -16,6 +18,7 @@ public enum EngineJob: Codable, Sendable, Equatable {
         case .diarizeClip(let job): job.id
         case .installSpeakerModels(let id): id
         case .embedParts(let job): job.id
+        case .prepareEncoder(let job): job.id
         }
     }
 }
@@ -66,6 +69,8 @@ public struct MeetingJob: Codable, Sendable, Equatable {
     public var language: String
     public var modelID: String
     public var modelDirectory: String
+    /// The model's encoder for the Neural Engine, once macOS has prepared it. Nil runs all of it on the GPU.
+    public var encoderDirectory: String?
     public var voiceprints: [Voiceprint]
     /// People expected in the meeting. Empty means match against everyone in `voiceprints`.
     public var expectedPeople: [UUID]
@@ -78,6 +83,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         language: String,
         modelID: String,
         modelDirectory: String,
+        encoderDirectory: String? = nil,
         voiceprints: [Voiceprint] = [],
         expectedPeople: [UUID] = [],
         hotwords: [String] = []
@@ -87,6 +93,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         self.language = language
         self.modelID = modelID
         self.modelDirectory = modelDirectory
+        self.encoderDirectory = encoderDirectory
         self.voiceprints = voiceprints
         self.expectedPeople = expectedPeople
         self.hotwords = hotwords
@@ -160,6 +167,16 @@ public struct MeetingResult: Codable, Sendable, Hashable {
         self.speakers = speakers
         self.modelID = modelID
         self.embeddingModelID = embeddingModelID
+    }
+}
+
+public struct EncoderJob: Codable, Sendable, Equatable {
+    public var id: UUID
+    public var directory: String
+
+    public init(id: UUID = UUID(), directory: String) {
+        self.id = id
+        self.directory = directory
     }
 }
 

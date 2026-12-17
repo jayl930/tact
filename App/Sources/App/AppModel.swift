@@ -15,6 +15,7 @@ final class AppModel {
     let queue: ProcessingQueue
     let recorder: RecorderController
     let models: ModelStore
+    let neuralEngine: NeuralEngineStore
     let engine: EngineClient
     let voices: VoiceTeacher
     let uploader: Uploader
@@ -43,7 +44,8 @@ final class AppModel {
             speakerDirectory: Self.support.appendingPathComponent("Speaker Models", isDirectory: true),
             engine: engine
         )
-        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models] in
+        let neuralEngine = NeuralEngineStore(models: models, settings: settings, engine: engine)
+        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine] in
             // A model removed from disk makes recordings wait rather than fail.
             guard models.isReady(modelID: settings.modelID) else {
                 return nil
@@ -51,6 +53,7 @@ final class AppModel {
             return .init(
                 modelID: settings.modelID,
                 modelDirectory: models.folder(for: settings.modelID).path,
+                encoderDirectory: neuralEngine.encoderDirectory,
                 languageName: { Languages.name($0) },
                 terms: settings.glossary.replacements,
                 words: settings.glossary.words,
@@ -64,14 +67,15 @@ final class AppModel {
         self.plugins = PluginRunner(library: library, secrets: secrets)
         self.summarizer = Summarizer(library: library, secrets: secrets)
         self.models = models
+        self.neuralEngine = neuralEngine
         self.engine = engine
         self.queue = queue
-        models.onChange = { [weak queue] in
+        let modelsChanged = { [weak queue, weak neuralEngine] in
             queue?.kick()
+            neuralEngine?.prepare()
         }
-        settings.onModelChange = { [weak queue] in
-            queue?.kick()
-        }
+        models.onChange = modelsChanged
+        settings.onModelChange = modelsChanged
         queue.appLanguage = settings.appLanguage
         queue.defaultFileName = settings.fileName
         settings.onFileNameChange = { [weak queue] template in
@@ -153,6 +157,7 @@ final class AppModel {
             }
         }
         try? queue.start()
+        neuralEngine.prepare()
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.checkWaiting()
         measureRecoveredAudio()
