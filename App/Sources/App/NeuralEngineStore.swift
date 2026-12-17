@@ -28,14 +28,16 @@ final class NeuralEngineStore {
         prepared = EncoderStamp(stored: defaults.data(forKey: "encoderPrepared"))
     }
 
-    var isReady: Bool { stamp != nil && stamp == prepared }
+    var isReady: Bool { encoderDirectory != nil }
 
     /// For a meeting that starts now; nil runs it on the GPU.
-    var encoderDirectory: String? { isReady ? stamp?.directory : nil }
+    var encoderDirectory: String? {
+        EncoderStamp.usableDirectory(now: stamp, prepared: prepared, isOn: settings.usesNeuralEngine)
+    }
 
-    /// Prepares the encoder when this Mac, this version of Tact and these files need it.
+    /// Prepares the encoder when this Mac, this version of Tact and these files need it and it is turned on.
     func prepare() {
-        guard progress == nil, let stamp, stamp != prepared else {
+        guard progress == nil, settings.usesNeuralEngine, let stamp, stamp != prepared else {
             return
         }
         progress = 0
@@ -59,11 +61,10 @@ final class NeuralEngineStore {
         }
     }
 
-    /// What would be used now; nil without an encoder, or with the GPU forced (`defaults write`).
+    /// What is installed now; nil without an encoder.
     private var stamp: EncoderStamp? {
         let id = settings.modelID
-        guard let encoder = ModelCatalog.info(id).encoder, models.hasEncoder(id),
-              !defaults.bool(forKey: "encoderOnGPU") else {
+        guard let encoder = ModelCatalog.info(id).encoder, models.hasEncoder(id) else {
             return nil
         }
         return EncoderStamp(

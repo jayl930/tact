@@ -340,15 +340,27 @@ struct SettingsPage: View {
             downloadControl(encoder.id) { models.downloadEncoder(of: model) }
         } else if settings.modelID != model.id {
             status(tr("Installed", "설치됨"))
-        } else if let progress = neuralEngine.progress {
+        } else {
+            HStack(spacing: 10) {
+                if settings.usesNeuralEngine {
+                    preparation
+                }
+                Toggle("Neural Engine", isOn: Binding(
+                    get: { settings.usesNeuralEngine },
+                    set: { settings.usesNeuralEngine = $0 }
+                ))
+                .toggleStyle(PlainSwitch())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var preparation: some View {
+        if let progress = neuralEngine.progress {
             status(tr("Preparing · \(Int(progress * 100))%", "준비 중 · \(Int(progress * 100))%"))
         } else if neuralEngine.failed {
-            HStack(spacing: 10) {
-                status(tr("Couldn’t prepare it.", "준비하지 못했어요."))
-                ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
-            }
-        } else if neuralEngine.isReady {
-            status(tr("Ready", "준비됨"))
+            status(tr("Couldn’t prepare it.", "준비하지 못했어요."))
+            ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
         }
     }
 
