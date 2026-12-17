@@ -80,6 +80,8 @@ struct PeoplePicker: View {
         }
         .padding(12)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
+        // Moves as one piece: the count at the bottom would land ahead of the box.
+        .geometryGroup()
         .foregroundStyle(Palette.text)
     }
 

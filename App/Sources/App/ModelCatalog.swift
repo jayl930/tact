@@ -29,6 +29,8 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
 struct EncoderInfo: Hashable, Sendable {
     let id: String
     let size: String
+    /// With the model it belongs to, which is deleted together with it.
+    let sizeWithModel: String
     let file: String
     let sha256: String
 
@@ -48,7 +50,8 @@ enum ModelCatalog {
                   file: "cohere-transcribe-2.0-q8_0.gguf",
                   sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true,
                   encoder: EncoderInfo(
-                      id: "cohere-2b-encoder", size: "1.8 GB", file: "cohere-transcribe-2.0-encoder-coreml.zip",
+                      id: "cohere-2b-encoder", size: "1.8 GB", sizeWithModel: "4.1 GB",
+                      file: "cohere-transcribe-2.0-encoder-coreml.zip",
                       sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874"
                   )),
         ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", size: "0.5 GB",
@@ -111,6 +114,7 @@ final class ModelStore {
     let directory: URL
     let speakerDirectory: URL
     @ObservationIgnored private let engine: EngineClient
+    @ObservationIgnored private let defaults: UserDefaults
     /// What is needed to pick a stopped download up again, by model id. Gone when Tact quits.
     @ObservationIgnored private var resumeData: [String: Data] = [:]
     /// Called whenever the installed models may have changed, so waiting recordings can start.
@@ -118,10 +122,11 @@ final class ModelStore {
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Models")
 
     /// `speakerDirectory` must match the engine's `FluidDiarizer.modelsDirectory`.
-    init(directory: URL, speakerDirectory: URL, engine: EngineClient) {
+    init(directory: URL, speakerDirectory: URL, engine: EngineClient, defaults: UserDefaults = .standard) {
         self.directory = directory
         self.speakerDirectory = speakerDirectory
         self.engine = engine
+        self.defaults = defaults
     }
 
     func folder(for id: String) -> URL {
@@ -192,6 +197,11 @@ final class ModelStore {
         folder(for: id).appendingPathComponent("coreml-encoder", isDirectory: true)
     }
 
+    /// What deleting it frees and using it again downloads.
+    func installedSize(of model: ModelInfo) -> String {
+        hasEncoder(model.id) ? model.encoder?.sizeWithModel ?? model.size : model.size
+    }
+
     func hasEncoder(_ id: String) -> Bool {
         _ = changes
         return FileManager.default.fileExists(atPath: encoderFolder(for: id).appendingPathComponent("encoder.json").path)
@@ -201,7 +211,12 @@ final class ModelStore {
         guard let encoder = model.encoder, isInstalled(model.id), !hasEncoder(model.id) else {
             return
         }
+        defaults.set(model.id, forKey: Self.unfinishedEncoder)
         fetch(encoder.url, as: encoder.id, sha256: encoder.sha256) { [folder = folder(for: model.id)] file in
+            // The model may have been deleted in the meantime.
+            guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("model.bin").path) else {
+                throw EngineError.failed("The model is gone.")
+            }
             // Unpacked beside its place first, so a folder that is there is complete.
             let unpacked = folder.appendingPathComponent("unpacking", isDirectory: true)
             try? FileManager.default.removeItem(at: unpacked)
@@ -210,8 +225,20 @@ final class ModelStore {
             let destination = folder.appendingPathComponent("coreml-encoder", isDirectory: true)
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: unpacked.appendingPathComponent("coreml-encoder"), to: destination)
+        } then: {
+            self.defaults.removeObject(forKey: Self.unfinishedEncoder)
         }
     }
+
+    /// Goes on with an encoder that was still downloading when Tact quit: nothing on screen says it is missing.
+    func finishEncoder() {
+        if let id = defaults.string(forKey: Self.unfinishedEncoder) {
+            downloadEncoder(of: ModelCatalog.info(id))
+        }
+    }
+
+    /// The model whose encoder was asked for and isn't there yet.
+    private static let unfinishedEncoder = "unfinishedEncoder"
 
     /// Downloads a file, checks it and hands it to `install`. `key` names it in `downloading` and `stopped`.
     private func fetch(
@@ -288,6 +315,9 @@ final class ModelStore {
 
     func delete(_ id: String) {
         try? FileManager.default.removeItem(at: folder(for: id))
+        if defaults.string(forKey: Self.unfinishedEncoder) == id {
+            defaults.removeObject(forKey: Self.unfinishedEncoder)
+        }
         changes += 1
     }
 

@@ -397,6 +397,7 @@ private struct FavoriteRow: View {
         .accessibilityElement(children: renaming ? .contain : .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, open)
+        .zIndex(selected ? -1 : 0)
     }
 
     private func open() {
@@ -465,6 +466,7 @@ struct SidebarRow: View {
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .zIndex(selected ? -1 : 0)
     }
 }
 

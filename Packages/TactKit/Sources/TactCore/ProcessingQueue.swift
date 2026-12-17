@@ -465,10 +465,13 @@ extension ProcessingQueue {
         return try put(id, Transcript.replacing(places, with: correction, in: result), languageName: languageName)
     }
 
-    /// Puts a transcript back as it was before a change (Undo), and rewrites its file.
-    @discardableResult
-    public func restore(_ id: Recording.ID, to result: MeetingResult, languageName: String) throws -> Bool {
-        try put(id, result, languageName: languageName)
+    /// Puts back the words `replace` changed in the transcript that was `before`, and rewrites its file.
+    public func undoReplace(_ id: Recording.ID, places: [WordPlace], with correction: WordCorrection, before: MeetingResult,
+                            languageName: String) throws -> Bool {
+        guard let result = library.recording(id)?.result else {
+            return true
+        }
+        return try put(id, Transcript.undoing(places, with: correction, from: before, in: result), languageName: languageName)
     }
 
     private func put(_ id: Recording.ID, _ result: MeetingResult, languageName: String) throws -> Bool {

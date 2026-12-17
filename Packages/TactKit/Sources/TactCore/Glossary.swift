@@ -225,6 +225,20 @@ extension Transcript {
         }
         return copy
     }
+
+    /// Takes back `replacing`: the lines it wrote read as they did in `before`. Everything done since
+    /// stays, such as a speaker's name, and so does a line whose text was changed again.
+    public static func undoing(_ places: [WordPlace], with correction: WordCorrection, from before: MeetingResult,
+                               in result: MeetingResult) -> MeetingResult {
+        let replaced = replacing(places, with: correction, in: before)
+        var copy = result
+        for line in Set(places.map(\.line)) where copy.segments.indices.contains(line) && before.segments.indices.contains(line) {
+            if copy.segments[line].text == replaced.segments[line].text {
+                copy.segments[line].text = before.segments[line].text
+            }
+        }
+        return copy
+    }
 }
 
 /// Comparing how words are spelled, the way the engine's hotwords do: on Hangul jamo and lowercase letters.

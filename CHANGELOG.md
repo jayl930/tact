@@ -5,11 +5,13 @@ The notes of a version are also what people see when Tact offers the update.
 ## Unreleased
 
 - Tact is now licensed under the Apache License 2.0 (previously MIT). Settings › About shows the new license.
-- Replace words is now the Glossary (단어장): a list of words spelled your way. Correct a word in a transcript and a line under the paragraph offers Save "word" and Replace all (N), which fixes the same word, and spellings that sound close, elsewhere in that transcript (hover it to see where). Saved words are favoured while transcribing (2B model), what they were heard as is replaced in new transcripts, and a summary's plugin gets them as [Glossary] (in the standard prompt of new Codex and Alli plugins). Rewriting a sentence asks nothing. Earlier Replace words rules become glossary words.
-- The recommended model can run part of its work on the Neural Engine, so transcribing is faster and the Mac stays much cooler. It is one more download (1.8 GB) in Settings › Transcription model; macOS then needs about a minute to prepare it, and again after an update. Until it is ready, meetings are transcribed as before. A switch beside it goes back to the GPU.
+- Replace words is now the Glossary (단어장): a list of words spelled your way. Correct a word in a transcript and a line under the paragraph offers Save "word" and Replace all (N), which fixes the same word, and spellings that sound close, elsewhere in that transcript (hover it to see where). Undo takes back those words only, and keeps a speaker named in the meantime. Saved words are favoured while transcribing (2B model), what they were heard as is replaced in new transcripts, and a summary's plugin gets them as [Glossary] (in the standard prompt of new Codex and Alli plugins). Rewriting a sentence asks nothing. Earlier Replace words rules become glossary words.
+- The recommended model can run part of its work on the Neural Engine, so transcribing is faster and the Mac stays much cooler. It is one more download (1.8 GB) in Settings › Transcription model, which goes on by itself if Tact is quit halfway; macOS then needs about a minute to prepare it, and again after an update. Until it is ready, meetings are transcribed as before. A switch beside it goes back to the GPU.
 - Transcription is about 10% faster on Apple silicon, with the same transcripts: the engine takes the newest Metal speed-ups of transcribe2.cpp.
 - A saved meeting's people can be changed from the popover with the same small people button as a new meeting; the change is kept with the meeting, since people join and leave recurring meetings.
 - In the people picker, whoever is picked glides to the front in the order they were picked, so they are easy to find and unpick.
+- New plugin: Codex. It summarizes with the Codex you are already signed in to on this Mac, so it needs no API key.
+- New plugin: Alli. It summarizes with an app of your Alli project: enter the server address, an API key and the account's email, then pick the app.
 - A recording with no speech offers no summary and is never summarized by itself: there is nothing to send.
 - When a summary fails, Try again sits on its own line above Open plugin settings and Show the last summary, which ran into each other in a narrow window.
 - A Codex plugin whose chosen Codex is gone offers Find by itself, and its location row fits the narrowest window.
@@ -44,7 +46,6 @@ The notes of a version are also what people see when Tact offers the update.
 - Segmented choices slide to the one you pick.
 - Every menu in the window looks the same, fades in, opens upward when there is no room below, and VoiceOver can reach its items.
 - Things move the same way everywhere: pages fade in as you switch, the picked row's highlight slides to the next one, a new detail fades in, Teach voices slides in from the side, and delete questions, new rows and removed rows open and close in place. Menus and the popover fade in and out, and hover always takes the same short moment. With Reduce Motion on, things only fade.
-- After a name is changed, "Saved" shows for a moment where its buttons were.
 - Change name on a person, group or meeting keeps its field open when pressed with VoiceOver; it used to close at once.
 - A deleted person, group, meeting or transcript hands its place to the one below it.
 - While a transcript plays, the text only scrolls when the sentence leaves the middle of the view.
@@ -55,8 +56,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Transcripts: deleting one asks in place, like everywhere else, instead of in a sheet. ⋯ has Copy text and Open Markdown file.
 - Player: one plain bar instead of a stripe of speaker colors. The button at its end opens a thin lane for each speaker above it, most talk first with their minutes, the one speaking lit; click a lane to play from there. Tact remembers whether the lanes are open. Past five speakers, the rest share one lane.
 - Settings: every control in a row is the same height. Clean up voice is one switch, used for in-person and hybrid meetings. System audio shows "Allowed ✓" once allowed, which opens System Settings. The record shortcut reads as text, not as a button.
-- Settings: Replace words is a list of rows, "엘엘엠 → LLM", with + Add and a × on each; Return goes to the next row. Rules already written are kept.
-- Settings: a downloaded model that isn't in use can be deleted from its ⋯, asked in place, and shows the space it frees. "Recommended" sits beside the size instead of a note under each model.
+- Settings: a downloaded model that isn't in use can be deleted from its ⋯, asked in place, and shows the space it frees, with the Neural Engine part it has. "Recommended" sits beside the size instead of a note under each model.
 - Popover: Presentation Mode names itself while on and under the pointer. A saved meeting with nobody in it reads "No attendees" and opens that meeting on the Meetings page, instead of an "Anyone" that did nothing. The meeting name no longer takes the cursor as soon as the popover opens.
 - Popover: a tile changed for this recording only shows a small dot after its label, and its tooltip says the meeting keeps its own setting.
 - Popover: the first Record asks about the mic in the popover first. Once macOS allows it, recording starts and the popover comes back to show it.

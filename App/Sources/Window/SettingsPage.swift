@@ -248,8 +248,9 @@ struct SettingsPage: View {
                     }
                 }
                 if deletingModel == model.id {
-                    InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(model.size) again.",
-                                               "\(model.name)을 지울까요? 다시 쓰려면 \(model.size)를 다시 받아야 해요."),
+                    let size = models.installedSize(of: model)
+                    InlineConfirm(question: tr("Delete \(model.name)? Using it again means downloading \(size) again.",
+                                               "\(model.name)을 지울까요? 다시 쓰려면 \(size)를 다시 받아야 해요."),
                                   cancel: { deletingModel = nil },
                                   confirm: {
                                       models.delete(model.id)
@@ -325,8 +326,9 @@ struct SettingsPage: View {
         } else if models.isInstalled(model.id) {
             HStack(spacing: Space.tight) {
                 ActionButton(tr("Use", "사용")) { settings.modelID = model.id }
+                let size = models.installedSize(of: model)
                 MoreMenu {
-                    MenuRow(tr("Delete (frees \(model.size))", "삭제 (\(model.size) 확보)"), danger: true) { deletingModel = model.id }
+                    MenuRow(tr("Delete (frees \(size))", "삭제 (\(size) 확보)"), danger: true) { deletingModel = model.id }
                 }
             }
         } else {
