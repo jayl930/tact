@@ -136,7 +136,7 @@ struct MeetingsPage: View {
                 ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
                     row(meeting, movable: true)
                         .offset(y: offset(of: index))
-                        .zIndex(drag?.from == index ? 1 : 0)
+                        .zIndex(drag?.from == index ? 1 : meeting.id == selected ? -1 : 0)
                         .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))

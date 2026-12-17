@@ -67,11 +67,15 @@ public struct Segmented<Value: Hashable>: View {
                 .buttonStyle(SegmentPress())
                 .onHover { hovered = $0 ? option : (hovered == option ? nil : hovered) }
                 .accessibilityAddTraits(on ? .isSelected : [])
+                // The thumb slides under the titles it passes.
+                .zIndex(on ? -1 : 0)
             }
         }
         .padding(2)
         .background(track, in: RoundedRectangle(cornerRadius: 8))
         .environment(\.selectionSpace, thumbSpace)
+        // Titles don't animate by themselves, so without this they jump ahead of a control that moves.
+        .geometryGroup()
         .animation(Motion.segment, value: selection)
     }
 }

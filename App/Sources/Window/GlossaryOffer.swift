@@ -59,7 +59,8 @@ struct GlossaryOffer: Equatable {
         guard let transcriptBefore else {
             return nil
         }
-        return try? queue.restore(recordingID, to: transcriptBefore, languageName: languageName)
+        return try? queue.undoReplace(recordingID, places: places, with: correction, before: transcriptBefore,
+                                      languageName: languageName)
     }
 
     var replaced: Bool { transcriptBefore != nil }

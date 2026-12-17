@@ -73,6 +73,19 @@ private func result(_ lines: [String]) -> MeetingResult {
         #expect(replaced.edited == true)
     }
 
+    /// Undo takes back the words alone: a speaker named after Replace all keeps the name.
+    @Test func undoKeepsWhatWasDoneSince() {
+        let before = result(["올가나이즈 쪽 일정", "올가나이즈가 해요", "가나다 회의록"])
+        let fix = WordCorrection(heard: "올가나이즈", word: "올거나이즈")
+        let places = Transcript.places(of: fix, in: before, language: "ko")
+        var now = Transcript.replacing(places, with: fix, in: before)
+        now.segments[0].speaker = 3
+        now.segments[1].text = "올거나이즈가 다시 해요"
+        let undone = Transcript.undoing(places, with: fix, from: before, in: now)
+        #expect(undone.segments.map(\.text) == ["올가나이즈 쪽 일정", "올거나이즈가 다시 해요", "가나다 회의록"])
+        #expect(undone.segments[0].speaker == 3)
+    }
+
     /// A short word only replaces what it was heard as: a close spelling may be another word.
     @Test func shortWordsOnlyReplaceWhatTheyWereHeardAs() {
         let transcript = result(["라그 그리고 라그는 랙도"])
