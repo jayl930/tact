@@ -204,12 +204,22 @@ struct UploadPage: View {
             if meeting == nil {
                 setting(tr("Name", "이름")) {
                     // Left empty, it is called after the day and time it was recorded.
-                    TextField(hint: AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()), text: $uploader.choice.name)
+                    // The hint is drawn here: a plain field's own prompt stays on the left even when the text is right-aligned.
+                    TextField("", text: $uploader.choice.name)
                         .textFieldStyle(.plain)
                         .textRole(.secondary)
                         .multilineTextAlignment(.trailing)
                         .focused($typingName)
                         .frame(maxWidth: 240)
+                        .background(alignment: .trailing) {
+                            if uploader.choice.name.isEmpty {
+                                Text(AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()))
+                                    .textRole(.secondary)
+                                    .foregroundStyle(Palette.secondary)
+                                    .lineLimit(1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .accessibilityLabel(tr("Meeting name", "회의 이름"))
                 }
             }
