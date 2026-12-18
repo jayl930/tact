@@ -211,8 +211,8 @@ struct Sidebar: View {
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
     @Namespace private var selection
-    /// What the highlight is on. It follows `picked`, sliding only to a row nearby: across the whole
-    /// sidebar a slide reads as something passing by, so a far pick just moves there.
+    /// What the highlight is on. It follows `picked` and always slides there, near or far, like the
+    /// highlight in a page's list: jumping on far picks made the sidebar seem to skip its motion.
     @State private var lit: AnyHashable?
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
@@ -266,14 +266,8 @@ struct Sidebar: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .selectionHost(selection)
-        .onChange(of: picked) { old, new in
-            // Top to bottom, as the rows are drawn.
-            let order = pages.map(AnyHashable.init) + library.favorites.map { AnyHashable($0.id) } + [AnyHashable(Page.settings)]
-            var near = false
-            if let from = order.firstIndex(of: old), let to = order.firstIndex(of: new) {
-                near = abs(from - to) <= 2
-            }
-            withAnimation(near ? Motion.selection : nil) { lit = new }
+        .onChange(of: picked) { _, new in
+            withAnimation(Motion.selection) { lit = new }
         }
         .animation(Motion.row, value: pages)
     }
