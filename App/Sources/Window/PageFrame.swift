@@ -308,10 +308,10 @@ struct FolderLink: View {
 }
 
 /// A row's name in a list or the sidebar: medium while picked (semibold read too heavy). The weight
-/// changes at once while the highlight slides: a weight that fades leaves two copies of the name half-drawn, and the row
-/// being left went 20 % dimmer for a moment, which read as a flicker. Heavier letters are wider, so
-/// the picked name is drawn a little tighter to keep the width of the regular name: otherwise it grows
-/// to the right when picked and its letters seem to jump.
+/// changes at once while the highlight slides: a weight that fades leaves two copies of the name
+/// half-drawn, and the row being left went 20 % dimmer for a moment, which read as a flicker. Heavier
+/// letters are wider, so the picked name is drawn a little tighter to keep the width of the regular
+/// name: otherwise it grows to the right when picked and its letters seem to jump.
 struct RowName: View {
     let text: String
     let picked: Bool
