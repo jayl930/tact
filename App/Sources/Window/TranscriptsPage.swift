@@ -14,9 +14,9 @@ struct TranscriptsPage: View {
     }
     /// What the list is searched for: `search` after a short pause in typing.
     @State private var query = ""
-    /// The transcripts with `query` in their text. Looking through every line of every transcript takes
-    /// a moment, so it happens once per search, off the main thread.
-    @State private var said: Set<UUID> = []
+    /// The transcripts with `query` in their text, and where. Looking through every transcript's text
+    /// takes a moment, so it happens once per search, off the main thread.
+    @State private var said: [UUID: TextMatch] = [:]
     @State private var savingFavorite = false
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -59,10 +59,10 @@ struct TranscriptsPage: View {
         }
         .task(id: Search(text: search, transcripts: library.recordings.count { $0.status == .done })) {
             let text = search.trimmingCharacters(in: .whitespaces)
-            var found: Set<UUID> = []
+            var found: [UUID: TextMatch] = [:]
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
-                found = await Self.transcripts(saying: text, in: library.recordings)
+                found = (try? await library.transcripts(saying: text)) ?? [:]
             }
             if !Task.isCancelled {
                 query = text
@@ -204,11 +204,11 @@ struct TranscriptsPage: View {
             if recording.title.localizedCaseInsensitiveContains(typed) {
                 return true
             }
-            let speakers = recording.result?.speakers.compactMap(\.personID) ?? []
+            let speakers = recording.namedSpeakers
             if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
-            return !query.isEmpty && said.contains(recording.id)
+            return !query.isEmpty && said[recording.id] != nil
         }
     }
 
@@ -216,16 +216,6 @@ struct TranscriptsPage: View {
     private struct Search: Equatable {
         var text: String
         var transcripts: Int
-    }
-
-    private nonisolated static func transcripts(saying text: String, in recordings: [Recording]) async -> Set<UUID> {
-        var found: Set<UUID> = []
-        for recording in recordings where !Task.isCancelled {
-            if recording.result?.segments.contains(where: { $0.text.localizedCaseInsensitiveContains(text) }) == true {
-                found.insert(recording.id)
-            }
-        }
-        return found
     }
 
     private func days(_ shown: [Recording]) -> [(day: Date, items: [Recording])] {

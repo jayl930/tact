@@ -25,7 +25,7 @@ public struct TranscriptFilter: Hashable, Sendable {
             return false
         }
         return personIDs.allSatisfy { person in
-            recording.attendeeIDs.contains(person) || recording.result?.speakers.contains { $0.personID == person } == true
+            recording.attendeeIDs.contains(person) || recording.namedSpeakers.contains(person)
         }
     }
 

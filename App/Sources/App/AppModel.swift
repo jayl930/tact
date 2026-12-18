@@ -204,7 +204,7 @@ final class AppModel {
     /// A recording cut short by a crash or power loss never got its length. Read it from the audio,
     /// which stays readable up to the crash, so the list shows it and it can be transcribed.
     private func measureRecoveredAudio() {
-        for recording in library.recordings where recording.duration == 0 && recording.result == nil && recording.status == .waiting {
+        for recording in library.recordings where recording.duration == 0 && !recording.transcribed && recording.status == .waiting {
             let url = recording.micURL
             Task {
                 let seconds = await Task.detached(priority: .utility) {

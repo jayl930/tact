@@ -18,7 +18,7 @@ struct TeachVoicesView: View {
 
     /// Transcripts with voices and audio to teach from, newest first.
     static func sources(in library: Library) -> [Recording] {
-        library.recordings.filter { $0.status == .done && $0.result?.speakers.isEmpty == false && !$0.audioDeleted }
+        library.recordings.filter { $0.status == .done && $0.voiceCount > 0 && !$0.audioDeleted }
     }
 
     /// Opens the newest transcript, the one most often taught from.
@@ -162,10 +162,9 @@ private struct TeachSources: View {
 
     /// What there is to teach: new voices, unknown ones, or nothing left.
     private func note(_ recording: Recording) -> String {
-        let speakers = recording.result?.speakers ?? []
-        let known = speakers.compactMap { $0.personID.flatMap(library.person) }
+        let known = recording.namedSpeakers.compactMap(library.person)
         let fresh = known.filter { library.voiceStrength(of: $0.id) == .none }.map(teachName)
-        let unknown = speakers.count - known.count
+        let unknown = recording.voiceCount - known.count
         var parts: [String] = []
         if !fresh.isEmpty {
             parts.append(tr("New: \(fresh.joined(separator: ", "))", "새 목소리: \(fresh.joined(separator: ", "))"))

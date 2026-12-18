@@ -5,8 +5,9 @@ import os
 import TactEngineKit
 
 /// The app's single store. Every write goes through here on the main actor, then the table it touched
-/// reloads, which keeps it simple for small tables. Recordings carry their transcripts: reading all of
-/// them takes a second or more in a full library, so those change one at a time.
+/// reloads, which keeps it simple for small tables. Recordings change one at a time, and `recordings`
+/// holds them without their transcripts and summaries (`Recording.isListed`), which are most of a
+/// library's size: `recording(_:)` reads those for the one that needs them.
 @MainActor
 @Observable
 public final class Library {
@@ -17,10 +18,12 @@ public final class Library {
     public private(set) var voiceClips: [VoiceClip] = []
     public private(set) var favorites: [Favorite] = []
     public private(set) var plugins: [Plugin] = []
-    /// Newest first.
+    /// Newest first, without transcripts and summaries.
     public private(set) var recordings: [Recording] = []
 
     @ObservationIgnored private let db: DatabaseQueue
+    /// Recordings read whole by `recording(_:)`, kept while they are looked at.
+    @ObservationIgnored private var whole: [Recording.ID: Recording] = [:]
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")
 
     public init(db: DatabaseQueue) {
@@ -56,7 +59,8 @@ public final class Library {
                 case Plugin.databaseTableName:
                     plugins = try Plugin.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
-                    recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
+                    whole = [:]
+                    recordings = try Recording.select(Recording.listedSelection).order(Column("startedAt").desc).fetchAll(db)
                 default:
                     break
                 }
@@ -87,17 +91,21 @@ public final class Library {
     // MARK: Writes
 
     public func save<Record: PersistableRecord>(_ record: Record) throws {
-        try db.write { try record.save($0) }
         if let recording = record as? Recording {
-            show(recording)
-        } else {
-            reload(Record.databaseTableName)
+            try write(recording, inserting: true)
+            return
         }
+        try db.write { try record.save($0) }
+        reload(Record.databaseTableName)
     }
 
     /// Saves changes to a record that still exists; does nothing once it was deleted. Editors use
     /// this, so closing one after Delete doesn't bring the record back.
     public func update<Record: PersistableRecord>(_ record: Record) throws {
+        if let recording = record as? Recording {
+            try write(recording, inserting: false)
+            return
+        }
         let found = try db.write { db -> Bool in
             do {
                 try record.update(db)
@@ -132,6 +140,7 @@ public final class Library {
         reload(Favorite.databaseTableName)
         if let recording = record as? Recording {
             recordings.removeAll { $0.id == recording.id }
+            whole[recording.id] = nil
             // Voices learned from it stay, without the link to it.
             reload(VoiceClip.databaseTableName)
             return
@@ -155,8 +164,13 @@ public final class Library {
             guard var recording = try Recording.fetchOne(db, key: id) else {
                 return nil
             }
+            let before = recording.result
             change(&recording)
+            recording.refreshListFields()
             try recording.update(db)
+            if recording.result != before {
+                try Self.storeText(of: recording, in: db)
+            }
             return recording
         }
         if let changed {
@@ -164,13 +178,55 @@ public final class Library {
         }
     }
 
-    /// Puts one saved recording in its place in the list.
+    /// Saves a recording, or updates it if `inserting` is false (nothing happens once it was deleted).
+    /// A listed one keeps the transcript and summary that are stored; the fields the list reads and the
+    /// text searching reads follow the transcript.
+    private func write(_ recording: Recording, inserting: Bool) throws {
+        let written = try db.write { db -> Recording? in
+            var prepared = recording
+            if recording.isListed, let stored = try Recording.fetchOne(db, key: recording.id) {
+                prepared.result = prepared.result ?? stored.result
+                prepared.summary = prepared.summary ?? stored.summary
+            }
+            prepared.refreshListFields()
+            if inserting {
+                try prepared.save(db)
+            } else {
+                do {
+                    try prepared.update(db)
+                } catch RecordError.recordNotFound {
+                    return nil
+                }
+            }
+            if recording.result != nil {
+                try Self.storeText(of: prepared, in: db)
+            }
+            return prepared
+        }
+        if let written {
+            show(written)
+        }
+    }
+
+    private static func storeText(of recording: Recording, in db: Database) throws {
+        guard let result = recording.result else {
+            return
+        }
+        try db.execute(
+            sql: "INSERT OR REPLACE INTO recordingText (recordingID, text) VALUES (?, ?)",
+            arguments: [recording.id, Recording.searchText(result)]
+        )
+    }
+
+    /// Puts one saved recording in its place in the list, and keeps it whole for `recording(_:)`.
     private func show(_ recording: Recording) {
+        let row = recording.listed
+        whole[recording.id] = row.isListed ? recording : nil
         if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
-            recordings[index] = recording
+            recordings[index] = row
         } else {
             let index = recordings.firstIndex { $0.startedAt < recording.startedAt } ?? recordings.endIndex
-            recordings.insert(recording, at: index)
+            recordings.insert(row, at: index)
         }
     }
 
@@ -190,8 +246,53 @@ public final class Library {
 
     // MARK: Lookups
 
+    /// The recording whole, with its transcript and summary.
     public func recording(_ id: Recording.ID) -> Recording? {
-        recordings.first { $0.id == id }
+        guard let row = recordings.first(where: { $0.id == id }) else {
+            return nil
+        }
+        guard row.isListed else {
+            return row
+        }
+        if let kept = whole[id] {
+            return kept
+        }
+        do {
+            guard let read = try db.read({ try Recording.fetchOne($0, key: id) }) else {
+                return row
+            }
+            if whole.count >= 32 {
+                whole = [:]
+            }
+            whole[id] = read
+            return read
+        } catch {
+            logger.error("Reading a recording failed: \(error.localizedDescription, privacy: .public)")
+            return row
+        }
+    }
+
+    // MARK: Search
+
+    /// The transcripts that say `text`, with how often and the first line that does. Reads only their
+    /// text, off the main actor.
+    public nonisolated func transcripts(saying text: String) async throws -> [Recording.ID: TextMatch] {
+        let escaped = text.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        let rows = try await db.read { db in
+            try Row.fetchAll(db, sql: "SELECT recordingID, text FROM recordingText WHERE text LIKE ? ESCAPE '\\'",
+                             arguments: ["%" + escaped + "%"])
+                .map { (id: $0["recordingID"] as UUID, text: $0["text"] as String) }
+        }
+        var found: [Recording.ID: TextMatch] = [:]
+        for row in rows {
+            try Task.checkCancellation()
+            if let match = TextMatch(finding: text, in: row.text) {
+                found[row.id] = match
+            }
+        }
+        return found
     }
 
     public func person(_ id: Person.ID) -> Person? {

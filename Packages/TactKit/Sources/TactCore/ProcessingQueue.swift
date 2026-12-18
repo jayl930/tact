@@ -409,7 +409,7 @@ public final class ProcessingQueue {
     /// the app stays smooth. Files the user edited or removed are left alone.
     public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
         let ids = library.recordings.filter { recording in
-            recording.result?.speakers.contains { $0.personID == person } == true
+            recording.namedSpeakers.contains(person)
         }.map(\.id)
         Task {
             for id in ids {

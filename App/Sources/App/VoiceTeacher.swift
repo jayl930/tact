@@ -77,9 +77,10 @@ final class VoiceTeacher {
     // MARK: Sources
 
     /// Teach from a transcript: its speakers and lines are already there.
-    func start(_ recording: Recording) {
+    func start(_ listed: Recording) {
         reset()
-        guard let result = recording.result else {
+        // The list's rows come without their transcripts.
+        guard let recording = library.recording(listed.id), let result = recording.result else {
             return
         }
         recordingID = recording.id
@@ -324,7 +325,7 @@ final class VoiceTeacher {
             throw CancellationError()
         }
         defer { learning.remove(key) }
-        guard let result = recording.result, !recording.audioDeleted else {
+        guard let result = (library.recording(recording.id) ?? recording).result, !recording.audioDeleted else {
             return .unclear
         }
         let names = library.names
