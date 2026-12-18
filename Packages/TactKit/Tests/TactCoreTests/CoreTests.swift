@@ -199,7 +199,8 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
 
 @Suite struct ExporterTests {
     @Test func writesOnlyAFileAsTactLeftIt() throws {
-        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let temp = try #require(FileManager.default.temporaryDirectory.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+        let folder = URL(fileURLWithPath: temp).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var recording = makeRecording(status: .done)
         let exporter = TranscriptExporter()

@@ -31,7 +31,8 @@ private final class Removed: @unchecked Sendable {
     private func make() throws -> World {
         let library = try Library(db: AppDatabase.inMemory())
         // Where macOS says the file is: /private/var, not /var.
-        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let temp = try #require(FileManager.default.temporaryDirectory.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+        let folder = URL(fileURLWithPath: temp).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try library.seedIfEmpty()
         try library.save(Folder(name: "Transcripts", path: folder.path, position: 0))
