@@ -117,6 +117,8 @@ struct TranscriptsPage: View {
                 }
             }
             .animation(Motion.menuIn, value: suggesting)
+            // Over the chips and the count below it, which the suggestions hang over.
+            .zIndex(1)
             if !navigation.filter.isEmpty {
                 filterChips
                     .transition(Motion.reveal)
@@ -130,6 +132,8 @@ struct TranscriptsPage: View {
             }
         }
         .animation(Motion.row, value: navigation.filter.isEmpty)
+        // Opening a transcript puts the suggestions away, as Return does.
+        .onChange(of: navigation.transcript) { settled = search }
         .padding(.horizontal, Metrics.listInset)
         .padding(.bottom, Space.small)
         // Over the list, which the suggestions hang over.

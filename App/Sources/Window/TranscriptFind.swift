@@ -151,7 +151,7 @@ private struct DaysPicker: View {
                 .frame(width: 28, height: 28)
                 .background(end ? Palette.buttonBackground : .clear, in: Circle())
                 .frame(maxWidth: .infinity)
-                .background(inside ? Palette.tile : .clear)
+                .background { band(day, inside: inside) }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -159,6 +159,18 @@ private struct DaysPicker: View {
             .accessibilityAddTraits(inside ? .isSelected : [])
         } else {
             Color.clear.frame(maxWidth: .infinity).frame(height: 28)
+        }
+    }
+
+    /// The days picked share one band, from the middle of the first to the middle of the last.
+    @ViewBuilder
+    private func band(_ day: Date, inside: Bool) -> some View {
+        if inside, let picked, picked.first != picked.last {
+            HStack(spacing: 0) {
+                (picked.first == day ? Color.clear : Palette.control)
+                (picked.last == day ? Color.clear : Palette.control)
+            }
+            .frame(height: 28)
         }
     }
 
@@ -188,9 +200,12 @@ private struct DaysPicker: View {
                         started = nil
                     }
                 } else {
-                    Text(tr("Pick a day, then another", "하루를 고르고, 또 하루를 고르세요"))
-                        .textRole(.secondary)
-                        .foregroundStyle(Palette.secondary)
+                    Text(AppLanguage.current.month(month)).textRole(.secondary, emphasized: true)
+                    Text("· " + AppLanguage.transcripts(library.recordings.count {
+                        calendar.isDate($0.startedAt, equalTo: month, toGranularity: .month)
+                    }))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
                     Spacer(minLength: 0)
                 }
             }
