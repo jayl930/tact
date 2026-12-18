@@ -172,31 +172,23 @@ struct TranscriptsPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
             }
+            // Narrowed to some days, it goes day by day; otherwise the last days, then months.
+            let groups = TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil)
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            // Narrowed to some days, it goes day by day; otherwise the last days, then months.
-                            ForEach(TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil)) { group in
-                                HStack {
-                                    Text(group.title(.current)).foregroundStyle(group.showsCount ? Palette.text : Palette.secondary)
-                                    Spacer()
-                                    if group.showsCount {
-                                        Text("\(group.recordings.count)").monospacedDigit().foregroundStyle(Palette.secondary)
-                                    }
-                                }
-                                .textRole(.small, emphasized: group.showsCount)
-                                .padding(.horizontal, 8)
-                                .padding(.top, 8)
-                                .padding(.bottom, 4)
+                            ForEach(groups) { group in
+                                heading(group)
                                 ForEach(group.recordings) { recording in
                                     TranscriptRow(recording: recording, selected: recording.id == lit,
                                                   match: query.isEmpty ? nil : said[recording.id]) {
                                         navigation.transcript = recording.id
                                     }
+                                    // The list keeps a row as it was when it moves under a day's heading, date
+                                    // and all, unless it is told it is another row.
+                                    .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
                                 }
-                                // Through the environment: a row that moves under a day's heading is
-                                // kept as it was by its list, and would keep its date.
                                 .environment(\.rowsShowDate, group.rowsShowDate)
                             }
                         }
@@ -209,11 +201,27 @@ struct TranscriptsPage: View {
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
-                        scroll.scrollTo(id)
+                        let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
+                        scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
                     }
                 }
             }
         }
+    }
+
+    /// A group's heading; a month's says how many it holds.
+    private func heading(_ group: TranscriptGroup) -> some View {
+        HStack {
+            Text(group.title(.current)).foregroundStyle(group.showsCount ? Palette.text : Palette.secondary)
+            Spacer()
+            if group.showsCount {
+                Text("\(group.recordings.count)").monospacedDigit().foregroundStyle(Palette.secondary)
+            }
+        }
+        .textRole(.small, emphasized: group.showsCount)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
     }
 
     /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.
@@ -416,6 +424,11 @@ private struct SaveFavorite: View {
         ))
         close()
     }
+}
+
+private struct TranscriptRowKey: Hashable {
+    let recording: Recording.ID
+    let dated: Bool
 }
 
 /// Two lines: the title, then the time and length. A status takes their place only while it matters.
