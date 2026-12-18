@@ -460,7 +460,7 @@ struct SidebarRow: View {
             .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressableRow)
+        .buttonStyle(RowPressStyle(radius: 7))
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
