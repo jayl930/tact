@@ -66,10 +66,8 @@ struct MeetingsPage: View {
                 if let meeting = library.meetings.first(where: { $0.id == selected }) {
                     MeetingEditor(meeting: meeting)
                         .id(meeting.id)
-                        .transition(Motion.detailTransition)
                 }
             }
-            .animation(Motion.detail, value: selected)
             // A deleted meeting's place goes to the one below it.
             .onChange(of: library.meetings.map(\.id)) { old, new in
                 selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
@@ -103,10 +101,11 @@ struct MeetingsPage: View {
                 .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
                 ScrollView {
-                    rows
-                        .environment(\.selectionSpace, selectionSpace)
-                        .animation(Motion.selection, value: selected)
-                        .animation(Motion.row, value: shown.map(\.id))
+                    Highlight(selected, order: shown.map(\.id)) { lit in
+                        rows(lit: lit)
+                            .environment(\.selectionSpace, selectionSpace)
+                            .animation(Motion.row, value: shown.map(\.id))
+                    }
                 }
                 // A new meeting is added at the end, which may be out of sight.
                 .onChange(of: added) { _, id in
@@ -130,13 +129,13 @@ struct MeetingsPage: View {
     }
 
     /// The order here is the popover's, so rows can be dragged; not while a search hides some of them.
-    private var rows: some View {
+    private func rows(lit: UUID?) -> some View {
         VStack(spacing: 2) {
             if query.isEmpty {
                 ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
-                    row(meeting, movable: true)
+                    row(meeting, movable: true, lit: lit)
                         .offset(y: offset(of: index))
-                        .zIndex(drag?.from == index ? 1 : meeting.id == selected ? -1 : 0)
+                        .zIndex(drag?.from == index ? 1 : meeting.id == lit ? -1 : 0)
                         .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
@@ -150,7 +149,7 @@ struct MeetingsPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
             } else {
-                ForEach(shown) { row($0, movable: false) }
+                ForEach(shown) { row($0, movable: false, lit: lit) }
             }
             // Where the new meeting will be once it has a name: at the end, as the popover lists it.
             if drafting {
@@ -161,9 +160,9 @@ struct MeetingsPage: View {
         .padding(.bottom, 8)
     }
 
-    private func row(_ meeting: Meeting, movable: Bool) -> some View {
+    private func row(_ meeting: Meeting, movable: Bool, lit: UUID?) -> some View {
         // While a new one is named, it is the only row that stands out.
-        let on = meeting.id == selected && !drafting
+        let on = meeting.id == lit && !drafting
         return HoverRow(radius: Radius.row, selected: on) {
             selection = meeting.id
             added = nil
@@ -208,7 +207,6 @@ struct MeetingsPage: View {
             withAnimation(Motion.row) { drafting = false }
         } leading: {
             Grip().opacity(0)
-            MeetingDot(colorIndex: library.meetings.count % Person.colorCount)
         }
     }
 
@@ -271,7 +269,7 @@ private struct RowDrag {
     var to: Int
 }
 
-/// A meeting in the list: its color, name and subtitle. The grip shows under the pointer only, and
+/// A meeting in the list: its name and subtitle. The grip shows under the pointer only, and
 /// keeps its place so the name does not move.
 private struct MeetingRow: View {
     let meeting: Meeting
@@ -283,7 +281,6 @@ private struct MeetingRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Grip().opacity(movable && (hovering || dragging) ? 1 : 0)
-            MeetingDot(colorIndex: meeting.colorIndex)
             VStack(alignment: .leading, spacing: 3) {
                 Text(meeting.name).textRole(.section).lineLimit(1)
                 Text(subtitle).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -295,19 +292,6 @@ private struct MeetingRow: View {
         .frame(height: Metrics.twoLineRow)
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
-    }
-}
-
-/// A meeting's color: the same round dot as Favorites.
-struct MeetingDot: View {
-    let colorIndex: Int
-    var size: CGFloat = 8
-
-    var body: some View {
-        Circle()
-            .fill(Palette.person(colorIndex))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
     }
 }
 
@@ -348,7 +332,7 @@ struct MeetingEditor: View {
                 Text(MeetingsPage.nameTaken)
                     .textRole(.secondary)
                     .foregroundStyle(Palette.warning)
-                    .padding(.leading, Metrics.inset + 22)
+                    .padding(.leading, Metrics.inset)
                     .padding(.bottom, Space.medium)
                     .transition(Motion.reveal)
             }
@@ -403,11 +387,9 @@ struct MeetingEditor: View {
                   "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
     }
 
-    /// Color, name, and the buttons beside it, which shrink to icons before the name is cut.
+    /// The name, and the buttons beside it, which shrink to icons before the name is cut.
     private var header: some View {
         HStack(spacing: 6) {
-            MeetingDot(colorIndex: meeting.colorIndex, size: 10)
-                .padding(.trailing, 6)
             EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming, refuses: { name in
                 nameTaken = library.meeting(named: name).map { $0.id != meeting.id } ?? false
                 return nameTaken

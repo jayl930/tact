@@ -8,10 +8,9 @@ public enum Motion {
     public static let hover = Animation.easeOut(duration: 0.12)
     /// Another page from the sidebar: the new one fades in and rises 4 pt.
     public static let page = Animation.easeOut(duration: 0.18)
-    /// A picked row's background moving to the next one picked, in the sidebar and the lists.
+    /// A picked row's background moving to the next one picked, in the sidebar and the lists. The
+    /// detail beside a list changes at once: a fade there made a big detail draw again on every frame.
     public static let selection = Animation.spring(duration: 0.25, bounce: 0)
-    /// Another item picked in a list: its detail fades in.
-    public static let detail = Animation.easeOut(duration: 0.12)
     /// A segmented control's thumb moving to the choice.
     public static let segment = Animation.snappy(duration: 0.22)
     /// A view that slides over the page and back, like Teach voices.
@@ -36,9 +35,6 @@ public enum Motion {
     public static func page(reduced _: Bool) -> AnyTransition {
         .asymmetric(insertion: .opacity, removal: .identity)
     }
-
-    /// A new detail beside a list: fades in over the old one, which goes at once.
-    public static var detailTransition: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
 
     /// A view pushed over the page from the trailing edge, or the page coming back from the leading one.
     public static func push(from edge: Edge, reduced: Bool) -> AnyTransition {

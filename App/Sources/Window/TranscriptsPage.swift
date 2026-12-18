@@ -29,7 +29,6 @@ struct TranscriptsPage: View {
             list(shown, selected: selected)
         } detail: {
             detail(selected)
-                .animation(Motion.detail, value: selected)
         }
         .floatingMenu(width: 218, trailing: true, close: closeMenus) { height in
             if navigation.choosingFilter {
@@ -77,7 +76,6 @@ struct TranscriptsPage: View {
         if let recording = selected.flatMap(library.recording) {
             TranscriptDetail(recording: recording)
                 .id(recording.id)
-                .transition(Motion.detailTransition)
         } else if library.recordings.isEmpty {
             emptyState
         }
@@ -132,26 +130,27 @@ struct TranscriptsPage: View {
             }
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(days(shown), id: \.day) { day in
-                            Text(AppLanguage.current.day(day.day))
-                                .textRole(.small)
-                                .foregroundStyle(Palette.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.top, 8)
-                                .padding(.bottom, 4)
-                            ForEach(day.items) { recording in
-                                TranscriptRow(recording: recording, selected: recording.id == selected) {
-                                    navigation.transcript = recording.id
+                    Highlight(selected, order: shown.map(\.id)) { lit in
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(days(shown), id: \.day) { day in
+                                Text(AppLanguage.current.day(day.day))
+                                    .textRole(.small)
+                                    .foregroundStyle(Palette.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 4)
+                                ForEach(day.items) { recording in
+                                    TranscriptRow(recording: recording, selected: recording.id == lit) {
+                                        navigation.transcript = recording.id
+                                    }
                                 }
                             }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 12)
+                        .environment(\.selectionSpace, selectionSpace)
+                        .animation(Motion.row, value: shown.map(\.id))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
-                    .environment(\.selectionSpace, selectionSpace)
-                    .animation(Motion.selection, value: selected)
-                    .animation(Motion.row, value: shown.map(\.id))
                 }
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
