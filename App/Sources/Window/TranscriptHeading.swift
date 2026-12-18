@@ -111,6 +111,7 @@ struct MeetingChip: View {
 /// meetings, up to seven, and keeps that size while typing, so the menu doesn't jump.
 struct MeetingMenu: View {
     @Environment(Library.self) private var library
+    @Environment(\.closeMenu) private var closeMenu
     let current: Meeting.ID?
     let pick: (Meeting.ID?) -> Void
     @State private var query = ""
@@ -139,6 +140,7 @@ struct MeetingMenu: View {
                     .takesKeyboard($focused)
                     .onSubmit {
                         if let first = found.first {
+                            closeMenu?()
                             pick(first.id)
                         }
                     }
