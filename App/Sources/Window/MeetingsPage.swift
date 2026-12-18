@@ -101,7 +101,7 @@ struct MeetingsPage: View {
                 .padding(.bottom, Space.small)
             ScrollViewReader { scroll in
                 ScrollView {
-                    Highlight(selected, order: shown.map(\.id)) { lit in
+                    Highlight(selected) { lit in
                         rows(lit: lit)
                             .selectionHost(selectionSpace)
                             .animation(Motion.row, value: shown.map(\.id))

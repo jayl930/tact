@@ -61,20 +61,17 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 
 /// Where a list's highlight is: the picked row, one turn of the run loop later. A pick first swaps the
 /// detail, which can take a few frames to lay out; a slide started in that same update lost those
-/// frames and jumped. Started after it, the slide has every frame. As in the sidebar, it slides only
-/// to a row nearby; to a row further away it just moves, since a long slide reads as something passing by.
+/// frames and jumped. Started after it, the slide has every frame. It slides to any row: a list that
+/// slid only to rows nearby read as sliding some of the time.
 struct Highlight<ID: Hashable & Sendable, Content: View>: View {
     let picked: ID?
-    /// The rows in the order they are drawn.
-    let order: [ID]
     @ViewBuilder let content: (ID?) -> Content
     @State private var lit: ID?
     /// False until the first pick: the highlight is on `picked` itself.
     @State private var following = false
 
-    init(_ picked: ID?, order: [ID], @ViewBuilder content: @escaping (ID?) -> Content) {
+    init(_ picked: ID?, @ViewBuilder content: @escaping (ID?) -> Content) {
         self.picked = picked
-        self.order = order
         self.content = content
     }
 
@@ -85,12 +82,8 @@ struct Highlight<ID: Hashable & Sendable, Content: View>: View {
                     lit = old
                     following = true
                 }
-                var near = false
-                if let from = lit.flatMap(order.firstIndex), let to = new.flatMap(order.firstIndex) {
-                    near = abs(from - to) <= 2
-                }
                 Task {
-                    withAnimation(near ? Motion.selection : nil) { lit = new }
+                    withAnimation(Motion.selection) { lit = new }
                 }
             }
     }

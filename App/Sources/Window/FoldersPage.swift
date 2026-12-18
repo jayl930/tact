@@ -44,7 +44,7 @@ struct FoldersPage: View {
                 ListColumn(title: Page.folders.title) {
                     addButton
                 } rows: {
-                    Highlight(selected?.id, order: library.folders.map(\.id)) { lit in
+                    Highlight(selected?.id) { lit in
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(library.folders) { folder in
                                 PickRow(title: folder.name, subtitle: subtitle(folder), warning: Self.missing(folder),

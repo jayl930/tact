@@ -170,7 +170,7 @@ struct PeoplePage: View {
         let picked = (people.first { $0.id == selection } ?? people.first)?.id
         ScrollViewReader { scroll in
             ScrollView {
-                Highlight(picked, order: people.map(\.id)) { selected in
+                Highlight(picked) { selected in
                     LazyVStack(spacing: 2) {
                         if drafting != nil {
                             personDraft
@@ -241,7 +241,7 @@ struct PeoplePage: View {
         } else {
             let picked = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
-                Highlight(picked, order: groups.map(\.id)) { selected in
+                Highlight(picked) { selected in
                     VStack(spacing: 2) {
                         if drafting != nil {
                             groupDraft

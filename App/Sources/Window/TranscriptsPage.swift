@@ -130,7 +130,7 @@ struct TranscriptsPage: View {
             }
             ScrollViewReader { scroll in
                 ScrollView {
-                    Highlight(selected, order: shown.map(\.id)) { lit in
+                    Highlight(selected) { lit in
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(days(shown), id: \.day) { day in
                                 Text(AppLanguage.current.day(day.day))

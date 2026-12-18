@@ -63,7 +63,7 @@ struct PluginsPage: View {
                 ListColumn(title: Page.plugins.title) {
                     addButton
                 } rows: {
-                    Highlight(selected?.id, order: library.plugins.map(\.id)) { lit in
+                    Highlight(selected?.id) { lit in
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(library.plugins) { plugin in
                                 row(plugin, lit: lit)
