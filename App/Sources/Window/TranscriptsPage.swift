@@ -197,6 +197,7 @@ struct TranscriptsPage: View {
                         .padding(.horizontal, 8)
                         .padding(.bottom, 12)
                         .selectionHost(selectionSpace)
+                        .rowRules()
                         .animation(Motion.row, value: shown.map(\.id))
                     }
                 }

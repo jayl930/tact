@@ -61,11 +61,8 @@ struct TranscriptRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: Self.height)
         }
-        .overlay(alignment: .top) {
-            if ruled {
-                Hairline().padding(.horizontal, 10).offset(y: -0.5)
-            }
-        }
+        // The list draws the line (`rowRules()`), under its highlight.
+        .anchorPreference(key: RowRules.self, value: .bounds) { ruled ? [RowRule(id: recording.id, bounds: $0)] : [] }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -101,4 +98,36 @@ struct TranscriptRow: View {
 
 extension EnvironmentValues {
     @Entry var rowsShowDate = false
+}
+
+/// Where a line goes between two transcript rows: over the row it belongs to.
+struct RowRule {
+    let id: Recording.ID
+    let bounds: Anchor<CGRect>
+}
+
+struct RowRules: PreferenceKey {
+    static var defaultValue: [RowRule] { [] }
+
+    static func reduce(value: inout [RowRule], nextValue: () -> [RowRule]) {
+        value += nextValue()
+    }
+}
+
+extension View {
+    /// Draws the lines the `TranscriptRow`s inside ask for, behind everything else this view draws
+    /// behind them: put it after `selectionHost`, and the sliding highlight passes over the lines
+    /// rather than under them.
+    func rowRules() -> some View {
+        backgroundPreferenceValue(RowRules.self) { rules in
+            GeometryReader { proxy in
+                ForEach(rules, id: \.id) { rule in
+                    let frame = proxy[rule.bounds]
+                    Hairline()
+                        .frame(width: max(0, frame.width - 20))
+                        .offset(x: frame.minX + 10, y: frame.minY - 0.5)
+                }
+            }
+        }
+    }
 }
