@@ -5,47 +5,47 @@ import TactCore
 import TactEngineKit
 import UniformTypeIdentifiers
 
-/// Transcribe one file recorded elsewhere. The list holds the latest uploads; beside it, drop a file,
-/// pick which meeting it was, press Transcribe.
+/// Transcribe one file recorded elsewhere. Drop it (or choose it), check what it is in one card,
+/// press the wave button. No list: a finished file opens as a transcript, and lives on Transcripts.
 struct UploadPage: View {
     @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
     @Environment(Uploader.self) private var uploader
     @Environment(ProcessingQueue.self) private var queue
     @State private var choosingPeople = false
     @State private var dropTargeted = false
     @FocusState private var typingName: Bool
 
+    /// The card's width: the file, its settings and the button line up in it.
+    private static let card: CGFloat = 460
+
     var body: some View {
-        ListDetail {
-            ListColumn(title: tr("Transcribe a file", "파일 업로드")) {
-                recentUploads
-            }
-        } detail: {
-            VStack(alignment: .leading, spacing: 0) {
-                HeaderBand { header }
-                Hairline()
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand { PageTitle(tr("Transcribe a file", "파일 업로드")) }
+            Hairline()
+            if let file = uploader.file {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let file = uploader.file {
-                            options(file)
-                                .opacity(uploader.isRunning ? 0.6 : 1)
-                                .disabled(uploader.isRunning)
-                            TranscribeControl(ready: folder != nil) { start(file) }
-                                .padding(.top, Space.large)
-                        } else {
-                            dropArea
-                        }
+                    VStack(spacing: 0) {
+                        fileRow(file)
+                        options(file)
+                            .opacity(uploader.isRunning ? 0.45 : 1)
+                            .disabled(uploader.isRunning)
+                        TranscribeControl(ready: folder != nil) { start(file) }
+                            .padding(.top, 18)
                         problem
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.top, uploader.file == nil ? Space.large : Space.small)
+                    .frame(width: Self.card)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 88)
                     .padding(.bottom, Space.xlarge)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .transition(.opacity)
+            } else {
+                empty.transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.25), value: uploader.file)
         .animation(.easeInOut(duration: 0.3), value: uploader.isRunning)
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, !uploader.isRunning else {
@@ -62,27 +62,32 @@ struct UploadPage: View {
         }
     }
 
-    /// The file's name with its length and when it was recorded, or "New file" before there is one.
-    @ViewBuilder private var header: some View {
-        if let file = uploader.file {
-            Image(systemName: "waveform")
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.secondary)
-                .padding(.trailing, 4)
-            Text(file.url.lastPathComponent)
-                .textRole(.title)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(1)
-            Spacer(minLength: Space.small)
-            Text(meta(file)).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary).lineLimit(1)
-            if !uploader.isRunning {
-                ActionButton(tr("Replace", "바꾸기"), kind: .quiet, action: choose)
+    // MARK: Before a file
+
+    /// No box: two file cards and a line. A file held over the page lifts the front card.
+    private var empty: some View {
+        VStack(spacing: Space.medium) {
+            FileStack(lifted: dropTargeted)
+                .padding(.bottom, Space.tight)
+            Text(dropTargeted ? tr("Drop to add", "놓으면 추가돼요") : tr("Drag a recording here", "여기에 녹음 파일을 끌어다 놓으세요"))
+                .textRole(.section)
+                .contentTransition(.opacity)
+            HStack(spacing: 4) {
+                Text(tr("or", "또는")).foregroundStyle(Palette.secondary)
+                Button(action: choose) {
+                    Text(tr("choose a file", "파일 선택"))
+                        .underline(color: Palette.outline)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
             }
-        } else {
-            PageTitle(tr("New file", "새 파일"))
-            Spacer(minLength: Space.small)
+            .textRole(.secondary)
+            .opacity(dropTargeted ? 0 : 1)
+            problem
         }
+        .animation(.easeOut(duration: 0.18), value: dropTargeted)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, Metrics.band)
     }
 
     @ViewBuilder private var problem: some View {
@@ -92,48 +97,52 @@ struct UploadPage: View {
                 .textRole(.secondary)
                 .foregroundStyle(Palette.failed)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: Self.card)
                 .padding(.top, 12)
         } else if let error = uploader.error {
             Text(ErrorText.show(error))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.failed)
-                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: Self.card)
                 .padding(.top, 12)
         }
     }
 
     // MARK: File
 
-    private var dropArea: some View {
-        Button(action: choose) {
-            VStack(spacing: 10) {
-                Image(systemName: "waveform.badge.plus")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(Palette.secondary)
-                Text(dropTargeted ? tr("Drop to add", "놓으면 추가돼요") : tr("Drop an audio file", "오디오 파일을 끌어다 놓으세요"))
+    /// The file's icon, name, length and when it was recorded, and × to take it away again.
+    private func fileRow(_ file: AudioFile) -> some View {
+        HStack(spacing: Space.medium) {
+            Image(systemName: "waveform")
+                .font(.system(size: 16))
+                .foregroundStyle(Palette.text.opacity(0.85))
+                .frame(width: 40, height: 40)
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: Radius.card))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(file.url.lastPathComponent)
                     .textRole(.section)
-                Text(tr("or click to choose · m4a, mp3, wav, video", "또는 클릭해서 선택 · m4a, mp3, wav, 동영상"))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-                    .opacity(dropTargeted ? 0 : 1)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(meta(file)).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary).lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 180)
-            .background(dropTargeted ? Palette.tile : Palette.faint, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                // A file held over it: the dashes close into a solid line and the box leans in.
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(
-                        dropTargeted ? Palette.text : uploader.unreadable != nil ? Palette.failed : Palette.outline,
-                        style: StrokeStyle(lineWidth: 1.5, dash: dropTargeted ? [] : [5, 4])
-                    )
+            Spacer(minLength: 0)
+            if !uploader.isRunning {
+                Button(action: uploader.clear) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Palette.track, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.pressable)
+                .help(tr("Remove", "빼기"))
+                .accessibilityLabel(tr("Remove file", "파일 빼기"))
+                .transition(.opacity)
             }
-            .scaleEffect(dropTargeted ? 1.01 : 1)
-            .animation(.easeOut(duration: 0.15), value: dropTargeted)
-            .contentShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.pressableRow)
+        .padding(.bottom, Space.standard)
     }
 
     private func meta(_ file: AudioFile) -> String {
@@ -161,21 +170,6 @@ struct UploadPage: View {
         uploader.pick(url)
     }
 
-    /// The last few files transcribed here, with how far each one is; a click opens its transcript.
-    @ViewBuilder private var recentUploads: some View {
-        let recordings = uploader.recent.compactMap(library.recording)
-        if !recordings.isEmpty {
-            Text(tr("Recent uploads", "최근 업로드"))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, Space.tight)
-            ForEach(recordings) { recording in
-                TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
-            }
-        }
-    }
-
     // MARK: Meeting
 
     private var meeting: Meeting? {
@@ -192,12 +186,12 @@ struct UploadPage: View {
         library.folder(uploader.choice.folderID ?? meeting?.folderID)
     }
 
-    /// The same rows as a meeting's recording settings. A new meeting also gets a name and its people.
+    /// One box of rows, values at the end. A new meeting also gets a name and its people.
     private func options(_ file: AudioFile) -> some View {
         @Bindable var uploader = uploader
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(spacing: 0) {
             setting(tr("Meeting", "회의"), first: true) {
-                PopUpValue(label: tr("Meeting", "회의"), value: meeting?.name ?? tr("New meeting", "새 회의"), width: 260) {
+                PopUpValue(label: tr("Meeting", "회의"), value: meeting?.name ?? tr("New meeting", "새 회의"), width: 260, plain: true) {
                     ForEach(library.meetings) { saved in
                         MenuRow(saved.name, trailing: saved.id == meeting?.id ? "checkmark" : nil) { pick(saved.id) }
                     }
@@ -214,24 +208,21 @@ struct UploadPage: View {
                         .textFieldStyle(.plain)
                         .textRole(.secondary)
                         .multilineTextAlignment(.trailing)
-                        .padding(.horizontal, Space.small)
                         .focused($typingName)
-                        .frame(width: 260, height: Metrics.control)
-                        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                        .focusRing(typingName)
+                        .frame(maxWidth: 240)
                         .accessibilityLabel(tr("Meeting name", "회의 이름"))
                 }
             }
             setting(tr("Attendees", "참석자")) { people }
             setting(tr("Language", "언어")) {
-                PopUpValue(label: tr("Language", "언어"), value: Languages.shown(pickedLanguage)) {
+                PopUpValue(label: tr("Language", "언어"), value: Languages.shown(pickedLanguage), plain: true) {
                     ForEach(languages, id: \.self) { code in
                         MenuRow(Languages.name(code), trailing: code == pickedLanguage ? "checkmark" : nil) { uploader.choice.language = code }
                     }
                 }
             }
             setting(tr("Save to", "저장 위치")) {
-                PopUpValue(label: tr("Save to", "저장 위치"), value: folder?.name ?? tr("Add folder", "폴더 추가")) {
+                PopUpValue(label: tr("Save to", "저장 위치"), value: folder?.name ?? tr("Add folder", "폴더 추가"), plain: true) {
                     ForEach(library.folders) { choice in
                         MenuRow(choice.name, trailing: choice.id == folder?.id ? "checkmark" : nil) { uploader.choice.folderID = choice.id }
                     }
@@ -241,10 +232,13 @@ struct UploadPage: View {
                 }
             }
         }
+        .padding(.horizontal, 14)
+        .background(Palette.faint, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
         .animation(Motion.row, value: meeting?.id)
     }
 
-    /// A row with a line above it, except the first, as on the Meetings page.
+    /// A row with a line above it, except the first.
     private func setting(_ title: String, first: Bool = false, @ViewBuilder value: () -> some View) -> some View {
         HStack(spacing: Space.medium) {
             Text(title).textRole(.body)
@@ -276,10 +270,13 @@ struct UploadPage: View {
         .frame(height: Metrics.control)
         if meeting == nil {
             Button { choosingPeople.toggle() } label: {
-                row
-                    .padding(.horizontal, Space.small)
-                    .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                    .contentShape(Rectangle())
+                HStack(spacing: 5) {
+                    row
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Palette.secondary)
+                }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
             .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
@@ -312,6 +309,36 @@ struct UploadPage: View {
     }
 }
 
+/// Two file cards, the front one with a wave on it. Lifted while a file is held over the page.
+private struct FileStack: View {
+    let lifted: Bool
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Palette.tile)
+                .frame(width: 44, height: 52)
+                .rotationEffect(.degrees(-10))
+                .offset(x: -10, y: 4)
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Palette.control)
+                .frame(width: 44, height: 52)
+                .overlay {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Palette.text.opacity(0.85))
+                }
+                .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: 10, y: 8)
+                .rotationEffect(.degrees(6))
+                .offset(x: 10, y: lifted ? -6 : 0)
+                .scaleEffect(lifted ? 1.04 : 1)
+        }
+        .frame(width: 84, height: 64)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: lifted)
+        .accessibilityHidden(true)
+    }
+}
+
 /// The Transcribe button, which grows into the progress bar, like Record does in the popover.
 private struct TranscribeControl: View {
     @Environment(Uploader.self) private var uploader
@@ -332,15 +359,14 @@ private struct TranscribeControl: View {
                         shape.strokeBorder(running ? .clear : hovering ? Palette.outlineHover : Palette.outline, lineWidth: 1.5)
                     }
                 Button(action: start) {
-                    HStack(spacing: 8) {
-                        MiniWave()
-                        Text(tr("Transcribe", "변환")).textRole(.section)
-                    }
+                    MiniWave(scale: 1.25)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(running || !ready)
+                .help(tr("Transcribe", "변환"))
+                .accessibilityLabel(tr("Transcribe", "변환"))
                 .onHover { hovering = $0 }
                 .animation(Motion.hover, value: hovering)
                 .opacity(running ? 0 : 1)
@@ -351,13 +377,6 @@ private struct TranscribeControl: View {
             }
             .frame(height: running ? 60 : 40)
             .opacity(ready || running ? 1 : 0.4)
-            if running {
-                Text(tr("You can close this window. The transcript opens when it's done.",
-                        "창을 닫아도 변환은 계속돼요. 끝나면 회의록이 열려요."))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-                    .transition(.opacity)
-            }
         }
         .frame(maxWidth: .infinity)
     }

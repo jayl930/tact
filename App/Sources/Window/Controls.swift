@@ -501,6 +501,8 @@ struct PopUpValue<Choices: View>: View {
     var width: CGFloat = 200
     /// The menu's right edge lines up with the value's, as at the end of a row.
     var trailing = true
+    /// Without the tile behind it, for a row inside a box that is already one.
+    var plain = false
     @ViewBuilder let choices: () -> Choices
     @State private var open = false
 
@@ -512,10 +514,10 @@ struct PopUpValue<Choices: View>: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Palette.secondary)
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 8)
+            .padding(.leading, plain ? 0 : 10)
+            .padding(.trailing, plain ? 0 : 8)
             .frame(height: Metrics.control)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .background(plain ? Color.clear : Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
