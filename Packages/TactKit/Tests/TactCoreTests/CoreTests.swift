@@ -198,22 +198,40 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
 }
 
 @Suite struct ExporterTests {
-    @Test func doesNotOverwriteUserEdits() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    @Test func writesOnlyAFileAsTactLeftIt() throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var recording = makeRecording(status: .done)
         let exporter = TranscriptExporter()
-        guard case .written(let path, let hash) = try exporter.export(markdown: "one", recording: recording, fileName: "a.md", folder: folder) else {
+        let first = try exporter.export(markdown: "one\n", recording: recording, fileName: "a.md", folder: folder)
+        guard case .written(let path, let hash) = first else {
             Issue.record("expected a write")
             return
         }
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == "one\n\n<!-- tact-id: \(recording.id.uuidString.lowercased()) -->\n")
         recording.exportPath = path
         recording.exportHash = hash
+        recording.exportBookmark = FileFinder.bookmark(for: path)
         let rewritten = try exporter.export(markdown: "two", recording: recording, fileName: "a.md", folder: folder)
-        #expect(rewritten == .written(path: path, hash: TranscriptExporter.hash(Data("two".utf8))))
+        guard case .written(path, let second) = rewritten else {
+            Issue.record("expected a rewrite in place")
+            return
+        }
+        recording.exportHash = second
+
+        // Edited outside Tact: left alone.
         try "user edit".write(toFile: path, atomically: true, encoding: .utf8)
-        recording.exportHash = TranscriptExporter.hash(Data("two".utf8))
-        #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .editedByUser(path: path))
+        #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .leftAlone(path: path))
+
+        // Renamed outside Tact: followed, and left alone.
+        let moved = folder.appendingPathComponent("renamed.md").path
+        try FileManager.default.moveItem(atPath: path, toPath: moved)
+        #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .leftAlone(path: moved))
+
+        // Gone: not made again.
+        try FileManager.default.removeItem(atPath: moved)
+        #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .missing)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
 }
 

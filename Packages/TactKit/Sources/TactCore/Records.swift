@@ -198,10 +198,14 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// Where the Markdown export was written, and a hash of what was written, to detect user edits.
     public var exportPath: String?
     public var exportHash: String?
+    /// How macOS finds the file again after it was renamed or moved. No hash means it was edited, renamed
+    /// or moved outside Tact, and Tact leaves it as it is.
+    public var exportBookmark: Data?
     /// What a plugin wrote about it, and where that was written as a file of its own.
     public var summary: MeetingSummary?
     public var summaryPath: String?
     public var summaryHash: String?
+    public var summaryBookmark: Data?
     /// True while its rule will ask for the summary by itself: set when the transcript arrives, cleared
     /// when the summary is asked for, by the rule or by hand, or when the user says not to.
     public var summaryWaiting: Bool?

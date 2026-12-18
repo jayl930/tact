@@ -171,6 +171,13 @@ public enum AppDatabase {
                 table.add(column: "alli", .jsonText).notNull().defaults(to: "{}")
             }
         }
+        // How macOS finds a transcript's and a summary's file after it was renamed or moved.
+        migrator.registerMigration("v13-file-bookmarks") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "exportBookmark", .blob)
+                table.add(column: "summaryBookmark", .blob)
+            }
+        }
         return migrator
     }
 }

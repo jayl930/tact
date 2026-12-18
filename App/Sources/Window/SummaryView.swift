@@ -13,7 +13,6 @@ struct SummaryView: View {
     let recording: Recording
     /// The plugin picked here, for this transcript; nil is the one its meeting or Settings names.
     @State private var pickedID: Plugin.ID?
-    @State private var fileWasEdited = false
     @State private var copied = false
 
     private var languageName: String { Languages.name(recording.language) }
@@ -43,15 +42,6 @@ struct SummaryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .alert(tr("The summary file was edited", "요약 파일이 수정됐어요"), isPresented: $fileWasEdited) {
-            Button(tr("Overwrite", "덮어쓰기"), role: .destructive) {
-                summarizer.export(recording.id, languageName: languageName, force: true)
-            }
-            Button(tr("Keep my edits", "파일 유지"), role: .cancel) {}
-        } message: {
-            Text(tr("The summary is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.",
-                    "요약은 Tact에 저장돼 있어요. 파일도 덮어쓸까요? 파일에서 직접 수정한 내용은 사라져요."))
-        }
     }
 
     private func centered(@ViewBuilder _ content: () -> some View) -> some View {
@@ -252,7 +242,9 @@ struct SummaryView: View {
         if let error = summarizer.fileErrors[recording.id] {
             notSaved(ErrorText.show(error))
         } else if let path = recording.summaryPath {
-            FolderLink(file: URL(fileURLWithPath: path))
+            FolderLink(file: URL(fileURLWithPath: path)) {
+                summarizer.saveAgain(recording.id, languageName: languageName)
+            }
         } else {
             notSaved(tr("Not saved as a file", "파일로 저장되지 않았어요"))
         }
@@ -262,9 +254,7 @@ struct SummaryView: View {
         HStack(spacing: Space.tight) {
             Text(why).foregroundStyle(Palette.warning).lineLimit(1)
             ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
-                if !summarizer.export(recording.id, languageName: languageName, force: false) {
-                    fileWasEdited = true
-                }
+                summarizer.export(recording.id, languageName: languageName)
             }
         }
     }

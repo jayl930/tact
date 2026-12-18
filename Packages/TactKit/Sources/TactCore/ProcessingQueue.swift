@@ -105,11 +105,13 @@ public final class ProcessingQueue {
         }
         try library.delete(recording)
         try? removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
-        // Its summary's file goes too. One on a drive without a Trash stays, like the audio.
-        if let summary = recording.summaryPath, FileManager.default.fileExists(atPath: summary) {
+        // Its files go too, unless they were edited, renamed or moved outside Tact: those are someone's
+        // now. One on a drive without a Trash stays, like the audio.
+        if TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash), let summary = recording.summaryPath {
             try? removeFile(URL(fileURLWithPath: summary))
         }
-        guard let path = recording.exportPath, !files(besides: id).contains(path), FileManager.default.fileExists(atPath: path) else {
+        guard let path = recording.exportPath, !files(besides: id).contains(path),
+              TranscriptExporter.owns(path, hash: recording.exportHash) else {
             return nil
         }
         let file = URL(fileURLWithPath: path)
@@ -132,7 +134,7 @@ public final class ProcessingQueue {
         }
         try library.update(id) { $0.title = title }
         defer { onChange?(id, false) }
-        if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+        if let path = recording.exportPath, TranscriptExporter.owns(path, hash: recording.exportHash) {
             let old = URL(fileURLWithPath: path)
             var renamed = recording
             renamed.title = title
@@ -149,10 +151,13 @@ public final class ProcessingQueue {
                     note(error, on: id)
                     return true
                 }
-                try library.update(id) { $0.exportPath = target.path }
+                try library.update(id) {
+                    $0.exportPath = target.path
+                    $0.exportBookmark = FileFinder.bookmark(for: target.path)
+                }
             }
         }
-        return export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName)
     }
 
     /// The files of all other transcripts, even ones moved away in Finder: no two may share one.
@@ -337,20 +342,17 @@ public final class ProcessingQueue {
             $0.nextAttemptAt = nil
             $0.lastError = nil
         }
-        if !export(id, languageName: languageName, force: false) {
-            // Transcribed again over a file the user edited: keep theirs, give the new one its own file.
-            try library.update(id) {
-                $0.exportPath = nil
-                $0.exportHash = nil
-            }
-            export(id, languageName: languageName, force: false)
+        if !export(id, languageName: languageName) {
+            // Transcribed again over a file that was edited outside Tact: keep theirs, give the new one its own file.
+            try saveAgain(id, languageName: languageName)
         }
     }
 
-    /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the user edited the
-    /// file. One that can't be written is noted on the recording, and tried again by `saveMissingFiles`.
+    /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the file was edited,
+    /// renamed or moved outside Tact: it is left as it is. One that is gone isn't made again. One that
+    /// can't be written is noted on the recording, and tried again by `saveMissingFiles`.
     @discardableResult
-    public func export(_ id: Recording.ID, languageName: String, force: Bool) -> Bool {
+    public func export(_ id: Recording.ID, languageName: String) -> Bool {
         guard let recording = library.recording(id), let result = recording.result else {
             return true
         }
@@ -367,18 +369,30 @@ public final class ProcessingQueue {
                 recording: recording,
                 fileName: fileName(for: recording, languageName: languageName),
                 folder: library.folder(recording.folderID)?.url,
-                taken: files(besides: id),
-                force: force
+                taken: files(besides: id)
             )
-            guard case .written(let path, let hash) = outcome else {
+            switch outcome {
+            case .written(let path, let hash):
+                try library.update(id) {
+                    $0.exportPath = path
+                    $0.exportHash = hash
+                    $0.exportBookmark = FileFinder.bookmark(for: path)
+                    $0.lastError = nil
+                }
+                onExport?(id, languageName)
+            case .leftAlone(let path):
+                if path != recording.exportPath {
+                    // Renamed or moved since: point to it there, and leave it.
+                    try library.update(id) {
+                        $0.exportPath = path
+                        $0.exportHash = nil
+                        $0.exportBookmark = FileFinder.bookmark(for: path)
+                    }
+                }
                 return false
+            case .missing:
+                break
             }
-            try library.update(id) {
-                $0.exportPath = path
-                $0.exportHash = hash
-                $0.lastError = nil
-            }
-            onExport?(id, languageName)
         } catch {
             note(error, on: id)
         }
@@ -398,15 +412,27 @@ public final class ProcessingQueue {
         try? library.update(id) { $0.lastError = Recording.fileErrorPrefix + error.localizedDescription }
     }
 
+    /// Writes a new file for the transcript, in its folder: its file is gone, or was left to someone else.
+    /// The file it had, if any, is no longer Tact's.
+    @discardableResult
+    public func saveAgain(_ id: Recording.ID, languageName: String) throws -> Bool {
+        try library.update(id) {
+            $0.exportPath = nil
+            $0.exportHash = nil
+            $0.exportBookmark = nil
+        }
+        return export(id, languageName: languageName)
+    }
+
     /// Writes the files that couldn't be written before: the drive may be back, or a folder was added.
     public func saveMissingFiles(languageName: (String) -> String) {
         for recording in library.recordings where recording.fileNotSaved {
-            export(recording.id, languageName: languageName(recording.language), force: false)
+            export(recording.id, languageName: languageName(recording.language))
         }
     }
 
     /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
-    /// the app stays smooth. Files the user edited or removed are left alone.
+    /// the app stays smooth. Files edited, moved or removed outside Tact are left alone.
     public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
         let ids = library.recordings.filter { recording in
             recording.result?.speakers.contains { $0.personID == person } == true
@@ -414,7 +440,7 @@ public final class ProcessingQueue {
         Task {
             for id in ids {
                 if let recording = library.recording(id), let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
-                    export(id, languageName: languageName(recording.language), force: false)
+                    export(id, languageName: languageName(recording.language))
                 }
                 await Task.yield()
             }
@@ -434,7 +460,7 @@ public final class ProcessingQueue {
             recording.result = result
         }
         defer { onChange?(id, false) }
-        return export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName)
     }
 
     /// Replaces the text of some lines (a paragraph) in one transcript and rewrites its file.
@@ -450,7 +476,7 @@ public final class ProcessingQueue {
             return true
         }
         try library.update(id) { $0.result = edited }
-        return export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName)
     }
 }
 
@@ -479,7 +505,7 @@ extension ProcessingQueue {
             return true
         }
         try library.update(id) { $0.result = result }
-        return export(id, languageName: languageName, force: false)
+        return export(id, languageName: languageName)
     }
 }
 

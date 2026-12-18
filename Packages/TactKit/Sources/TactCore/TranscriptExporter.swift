@@ -2,12 +2,15 @@ import CryptoKit
 import Foundation
 import TactEngineKit
 
-/// Writes Markdown exports, and refuses to silently overwrite a file the user edited.
+/// Writes Markdown exports. Tact writes a file only where it left it, as it left it: one that was
+/// edited, renamed or moved outside Tact is left alone, and one that is gone is not made again.
 public struct TranscriptExporter: Sendable {
     public enum Outcome: Equatable, Sendable {
         case written(path: String, hash: String)
-        /// The file on disk is not what Tact last wrote. Ask before overwriting.
-        case editedByUser(path: String)
+        /// The file is not as Tact left it, or not where. Tact only points to it, at `path`.
+        case leftAlone(path: String)
+        /// The file Tact wrote can't be found. Nothing is written until the user saves it again.
+        case missing
     }
 
     public enum Failure: LocalizedError {
@@ -31,31 +34,34 @@ public struct TranscriptExporter: Sendable {
         recording: Recording,
         fileName: String,
         folder: URL?,
-        taken: Set<String> = [],
-        force: Bool = false
+        taken: Set<String> = []
     ) throws -> Outcome {
-        try write(markdown, over: recording.exportPath, hash: recording.exportHash, fileName: fileName, folder: folder,
-                  taken: taken, force: force)
+        try write(Self.marked(markdown, FileKind.transcript.mark(recording.id)), over: recording.exportPath, hash: recording.exportHash,
+                  bookmark: recording.exportBookmark, fileName: fileName, folder: folder, taken: taken)
     }
 
-    /// Writes over the file Tact wrote before, at `existing` with `hash`, or a new one named `fileName`.
+    /// Writes over the file Tact wrote before, at `existing` with `hash`, or a new one named `fileName`
+    /// when there was none.
     public func write(
         _ markdown: String,
         over existing: String?,
         hash: String?,
+        bookmark: Data? = nil,
         fileName: String,
         folder: URL?,
-        taken: Set<String> = [],
-        force: Bool = false
+        taken: Set<String> = []
     ) throws -> Outcome {
         let fileManager = FileManager.default
         let url: URL
-        if let existing, fileManager.fileExists(atPath: existing) {
-            url = URL(fileURLWithPath: existing)
-            // A file that can't be read (not downloaded from iCloud, say) may hold edits: that throws.
-            if !force, Self.hash(try Data(contentsOf: url)) != hash {
-                return .editedByUser(path: existing)
+        if let existing {
+            guard let found = FileFinder.follow(path: existing, bookmark: bookmark) else {
+                return .missing
             }
+            // A file that can't be read (not downloaded from iCloud, say) may hold edits too.
+            guard found.path == existing, let hash, Self.owns(existing, hash: hash) else {
+                return .leftAlone(path: found.path)
+            }
+            url = found
         } else {
             guard let folder else {
                 throw Failure.noFolder
@@ -69,6 +75,19 @@ public struct TranscriptExporter: Sendable {
         let data = Data(markdown.utf8)
         try data.write(to: url, options: .atomic)
         return .written(path: url.path, hash: Self.hash(data))
+    }
+
+    /// The Markdown with the hidden line at its end, after a blank line so it is a block of its own.
+    public static func marked(_ markdown: String, _ mark: String) -> String {
+        (markdown.hasSuffix("\n") ? markdown : markdown + "\n") + "\n" + mark + "\n"
+    }
+
+    /// The file at `path` is just as Tact wrote it.
+    public static func owns(_ path: String?, hash: String?) -> Bool {
+        guard let path, let hash, let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+            return false
+        }
+        return Self.hash(data) == hash
     }
 
     static func hash(_ data: Data) -> String {
