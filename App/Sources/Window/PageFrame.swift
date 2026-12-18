@@ -63,7 +63,7 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 /// detail, which can take a few frames to lay out; a slide started in that same update lost those
 /// frames and jumped. Started after it, the slide has every frame. As in the sidebar, it slides only
 /// to a row nearby; to a row further away it just moves, since a long slide reads as something passing by.
-struct Highlight<ID: Hashable, Content: View>: View {
+struct Highlight<ID: Hashable & Sendable, Content: View>: View {
     let picked: ID?
     /// The rows in the order they are drawn.
     let order: [ID]
