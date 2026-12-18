@@ -108,7 +108,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
     /// transcripts already there.
     @Test func updateFillsTheListFieldsAndTheText() throws {
         let db = try DatabaseQueue()
-        try AppDatabase.migrator.migrate(db, upTo: "v12-plugin-alli")
+        try AppDatabase.migrator.migrate(db, upTo: "v13-file-bookmarks")
         let jisoo = UUID()
         var recording = makeRecording()
         recording.result = transcript(["예전 회의 견적서"], people: [jisoo])
