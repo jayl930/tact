@@ -127,6 +127,7 @@ struct MeetingMenu: View {
     }
 
     var body: some View {
+        let found = matches
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -137,7 +138,7 @@ struct MeetingMenu: View {
                     .textRole(.secondary)
                     .takesKeyboard($focused)
                     .onSubmit {
-                        if let first = matches.first {
+                        if let first = found.first {
                             pick(first.id)
                         }
                     }
@@ -146,23 +147,24 @@ struct MeetingMenu: View {
             .frame(height: 28)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
             .padding(.bottom, 4)
-            let found = matches
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(found) { meeting in
-                        MenuRow(meeting.name, trailing: meeting.id == current ? "checkmark" : nil) { pick(meeting.id) }
-                    }
-                }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: rows * Metrics.control)
-            .overlay {
+            Group {
                 if found.isEmpty {
                     Text(tr("No matching meetings", "일치하는 회의가 없어요"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(found) { meeting in
+                                MenuRow(meeting.name, trailing: meeting.id == current ? "checkmark" : nil) { pick(meeting.id) }
+                            }
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
             }
+            .frame(height: rows * Metrics.control)
             MenuDivider()
             MenuRow(tr("No meeting", "회의 없음"), muted: true, trailing: current == nil ? "checkmark" : nil) { pick(nil) }
         }
