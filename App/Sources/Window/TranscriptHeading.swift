@@ -147,10 +147,10 @@ struct MeetingMenu: View {
             .frame(height: 28)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
             .padding(.bottom, 4)
-            let matches = matches
+            let found = matches
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(matches) { meeting in
+                    ForEach(found) { meeting in
                         MenuRow(meeting.name, trailing: meeting.id == current ? "checkmark" : nil) { pick(meeting.id) }
                     }
                 }
@@ -158,7 +158,7 @@ struct MeetingMenu: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: Self.rows * Metrics.control)
             .overlay {
-                if matches.isEmpty {
+                if found.isEmpty {
                     Text(tr("No matching meetings", "일치하는 회의가 없어요"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
