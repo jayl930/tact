@@ -264,7 +264,7 @@ struct FolderLink: View {
                     .truncationMode(.middle)
                     .underline(hovering)
             }
-            .foregroundStyle(missing ? Palette.off : Palette.secondary)
+            .foregroundStyle(missing ? Palette.dim : Palette.secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -273,6 +273,12 @@ struct FolderLink: View {
         .accessibilityHint(missing ? tr("Save again", "다시 저장") : tr("Show in Finder", "Finder에서 보기"))
         .tactMenu(isPresented: $offering, width: 160) { _ in
             MenuRow(tr("Save again", "다시 저장")) { saveAgain?() }
+        }
+        // Renamed or moved since Tact last looked: follow it before offering to save it again.
+        .task(id: file.path) {
+            if missing {
+                await library.findFiles(scan: false)
+            }
         }
     }
 }
