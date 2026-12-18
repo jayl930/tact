@@ -266,6 +266,9 @@ struct Sidebar: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
         .selectionHost(selection)
+        // Set from the start: while it is empty the highlight follows `picked` straight away, so the
+        // first pick after the window opened jumped instead of sliding.
+        .onAppear { lit = picked }
         .onChange(of: picked) { _, new in
             withAnimation(Motion.selection) { lit = new }
         }
