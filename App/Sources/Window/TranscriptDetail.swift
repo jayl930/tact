@@ -31,7 +31,6 @@ struct TranscriptDetail: View {
     /// The line under a corrected paragraph that offers to remember the word.
     @State private var offer: GlossaryOffer?
     @State private var showsPlaces = false
-    @State private var fileWasEdited = false
     @State private var confirmingDelete = false
     @State private var confirmingAgain = false
     @State private var renaming = false
@@ -53,7 +52,7 @@ struct TranscriptDetail: View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
                 EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
-                    checkFile(try? queue.rename(recording.id, to: title, languageName: languageName))
+                    _ = try? queue.rename(recording.id, to: title, languageName: languageName)
                 }
                 Spacer(minLength: Space.small)
                 FindBar(found: $found)
@@ -104,7 +103,7 @@ struct TranscriptDetail: View {
             if let result = recording.result, let speaker = result.speakers.first(where: { $0.index == openSpeaker }) {
                 SpeakerMenu(recording: recording, result: result, speaker: speaker, height: height) { person in
                     openSpeaker = nil
-                    checkFile(try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: languageName))
+                    _ = try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: languageName)
                 }
                 .id(speaker.index)
             }
@@ -151,15 +150,6 @@ struct TranscriptDetail: View {
         }
         .animation(Motion.row, value: confirmingDelete)
         .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
-        .alert(tr("The transcript file was edited", "회의록 파일이 수정됐어요"), isPresented: $fileWasEdited) {
-            Button(tr("Overwrite", "덮어쓰기"), role: .destructive) {
-                queue.export(recording.id, languageName: languageName, force: true)
-            }
-            Button(tr("Keep my edits", "파일 유지"), role: .cancel) {}
-        } message: {
-            Text(tr("The change is saved in Tact. Overwrite the file with it? Your edits in the file will be lost.",
-                    "변경한 내용은 Tact에 저장됐어요. 파일도 덮어쓸까요? 파일에서 직접 수정한 내용은 사라져요."))
-        }
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
             Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }
             Button(tr("Cancel", "취소"), role: .cancel) {}
@@ -193,13 +183,13 @@ struct TranscriptDetail: View {
                     Text(meta).fixedSize()
                     if let path = recording.exportPath {
                         Text("·").foregroundStyle(Palette.off)
-                        FolderLink(file: URL(fileURLWithPath: path)).fixedSize()
+                        FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain).fixedSize()
                     }
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(meta).lineLimit(1)
                     if let path = recording.exportPath {
-                        FolderLink(file: URL(fileURLWithPath: path))
+                        FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain)
                     }
                 }
             }
@@ -210,7 +200,7 @@ struct TranscriptDetail: View {
                     Text(ErrorText.show(error)).foregroundStyle(Palette.failed).fixedSize(horizontal: false, vertical: true)
                     if recording.fileNotSaved {
                         ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
-                            checkFile(queue.export(recording.id, languageName: languageName, force: false))
+                            queue.export(recording.id, languageName: languageName)
                         }
                     }
                 }
@@ -273,11 +263,9 @@ struct TranscriptDetail: View {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// Asks before overwriting when a change couldn't be written because the user edited the file.
-    private func checkFile(_ written: Bool?) {
-        if written == false {
-            fileWasEdited = true
-        }
+    /// Its file is gone: a new one in its folder.
+    private func saveAgain() {
+        _ = try? queue.saveAgain(recording.id, languageName: languageName)
     }
 
     /// Goes on to the next one in the list, not back to the top.
@@ -471,7 +459,7 @@ extension TranscriptDetail {
         }
         editing = nil
         let old = recording.result.map { Transcript.text(of: paragraph, in: $0.segments, language: recording.language) } ?? ""
-        checkFile(try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName))
+        _ = try? queue.edit(recording.id, lines: paragraph.lines, text: draft, languageName: languageName)
         guard let result = library.recording(recording.id)?.result else {
             return
         }
@@ -494,9 +482,9 @@ extension TranscriptDetail {
                 self.offer?.remember(in: settings)
             } replace: {
                 showsPlaces = false
-                checkFile(self.offer?.replace(in: queue, languageName: languageName))
+                _ = self.offer?.replace(in: queue, languageName: languageName)
             } undo: {
-                checkFile(offer.undo(settings: settings, queue: queue, languageName: languageName))
+                _ = offer.undo(settings: settings, queue: queue, languageName: languageName)
                 self.offer = nil
             } close: {
                 self.offer = nil

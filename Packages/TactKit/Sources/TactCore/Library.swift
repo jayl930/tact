@@ -20,6 +20,8 @@ public final class Library {
     public private(set) var plugins: [Plugin] = []
     /// Newest first, without transcripts and summaries.
     public private(set) var recordings: [Recording] = []
+    /// Files Tact wrote that it can't find any more, by the path they had: see `findFiles`.
+    public internal(set) var missingFiles: Set<String> = []
 
     @ObservationIgnored private let db: DatabaseQueue
     /// Recordings read whole by `recording(_:)`, kept while they are looked at.

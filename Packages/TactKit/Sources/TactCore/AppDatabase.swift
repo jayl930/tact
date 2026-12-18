@@ -172,6 +172,13 @@ public enum AppDatabase {
                 table.add(column: "alli", .jsonText).notNull().defaults(to: "{}")
             }
         }
+        // How macOS finds a transcript's and a summary's file after it was renamed or moved.
+        migrator.registerMigration("v13-file-bookmarks") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "exportBookmark", .blob)
+                table.add(column: "summaryBookmark", .blob)
+            }
+        }
         // The list reads recordings without their transcripts, so what it needs from them is kept beside
         // them; and the transcripts' text is kept in a table of its own, to search without reading them.
         migrator.registerMigration("v13-recording-list") { db in
