@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// The top of every page and every detail: one band of `Metrics.band`, its content centered in it, so
 /// the titles of a list and its detail sit on the same line and nothing moves between pages.
@@ -234,15 +235,29 @@ func rowBeside<ID: Hashable>(_ picked: ID?, in ids: [ID], _ command: Navigation.
     return ids.indices.contains(next) ? ids[next] : picked
 }
 
-/// "Notes › Standups": the last two folders of a transcript's or a summary's file. Click shows the file in Finder.
+/// "Notes › Standups": the last two folders of a transcript's or a summary's file. Click shows the file in
+/// Finder. A file that can't be found is drawn faint, and a click offers to save it again.
 struct FolderLink: View {
     let file: URL
+    var saveAgain: (() -> Void)?
+    @Environment(Library.self) private var library
     @State private var hovering = false
+    @State private var offering = false
+
+    /// Read again when Tact has looked for its files, so a file removed meanwhile turns dim.
+    private var missing: Bool {
+        _ = library.missingFiles
+        return !FileManager.default.fileExists(atPath: file.path)
+    }
 
     var body: some View {
+        let missing = missing && saveAgain != nil
         Button {
-            let shown = FileManager.default.fileExists(atPath: file.path) ? file : file.deletingLastPathComponent()
-            NSWorkspace.shared.activateFileViewerSelecting([shown])
+            if missing {
+                offering = true
+            } else {
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "folder").textRole(.small)
@@ -251,12 +266,22 @@ struct FolderLink: View {
                     .truncationMode(.middle)
                     .underline(hovering)
             }
+            .foregroundStyle(missing ? Palette.dim : Palette.secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(tr("Show in Finder", "Finder에서 보기"))
-        .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
+        .help(missing ? "" : tr("Show in Finder", "Finder에서 보기"))
+        .accessibilityHint(missing ? tr("Save again", "다시 저장") : tr("Show in Finder", "Finder에서 보기"))
+        .tactMenu(isPresented: $offering, width: 160) { _ in
+            MenuRow(tr("Save again", "다시 저장")) { saveAgain?() }
+        }
+        // Renamed or moved since Tact last looked: follow it before offering to save it again.
+        .task(id: file.path) {
+            if missing {
+                await library.findFiles(scan: false)
+            }
+        }
     }
 }
 

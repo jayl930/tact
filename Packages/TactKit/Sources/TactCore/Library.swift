@@ -19,6 +19,8 @@ public final class Library {
     public private(set) var plugins: [Plugin] = []
     /// Newest first.
     public private(set) var recordings: [Recording] = []
+    /// Files Tact wrote that it can't find any more, by the path they had: see `findFiles`.
+    public internal(set) var missingFiles: Set<String> = []
 
     @ObservationIgnored private let db: DatabaseQueue
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")

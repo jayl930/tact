@@ -440,7 +440,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(library.recording(recording.id)?.title == "Design review")
     }
 
-    @Test func renameKeepsAnEditedFilesText() async throws {
+    @Test func renameLeavesAnEditedFileAsItIs() async throws {
         let (library, _) = try makeLibrary()
         let recording = try queuedRecording(in: library)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
@@ -451,8 +451,8 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let old = try #require(library.recording(recording.id)?.exportPath)
         try "my notes".write(toFile: old, atomically: true, encoding: .utf8)
         #expect(try !queue.rename(recording.id, to: "Design review", languageName: "en"))
-        let new = try #require(library.recording(recording.id)?.exportPath)
-        #expect(try String(contentsOfFile: new, encoding: .utf8) == "my notes")
+        #expect(library.recording(recording.id)?.exportPath == old)
+        #expect(try String(contentsOfFile: old, encoding: .utf8) == "my notes")
     }
 
     @Test func hotwordsAreTheAttendeesNamesWithoutTheDefaultMe() throws {

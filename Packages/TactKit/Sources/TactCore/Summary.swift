@@ -184,36 +184,48 @@ public final class Summarizer {
             states[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
             try? library.update(id) { $0.summary = summary }
-            if !export(id, languageName: languageName, force: false) {
-                // Made again over a file the user edited: keep theirs, give the new one its own file.
-                try? library.update(id) {
-                    $0.summaryPath = nil
-                    $0.summaryHash = nil
-                }
-                export(id, languageName: languageName, force: false)
+            if !export(id, languageName: languageName) {
+                // Made again over a file that was edited outside Tact: keep theirs, give the new one its own file.
+                saveAgain(id, languageName: languageName)
             }
         }
     }
 
-    /// Writes (or rewrites) the summary's file. Returns false if the user edited the file. One that
-    /// can't be written is noted in `fileErrors`.
+    /// Writes (or rewrites) the summary's file. Returns false if the file was edited, renamed or moved
+    /// outside Tact: it is left as it is. One that is gone isn't made again. One that can't be written
+    /// is noted in `fileErrors`.
     @discardableResult
-    public func export(_ id: Recording.ID, languageName: String, force: Bool) -> Bool {
+    public func export(_ id: Recording.ID, languageName: String) -> Bool {
         guard let recording = library.recording(id), let summary = recording.summary else {
             return true
         }
         let markdown = SummaryRenderer.markdown(for: recording, summary: summary, names: library.names, languageName: languageName,
                                                 language: appLanguage)
         do {
-            let outcome = try exporter.write(markdown, over: recording.summaryPath, hash: recording.summaryHash,
+            let outcome = try exporter.write(TranscriptExporter.marked(markdown, FileKind.summary.mark(id)),
+                                             over: recording.summaryPath, hash: recording.summaryHash,
+                                             bookmark: recording.summaryBookmark,
                                              fileName: fileName(for: recording, languageName: languageName),
-                                             folder: folder(for: recording), taken: files(besides: id), force: force)
-            guard case .written(let path, let hash) = outcome else {
+                                             folder: folder(for: recording), taken: files(besides: id))
+            switch outcome {
+            case .written(let path, let hash):
+                try library.update(id) {
+                    $0.summaryPath = path
+                    $0.summaryHash = hash
+                    $0.summaryBookmark = FileFinder.bookmark(for: path)
+                }
+            case .leftAlone(let path):
+                if path != recording.summaryPath {
+                    // Renamed or moved since: point to it there, and leave it.
+                    try library.update(id) {
+                        $0.summaryPath = path
+                        $0.summaryHash = nil
+                        $0.summaryBookmark = FileFinder.bookmark(for: path)
+                    }
+                }
                 return false
-            }
-            try library.update(id) {
-                $0.summaryPath = path
-                $0.summaryHash = hash
+            case .missing:
+                break
             }
             fileErrors[id] = nil
         } catch {
@@ -224,19 +236,32 @@ public final class Summarizer {
         return true
     }
 
+    /// Writes a new file for the summary: its file is gone, or was left to someone else. The file it had,
+    /// if any, is no longer Tact's.
+    @discardableResult
+    public func saveAgain(_ id: Recording.ID, languageName: String) -> Bool {
+        try? library.update(id) {
+            $0.summaryPath = nil
+            $0.summaryHash = nil
+            $0.summaryBookmark = nil
+        }
+        return export(id, languageName: languageName)
+    }
+
     /// After the transcript's file was written again, for a new title or a new name of a speaker: the
-    /// summary's file follows its name and its first lines, unless the user edited or removed it.
+    /// summary's file follows its name and its first lines, unless it was edited, renamed, moved or
+    /// removed outside Tact.
     public func follow(_ id: Recording.ID, languageName: String) {
         guard let recording = library.recording(id), recording.summary != nil else {
             return
         }
         guard let path = recording.summaryPath else {
             // Never written, for a folder that was away: try again.
-            export(id, languageName: languageName, force: false)
+            export(id, languageName: languageName)
             return
         }
         let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: path) else {
+        guard TranscriptExporter.owns(path, hash: recording.summaryHash) else {
             return
         }
         let old = URL(fileURLWithPath: path)
@@ -249,13 +274,16 @@ public final class Summarizer {
                 : FileNaming.unique(name, in: folder) { fileManager.fileExists(atPath: $0.path) || taken.contains($0.path) }
             do {
                 try fileManager.moveItem(at: old, to: target)
-                try library.update(id) { $0.summaryPath = target.path }
+                try library.update(id) {
+                    $0.summaryPath = target.path
+                    $0.summaryBookmark = FileFinder.bookmark(for: target.path)
+                }
             } catch {
                 logger.error("Could not rename the summary file: \(error.localizedDescription, privacy: .private)")
                 return
             }
         }
-        export(id, languageName: languageName, force: false)
+        export(id, languageName: languageName)
     }
 
     /// Its transcript file's name with " summary" after it.
