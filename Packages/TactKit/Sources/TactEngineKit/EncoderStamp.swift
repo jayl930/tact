@@ -18,12 +18,6 @@ public struct EncoderStamp: Codable, Sendable, Equatable {
         self.encoder = encoder
     }
 
-    /// The encoder a meeting that starts now can use: turned on, installed and prepared as it is now. Nil
-    /// transcribes on the GPU.
-    public static func usableDirectory(now: EncoderStamp?, prepared: EncoderStamp?, isOn: Bool) -> String? {
-        isOn && now == prepared ? now?.directory : nil
-    }
-
     /// Read from what was stored after the last time; anything unreadable counts as never prepared.
     public init?(stored: Data?) {
         guard let stored, let stamp = try? JSONDecoder().decode(Self.self, from: stored) else {

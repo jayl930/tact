@@ -46,12 +46,13 @@ final class AppModel {
         let neuralEngine = NeuralEngineStore(models: models, settings: settings, engine: engine)
         let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine] in
             // A model removed from disk makes recordings wait rather than fail.
-            guard models.isReady(modelID: settings.modelID) else {
+            guard models.isReady(modelID: settings.modelID), !neuralEngine.isPreparing,
+                  let directory = models.modelDirectory(for: settings.modelID) else {
                 return nil
             }
             return .init(
                 modelID: settings.modelID,
-                modelDirectory: models.folder(for: settings.modelID).path,
+                modelDirectory: directory.path,
                 encoderDirectory: neuralEngine.encoderDirectory,
                 languageName: { Languages.name($0) },
                 terms: settings.glossary.replacements,
@@ -69,12 +70,6 @@ final class AppModel {
         self.neuralEngine = neuralEngine
         self.engine = engine
         self.queue = queue
-        let modelsChanged = { [weak queue, weak neuralEngine] in
-            queue?.kick()
-            neuralEngine?.prepare()
-        }
-        models.onChange = modelsChanged
-        settings.onModelChange = modelsChanged
         queue.appLanguage = settings.appLanguage
         queue.defaultFileName = settings.fileName
         settings.onFileNameChange = { [weak queue] template in
@@ -94,6 +89,19 @@ final class AppModel {
             sourcesDirectory: Self.support.appendingPathComponent("Voice Sources", isDirectory: true)
         )
         connectSummaries()
+        connectModels()
+    }
+
+    /// New or removed models, and the Neural Engine once it is prepared, let waiting recordings start.
+    private func connectModels() {
+        let modelsChanged = { [weak queue, weak neuralEngine] in
+            queue?.kick()
+            neuralEngine?.prepare()
+        }
+        models.onChange = modelsChanged
+        settings.onModelChange = modelsChanged
+        models.wasPrepared = { [weak neuralEngine] _ in neuralEngine?.wasPrepared ?? true }
+        neuralEngine.onChange = { [weak queue] in queue?.kick() }
     }
 
     /// The app's language reaches the files Tact writes. Summaries are named after their transcripts'
@@ -155,9 +163,10 @@ final class AppModel {
                 voices.stopPlaying()
             }
         }
+        moveOldEncoder()
         try? queue.start()
         neuralEngine.prepare()
-        models.finishEncoder()
+        models.finishNeuralEngine(modelID: settings.modelID)
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.checkWaiting()
         measureRecoveredAudio()
@@ -179,6 +188,17 @@ final class AppModel {
                 self?.deleteExpiredAudio()
             }
         }
+    }
+
+    /// Earlier versions kept the encoder with the GPU version and had a switch for it, on unless turned off.
+    private func moveOldEncoder() {
+        let key = "usesNeuralEngine"
+        let usedNeuralEngine = UserDefaults.standard.object(forKey: key) as? Bool ?? true
+        let modelID = models.moveOldEncoder(modelID: settings.modelID, usedNeuralEngine: usedNeuralEngine)
+        if modelID != settings.modelID {
+            settings.modelID = modelID
+        }
+        UserDefaults.standard.removeObject(forKey: key)
     }
 
     /// A recording cut short by a crash or power loss never got its length. Read it from the audio,

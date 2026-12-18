@@ -24,16 +24,6 @@ private struct FakeEncoder: EncoderPreparing {
         }
     }
 
-    @Test func aMeetingUsesItOnlyWhenOnInstalledAndPrepared() {
-        var updated = stamp
-        updated.engine = "2 100"
-        #expect(EncoderStamp.usableDirectory(now: stamp, prepared: stamp, isOn: true) == "/m/coreml-encoder")
-        #expect(EncoderStamp.usableDirectory(now: stamp, prepared: stamp, isOn: false) == nil)
-        #expect(EncoderStamp.usableDirectory(now: updated, prepared: stamp, isOn: true) == nil)
-        #expect(EncoderStamp.usableDirectory(now: stamp, prepared: nil, isOn: true) == nil)
-        #expect(EncoderStamp.usableDirectory(now: nil, prepared: nil, isOn: true) == nil)
-    }
-
     @Test func nothingOrDamageStoredCountsAsNeverPrepared() {
         #expect(EncoderStamp(stored: nil) == nil)
         #expect(EncoderStamp(stored: Data("x".utf8)) == nil)

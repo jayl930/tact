@@ -184,53 +184,6 @@ struct LinkRow: View {
     }
 }
 
-/// A page of one column: first-run Setup. The title band stays put while the rest
-/// scrolls; both start at `Metrics.inset` and reach the window's right edge, less the same inset.
-struct ColumnPage<Trailing: View, Content: View>: View {
-    let title: String
-    /// One line under the title that stays put with it.
-    var subtitle: String?
-    @ViewBuilder let trailing: Trailing
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HeaderBand {
-                PageTitle(title)
-                Spacer(minLength: Space.small)
-                trailing
-            }
-            if let subtitle {
-                Text(subtitle)
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.top, -Space.small)
-                    .padding(.bottom, Space.standard)
-            }
-            ScrollView {
-                content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.bottom, Space.xlarge)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-extension ColumnPage where Trailing == EmptyView {
-    init(title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.subtitle = subtitle
-        self.trailing = EmptyView()
-        self.content = content()
-    }
-}
-
 /// What a list or a page shows when it has nothing yet: once, in the middle of the space it has.
 struct EmptyState<Action: View>: View {
     let title: String
