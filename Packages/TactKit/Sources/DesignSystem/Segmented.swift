@@ -60,6 +60,7 @@ public struct Segmented<Value: Hashable>: View {
                             // One thumb that slides to the choice instead of jumping.
                             if on {
                                 SelectionBackground(thumb, radius: 6, id: "thumb")
+                                    .transition(.identity)
                             }
                         }
                         .contentShape(Rectangle())

@@ -463,7 +463,7 @@ struct TranscriptRow: View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(recording.title)
-                    .textRole(.body)
+                    .textRole(.body, emphasized: selected)
                     .lineLimit(1)
                 Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
                     .textRole(.small)
@@ -551,6 +551,7 @@ struct RowBackground: View {
     var body: some View {
         if selected {
             SelectionBackground(color, radius: radius)
+                .transition(.identity)
         } else {
             RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
         }

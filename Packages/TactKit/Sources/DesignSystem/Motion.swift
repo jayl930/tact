@@ -77,9 +77,13 @@ public struct SelectionBackground: View {
 
     public var body: some View {
         if space != nil, !reduced {
-            Color.clear.anchorPreference(key: SelectionSpots.self, value: .bounds) {
-                [SelectionSpot(id: id, bounds: $0, color: color, radius: radius)]
-            }
+            Color.clear
+                .anchorPreference(key: SelectionSpots.self, value: .bounds) {
+                    [SelectionSpot(id: id, bounds: $0, color: color, radius: radius)]
+                }
+                // Gone at once when the row is no longer picked. One that faded out still gave its
+                // place, so during a slide one highlight had two places and could go the wrong way.
+                .transition(.identity)
         } else {
             RoundedRectangle(cornerRadius: radius).fill(color)
         }

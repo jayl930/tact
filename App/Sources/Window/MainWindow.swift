@@ -373,7 +373,6 @@ private struct FavoriteRow: View {
             } else {
                 Text(favorite.name)
                     .fontWeight(selected ? .semibold : .regular)
-                    .transaction { $0.animation = nil }
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -448,9 +447,6 @@ struct SidebarRow: View {
                     .frame(width: 16)
                 Text(title)
                     .fontWeight(selected ? .semibold : .regular)
-                    // The weight changes at once; only the highlight moves. Two weights fading into
-                    // each other split the Korean letters and read as a flicker.
-                    .transaction { $0.animation = nil }
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")
