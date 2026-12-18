@@ -199,7 +199,7 @@ public enum AppDatabase {
                 guard let result = try? decoder.decode(MeetingResult.self, from: data) else {
                     continue
                 }
-                let people = String(decoding: try encoder.encode(result.speakers.compactMap(\.personID)), as: UTF8.self)
+                let people = String(bytes: try encoder.encode(result.speakers.compactMap(\.personID)), encoding: .utf8) ?? "[]"
                 try db.execute(
                     sql: "UPDATE recording SET speakerPersonIDs = ?, speakerCount = ?, hasTranscript = 1 WHERE id = ?",
                     arguments: [people, result.speakers.count, row["id"] as DatabaseValue]

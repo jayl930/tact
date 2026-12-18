@@ -29,7 +29,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         var recording = makeRecording()
         recording.status = .done
         recording.result = transcript(["견적서 보낼게요"], people: [jisoo, nil])
-        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date())
+        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 1_700_000_000))
         try Library(db: db).save(recording)
 
         let library = Library(db: db)
@@ -47,7 +47,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         let db = try AppDatabase.inMemory()
         var recording = makeRecording()
         recording.result = transcript(["하나"])
-        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date())
+        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 1_700_000_000))
         try Library(db: db).save(recording)
 
         let library = Library(db: db)
@@ -112,7 +112,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         let jisoo = UUID()
         var recording = makeRecording()
         recording.result = transcript(["예전 회의 견적서"], people: [jisoo])
-        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date())
+        recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 1_700_000_000))
         // Written as that version would have, without the columns added later.
         try db.write { db in
             var values = try recording.databaseDictionary
@@ -142,26 +142,27 @@ struct LibraryBenchmark {
         defer { try? FileManager.default.removeItem(at: url) }
         let db = try AppDatabase.open(at: url)
         let words = ["견적서", "일정", "디자인", "개발", "회의", "다음", "주까지", "확인", "부탁", "드릴게요", "그러면", "좋아요"]
-        var generator = SystemRandomNumberGenerator()
-        try db.write { db in
+        try await db.write { db in
+            var generator = SystemRandomNumberGenerator()
             for index in 0..<count {
                 var recording = makeRecording(title: "회의 \(index)", startedAt: Date().addingTimeInterval(-Double(index) * 86_400 / 2))
                 // About an hour: 900 lines of 10 words, a time for each word.
                 var time = 0.0
                 let segments = (0..<900).map { _ in
                     let starts = (0..<10).map { _ in time += Double.random(in: 0.1...0.5, using: &generator); return time }
-                    let text = (0..<10).map { _ in words.randomElement(using: &generator)! }.joined(separator: " ")
+                    let text = (0..<10).map { _ in words[Int.random(in: 0..<words.count, using: &generator)] }.joined(separator: " ")
                     return Segment(start: starts[0], end: time, text: text, speaker: Int.random(in: 0..<5, using: &generator),
                                    track: .mic, quality: 0.8, wordStarts: starts)
                 }
-                recording.result = MeetingResult(segments: segments, speakers: (0..<5).map {
+                let result = MeetingResult(segments: segments, speakers: (0..<5).map {
                     Speaker(index: $0, personID: UUID(), unknownNumber: nil, embedding: Array(repeating: 0.1, count: 256), talkTime: 60)
                 }, modelID: "m", embeddingModelID: "e")
+                recording.result = result
                 recording.status = .done
                 recording.refreshListFields()
                 try recording.insert(db)
                 try db.execute(sql: "INSERT INTO recordingText (recordingID, text) VALUES (?, ?)",
-                               arguments: [recording.id, Recording.searchText(recording.result!)])
+                               arguments: [recording.id, Recording.searchText(result)])
             }
         }
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0) / 1_000_000
@@ -181,11 +182,16 @@ struct LibraryBenchmark {
         let newSearch = try await clock.measure {
             hits = try await shown.transcripts(saying: "주까지 확인").count
         }
+        var rare = 0
+        let rareSearch = try await clock.measure {
+            rare = try await shown.transcripts(saying: "없는 말").count
+        }
         let open = clock.measure { _ = shown.recording(all[count / 2].id) }
         print("""
         BENCH \(count) transcripts, database \(size) MB
         BENCH launch list  old \(before)  new \(after)
         BENCH search       old \(oldSearch)  new \(newSearch) (\(hits) found)
+        BENCH search rare  new \(rareSearch) (\(rare) found)
         BENCH open one     \(open)
         """)
         #expect(shown.recordings.count == count)

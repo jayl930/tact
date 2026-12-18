@@ -262,7 +262,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var isListed: Bool { result == nil && hasTranscript || summary == nil && hasSummary }
 
     /// The columns `isListed` rows are read with.
-    static let listedSelection: [any SQLSelectable] = [.allColumns(excluding: ["result", "summary"])]
+    static var listedSelection: [any SQLSelectable] { [.allColumns(excluding: ["result", "summary"])] }
 
     /// Brings the fields the list reads in line with `result` and `summary`.
     mutating func refreshListFields() {

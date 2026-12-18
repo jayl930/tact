@@ -12,31 +12,38 @@ public struct TextMatch: Sendable, Hashable {
     /// How much of the line to keep on each side of the words.
     static let context = 24
 
-    /// Nil when `body` doesn't say `text`. Case is ignored; lines are split at line breaks.
+    /// Nil when `body` doesn't say `text`. Case is ignored; lines are split at line breaks. Searched as
+    /// one NSString: hundreds of long transcripts are looked through on each search.
     public init?(finding text: String, in body: String) {
         guard !text.isEmpty else {
             return nil
         }
+        let all = body as NSString
         var count = 0
-        var first: (line: String, range: Range<String.Index>)?
-        for part in body.split(separator: "\n", omittingEmptySubsequences: true) {
-            let line = String(part)
-            let hits = Self.ranges(of: text, in: line)
-            count += hits.count
-            if first == nil, let hit = hits.first {
-                first = (line, hit)
+        var first: NSRange?
+        var rest = NSRange(location: 0, length: all.length)
+        while rest.length > 0 {
+            let found = all.range(of: text, options: .caseInsensitive, range: rest)
+            if found.location == NSNotFound {
+                break
             }
+            count += 1
+            first = first ?? found
+            let next = found.location + max(found.length, 1)
+            rest = NSRange(location: next, length: all.length - next)
         }
         guard let first else {
             return nil
         }
         self.count = count
-        let line = first.line
-        let before = line[line.startIndex..<first.range.lowerBound]
-        let after = line[first.range.upperBound...]
-        self.before = before.count > Self.context ? "… " + before.suffix(Self.context).trimmingCharacters(in: .whitespaces) : String(before)
-        self.found = String(line[first.range])
-        self.after = after.count > Self.context * 3 ? String(after.prefix(Self.context * 3)) + " …" : String(after)
+        let lineRange = all.lineRange(for: first)
+        let start = first.location - lineRange.location
+        let line = all.substring(with: lineRange).trimmingCharacters(in: .newlines) as NSString
+        let before = line.substring(to: start)
+        let after = line.substring(from: min(line.length, start + first.length))
+        self.before = before.count > Self.context ? "… " + before.suffix(Self.context).trimmingCharacters(in: .whitespaces) : before
+        self.found = all.substring(with: first)
+        self.after = after.count > Self.context * 3 ? String(after.prefix(Self.context * 3)) + " …" : after
     }
 
     /// Ranges of `text` in `line`, case ignored, for marking every place it is said.
