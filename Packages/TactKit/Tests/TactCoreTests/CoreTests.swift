@@ -218,10 +218,12 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
             Issue.record("expected a rewrite in place")
             return
         }
+        // Each write is a new file on disk, so a new bookmark.
         recording.exportHash = second
+        recording.exportBookmark = FileFinder.bookmark(for: path)
 
         // Edited outside Tact: left alone.
-        try "user edit".write(toFile: path, atomically: true, encoding: .utf8)
+        try "user edit".write(toFile: path, atomically: false, encoding: .utf8)
         #expect(try exporter.export(markdown: "three", recording: recording, fileName: "a.md", folder: folder) == .leftAlone(path: path))
 
         // Renamed outside Tact: followed, and left alone.
