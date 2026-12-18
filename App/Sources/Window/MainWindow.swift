@@ -47,8 +47,9 @@ final class Navigation {
     var page: Page = .transcripts
     /// What the transcript list is narrowed to.
     var filter = TranscriptFilter()
-    /// The + Filter menu is open.
+    /// The filter panel is open, and the tab it shows.
     var choosingFilter = false
+    var filterTab = FilterTab.days
     /// The picked transcript.
     var transcript: UUID?
     /// Transcripts show their Summary side, where they have one. Kept from one transcript to the

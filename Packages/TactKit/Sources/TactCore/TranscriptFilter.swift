@@ -1,23 +1,66 @@
 import Foundation
 import GRDB
 
+/// Whole days, from the first to the last.
+public struct DayRange: Hashable, Sendable {
+    /// The start of each day.
+    public var first: Date
+    public var last: Date
+
+    /// Days in either order; times in them are dropped.
+    public init(_ one: Date, _ other: Date, calendar: Calendar = .current) {
+        let (one, other) = (calendar.startOfDay(for: one), calendar.startOfDay(for: other))
+        first = min(one, other)
+        last = max(one, other)
+    }
+
+    /// The whole month `date` is in.
+    public static func month(of date: Date, calendar: Calendar = .current) -> DayRange {
+        let start = calendar.dateInterval(of: .month, for: date)?.start ?? date
+        let end = calendar.date(byAdding: DateComponents(month: 1, day: -1), to: start) ?? start
+        return DayRange(start, end, calendar: calendar)
+    }
+
+    public func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
+        date >= first && date < (calendar.date(byAdding: .day, value: 1, to: last) ?? last)
+    }
+
+    /// True when it is the whole of one month.
+    public func isMonth(calendar: Calendar = .current) -> Bool {
+        self == Self.month(of: first, calendar: calendar)
+    }
+}
+
 /// Narrows the transcript list. Everything picked has to match.
 public struct TranscriptFilter: Hashable, Sendable {
     /// All of them were there.
     public var personIDs: [UUID]
     public var folderID: UUID?
     public var meetingID: UUID?
+    /// When it started. Not kept in favorites: a favorite is who and where, not when.
+    public var days: DayRange?
 
-    public init(personIDs: [UUID] = [], folderID: UUID? = nil, meetingID: UUID? = nil) {
+    public init(personIDs: [UUID] = [], folderID: UUID? = nil, meetingID: UUID? = nil, days: DayRange? = nil) {
         self.personIDs = personIDs
         self.folderID = folderID
         self.meetingID = meetingID
+        self.days = days
     }
 
-    public var isEmpty: Bool { personIDs.isEmpty && folderID == nil && meetingID == nil }
+    public var isEmpty: Bool { personIDs.isEmpty && folderID == nil && meetingID == nil && days == nil }
+
+    /// Without the days: what a favorite keeps.
+    public var withoutDays: TranscriptFilter {
+        var copy = self
+        copy.days = nil
+        return copy
+    }
 
     /// A person was there if they were expected, or if a speaker is named as them.
     public func matches(_ recording: Recording) -> Bool {
+        if let days, !days.contains(recording.startedAt) {
+            return false
+        }
         if let folderID, recording.folderID != folderID {
             return false
         }
@@ -31,12 +74,14 @@ public struct TranscriptFilter: Hashable, Sendable {
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         Set(lhs.personIDs) == Set(rhs.personIDs) && lhs.folderID == rhs.folderID && lhs.meetingID == rhs.meetingID
+            && lhs.days == rhs.days
     }
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(Set(personIDs))
         hasher.combine(folderID)
         hasher.combine(meetingID)
+        hasher.combine(days)
     }
 }
 
