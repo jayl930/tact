@@ -244,8 +244,10 @@ struct FolderLink: View {
     @State private var hovering = false
     @State private var offering = false
 
+    /// Read again when Tact has looked for its files, so a file removed meanwhile turns dim.
     private var missing: Bool {
-        library.missingFiles.contains(file.path) || !FileManager.default.fileExists(atPath: file.path)
+        _ = library.missingFiles
+        return !FileManager.default.fileExists(atPath: file.path)
     }
 
     var body: some View {
