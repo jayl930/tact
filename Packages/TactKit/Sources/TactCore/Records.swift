@@ -286,7 +286,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
 
     /// The transcript's text, one line per part, as searching reads it.
     static func searchText(_ result: MeetingResult) -> String {
-        result.segments.map(\.text).joined(separator: "\n")
+        result.segments.map(\.text).joined(separator: "\n").precomposedStringWithCanonicalMapping
     }
 
     /// When it ended, or will have: the end of what was recorded for a file.

@@ -4,12 +4,12 @@ import Testing
 
 private var calendar: Calendar {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+    calendar.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .current
     return calendar
 }
 
 private func day(_ month: Int, _ day: Int, _ hour: Int = 10, year: Int = 2026) -> Date {
-    calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
+    calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour)) ?? .distantPast
 }
 
 private func recording(_ date: Date) -> Recording {

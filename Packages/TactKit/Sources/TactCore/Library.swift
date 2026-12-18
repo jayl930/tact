@@ -277,7 +277,7 @@ public final class Library {
     /// The transcripts that say `text`, with how often and the first line that does. Reads only their
     /// text, off the main actor.
     public nonisolated func transcripts(saying text: String) async throws -> [Recording.ID: TextMatch] {
-        let escaped = text.replacingOccurrences(of: "\\", with: "\\\\")
+        let escaped = text.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
         let rows = try await db.read { db in

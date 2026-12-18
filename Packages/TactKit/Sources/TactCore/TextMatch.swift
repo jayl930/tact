@@ -15,6 +15,7 @@ public struct TextMatch: Sendable, Hashable {
     /// Nil when `body` doesn't say `text`. Case is ignored; lines are split at line breaks. Searched as
     /// one NSString: hundreds of long transcripts are looked through on each search.
     public init?(finding text: String, in body: String) {
+        let text = text.precomposedStringWithCanonicalMapping
         guard !text.isEmpty else {
             return nil
         }
@@ -23,7 +24,7 @@ public struct TextMatch: Sendable, Hashable {
         var first: NSRange?
         var rest = NSRange(location: 0, length: all.length)
         while rest.length > 0 {
-            let found = all.range(of: text, options: .caseInsensitive, range: rest)
+            let found = all.range(of: text, options: Self.options, range: rest)
             if found.location == NSNotFound {
                 break
             }
@@ -46,15 +47,19 @@ public struct TextMatch: Sendable, Hashable {
         self.after = after.count > Self.context * 3 ? String(after.prefix(Self.context * 3)) + " …" : after
     }
 
+    /// Literal: transcripts are written precomposed, and Unicode-aware comparison is many times slower.
+    static let options: String.CompareOptions = [.caseInsensitive, .literal]
+
     /// Ranges of `text` in `line`, case ignored, for marking every place it is said.
     public static func ranges(of text: String, in line: String) -> [Range<String.Index>] {
+        let text = text.precomposedStringWithCanonicalMapping
         guard !text.isEmpty else {
             return []
         }
         var found: [Range<String.Index>] = []
         var start = line.startIndex
         while start < line.endIndex,
-              let range = line.range(of: text, options: .caseInsensitive, range: start..<line.endIndex) {
+              let range = line.range(of: text, options: options, range: start..<line.endIndex) {
             found.append(range)
             start = range.upperBound
         }

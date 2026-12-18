@@ -4,6 +4,7 @@ import TactCore
 import TactEngineKit
 
 /// What the filter panel shows: one kind of thing to narrow the list by at a time.
+@MainActor
 enum FilterTab: CaseIterable {
     case days, people, meetings, folders
 
@@ -344,6 +345,8 @@ private struct PickList: View {
 
 // MARK: Search suggestions
 
+enum SuggestionKind { case person, meeting, folder }
+
 /// Under the search while a name is typed: the people, meetings and folders by that name, to narrow
 /// the list to, and the search of what transcripts say, which Return keeps.
 struct SearchSuggestions: View {
@@ -354,8 +357,7 @@ struct SearchSuggestions: View {
     let picked: () -> Void
 
     struct Suggestion: Identifiable {
-        enum Kind { case person, meeting, folder }
-        let kind: Kind
+        let kind: SuggestionKind
         let id: UUID
         let name: String
         let count: Int
@@ -418,7 +420,7 @@ struct SearchSuggestions: View {
             .padding(EdgeInsets(top: 6, leading: 8, bottom: 3, trailing: 8))
     }
 
-    private func kind(_ kind: Suggestion.Kind) -> String {
+    private func kind(_ kind: SuggestionKind) -> String {
         switch kind {
         case .person: tr("Person", "사람")
         case .meeting: tr("Meeting", "회의")
@@ -467,11 +469,11 @@ struct FoundPlaces: Equatable {
         }
     }
 
-    mutating func step(_ by: Int) {
+    mutating func step(_ offset: Int) {
         guard !places.isEmpty else {
             return
         }
-        current = (current + by + places.count) % places.count
+        current = (current + offset + places.count) % places.count
     }
 }
 
