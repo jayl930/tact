@@ -123,6 +123,22 @@ struct PressStyle: ButtonStyle {
     }
 }
 
+/// A row in a page's list while the pointer is down on it: a shade comes in behind it, and the text
+/// stays as it is. Dipping or brightening the whole row made its words flicker on every click.
+struct RowPressStyle: ButtonStyle {
+    let radius: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Palette.rowHover)
+                    .opacity(configuration.isPressed ? 1 : 0)
+                    .animation(.easeOut(duration: configuration.isPressed ? 0.06 : 0.16), value: configuration.isPressed)
+            }
+    }
+}
+
 extension ButtonStyle where Self == PressStyle {
     /// Buttons and tiles.
     static var pressable: PressStyle { PressStyle() }

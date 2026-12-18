@@ -141,8 +141,7 @@ private struct TeachSources: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.small) {
                     Text(recording.title)
-                        .font(.system(size: 13, weight: on ? .semibold : .medium))
-                        .transaction { $0.animation = nil }
+                        .textRole(.body)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
                     Text(when(recording.startedAt)).textRole(.small).foregroundStyle(Palette.secondary).fixedSize()

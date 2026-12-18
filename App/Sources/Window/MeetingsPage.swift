@@ -282,7 +282,7 @@ private struct MeetingRow: View {
         HStack(spacing: 8) {
             Grip().opacity(movable && (hovering || dragging) ? 1 : 0)
             VStack(alignment: .leading, spacing: 3) {
-                Text(meeting.name).textRole(.section).lineLimit(1)
+                Text(meeting.name).textRole(.body).lineLimit(1)
                 Text(subtitle).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)

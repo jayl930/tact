@@ -463,9 +463,7 @@ struct TranscriptRow: View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(recording.title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    // The weight changes at once: two weights fading into each other split the words.
-                    .transaction { $0.animation = nil }
+                    .textRole(.body)
                     .lineLimit(1)
                 Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
                     .textRole(.small)
@@ -535,7 +533,7 @@ struct HoverRow<Content: View>: View {
                 .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressableRow)
+        .buttonStyle(RowPressStyle(radius: radius))
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
         // Under the other rows, so the highlight doesn't cover the names it slides past.

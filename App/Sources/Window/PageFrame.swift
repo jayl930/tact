@@ -150,7 +150,7 @@ struct PickRow<Icon: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).textRole(.section).lineLimit(1)
+                    Text(title).textRole(.body).lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
                             .textRole(.small)
