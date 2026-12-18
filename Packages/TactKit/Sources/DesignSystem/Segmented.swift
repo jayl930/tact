@@ -71,9 +71,10 @@ public struct Segmented<Value: Hashable>: View {
                 .zIndex(on ? -1 : 0)
             }
         }
+        // Inside the track, so the thumb is drawn on it.
+        .selectionHost(thumbSpace)
         .padding(2)
         .background(track, in: RoundedRectangle(cornerRadius: 8))
-        .environment(\.selectionSpace, thumbSpace)
         // Titles don't animate by themselves, so without this they jump ahead of a control that moves.
         .geometryGroup()
         .animation(Motion.segment, value: selection)

@@ -123,7 +123,7 @@ private struct TeachSources: View {
                 }
                 .padding(.horizontal, Space.small)
                 .padding(.bottom, Space.medium)
-                .environment(\.selectionSpace, selectionSpace)
+                .selectionHost(selectionSpace)
             }
             .scrollIndicators(.never)
         }

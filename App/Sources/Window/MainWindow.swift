@@ -265,7 +265,7 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
-        .environment(\.selectionSpace, selection)
+        .selectionHost(selection)
         .onChange(of: picked) { old, new in
             // Top to bottom, as the rows are drawn.
             let order = pages.map(AnyHashable.init) + library.favorites.map { AnyHashable($0.id) } + [AnyHashable(Page.settings)]
@@ -373,6 +373,7 @@ private struct FavoriteRow: View {
             } else {
                 Text(favorite.name)
                     .fontWeight(selected ? .semibold : .regular)
+                    .transaction { $0.animation = nil }
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -447,6 +448,9 @@ struct SidebarRow: View {
                     .frame(width: 16)
                 Text(title)
                     .fontWeight(selected ? .semibold : .regular)
+                    // The weight changes at once; only the highlight moves. Two weights fading into
+                    // each other split the Korean letters and read as a flicker.
+                    .transaction { $0.animation = nil }
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")

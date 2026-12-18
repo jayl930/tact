@@ -197,7 +197,7 @@ struct PeoplePage: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .environment(\.selectionSpace, selectionSpace)
+                    .selectionHost(selectionSpace)
                     .animation(Motion.row, value: people.map(\.id))
                 }
             }
@@ -254,7 +254,7 @@ struct PeoplePage: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .environment(\.selectionSpace, selectionSpace)
+                    .selectionHost(selectionSpace)
                     .animation(Motion.row, value: groups.map(\.id))
                 }
             }

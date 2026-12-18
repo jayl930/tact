@@ -148,7 +148,7 @@ struct TranscriptsPage: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.bottom, 12)
-                        .environment(\.selectionSpace, selectionSpace)
+                        .selectionHost(selectionSpace)
                         .animation(Motion.row, value: shown.map(\.id))
                     }
                 }

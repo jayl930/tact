@@ -103,7 +103,7 @@ struct MeetingsPage: View {
                 ScrollView {
                     Highlight(selected, order: shown.map(\.id)) { lit in
                         rows(lit: lit)
-                            .environment(\.selectionSpace, selectionSpace)
+                            .selectionHost(selectionSpace)
                             .animation(Motion.row, value: shown.map(\.id))
                     }
                 }

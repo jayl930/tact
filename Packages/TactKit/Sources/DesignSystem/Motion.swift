@@ -56,8 +56,12 @@ public enum Motion {
     }
 }
 
-/// A picked row's background, which moves from row to row (`Motion.selection`) in the space that
-/// `selectionSpace` gives. Without one, or with Reduce Motion on, it just appears.
+/// A picked row's background, which moves from row to row (`Motion.selection`) in a list that
+/// `selectionHost` marks. Without one, or with Reduce Motion on, it is drawn in the row itself.
+///
+/// In a host the row only says where it is; the host draws one highlight behind all its rows and
+/// moves it. A highlight drawn by each row (a matched geometry pair) left two copies during a slide,
+/// and the one fading out passed over the new row's name and dimmed it.
 public struct SelectionBackground: View {
     let color: Color
     let radius: CGFloat
@@ -72,18 +76,54 @@ public struct SelectionBackground: View {
     }
 
     public var body: some View {
-        if let space, !reduced {
-            // Only one highlight at a time: the one leaving goes at once. With the default fade it
-            // stayed for the slide, carried to the new row over its name, and dimmed the name there.
-            RoundedRectangle(cornerRadius: radius).fill(color).matchedGeometryEffect(id: id, in: space)
-                .transition(.identity)
+        if space != nil, !reduced {
+            Color.clear.anchorPreference(key: SelectionSpots.self, value: .bounds) {
+                [SelectionSpot(id: id, bounds: $0, color: color, radius: radius)]
+            }
         } else {
             RoundedRectangle(cornerRadius: radius).fill(color)
         }
     }
 }
 
+/// Where a host's picked row is, and how its highlight looks.
+struct SelectionSpot {
+    let id: AnyHashable
+    let bounds: Anchor<CGRect>
+    let color: Color
+    let radius: CGFloat
+}
+
+struct SelectionSpots: PreferenceKey {
+    static var defaultValue: [SelectionSpot] { [] }
+
+    static func reduce(value: inout [SelectionSpot], nextValue: () -> [SelectionSpot]) {
+        value += nextValue()
+    }
+}
+
+extension View {
+    /// Draws the highlight of the `SelectionBackground`s inside, behind everything in this view,
+    /// where the picked row is. It slides when the pick changes in an animated update.
+    public func selectionHost(_ space: Namespace.ID) -> some View {
+        environment(\.selectionSpace, space)
+            .backgroundPreferenceValue(SelectionSpots.self) { spots in
+                GeometryReader { proxy in
+                    ForEach(spots, id: \.id) { spot in
+                        let frame = proxy[spot.bounds]
+                        RoundedRectangle(cornerRadius: spot.radius)
+                            .fill(spot.color)
+                            .frame(width: frame.width, height: frame.height)
+                            .offset(x: frame.minX, y: frame.minY)
+                    }
+                }
+            }
+            // A host inside another one keeps its highlight to itself.
+            .transformPreference(SelectionSpots.self) { $0 = [] }
+    }
+}
+
 extension EnvironmentValues {
-    /// Where a list's `SelectionBackground` moves.
+    /// Set by `selectionHost`: the list whose highlight a `SelectionBackground` belongs to.
     @Entry public var selectionSpace: Namespace.ID?
 }

@@ -115,7 +115,7 @@ struct ListColumn<Accessory: View, Rows: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     rows
                 }
-                .environment(\.selectionSpace, selectionSpace)
+                .selectionHost(selectionSpace)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
