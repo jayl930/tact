@@ -16,6 +16,7 @@ private final class Removed: @unchecked Sendable {
 /// Tact writes a file only where it left it, as it left it. Others are followed, never made again.
 @MainActor
 @Suite struct FileTrackingTests {
+    @MainActor
     private struct World {
         let library: Library
         let folder: URL
