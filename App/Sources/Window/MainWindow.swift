@@ -372,7 +372,7 @@ private struct FavoriteRow: View {
                     .accessibilityLabel(tr("Name", "이름"))
             } else {
                 Text(favorite.name)
-                    .fontWeight(selected ? .semibold : .regular)
+                    .rowName(selected)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -446,7 +446,7 @@ struct SidebarRow: View {
                 Image(systemName: icon)
                     .frame(width: 16)
                 Text(title)
-                    .fontWeight(selected ? .semibold : .regular)
+                    .rowName(selected)
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")

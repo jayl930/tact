@@ -143,7 +143,7 @@ struct PickRow<Icon: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).textRole(.body, emphasized: selected).lineLimit(1)
+                    Text(title).rowName(selected).lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
                             .textRole(.small)
@@ -308,6 +308,14 @@ struct FolderLink: View {
 }
 
 extension View {
+    /// A row's name in a list or the sidebar: semibold while picked. The weight changes at once while
+    /// the highlight slides: a weight that fades leaves two copies of the name half-drawn, and the
+    /// row being left went 20 % dimmer for a moment, which read as a flicker.
+    func rowName(_ picked: Bool) -> some View {
+        textRole(.body, emphasized: picked)
+            .transaction { $0.animation = nil }
+    }
+
     /// The ring a field gets while typing goes into it. A field set on a tile has no border of its
     /// own, so without it Tab moves the cursor somewhere nobody can see.
     func focusRing(_ on: Bool, radius: CGFloat = Radius.control) -> some View {
