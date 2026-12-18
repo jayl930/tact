@@ -154,7 +154,7 @@ private struct FolderDetail: View {
                         DetailSection(title: tr("Latest transcripts", "최근 회의록")) {
                             VStack(spacing: 2) {
                                 ForEach(transcripts.prefix(5)) { recording in
-                                    TranscriptRow(recording: recording, selected: false) { navigation.open(transcript: recording.id) }
+                                    TranscriptRow(recording: recording, selected: false, fullDate: true) { navigation.open(transcript: recording.id) }
                                 }
                             }
                             .padding(.horizontal, -8)

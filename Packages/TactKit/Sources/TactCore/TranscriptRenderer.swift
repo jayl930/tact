@@ -125,6 +125,19 @@ public enum TranscriptRenderer {
 }
 
 public enum FileNaming {
+    /// Where a file goes to be `name` in `folder`: nil when it is that already, the same place when only
+    /// the case of its letters changes, else the first free name there.
+    public static func target(for old: URL, named name: String, in folder: URL, taken: Set<String>) -> URL? {
+        let here = folder.standardizedFileURL.path == old.deletingLastPathComponent().standardizedFileURL.path
+        if here, name == old.lastPathComponent {
+            return nil
+        }
+        if here, name.lowercased() == old.lastPathComponent.lowercased() {
+            return folder.appendingPathComponent(name)
+        }
+        return unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path) }
+    }
+
     /// Appends " 2", " 3" … until the name is free.
     public static func unique(_ name: String, in folder: URL, exists: (URL) -> Bool) -> URL {
         let base = (name as NSString).deletingPathExtension

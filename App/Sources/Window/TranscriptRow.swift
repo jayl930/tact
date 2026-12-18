@@ -1,0 +1,104 @@
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// Two lines: the title with the length at its end, then when it started. A status takes the place of
+/// both while it matters.
+struct TranscriptRow: View {
+    @Environment(ProcessingQueue.self) private var queue
+    @Environment(Summarizer.self) private var summarizer
+    @Environment(RecorderController.self) private var recorder
+    let recording: Recording
+    let selected: Bool
+    /// A hairline over the row, between it and the one above.
+    var ruled = false
+    /// Under no heading at all, the row says its whole day: "어제", "12월 15일 (화)".
+    var fullDate = false
+    /// Under a heading that is no one day, the row says its day.
+    @Environment(\.rowsShowDate) private var dated
+    /// Where a search was found in it: how often, and a line that says it.
+    var match: TextMatch?
+    let pick: () -> Void
+
+    /// Two lines with room around them: a long list is read by its titles.
+    static let height: CGFloat = 52
+
+    /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
+    private var failed: Bool {
+        recording.status == .failed || recording.lastError != nil && recording.status == .done
+    }
+
+    var body: some View {
+        let status = recording.statusText(queue, paused: recorder.isPaused)
+        HoverRow(radius: 7, selected: selected, action: pick) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    RowName(recording.title, picked: selected)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if status == nil, recording.end != nil {
+                        Text(AppLanguage.current.length(recording.duration))
+                            .textRole(.secondary)
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize()
+                    }
+                }
+                Text(status ?? summarizing ?? when)
+                    .textRole(.secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(failed ? Palette.failed : Palette.secondary)
+                    .lineLimit(1)
+                if let match {
+                    Text(Self.snippet(match))
+                        .textRole(.small)
+                        .lineLimit(2)
+                        .padding(.top, 1)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, match == nil ? 0 : 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: Self.height)
+        }
+        .overlay(alignment: .top) {
+            if ruled {
+                Hairline().padding(.horizontal, 10).offset(y: -0.5)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// While its summary is made, the row says so: it may be asked from another transcript's page.
+    private var summarizing: String? {
+        if case .making = summarizer.states[recording.id] {
+            return tr("Summarizing", "요약 중")
+        }
+        return nil
+    }
+
+    /// The line that says what was searched, with those words marked.
+    static func snippet(_ match: TextMatch) -> AttributedString {
+        var found = AttributedString(match.found)
+        found.swiftUI.backgroundColor = Palette.found
+        var line = AttributedString(match.before) + found + AttributedString(match.after)
+        line.swiftUI.foregroundColor = Palette.text
+        return line
+    }
+
+    /// "오전 10:00" under a day's heading, "11일 금요일 오전 10:00" under a month's. The length is on
+    /// the line above, so the end isn't said: it would only repeat it.
+    private var when: String {
+        let app = AppLanguage.current
+        let day = fullDate ? app.day(recording.startedAt) : dated ? app.dayOfMonth(recording.startedAt) : nil
+        let start = [day, app.clock(recording.startedAt)].compactMap(\.self).joined(separator: " ")
+        guard let match else {
+            return start
+        }
+        return "\(start) · \(tr(match.count == 1 ? "1 match" : "\(match.count) matches", "\(match.count)곳"))"
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var rowsShowDate = false
+}

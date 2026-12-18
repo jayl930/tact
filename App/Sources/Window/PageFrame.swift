@@ -259,15 +259,9 @@ struct FolderLink: View {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
             }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "folder").textRole(.small)
-                Text(file.deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2).joined(separator: " › "))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .underline(hovering)
-            }
-            .foregroundStyle(missing ? Palette.dim : Palette.secondary)
-            .contentShape(Rectangle())
+            HeaderChip(symbol: "folder", title: file.deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2)
+                .joined(separator: " › "), lit: hovering || offering)
+                .foregroundStyle(missing ? Palette.dim : Palette.secondary)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
