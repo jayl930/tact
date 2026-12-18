@@ -182,7 +182,7 @@ struct PeoplePage: View {
                                 HStack(spacing: 10) {
                                     Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(person.name).rowName(person.id == selected).lineLimit(1)
+                                        RowName(person.name, picked: person.id == selected).lineLimit(1)
                                         if let group = library.groups(of: person.id).first {
                                             Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
                                         }
@@ -275,7 +275,7 @@ struct PeoplePage: View {
             HStack(spacing: 10) {
                 GroupIcon(size: Metrics.rowAvatar)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name).rowName(selected).lineLimit(1)
+                    RowName(group.name, picked: selected).lineLimit(1)
                     Text(AppLanguage.people(members.count)).textRole(.small).foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)

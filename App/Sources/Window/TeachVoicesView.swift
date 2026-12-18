@@ -140,8 +140,7 @@ private struct TeachSources: View {
         } content: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.small) {
-                    Text(recording.title)
-                        .rowName(on)
+                    RowName(recording.title, picked: on)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
                     Text(when(recording.startedAt)).textRole(.small).foregroundStyle(Palette.secondary).fixedSize()

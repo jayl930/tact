@@ -462,8 +462,7 @@ struct TranscriptRow: View {
     var body: some View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(recording.title)
-                    .rowName(selected)
+                RowName(recording.title, picked: selected)
                     .lineLimit(1)
                 Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
                     .textRole(.small)
