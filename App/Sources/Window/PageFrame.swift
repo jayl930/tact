@@ -307,9 +307,9 @@ struct FolderLink: View {
     }
 }
 
-/// A row's name in a list or the sidebar: semibold while picked. The weight changes at once while
-/// the highlight slides: a weight that fades leaves two copies of the name half-drawn, and the row
-/// being left went 20 % dimmer for a moment, which read as a flicker. Semibold letters are wider, so
+/// A row's name in a list or the sidebar: medium while picked (semibold read too heavy). The weight
+/// changes at once while the highlight slides: a weight that fades leaves two copies of the name half-drawn, and the row
+/// being left went 20 % dimmer for a moment, which read as a flicker. Heavier letters are wider, so
 /// the picked name is drawn a little tighter to keep the width of the regular name: otherwise it grows
 /// to the right when picked and its letters seem to jump.
 struct RowName: View {
@@ -323,13 +323,13 @@ struct RowName: View {
 
     var body: some View {
         Text(text)
-            .textRole(.body, emphasized: picked)
+            .font(.system(size: TextRole.body.size, weight: picked ? .medium : .regular))
             .tracking(picked ? NameWidth.squeeze(text) : 0)
             .transaction { $0.animation = nil }
     }
 }
 
-/// How much tighter each letter of a semibold name is drawn so it is as wide as the regular one.
+/// How much tighter each letter of a medium name is drawn so it is as wide as the regular one.
 @MainActor
 private enum NameWidth {
     private static var known: [String: CGFloat] = [:]
@@ -341,7 +341,7 @@ private enum NameWidth {
             let font = NSFont.systemFont(ofSize: size, weight: weight)
             return NSAttributedString(string: text, attributes: [.font: font]).size().width
         }
-        let value = min(0, (width(.regular) - width(.semibold)) / CGFloat(max(text.count, 1)))
+        let value = min(0, (width(.regular) - width(.medium)) / CGFloat(max(text.count, 1)))
         if known.count > 1_000 { known.removeAll() }
         known[text] = value
         return value
