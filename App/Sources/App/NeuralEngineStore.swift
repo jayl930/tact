@@ -3,8 +3,8 @@ import Observation
 import os
 import TactEngineKit
 
-/// Keeps the chosen model's Neural Engine part ready. macOS prepares it for about a minute after the
-/// download, and again after an update of Tact or macOS; until that is done meetings use the GPU.
+/// Keeps the Neural Engine version's encoder ready. macOS prepares it for about a minute after the download,
+/// and again after an update of Tact or macOS; meetings wait while it does.
 @MainActor
 @Observable
 final class NeuralEngineStore {
@@ -14,6 +14,8 @@ final class NeuralEngineStore {
     /// What was prepared last, also in the defaults.
     private var prepared: EncoderStamp?
 
+    /// Called when preparing ends, so waiting recordings can start.
+    @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let models: ModelStore
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let engine: any Engine
@@ -28,16 +30,24 @@ final class NeuralEngineStore {
         prepared = EncoderStamp(stored: defaults.data(forKey: "encoderPrepared"))
     }
 
-    var isReady: Bool { encoderDirectory != nil }
+    /// The encoder of the model in use, which always runs with it; nil for a model without one.
+    var encoderDirectory: String? { stamp?.directory }
 
-    /// For a meeting that starts now; nil runs it on the GPU.
-    var encoderDirectory: String? {
-        EncoderStamp.usableDirectory(now: stamp, prepared: prepared, isOn: settings.usesNeuralEngine)
+    /// Meetings wait while macOS prepares the encoder.
+    var isPreparing: Bool { progress != nil }
+
+    /// This encoder was prepared on this Mac once, so a later update prepares it again in the background
+    /// instead of sending the window back to the setup guide.
+    var wasPrepared: Bool {
+        guard let stamp else {
+            return true
+        }
+        return prepared?.encoder == stamp.encoder
     }
 
-    /// Prepares the encoder when this Mac, this version of Tact and these files need it and it is turned on.
+    /// Prepares the encoder when this Mac, this version of Tact and these files need it.
     func prepare() {
-        guard progress == nil, settings.usesNeuralEngine, let stamp, stamp != prepared else {
+        guard progress == nil, let stamp, stamp != prepared else {
             return
         }
         progress = 0
@@ -58,13 +68,14 @@ final class NeuralEngineStore {
                 failed = true
             }
             progress = nil
+            onChange?()
         }
     }
 
     /// What is installed now; nil without an encoder.
     private var stamp: EncoderStamp? {
         let id = settings.modelID
-        guard let encoder = ModelCatalog.info(id).encoder, models.hasEncoder(id) else {
+        guard let encoder = ModelCatalog.info(id).encoder, models.isInstalled(id) else {
             return nil
         }
         return EncoderStamp(

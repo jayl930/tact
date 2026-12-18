@@ -142,15 +142,28 @@ struct MainWindow: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
     @Environment(Uploader.self) private var uploader
+    /// The setup guide stays a moment after the last step, so it can say Tact is ready.
+    @State private var finishing = false
 
     var body: some View {
+        let ready = models.isReady(modelID: settings.modelID)
         Group {
-            if models.isReady(modelID: settings.modelID) {
+            if ready && !finishing {
                 pages
             } else {
                 frame(sidebar: Sidebar(settingUp: true).opacity(0.35).allowsHitTesting(false).accessibilityHidden(true)) {
                     SetupPage()
                 }
+            }
+        }
+        .onChange(of: ready) { wasReady, isReady in
+            guard isReady, !wasReady else {
+                return
+            }
+            finishing = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                withAnimation(Motion.page) { finishing = false }
             }
         }
         .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {

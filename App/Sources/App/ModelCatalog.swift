@@ -5,37 +5,34 @@ import os
 import Synchronization
 import TactEngineKit
 
-/// Transcription models Tact can download: Cohere Transcribe 2 converted for transcribe2kr.cpp.
+/// Transcription models Tact can download: Cohere Transcribe 2 converted for transcribe2kr.cpp. The 2B comes
+/// twice: for the Neural Engine, where its encoder is a Core ML part and the model file has none, and for the GPU.
 struct ModelInfo: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
+    /// Where it runs, shown after the name: "Neural Engine" or "GPU".
+    let variant: String?
+    /// Its name on the first-run tile.
+    let shortName: String
     let size: String
     let isRecommended: Bool
-    /// File name in the Hugging Face repo.
-    let file: String
-    let sha256: String
+    let file: ModelFile
     /// Attendee names as hotwords help the 2B model only.
     let usesHotwords: Bool
-    /// Its encoder for the Neural Engine, which makes it faster and cooler. Optional: without it the GPU does all.
-    var encoder: EncoderInfo?
-
-    var url: URL {
-        // One fixed revision, so a later change in the repo can't break the check against `sha256`.
-        ModelCatalog.repository.appendingPathComponent("resolve/943fb874e70bb41db5c71fc56df53d3ec7dac328/\(file)")
-    }
+    /// The Core ML encoder it always runs with. The model file has no encoder of its own, so it never uses the GPU for it.
+    var encoder: ModelFile?
 }
 
-/// Core ML models for part of a transcription model, in one zip archive.
-struct EncoderInfo: Hashable, Sendable {
-    let id: String
-    let size: String
-    /// With the model it belongs to, which is deleted together with it.
-    let sizeWithModel: String
-    let file: String
+/// One file in the Hugging Face repo, at a fixed revision so a later change there can't break the check
+/// against `sha256`.
+struct ModelFile: Hashable, Sendable {
+    let name: String
+    let revision: String
     let sha256: String
+    let bytes: Int64
 
     var url: URL {
-        ModelCatalog.repository.appendingPathComponent("resolve/f8716db4740c722d51858f0eb77df117d8d0f8ad/\(file)")
+        ModelCatalog.repository.appendingPathComponent("resolve/\(revision)/\(name)")
     }
 }
 
@@ -44,23 +41,40 @@ enum ModelCatalog {
     static let repository = URL(string: "https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF")
         ?? URL(fileURLWithPath: "/")
 
+    static let neuralEngine = ModelInfo(
+        id: "cohere-2b-ne", name: "Cohere Transcribe 2", variant: "Neural Engine", shortName: "Neural Engine",
+        size: "2.0 GB", isRecommended: true,
+        file: ModelFile(name: "cohere-transcribe-2.0-q8_0-no-encoder.gguf",
+                        revision: "206b2df951214d2a94f35412ad7477baafed5263",
+                        sha256: "25e2d7fb2d5f4663c033d2013324ac4937447067c289f691d706911d4994bb56", bytes: 192_306_752),
+        usesHotwords: true,
+        encoder: ModelFile(name: "cohere-transcribe-2.0-encoder-coreml.zip",
+                           revision: "f8716db4740c722d51858f0eb77df117d8d0f8ad",
+                           sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874", bytes: 1_790_391_565)
+    )
+
+    static let gpu = ModelInfo(
+        id: "cohere-2b-q8", name: "Cohere Transcribe 2", variant: "GPU", shortName: "GPU",
+        size: "2.3 GB", isRecommended: false,
+        file: ModelFile(name: "cohere-transcribe-2.0-q8_0.gguf",
+                        revision: "943fb874e70bb41db5c71fc56df53d3ec7dac328",
+                        sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", bytes: 2_295_393_568),
+        usesHotwords: true
+    )
+
     static let all: [ModelInfo] = [
-        ModelInfo(id: "cohere-2b-q8", name: "Cohere Transcribe 2", size: "2.3 GB",
-                  isRecommended: true,
-                  file: "cohere-transcribe-2.0-q8_0.gguf",
-                  sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", usesHotwords: true,
-                  encoder: EncoderInfo(
-                      id: "cohere-2b-encoder", size: "1.8 GB", sizeWithModel: "4.1 GB",
-                      file: "cohere-transcribe-2.0-encoder-coreml.zip",
-                      sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874"
-                  )),
-        ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", size: "0.5 GB",
-                  isRecommended: false,
-                  file: "cohere-transcribe-2.0-nano-q8_0.gguf",
-                  sha256: "d3adf46c17129bd49a59960ea5c5f044365891a8473158558a45159d53b5a142", usesHotwords: false),
+        neuralEngine,
+        gpu,
+        ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", variant: nil, shortName: "Nano",
+                  size: "0.5 GB", isRecommended: false,
+                  file: ModelFile(name: "cohere-transcribe-2.0-nano-q8_0.gguf",
+                                  revision: "943fb874e70bb41db5c71fc56df53d3ec7dac328",
+                                  sha256: "d3adf46c17129bd49a59960ea5c5f044365891a8473158558a45159d53b5a142",
+                                  bytes: 494_045_792),
+                  usesHotwords: false),
     ]
 
-    static let recommended = all[0]
+    static let recommended = neuralEngine
 
     static func info(_ id: String) -> ModelInfo {
         all.first { $0.id == id } ?? recommended
@@ -99,7 +113,7 @@ final class ModelStore {
         }
     }
 
-    /// Downloads by the id of the transcription model or of its encoder.
+    /// Downloads by model id. Received and total count all of the model's files.
     private(set) var downloading: [String: Download] = [:]
     /// Install progress of the speaker models, nil when idle.
     private(set) var speakerProgress: Double?
@@ -114,7 +128,6 @@ final class ModelStore {
     let directory: URL
     let speakerDirectory: URL
     @ObservationIgnored private let engine: EngineClient
-    @ObservationIgnored private let defaults: UserDefaults
     /// What is needed to pick a stopped download up again, by model id. Gone when Tact quits.
     @ObservationIgnored private var resumeData: [String: Data] = [:]
     /// Called whenever the installed models may have changed, so waiting recordings can start.
@@ -122,20 +135,42 @@ final class ModelStore {
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Models")
 
     /// `speakerDirectory` must match the engine's `FluidDiarizer.modelsDirectory`.
-    init(directory: URL, speakerDirectory: URL, engine: EngineClient, defaults: UserDefaults = .standard) {
+    init(directory: URL, speakerDirectory: URL, engine: EngineClient) {
         self.directory = directory
         self.speakerDirectory = speakerDirectory
         self.engine = engine
-        self.defaults = defaults
     }
 
     func folder(for id: String) -> URL {
         directory.appendingPathComponent(id, isDirectory: true)
     }
 
+    /// Its model file and, for the Neural Engine, its encoder are in place.
     func isInstalled(_ id: String) -> Bool {
         _ = changes
-        return FileManager.default.fileExists(atPath: folder(for: id).appendingPathComponent("model.bin").path)
+        return modelDirectory(for: id) != nil && (ModelCatalog.info(id).encoder == nil || hasEncoder(id))
+    }
+
+    /// The folder whose `model.bin` the engine loads. The Neural Engine version can load the GPU version's file
+    /// too, with its encoder blocks unused: a Mac that used the Neural Engine before the two were apart runs
+    /// on that until its own file is in.
+    func modelDirectory(for id: String) -> URL? {
+        _ = changes
+        let candidates = id == ModelCatalog.neuralEngine.id ? [id, ModelCatalog.gpu.id] : [id]
+        return candidates.map(folder(for:)).first {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("model.bin").path)
+        }
+    }
+
+    private func hasOwnFile(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder(for: id).appendingPathComponent("model.bin").path)
+    }
+
+    /// Deleting it would leave the version in use without a model file.
+    func isNeeded(_ id: String, using modelID: String) -> Bool {
+        _ = changes
+        return id == modelID
+            || (id == ModelCatalog.gpu.id && modelID == ModelCatalog.neuralEngine.id && !hasOwnFile(modelID))
     }
 
     /// FluidAudio's offline diarizer: four Core ML models and the PLDA parameters.
@@ -147,9 +182,12 @@ final class ModelStore {
         return required.allSatisfy { FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path) }
     }
 
-    /// Ready to transcribe with `modelID`.
+    /// Whether macOS prepared the encoder of `modelID` on this Mac once. Set by the app.
+    @ObservationIgnored var wasPrepared: (String) -> Bool = { _ in true }
+
+    /// Ready to transcribe with `modelID`: installed, and for the Neural Engine prepared once.
     func isReady(modelID: String) -> Bool {
-        speakerModelsInstalled && isInstalled(modelID)
+        speakerModelsInstalled && isInstalled(modelID) && wasPrepared(modelID)
     }
 
     func installSpeakerModels() {
@@ -180,26 +218,50 @@ final class ModelStore {
         }
     }
 
-    /// The model, then its encoder for the Neural Engine. Tact opens after the first; the second goes on
-    /// in the background.
+    /// Whatever the model still lacks: its file, then its encoder for the Neural Engine.
     func download(_ model: ModelInfo) {
-        fetch(model.url, as: model.id, sha256: model.sha256) { [folder = folder(for: model.id)] file in
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let destination = folder.appendingPathComponent("model.bin")
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: file, to: destination)
-        } then: {
-            self.downloadEncoder(of: model)
+        guard downloading[model.id] == nil else {
+            return
         }
+        let folder = folder(for: model.id)
+        var parts: [(file: ModelFile, install: @Sendable (URL) throws -> Void)] = []
+        if !hasOwnFile(model.id) {
+            parts.append((model.file, { file in
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let destination = folder.appendingPathComponent("model.bin")
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: file, to: destination)
+            }))
+        }
+        if let encoder = model.encoder, !hasEncoder(model.id) {
+            parts.append((encoder, { file in
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                // Unpacked beside its place first, so a folder that is there is complete.
+                let unpacked = folder.appendingPathComponent("unpacking", isDirectory: true)
+                try? FileManager.default.removeItem(at: unpacked)
+                defer { try? FileManager.default.removeItem(at: unpacked) }
+                try Self.unpack(file, into: unpacked)
+                let destination = folder.appendingPathComponent("coreml-encoder", isDirectory: true)
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: unpacked.appendingPathComponent("coreml-encoder"), to: destination)
+            }))
+        }
+        let whole = model.file.bytes + (model.encoder?.bytes ?? 0)
+        var before = whole - parts.reduce(0) { $0 + $1.file.bytes }
+        func next() {
+            guard !parts.isEmpty else {
+                return
+            }
+            let part = parts.removeFirst()
+            let offset = before
+            before += part.file.bytes
+            fetch(part.file, as: model.id, before: offset, whole: whole, install: part.install, then: next)
+        }
+        next()
     }
 
     func encoderFolder(for id: String) -> URL {
         folder(for: id).appendingPathComponent("coreml-encoder", isDirectory: true)
-    }
-
-    /// What deleting it frees and using it again downloads.
-    func installedSize(of model: ModelInfo) -> String {
-        hasEncoder(model.id) ? model.encoder?.sizeWithModel ?? model.size : model.size
     }
 
     func hasEncoder(_ id: String) -> Bool {
@@ -207,65 +269,65 @@ final class ModelStore {
         return FileManager.default.fileExists(atPath: encoderFolder(for: id).appendingPathComponent("encoder.json").path)
     }
 
-    func downloadEncoder(of model: ModelInfo) {
-        guard let encoder = model.encoder, isInstalled(model.id), !hasEncoder(model.id) else {
-            return
+    /// Before the Neural Engine and GPU versions were apart, the encoder sat in the GPU version's folder and a
+    /// switch picked where it ran. Moves it to the Neural Engine version, which a Mac that had the switch on
+    /// now uses, and fetches that version's own file in the background. Returns the model to use.
+    func moveOldEncoder(modelID: String, usedNeuralEngine: Bool) -> String {
+        let old = encoderFolder(for: ModelCatalog.gpu.id)
+        guard FileManager.default.fileExists(atPath: old.appendingPathComponent("encoder.json").path) else {
+            return modelID
         }
-        defaults.set(model.id, forKey: Self.unfinishedEncoder)
-        fetch(encoder.url, as: encoder.id, sha256: encoder.sha256) { [folder = folder(for: model.id)] file in
-            // The model may have been deleted in the meantime.
-            guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("model.bin").path) else {
-                throw EngineError.failed("The model is gone.")
-            }
-            // Unpacked beside its place first, so a folder that is there is complete.
-            let unpacked = folder.appendingPathComponent("unpacking", isDirectory: true)
-            try? FileManager.default.removeItem(at: unpacked)
-            defer { try? FileManager.default.removeItem(at: unpacked) }
-            try Self.unpack(file, into: unpacked)
-            let destination = folder.appendingPathComponent("coreml-encoder", isDirectory: true)
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: unpacked.appendingPathComponent("coreml-encoder"), to: destination)
-        } then: {
-            self.defaults.removeObject(forKey: Self.unfinishedEncoder)
+        let id = ModelCatalog.neuralEngine.id
+        do {
+            try FileManager.default.createDirectory(at: folder(for: id), withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: encoderFolder(for: id))
+            try FileManager.default.moveItem(at: old, to: encoderFolder(for: id))
+        } catch {
+            logger.error("Moving the encoder failed: \(error.localizedDescription, privacy: .public)")
+            return modelID
         }
+        changes += 1
+        let switching = modelID == ModelCatalog.gpu.id && usedNeuralEngine
+        if switching {
+            download(ModelCatalog.neuralEngine)
+        }
+        return switching ? id : modelID
     }
 
-    /// Goes on with an encoder that was still downloading when Tact quit: nothing on screen says it is missing.
-    func finishEncoder() {
-        if let id = defaults.string(forKey: Self.unfinishedEncoder) {
-            downloadEncoder(of: ModelCatalog.info(id))
+    /// Goes on with the Neural Engine version's own file when it runs on the GPU version's for now: nothing on
+    /// screen says it is missing.
+    func finishNeuralEngine(modelID: String) {
+        let model = ModelCatalog.neuralEngine
+        if modelID == model.id, hasEncoder(model.id), !hasOwnFile(model.id) {
+            download(model)
         }
     }
-
-    /// The model whose encoder was asked for and isn't there yet.
-    private static let unfinishedEncoder = "unfinishedEncoder"
 
     /// Downloads a file, checks it and hands it to `install`. `key` names it in `downloading` and `stopped`.
+    /// `before` of `whole` bytes are in place already.
     private func fetch(
-        _ url: URL,
+        _ file: ModelFile,
         as key: String,
-        sha256: String,
+        before: Int64,
+        whole: Int64,
         install: @escaping @Sendable (URL) throws -> Void,
         then: (@MainActor () -> Void)? = nil
     ) {
-        guard downloading[key] == nil else {
-            return
-        }
         outOfSpace = false
         downloading[key] = stopped.removeValue(forKey: key).map {
             Download(received: $0.received, total: $0.total)
-        } ?? Download()
+        } ?? Download(received: before, total: whole)
         let resume = resumeData.removeValue(forKey: key)
         Task {
             var installed = false
             do {
-                let temp = try await Self.fetch(url, resume: resume) { received, total in
+                let temp = try await Self.fetch(file.url, resume: resume) { received, _ in
                     Task { @MainActor in
-                        self.downloading[key]?.update(received: received, total: total)
+                        self.downloading[key]?.update(received: before + received, total: whole)
                     }
                 }
                 defer { try? FileManager.default.removeItem(at: temp) }
-                guard try await Self.sha256(of: temp) == sha256 else {
+                guard try await Self.sha256(of: temp) == file.sha256 else {
                     throw EngineError.failed("The download was damaged.")
                 }
                 try await Task.detached(priority: .utility) { try install(temp) }.value
@@ -315,9 +377,6 @@ final class ModelStore {
 
     func delete(_ id: String) {
         try? FileManager.default.removeItem(at: folder(for: id))
-        if defaults.string(forKey: Self.unfinishedEncoder) == id {
-            defaults.removeObject(forKey: Self.unfinishedEncoder)
-        }
         changes += 1
     }
 
