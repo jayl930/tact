@@ -24,7 +24,7 @@ struct DraftRow<Leading: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 TextField(prompt, text: $name, prompt: Text(prompt).foregroundStyle(Palette.secondary))
                     .textFieldStyle(.plain)
-                    .textRole(.section)
+                    .textRole(.body)
                     .typing($focused)
                     .onSubmit(submit)
                     .onExitCommand(perform: cancel)

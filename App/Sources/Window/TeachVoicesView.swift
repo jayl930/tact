@@ -123,7 +123,7 @@ private struct TeachSources: View {
                 }
                 .padding(.horizontal, Space.small)
                 .padding(.bottom, Space.medium)
-                .environment(\.selectionSpace, selectionSpace)
+                .selectionHost(selectionSpace)
             }
             .scrollIndicators(.never)
         }
@@ -140,9 +140,7 @@ private struct TeachSources: View {
         } content: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.small) {
-                    Text(recording.title)
-                        .font(.system(size: 13, weight: on ? .semibold : .medium))
-                        .transaction { $0.animation = nil }
+                    RowName(recording.title, picked: on)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
                     Text(when(recording.startedAt)).textRole(.small).foregroundStyle(Palette.secondary).fixedSize()

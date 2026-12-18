@@ -63,7 +63,7 @@ struct PluginsPage: View {
                 ListColumn(title: Page.plugins.title) {
                     addButton
                 } rows: {
-                    Highlight(selected?.id, order: library.plugins.map(\.id)) { lit in
+                    Highlight(selected?.id) { lit in
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(library.plugins) { plugin in
                                 row(plugin, lit: lit)
@@ -98,7 +98,7 @@ struct PluginsPage: View {
             HStack(spacing: 10) {
                 PluginMark(name: plugin.name, kind: plugin.kind)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(plugin.name).textRole(.section).lineLimit(1)
+                    RowName(plugin.name, picked: on).lineLimit(1)
                     Text("\(plugin.kind.title) · \(runner.tests[plugin.id] == .running ? tr("Testing", "테스트 중") : plugin.state)")
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)

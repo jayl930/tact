@@ -55,7 +55,7 @@ struct SettingsPage: View {
     var body: some View {
         ListDetail {
             ListColumn(title: Page.settings.title) {
-                Highlight(picked, order: SettingsSection.allCases) { lit in
+                Highlight(picked) { lit in
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(SettingsSection.allCases, id: \.self) { section in
                             PickRow(title: section.title, selected: section == lit) {

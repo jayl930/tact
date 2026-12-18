@@ -170,7 +170,7 @@ struct PeoplePage: View {
         let picked = (people.first { $0.id == selection } ?? people.first)?.id
         ScrollViewReader { scroll in
             ScrollView {
-                Highlight(picked, order: people.map(\.id)) { selected in
+                Highlight(picked) { selected in
                     LazyVStack(spacing: 2) {
                         if drafting != nil {
                             personDraft
@@ -182,7 +182,7 @@ struct PeoplePage: View {
                                 HStack(spacing: 10) {
                                     Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(person.name).textRole(.section).lineLimit(1)
+                                        RowName(person.name, picked: person.id == selected).lineLimit(1)
                                         if let group = library.groups(of: person.id).first {
                                             Text(group.name).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
                                         }
@@ -197,7 +197,7 @@ struct PeoplePage: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .environment(\.selectionSpace, selectionSpace)
+                    .selectionHost(selectionSpace)
                     .animation(Motion.row, value: people.map(\.id))
                 }
             }
@@ -241,7 +241,7 @@ struct PeoplePage: View {
         } else {
             let picked = (groups.first { $0.id == selection } ?? groups.first)?.id
             ScrollView {
-                Highlight(picked, order: groups.map(\.id)) { selected in
+                Highlight(picked) { selected in
                     VStack(spacing: 2) {
                         if drafting != nil {
                             groupDraft
@@ -254,7 +254,7 @@ struct PeoplePage: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
-                    .environment(\.selectionSpace, selectionSpace)
+                    .selectionHost(selectionSpace)
                     .animation(Motion.row, value: groups.map(\.id))
                 }
             }
@@ -275,7 +275,7 @@ struct PeoplePage: View {
             HStack(spacing: 10) {
                 GroupIcon(size: Metrics.rowAvatar)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name).textRole(.section).lineLimit(1)
+                    RowName(group.name, picked: selected).lineLimit(1)
                     Text(AppLanguage.people(members.count)).textRole(.small).foregroundStyle(Palette.secondary)
                 }
                 Spacer(minLength: 0)

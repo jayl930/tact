@@ -103,8 +103,13 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         // Nothing starts focused: the meeting name only takes the cursor when clicked.
         panel.makeFirstResponder(nil)
+        // The popover may have been measured while the panel was out (fit skips that), so the panel
+        // takes its size now. The old opening grew the popover, which measured it again on screen and
+        // hid this; a fade alone does not, and the first opening was cut in half.
+        fit()
         // On the next turn, so the closed state is drawn first and the opening has a start.
-        DispatchQueue.main.async { [popoverModel] in
+        DispatchQueue.main.async { [weak self, popoverModel] in
+            self?.fit()
             withAnimation(PopoverRoot.opening) { popoverModel.isOpen = true }
         }
         startMonitors()

@@ -130,7 +130,7 @@ struct TranscriptsPage: View {
             }
             ScrollViewReader { scroll in
                 ScrollView {
-                    Highlight(selected, order: shown.map(\.id)) { lit in
+                    Highlight(selected) { lit in
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(days(shown), id: \.day) { day in
                                 Text(AppLanguage.current.day(day.day))
@@ -148,7 +148,7 @@ struct TranscriptsPage: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.bottom, 12)
-                        .environment(\.selectionSpace, selectionSpace)
+                        .selectionHost(selectionSpace)
                         .animation(Motion.row, value: shown.map(\.id))
                     }
                 }
@@ -462,10 +462,7 @@ struct TranscriptRow: View {
     var body: some View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(recording.title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    // The weight changes at once: two weights fading into each other split the words.
-                    .transaction { $0.animation = nil }
+                RowName(recording.title, picked: selected)
                     .lineLimit(1)
                 Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
                     .textRole(.small)
@@ -535,7 +532,7 @@ struct HoverRow<Content: View>: View {
                 .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressableRow)
+        .buttonStyle(RowPressStyle(radius: radius))
         .onHover { hovering = $0 }
         .animation(Motion.hover, value: hovering)
         // Under the other rows, so the highlight doesn't cover the names it slides past.
@@ -553,6 +550,7 @@ struct RowBackground: View {
     var body: some View {
         if selected {
             SelectionBackground(color, radius: radius)
+                .transition(.identity)
         } else {
             RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
         }

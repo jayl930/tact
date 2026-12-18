@@ -61,20 +61,17 @@ struct ListDetail<ListColumn: View, Detail: View>: View {
 
 /// Where a list's highlight is: the picked row, one turn of the run loop later. A pick first swaps the
 /// detail, which can take a few frames to lay out; a slide started in that same update lost those
-/// frames and jumped. Started after it, the slide has every frame. As in the sidebar, it slides only
-/// to a row nearby; to a row further away it just moves, since a long slide reads as something passing by.
+/// frames and jumped. Started after it, the slide has every frame. It slides to any row: a list that
+/// slid only to rows nearby read as sliding some of the time.
 struct Highlight<ID: Hashable & Sendable, Content: View>: View {
     let picked: ID?
-    /// The rows in the order they are drawn.
-    let order: [ID]
     @ViewBuilder let content: (ID?) -> Content
     @State private var lit: ID?
     /// False until the first pick: the highlight is on `picked` itself.
     @State private var following = false
 
-    init(_ picked: ID?, order: [ID], @ViewBuilder content: @escaping (ID?) -> Content) {
+    init(_ picked: ID?, @ViewBuilder content: @escaping (ID?) -> Content) {
         self.picked = picked
-        self.order = order
         self.content = content
     }
 
@@ -85,12 +82,8 @@ struct Highlight<ID: Hashable & Sendable, Content: View>: View {
                     lit = old
                     following = true
                 }
-                var near = false
-                if let from = lit.flatMap(order.firstIndex), let to = new.flatMap(order.firstIndex) {
-                    near = abs(from - to) <= 2
-                }
                 Task {
-                    withAnimation(near ? Motion.selection : nil) { lit = new }
+                    withAnimation(Motion.selection) { lit = new }
                 }
             }
     }
@@ -115,7 +108,7 @@ struct ListColumn<Accessory: View, Rows: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     rows
                 }
-                .environment(\.selectionSpace, selectionSpace)
+                .selectionHost(selectionSpace)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
@@ -150,7 +143,7 @@ struct PickRow<Icon: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).textRole(.section).lineLimit(1)
+                    RowName(title, picked: selected).lineLimit(1)
                     if let subtitle {
                         Text(subtitle)
                             .textRole(.small)
@@ -311,6 +304,47 @@ struct FolderLink: View {
         .onHover { hovering = $0 }
         .help(tr("Show in Finder", "Finder에서 보기"))
         .accessibilityHint(tr("Show in Finder", "Finder에서 보기"))
+    }
+}
+
+/// A row's name in a list or the sidebar: medium while picked (semibold read too heavy). The weight
+/// changes at once while the highlight slides: a weight that fades leaves two copies of the name
+/// half-drawn, and the row being left went 20 % dimmer for a moment, which read as a flicker. Heavier
+/// letters are wider, so the picked name is drawn a little tighter to keep the width of the regular
+/// name: otherwise it grows to the right when picked and its letters seem to jump.
+struct RowName: View {
+    let text: String
+    let picked: Bool
+
+    init(_ text: String, picked: Bool) {
+        self.text = text
+        self.picked = picked
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: TextRole.body.size, weight: picked ? .medium : .regular))
+            .tracking(picked ? NameWidth.squeeze(text) : 0)
+            .transaction { $0.animation = nil }
+    }
+}
+
+/// How much tighter each letter of a medium name is drawn so it is as wide as the regular one.
+@MainActor
+private enum NameWidth {
+    private static var known: [String: CGFloat] = [:]
+
+    static func squeeze(_ text: String) -> CGFloat {
+        if let value = known[text] { return value }
+        let size = TextRole.body.size
+        func width(_ weight: NSFont.Weight) -> CGFloat {
+            let font = NSFont.systemFont(ofSize: size, weight: weight)
+            return NSAttributedString(string: text, attributes: [.font: font]).size().width
+        }
+        let value = min(0, (width(.regular) - width(.medium)) / CGFloat(max(text.count, 1)))
+        if known.count > 1_000 { known.removeAll() }
+        known[text] = value
+        return value
     }
 }
 
