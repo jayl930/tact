@@ -34,6 +34,7 @@ private func recording(_ date: Date) -> Recording {
         let groups = TranscriptGroup.groups([day(11, 13), day(11, 12, 9), day(11, 12, 16)].map(recording), byDay: true,
                                             now: day(12, 18), calendar: calendar)
         #expect(groups.map(\.recordings.count) == [1, 2])
+        #expect(groups.allSatisfy { !$0.rowsShowDate })
         #expect(groups.first?.title(.korean, now: day(12, 18), calendar: calendar) == "11월 13일 (금)")
     }
 
