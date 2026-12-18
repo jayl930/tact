@@ -73,7 +73,10 @@ public struct SelectionBackground: View {
 
     public var body: some View {
         if let space, !reduced {
+            // Only one highlight at a time: the one leaving goes at once. With the default fade it
+            // stayed for the slide, carried to the new row over its name, and dimmed the name there.
             RoundedRectangle(cornerRadius: radius).fill(color).matchedGeometryEffect(id: id, in: space)
+                .transition(.identity)
         } else {
             RoundedRectangle(cornerRadius: radius).fill(color)
         }
