@@ -43,6 +43,7 @@ struct TranscriptDetail: View {
     @State private var clickedLine: Int?
     /// True once the player has looked at the audio, which may be gone from the disk.
     @State private var loaded = false
+    @State private var found = FoundPlaces()
 
     private var languageName: String { Languages.name(recording.language) }
 
@@ -54,6 +55,7 @@ struct TranscriptDetail: View {
                     _ = try? queue.rename(recording.id, to: title, languageName: languageName)
                 }
                 Spacer(minLength: Space.small)
+                FindBar(found: $found)
                 moreMenu
             }
             heading
@@ -379,6 +381,7 @@ struct TranscriptDetail: View {
                                 canEdit: canEdit,
                                 draft: editing?.id == paragraph.id ? $draft : nil,
                                 marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
+                                found: found.mark,
                                 play: { play(line: $0, of: result) },
                                 edit: { startEditing(paragraph, in: result) },
                                 save: saveEdit,
@@ -399,6 +402,7 @@ struct TranscriptDetail: View {
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
             }
             .coordinateSpace(.named(TextLayout.space))
+            .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, scroll: scroll)
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
                 layout.visible = visible

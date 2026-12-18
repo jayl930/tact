@@ -43,9 +43,9 @@ public enum QueuePolicy {
         var copy = recording
         copy.lastError = error
         if final || recording.attempts >= maxAttempts {
-            copy.status = recording.result == nil ? .failed : .done
+            copy.status = recording.transcribed ? .done : .failed
             copy.nextAttemptAt = nil
-            if recording.result != nil {
+            if recording.transcribed {
                 copy.lastError = Recording.againErrorPrefix + error
             }
         } else {

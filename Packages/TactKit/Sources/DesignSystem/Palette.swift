@@ -30,6 +30,12 @@ public enum Palette {
     public static let menu = dynamic(light: 0xFFFFFF, dark: 0x2A2A2F)
     /// Something that failed, in the transcript list.
     public static let failed = dynamic(light: 0xB3403A, dark: 0xE5847F)
+    /// Behind words a search found.
+    public static let found = Color(nsColor: NSColor(name: nil) { appearance in
+        NSColor(srgbRed: 1, green: 0.8, blue: 0.3, alpha: appearance.isDark ? 0.3 : 0.4)
+    })
+    /// Around the found words being looked at.
+    public static let foundCurrent = Color(nsColor: NSColor(srgbRed: 1, green: 0.8, blue: 0.3, alpha: 0.9))
     /// Behind the sentence being played, and the word within it.
     public static let sentence = translucent(light: 0.06, dark: 0.09)
     public static let word = translucent(light: 0.14, dark: 0.22)

@@ -94,7 +94,7 @@ extension Library {
     public var peopleByRecentMeeting: [Person] {
         var last: [UUID: Date] = [:]
         for recording in recordings {
-            for id in recording.attendeeIDs + (recording.result?.speakers.compactMap(\.personID) ?? []) {
+            for id in recording.attendeeIDs + recording.namedSpeakers {
                 last[id] = max(last[id] ?? .distantPast, recording.startedAt)
             }
         }

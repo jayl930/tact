@@ -84,6 +84,25 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         }
     }
 
+    /// "November 2026", "2026년 11월"
+    public func month(_ date: Date, calendar: Calendar = .current) -> String {
+        format(date, pick("MMMM yyyy", "yyyy년 M월"), calendar)
+    }
+
+    /// "8 Dec – 14 Dec", "11월 3일 – 14일"; one day alone; "November 2026" for a whole month.
+    public func days(_ range: DayRange, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if range.isMonth(calendar: calendar) {
+            return month(range.first, calendar: calendar)
+        }
+        let first = date(range.first, now: now, calendar: calendar)
+        if range.first == range.last {
+            return first
+        }
+        let sameMonth = calendar.isDate(range.first, equalTo: range.last, toGranularity: .month)
+        let last = self == .korean && sameMonth ? format(range.last, "d일", calendar) : date(range.last, now: now, calendar: calendar)
+        return "\(first) – \(last)"
+    }
+
     /// "Today 10:02"
     public func dayAndTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         "\(day(date, now: now, calendar: calendar)) \(time(date, calendar: calendar))"

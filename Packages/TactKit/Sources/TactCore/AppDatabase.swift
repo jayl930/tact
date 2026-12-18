@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import TactEngineKit
 
 /// Opens the SQLite library and applies migrations. Only the app process opens it.
 public enum AppDatabase {
@@ -176,6 +177,44 @@ public enum AppDatabase {
             try db.alter(table: "recording") { table in
                 table.add(column: "exportBookmark", .blob)
                 table.add(column: "summaryBookmark", .blob)
+            }
+        }
+        // The list reads recordings without their transcripts, so what it needs from them is kept beside
+        // them; and the transcripts' text is kept in a table of its own, to search without reading them.
+        migrator.registerMigration("v13-recording-list") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "speakerPersonIDs", .jsonText).notNull().defaults(to: "[]")
+                table.add(column: "speakerCount", .integer).notNull().defaults(to: 0)
+                table.add(column: "hasTranscript", .boolean).notNull().defaults(to: false)
+                table.add(column: "hasSummary", .boolean).notNull().defaults(to: false)
+            }
+            try db.create(table: "recordingText") { table in
+                table.primaryKey("recordingID", .blob).references("recording", onDelete: .cascade)
+                table.column("text", .text).notNull()
+            }
+            try db.execute(sql: "UPDATE recording SET hasSummary = 1 WHERE summary IS NOT NULL")
+            let decoder = Recording.databaseJSONDecoder(for: "result")
+            let encoder = Recording.databaseJSONEncoder(for: "speakerPersonIDs")
+            let rows = try Row.fetchAll(db, sql: "SELECT id, result FROM recording WHERE result IS NOT NULL")
+            for row in rows {
+                let data: Data
+                switch (row["result"] as DatabaseValue).storage {
+                case .string(let json): data = Data(json.utf8)
+                case .blob(let blob): data = blob
+                default: continue
+                }
+                guard let result = try? decoder.decode(MeetingResult.self, from: data) else {
+                    continue
+                }
+                let people = String(bytes: try encoder.encode(result.speakers.compactMap(\.personID)), encoding: .utf8) ?? "[]"
+                try db.execute(
+                    sql: "UPDATE recording SET speakerPersonIDs = ?, speakerCount = ?, hasTranscript = 1 WHERE id = ?",
+                    arguments: [people, result.speakers.count, row["id"] as DatabaseValue]
+                )
+                try db.execute(
+                    sql: "INSERT INTO recordingText (recordingID, text) VALUES (?, ?)",
+                    arguments: [row["id"] as DatabaseValue, Recording.searchText(result)]
+                )
             }
         }
         return migrator

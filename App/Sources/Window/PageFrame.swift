@@ -338,3 +338,51 @@ extension View {
         }
     }
 }
+
+/// A list row that highlights under the pointer and while selected.
+struct HoverRow<Content: View>: View {
+    let radius: CGFloat
+    let selected: Bool
+    let action: () -> Void
+    /// Built when the row is, not in `body`: SwiftUI can take two closures for the same one and keep
+    /// showing the old content (a row moved under a day's heading kept its date).
+    let content: Content
+    @State private var hovering = false
+
+    init(radius: CGFloat, selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.radius = radius
+        self.selected = selected
+        self.action = action
+        self.content = content()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            content
+                .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle(radius: radius))
+        .onHover { hovering = $0 }
+        .animation(Motion.hover, value: hovering)
+        // Under the other rows, so the highlight doesn't cover the names it slides past.
+        .zIndex(selected ? -1 : 0)
+    }
+}
+
+/// A row's background: the picked one's, which moves from row to row, or the pointer's.
+struct RowBackground: View {
+    let selected: Bool
+    let hovering: Bool
+    let color: Color
+    let radius: CGFloat
+
+    var body: some View {
+        if selected {
+            SelectionBackground(color, radius: radius)
+                .transition(.identity)
+        } else {
+            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
+        }
+    }
+}

@@ -21,6 +21,8 @@ struct ParagraphView: View {
     let draft: Binding<String>?
     /// Words to mark, by line and place in the line: where Replace all would write a corrected word.
     var marks: [Int: Set<Int>] = [:]
+    /// What the list is searched for, wherever this paragraph says it.
+    var found: FoundMark?
     let play: (Int) -> Void
     let edit: () -> Void
     let save: () -> Void
@@ -57,7 +59,8 @@ struct ParagraphView: View {
                     transcript
                         .textRole(.transcript)
                         .lineSpacing(7)
-                        .textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word))
+                        .textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word, found: Palette.found,
+                                                        current: Palette.foundCurrent))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .environment(\.openURL, OpenURLAction { url in
@@ -163,7 +166,7 @@ struct ParagraphView: View {
                     sentence = Text("\(sentence)\(part)")
                 }
             } else {
-                sentence = piece(result.segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines), line: line, color: color)
+                sentence = searched(result.segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines), line: line, color: color)
             }
             if line != paragraph.lines.first {
                 text = Text("\(text)\(Text(verbatim: gap))")
@@ -171,6 +174,26 @@ struct ParagraphView: View {
             text = Text("\(text)\(sentence)")
         }
         return text
+    }
+
+    /// A sentence with the words the list is searched for marked, each time it says them.
+    private func searched(_ string: String, line: Int, color: Color) -> Text {
+        guard let found else {
+            return piece(string, line: line, color: color)
+        }
+        let ranges = TextMatch.ranges(of: found.text, in: string)
+        guard !ranges.isEmpty else {
+            return piece(string, line: line, color: color)
+        }
+        var text = Text(verbatim: "")
+        var start = string.startIndex
+        for (nth, range) in ranges.enumerated() {
+            let hit = piece(String(string[range]), line: line, color: color)
+                .customAttribute(FoundHighlight(current: found.current == FoundPlaces.Place(line: line, nth: nth)))
+            text = Text("\(text)\(piece(String(string[start..<range.lowerBound]), line: line, color: color))\(hit)")
+            start = range.upperBound
+        }
+        return Text("\(text)\(piece(String(string[start...]), line: line, color: color))")
     }
 
     /// In the sentence being played, every piece is marked, and the word being said as such.
@@ -208,12 +231,22 @@ struct WordMark: TextAttribute {
 struct HighlightRenderer: TextRenderer {
     let sentence: Color
     let word: Color
+    /// Behind words a search found, and around the one being looked at.
+    var found: Color = .clear
+    var current: Color = .clear
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             var marked: CGRect?
             var words: [CGRect] = []
             for run in line {
+                if let hit = run[FoundHighlight.self] {
+                    let bounds = RoundedRectangle(cornerRadius: 3).path(in: run.typographicBounds.rect.insetBy(dx: -1, dy: -2))
+                    context.fill(bounds, with: .color(found))
+                    if hit.current {
+                        context.stroke(bounds, with: .color(current), lineWidth: 1.5)
+                    }
+                }
                 if run[WordMark.self]?.on == true {
                     words.append(run.typographicBounds.rect)
                 }

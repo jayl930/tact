@@ -209,6 +209,12 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// True while its rule will ask for the summary by itself: set when the transcript arrives, cleared
     /// when the summary is asked for, by the rule or by hand, or when the user says not to.
     public var summaryWaiting: Bool?
+    /// What the list needs from `result` and `summary`, kept beside them so the list can be read without
+    /// them: those two are most of a library's size. Library keeps these up to date on every save.
+    public var speakerPersonIDs: [UUID]
+    public var speakerCount: Int
+    public var hasTranscript: Bool
+    public var hasSummary: Bool
 
     public init(
         id: UUID = UUID(),
@@ -238,6 +244,53 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.audioDeleted = false
         self.status = .recording
         self.attempts = 0
+        self.speakerPersonIDs = []
+        self.speakerCount = 0
+        self.hasTranscript = false
+        self.hasSummary = false
+    }
+
+    /// The people named among its speakers, from the transcript when it is here.
+    public var namedSpeakers: [UUID] {
+        result.map { $0.speakers.compactMap(\.personID) } ?? speakerPersonIDs
+    }
+
+    /// True once it has a transcript, here or not.
+    public var transcribed: Bool { result != nil || hasTranscript }
+
+    /// How many voices it has, from the transcript when it is here.
+    public var voiceCount: Int { result?.speakers.count ?? speakerCount }
+
+    /// A row of `Library.recordings`: read without its transcript and summary, which
+    /// `Library.recording(_:)` reads when they are needed.
+    public var isListed: Bool { result == nil && hasTranscript || summary == nil && hasSummary }
+
+    /// The columns `isListed` rows are read with.
+    static var listedSelection: [any SQLSelectable] { [.allColumns(excluding: ["result", "summary"])] }
+
+    /// Brings the fields the list reads in line with `result` and `summary`.
+    mutating func refreshListFields() {
+        if let result {
+            speakerPersonIDs = result.speakers.compactMap(\.personID)
+            speakerCount = result.speakers.count
+            hasTranscript = true
+        }
+        if summary != nil {
+            hasSummary = true
+        }
+    }
+
+    /// This one as the list holds it.
+    var listed: Recording {
+        var copy = self
+        copy.result = nil
+        copy.summary = nil
+        return copy
+    }
+
+    /// The transcript's text, one line per part, as searching reads it.
+    static func searchText(_ result: MeetingResult) -> String {
+        result.segments.map(\.text).joined(separator: "\n").precomposedStringWithCanonicalMapping
     }
 
     /// When it ended, or will have: the end of what was recorded for a file.

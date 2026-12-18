@@ -14,10 +14,12 @@ struct TranscriptsPage: View {
     }
     /// What the list is searched for: `search` after a short pause in typing.
     @State private var query = ""
-    /// The transcripts with `query` in their text. Looking through every line of every transcript takes
-    /// a moment, so it happens once per search, off the main thread.
-    @State private var said: Set<UUID> = []
+    /// The transcripts with `query` in their text, and where. Looking through every transcript's text
+    /// takes a moment, so it happens once per search, off the main thread.
+    @State private var said: [UUID: TextMatch] = [:]
     @State private var savingFavorite = false
+    /// The search the suggestions were put away for, by Return or a pick.
+    @State private var settled: String?
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -30,9 +32,10 @@ struct TranscriptsPage: View {
         } detail: {
             detail(selected)
         }
-        .floatingMenu(width: 218, trailing: true, close: closeMenus) { height in
+        .floatingMenu(width: navigation.choosingFilter ? Metrics.list - Metrics.listInset * 2 : 218, trailing: !navigation.choosingFilter,
+                      close: closeMenus) { height in
             if navigation.choosingFilter {
-                FilterMenu(maxHeight: min(330, height))
+                FilterPanel(height: height)
             } else {
                 SaveFavorite(close: closeMenus)
             }
@@ -59,10 +62,10 @@ struct TranscriptsPage: View {
         }
         .task(id: Search(text: search, transcripts: library.recordings.count { $0.status == .done })) {
             let text = search.trimmingCharacters(in: .whitespaces)
-            var found: Set<UUID> = []
+            var found: [UUID: TextMatch] = [:]
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
-                found = await Self.transcripts(saying: text, in: library.recordings)
+                found = (try? await library.transcripts(saying: text)) ?? [:]
             }
             if !Task.isCancelled {
                 query = text
@@ -84,26 +87,67 @@ struct TranscriptsPage: View {
     // MARK: List
 
     /// The search, with the filter as a button beside it; its chips take a line only once one is set.
-    private var searchAndFilter: some View {
-        VStack(alignment: .leading, spacing: Space.small) {
+    /// The filter's panel and the search's suggestions open under the whole row, in the list's column.
+    private func searchAndFilter(_ shown: [Recording]) -> some View {
+        let typed = search.trimmingCharacters(in: .whitespaces)
+        let suggesting = settled != search && !navigation.choosingFilter
+            && !SearchSuggestions.suggestions(typed, library: library, filter: navigation.filter).isEmpty
+        return VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.tight) {
-                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색"))
+                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색")) {
+                    settled = search
+                }
                 if !library.recordings.isEmpty {
                     ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
                         savingFavorite = false
                         navigation.choosingFilter.toggle()
                     }
-                    .menuAnchor(navigation.choosingFilter)
+                    .background(navigation.choosingFilter ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
                 }
             }
+            .menuAnchor(navigation.choosingFilter)
+            .overlay(alignment: .topLeading) {
+                if suggesting {
+                    SearchSuggestions(typed: typed) {
+                        search = ""
+                        settled = nil
+                    }
+                    .offset(y: Metrics.control + 6)
+                    .transition(MenuMotion.transition(anchor: .top))
+                }
+            }
+            .animation(Motion.menuIn, value: suggesting)
+            // Over the chips and the count below it, which the suggestions hang over.
+            .zIndex(1)
             if !navigation.filter.isEmpty {
                 filterChips
                     .transition(Motion.reveal)
             }
+            if !typed.isEmpty || !navigation.filter.isEmpty {
+                Text(count(shown, searching: !query.isEmpty))
+                    .textRole(.small)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
+                    .transition(Motion.reveal)
+            }
         }
         .animation(Motion.row, value: navigation.filter.isEmpty)
+        // Opening a transcript puts the suggestions away, as Return does.
+        .onChange(of: navigation.transcript) { settled = search }
         .padding(.horizontal, Metrics.listInset)
         .padding(.bottom, Space.small)
+        // Over the list, which the suggestions hang over.
+        .zIndex(1)
+    }
+
+    /// "회의록 5개", and where the search was found: "회의록 5개 · 10곳"
+    private func count(_ shown: [Recording], searching: Bool) -> String {
+        let transcripts = AppLanguage.transcripts(shown.count)
+        let places = shown.reduce(0) { $0 + (said[$1.id]?.count ?? 0) }
+        guard searching, places > 0 else {
+            return transcripts
+        }
+        return transcripts + " · " + tr(places == 1 ? "1 match" : "\(places) matches", "\(places)곳")
     }
 
     private func list(_ shown: [Recording], selected: UUID?) -> some View {
@@ -119,7 +163,7 @@ struct TranscriptsPage: View {
                 }
             }
             .menuAnchor(savingFavorite && canSave)
-            searchAndFilter
+            searchAndFilter(shown)
             if shown.isEmpty, !library.recordings.isEmpty {
                 // Said where the list is, under the search that emptied it.
                 Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
@@ -128,22 +172,24 @@ struct TranscriptsPage: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
             }
+            // Narrowed to some days, it goes day by day; otherwise the last days, then months.
+            let groups = TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil)
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(days(shown), id: \.day) { day in
-                                Text(AppLanguage.current.day(day.day))
-                                    .textRole(.small)
-                                    .foregroundStyle(Palette.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 4)
-                                ForEach(day.items) { recording in
-                                    TranscriptRow(recording: recording, selected: recording.id == lit) {
+                            ForEach(groups) { group in
+                                heading(group)
+                                ForEach(group.recordings) { recording in
+                                    TranscriptRow(recording: recording, selected: recording.id == lit,
+                                                  match: query.isEmpty ? nil : said[recording.id]) {
                                         navigation.transcript = recording.id
                                     }
+                                    // The list keeps a row as it was when it moves under a day's heading, date
+                                    // and all, unless it is told it is another row.
+                                    .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
                                 }
+                                .environment(\.rowsShowDate, group.rowsShowDate)
                             }
                         }
                         .padding(.horizontal, 8)
@@ -155,11 +201,27 @@ struct TranscriptsPage: View {
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
-                        scroll.scrollTo(id)
+                        let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
+                        scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
                     }
                 }
             }
         }
+    }
+
+    /// A group's heading; a month's says how many it holds.
+    private func heading(_ group: TranscriptGroup) -> some View {
+        HStack {
+            Text(group.title(.current)).foregroundStyle(group.showsCount ? Palette.text : Palette.secondary)
+            Spacer()
+            if group.showsCount {
+                Text("\(group.recordings.count)").monospacedDigit().foregroundStyle(Palette.secondary)
+            }
+        }
+        .textRole(.small, emphasized: group.showsCount)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
     }
 
     /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.
@@ -204,11 +266,11 @@ struct TranscriptsPage: View {
             if recording.title.localizedCaseInsensitiveContains(typed) {
                 return true
             }
-            let speakers = recording.result?.speakers.compactMap(\.personID) ?? []
+            let speakers = recording.namedSpeakers
             if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
-            return !query.isEmpty && said.contains(recording.id)
+            return !query.isEmpty && said[recording.id] != nil
         }
     }
 
@@ -218,31 +280,20 @@ struct TranscriptsPage: View {
         var transcripts: Int
     }
 
-    private nonisolated static func transcripts(saying text: String, in recordings: [Recording]) async -> Set<UUID> {
-        var found: Set<UUID> = []
-        for recording in recordings where !Task.isCancelled {
-            if recording.result?.segments.contains(where: { $0.text.localizedCaseInsensitiveContains(text) }) == true {
-                found.insert(recording.id)
-            }
-        }
-        return found
-    }
-
-    private func days(_ shown: [Recording]) -> [(day: Date, items: [Recording])] {
-        let grouped = Dictionary(grouping: shown) { Calendar.current.startOfDay(for: $0.startedAt) }
-        return grouped.keys.sorted(by: >).map { day in
-            (day, (grouped[day] ?? []).sorted { $0.startedAt > $1.startedAt })
-        }
-    }
-
     // MARK: Filters
 
+    /// A favorite keeps who and where, not when.
     private var canSave: Bool {
-        !navigation.filter.isEmpty && !library.favorites.contains { $0.filter == navigation.filter }
+        let kept = navigation.filter.withoutDays
+        return !kept.isEmpty && !library.favorites.contains { $0.filter == kept }
     }
 
     private var filterChips: some View {
         FlowLayout(spacing: 5) {
+            if let days = navigation.filter.days {
+                FilterChip(kind: tr("Date", "기간"), name: AppLanguage.current.days(days)) { navigation.filter.days = nil }
+                .transition(Motion.chip(reduced: reduced))
+            }
             ForEach(navigation.filter.personIDs.compactMap(library.person)) { person in
                 FilterChip(kind: tr("Person", "사람"), name: person.name) {
                     navigation.filter.personIDs.removeAll { $0 == person.id }
@@ -296,76 +347,6 @@ private struct FilterChip: View {
         .padding(.trailing, 4)
         .frame(height: 22)
         .background(Palette.tile, in: Capsule())
-    }
-}
-
-/// People, folders and meetings to narrow the list to. People add up; a transcript has one folder and
-/// one meeting, so picking another replaces it.
-private struct FilterMenu: View {
-    @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
-    let maxHeight: CGFloat
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                title(Page.people.title)
-                // You are in every meeting, so you are nothing to filter by.
-                ForEach(library.people.filter { !$0.isMe }) { person in
-                    let on = navigation.filter.personIDs.contains(person.id)
-                    row(person.name, on: on) {
-                        if on {
-                            navigation.filter.personIDs.removeAll { $0 == person.id }
-                        } else {
-                            navigation.filter.personIDs.append(person.id)
-                        }
-                    }
-                }
-                if !library.folders.isEmpty {
-                    title(Page.folders.title)
-                }
-                ForEach(library.folders) { folder in
-                    let on = navigation.filter.folderID == folder.id
-                    row(folder.name, on: on) { navigation.filter.folderID = on ? nil : folder.id }
-                }
-                if !library.meetings.isEmpty {
-                    title(Page.meetings.title)
-                }
-                ForEach(library.meetings) { meeting in
-                    let on = navigation.filter.meetingID == meeting.id
-                    row(meeting.name, on: on) { navigation.filter.meetingID = on ? nil : meeting.id }
-                }
-            }
-            .padding(6)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: maxHeight)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func title(_ text: String) -> some View {
-        Text(text)
-            .textRole(.small)
-            .foregroundStyle(Palette.secondary)
-            .padding(EdgeInsets(top: 6, leading: 8, bottom: 3, trailing: 8))
-    }
-
-    private func row(_ name: String, on: Bool, pick: @escaping () -> Void) -> some View {
-        HoverRow(radius: 6, selected: false) {
-            pick()
-            navigation.choosingFilter = false
-        } content: {
-            HStack {
-                Text(name).textRole(.body).lineLimit(1)
-                Spacer()
-                if on {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
-                }
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-        }
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -425,7 +406,7 @@ private struct SaveFavorite: View {
 
     /// "지수 · Design"
     private var suggestion: String {
-        let filter = navigation.filter
+        let filter = navigation.filter.withoutDays
         let parts = filter.personIDs.compactMap { library.person($0)?.name }
             + [library.folders.first { $0.id == filter.folderID }?.name, library.meetings.first { $0.id == filter.meetingID }?.name]
             .compactMap { $0 }
@@ -438,11 +419,16 @@ private struct SaveFavorite: View {
         try? library.save(Favorite(
             name: typed.isEmpty ? suggestion : typed,
             colorIndex: color,
-            filter: navigation.filter,
+            filter: navigation.filter.withoutDays,
             position: last + 1
         ))
         close()
     }
+}
+
+private struct TranscriptRowKey: Hashable {
+    let recording: Recording.ID
+    let dated: Bool
 }
 
 /// Two lines: the title, then the time and length. A status takes their place only while it matters.
@@ -452,6 +438,10 @@ struct TranscriptRow: View {
     @Environment(RecorderController.self) private var recorder
     let recording: Recording
     let selected: Bool
+    /// Under a heading that is no one day, the row says its day.
+    @Environment(\.rowsShowDate) private var dated
+    /// Where a search was found in it: how often, and a line that says it.
+    var match: TextMatch?
     let pick: () -> Void
 
     /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
@@ -469,10 +459,17 @@ struct TranscriptRow: View {
                     .monospacedDigit()
                     .foregroundStyle(failed ? Palette.failed : Palette.secondary)
                     .lineLimit(1)
+                if let match {
+                    Text(Self.snippet(match))
+                        .textRole(.small)
+                        .lineLimit(2)
+                        .padding(.top, 1)
+                }
             }
             .padding(.horizontal, 8)
+            .padding(.vertical, match == nil ? 0 : 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Metrics.twoLineRow)
+            .frame(minHeight: Metrics.twoLineRow)
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -485,14 +482,32 @@ struct TranscriptRow: View {
         return nil
     }
 
+    /// The line that says what was searched, with those words marked.
+    static func snippet(_ match: TextMatch) -> AttributedString {
+        var found = AttributedString(match.found)
+        found.swiftUI.backgroundColor = Palette.found
+        var line = AttributedString(match.before) + found + AttributedString(match.after)
+        line.swiftUI.foregroundColor = Palette.text
+        return line
+    }
+
     private var time: String {
         // Start~end tells apart two meetings of the same morning, which get the same default title.
         let app = AppLanguage.current
+        if let match {
+            let places = tr(match.count == 1 ? "1 match" : "\(match.count) matches", "\(match.count)곳")
+            return "\(dated ? app.day(recording.startedAt) : app.time(recording.startedAt)) · \(places)"
+        }
         guard let end = recording.end else {
             return app.timeRange(recording.startedAt, nil)
         }
-        return "\(app.timeRange(recording.startedAt, end)) · \(app.length(recording.duration))"
+        let when = dated ? "\(app.day(recording.startedAt)) \(app.time(recording.startedAt))" : app.timeRange(recording.startedAt, end)
+        return "\(when) · \(app.length(recording.duration))"
     }
+}
+
+extension EnvironmentValues {
+    @Entry var rowsShowDate = false
 }
 
 extension Recording {
@@ -518,48 +533,11 @@ extension Recording {
     }
 }
 
-/// A list row that highlights under the pointer and while selected.
-struct HoverRow<Content: View>: View {
-    let radius: CGFloat
-    let selected: Bool
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            content()
-                .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle(radius: radius))
-        .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
-        // Under the other rows, so the highlight doesn't cover the names it slides past.
-        .zIndex(selected ? -1 : 0)
-    }
-}
-
-/// A row's background: the picked one's, which moves from row to row, or the pointer's.
-struct RowBackground: View {
-    let selected: Bool
-    let hovering: Bool
-    let color: Color
-    let radius: CGFloat
-
-    var body: some View {
-        if selected {
-            SelectionBackground(color, radius: radius)
-                .transition(.identity)
-        } else {
-            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
-        }
-    }
-}
-
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
+    /// Return in the field.
+    var submit: (() -> Void)?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -568,6 +546,7 @@ struct SearchField: View {
                 .accessibilityHidden(true)
             TextField(hint: prompt, text: $text).textFieldStyle(.plain).textRole(.secondary)
                 .focused($focused)
+                .onSubmit { submit?() }
                 // Esc empties the search first, then leaves the field, as Finder's does.
                 .onExitCommand {
                     if text.isEmpty {
