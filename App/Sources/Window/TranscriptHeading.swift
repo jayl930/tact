@@ -54,8 +54,7 @@ struct TranscriptHeading: View {
 
 /// A small symbol and a word, in grey, that shows a soft background under the pointer: the meeting and
 /// the folder under a transcript's title. The background reaches past the text, so the symbol lines up
-/// with the title above it. Korean letters sit a little above the middle of their line, so the word
-/// goes down a point to meet the symbol's middle.
+/// with the title above it.
 struct HeaderChip: View {
     let symbol: String
     let title: String
@@ -67,7 +66,6 @@ struct HeaderChip: View {
             Text(title)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .offset(y: 1)
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
@@ -109,8 +107,8 @@ struct MeetingChip: View {
     }
 }
 
-/// Every meeting, to search through, and "No meeting" at the bottom. The list keeps its size while
-/// typing, so the menu doesn't jump.
+/// Every meeting, to search through, and "No meeting" at the bottom. The list is as tall as all the
+/// meetings, up to seven, and keeps that size while typing, so the menu doesn't jump.
 struct MeetingMenu: View {
     @Environment(Library.self) private var library
     let current: Meeting.ID?
@@ -118,8 +116,9 @@ struct MeetingMenu: View {
     @State private var query = ""
     @FocusState private var focused: Bool
 
-    /// Rows the list shows before it scrolls.
-    private static let rows: CGFloat = 7
+    /// Rows the list shows before it scrolls: room for every meeting up to seven, and for the "no match"
+    /// line at least.
+    private var rows: CGFloat { CGFloat(min(max(library.meetings.count, 2), 7)) }
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -156,7 +155,7 @@ struct MeetingMenu: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: Self.rows * Metrics.control)
+            .frame(height: rows * Metrics.control)
             .overlay {
                 if found.isEmpty {
                     Text(tr("No matching meetings", "일치하는 회의가 없어요"))
