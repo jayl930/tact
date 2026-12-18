@@ -190,11 +190,14 @@ struct TranscriptsPage: View {
                                 .padding(.top, 8)
                                 .padding(.bottom, 4)
                                 ForEach(group.recordings) { recording in
-                                    TranscriptRow(recording: recording, selected: recording.id == lit, dated: group.rowsShowDate,
+                                    TranscriptRow(recording: recording, selected: recording.id == lit,
                                                   match: query.isEmpty ? nil : said[recording.id]) {
                                         navigation.transcript = recording.id
                                     }
                                 }
+                                // Through the environment: a row that moves under a day's heading is
+                                // kept as it was by its list, and would keep its date.
+                                .environment(\.rowsShowDate, group.rowsShowDate)
                             }
                         }
                         .padding(.horizontal, 8)
@@ -423,7 +426,7 @@ struct TranscriptRow: View {
     let recording: Recording
     let selected: Bool
     /// Under a heading that is no one day, the row says its day.
-    var dated = false
+    @Environment(\.rowsShowDate) private var dated
     /// Where a search was found in it: how often, and a line that says it.
     var match: TextMatch?
     let pick: () -> Void
@@ -488,6 +491,10 @@ struct TranscriptRow: View {
         let when = dated ? "\(app.day(recording.startedAt)) \(app.time(recording.startedAt))" : app.timeRange(recording.startedAt, end)
         return "\(when) · \(app.length(recording.duration))"
     }
+}
+
+extension EnvironmentValues {
+    @Entry var rowsShowDate = false
 }
 
 extension Recording {
