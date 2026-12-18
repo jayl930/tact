@@ -513,45 +513,6 @@ extension Recording {
     }
 }
 
-/// A list row that highlights under the pointer and while selected.
-struct HoverRow<Content: View>: View {
-    let radius: CGFloat
-    let selected: Bool
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            content()
-                .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle(radius: radius))
-        .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
-        // Under the other rows, so the highlight doesn't cover the names it slides past.
-        .zIndex(selected ? -1 : 0)
-    }
-}
-
-/// A row's background: the picked one's, which moves from row to row, or the pointer's.
-struct RowBackground: View {
-    let selected: Bool
-    let hovering: Bool
-    let color: Color
-    let radius: CGFloat
-
-    var body: some View {
-        if selected {
-            SelectionBackground(color, radius: radius)
-                .transition(.identity)
-        } else {
-            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
-        }
-    }
-}
-
 struct SearchField: View {
     @Binding var text: String
     let prompt: String
