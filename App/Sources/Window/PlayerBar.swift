@@ -1,12 +1,13 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 import TactAudio
 import TactCore
 import TactEngineKit
 
-/// Play, the time, and the speed, over one plain bar. The button at the end opens
-/// one thin lane per speaker above it: where each one spoke, and for how long. Whether the lanes are
-/// open is remembered.
+/// Play, the time played, and the speed, over one plain bar. The button at the end opens one thin
+/// lane per speaker above it: where each one spoke, and for how long. Whether the lanes are open is
+/// remembered. While they are open, the time of day of the place being played rides over the bar.
 struct PlayerBar: View {
     /// One speaker's lane, or the lane that gathers everyone past the fifth.
     struct Lane: Identifiable {
@@ -23,26 +24,31 @@ struct PlayerBar: View {
     /// The recording's length, until the player has opened its audio.
     let length: Double
     let lanes: [Lane]
+    /// The time of day at the recording's start, or nil when it can't be told (it was paused, and the
+    /// audio doesn't say where).
+    let start: Date?
     let seeked: () -> Void
     /// Where the bar is being dragged to.
     @State private var dragged: Double?
     @AppStorage("playerLanes") private var showsLanes = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    /// The columns either side of the bar, so each lane lines up with it.
-    private let side: CGFloat = 120
+    private static let button: CGFloat = 30
+    private static let avatar: CGFloat = 12
     private var duration: Double { player.duration > 0 ? player.duration : max(length, 1) }
     private var position: Double { dragged ?? player.position }
+    private var open: Bool { showsLanes && !lanes.isEmpty }
 
     var body: some View {
+        let columns = Columns(lanes: lanes, duration: duration, open: open)
         VStack(spacing: 0) {
-            if showsLanes, !lanes.isEmpty {
-                laneRows
+            if open {
+                laneRows(columns)
                     .transition(Motion.reveal)
             }
-            controls
+            controls(columns)
         }
-        .animation(reduced ? nil : Motion.row, value: showsLanes)
+        .animation(reduced ? nil : Motion.row, value: open)
         .textRole(.small)
         .monospacedDigit()
         .foregroundStyle(Palette.secondary)
@@ -50,7 +56,34 @@ struct PlayerBar: View {
         .overlay(alignment: .top) { Hairline() }
     }
 
-    private var controls: some View {
+    /// The widths either side of the bar, so each lane lines up with it and nothing leaves a gap:
+    /// on the left, play and the time (and with the lanes, the longest name); on the right, the speed
+    /// and the lanes button (and each one's talk).
+    @MainActor
+    private struct Columns {
+        var time: CGFloat
+        var left: CGFloat
+        var speed: CGFloat
+        var right: CGFloat
+
+        init(lanes: [Lane], duration: Double, open: Bool) {
+            let digits = NSFont.monospacedDigitSystemFont(ofSize: TextRole.small.size, weight: .regular)
+            let plain = NSFont.systemFont(ofSize: TextRole.small.size)
+            func width(_ text: String, _ font: NSFont) -> CGFloat {
+                ceil((text as NSString).size(withAttributes: [.font: font]).width)
+            }
+            time = width(PlayerBar.clock(duration), digits)
+            speed = width("1.5×", digits)
+            let controls = PlayerBar.button + Space.medium + time
+            let names = lanes.map { width($0.name, plain) }.max() ?? 0
+            left = open ? max(controls, min(PlayerBar.avatar + 6 + names, 160)) : controls
+            let talk = lanes.map { width(AppLanguage.current.length($0.talk), digits) }.max() ?? 0
+            let buttons = speed + (lanes.isEmpty ? 0 : Space.small + Metrics.control)
+            right = open ? max(buttons, talk) : buttons
+        }
+    }
+
+    private func controls(_ columns: Columns) -> some View {
         HStack(spacing: Space.medium) {
             HStack(spacing: Space.medium) {
                 Button {
@@ -62,7 +95,7 @@ struct PlayerBar: View {
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 10))
-                        .frame(width: 30, height: 30)
+                        .frame(width: Self.button, height: Self.button)
                         .background(Palette.tile, in: Circle())
                         .contentShape(Circle())
                 }
@@ -70,36 +103,51 @@ struct PlayerBar: View {
                 .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
                 .help(tr("Space · ← → 5 seconds", "Space · ← → 5초"))
                 Text(Self.clock(position))
+                    .foregroundStyle(Palette.text)
+                    .frame(width: columns.time, alignment: .leading)
             }
-            .frame(width: side, alignment: .leading)
+            .frame(width: columns.left, alignment: .leading)
             bar
             HStack(spacing: Space.small) {
-                Text(Self.clock(duration))
                 Button { player.setRate(player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1) } label: {
-                    Text(player.rate == 1.5 ? "1.5×" : "\(Int(player.rate))×").frame(width: 30, height: 24).contentShape(Rectangle())
+                    Text(player.rate == 1.5 ? "1.5×" : "\(Int(player.rate))×")
+                        .frame(width: columns.speed, height: 24, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(tr("Speed", "속도"))
-                Spacer(minLength: 0)
                 if !lanes.isEmpty {
+                    Spacer(minLength: 0)
                     lanesButton
                 }
             }
-            .frame(width: side, alignment: .leading)
+            .frame(width: columns.right, alignment: .leading)
         }
         .disabled(player.duration == 0)
-        .padding(.vertical, 10)
+        .padding(.top, open ? Space.standard : 10)
+        .padding(.bottom, 10)
     }
 
-    /// One color: what was played is bright, the rest is a quiet track.
+    /// One color: what was played is bright, the rest is a quiet track. With the lanes open, the time
+    /// of day rides over where it is playing, moved on every frame so it glides.
     private var bar: some View {
         GeometryReader { space in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.control)
-                Capsule().fill(Palette.text).frame(width: min(1, position / duration) * space.size.width)
+            TimelineView(.animation(paused: !player.isPlaying || dragged != nil)) { timeline in
+                let now = dragged ?? player.position(at: timeline.date.continuous)
+                let x = min(1, now / duration) * space.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Palette.control)
+                    Capsule().fill(Palette.text).frame(width: x)
+                }
+                .frame(height: 4)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .topLeading) {
+                    if open, let start {
+                        TimeOfDay(text: AppLanguage.current.clock(start.addingTimeInterval(now)), x: x, width: space.size.width)
+                            .transition(Motion.reveal)
+                    }
+                }
             }
-            .frame(height: 4)
-            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag in
@@ -121,6 +169,26 @@ struct PlayerBar: View {
         }
     }
 
+    /// "오후 3:35" over the bar, centered on where it plays and kept inside the bar at either end.
+    @MainActor
+    private struct TimeOfDay: View {
+        let text: String
+        let x: CGFloat
+        let width: CGFloat
+
+        var body: some View {
+            let half = ceil((text as NSString).size(withAttributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: TextRole.small.size, weight: .regular),
+            ]).width / 2)
+            Text(text)
+                .foregroundStyle(Palette.text)
+                .fixedSize()
+                .position(x: min(max(x, half), max(half, width - half)), y: -4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     private var lanesButton: some View {
         Button { showsLanes.toggle() } label: {
             LanesGlyph()
@@ -137,7 +205,7 @@ struct PlayerBar: View {
 
     // MARK: Lanes
 
-    private var laneRows: some View {
+    private func laneRows(_ columns: Columns) -> some View {
         let now = position
         let current = lanes.first { lane in lane.stretches.contains { $0.contains(now) } }?.id
         return VStack(spacing: Space.tight) {
@@ -146,20 +214,20 @@ struct PlayerBar: View {
                 HStack(spacing: Space.medium) {
                     HStack(spacing: 6) {
                         if lane.id >= 0 {
-                            SpeakerAvatar(person: lane.person, number: lane.number, size: 12,
+                            SpeakerAvatar(person: lane.person, number: lane.number, size: Self.avatar,
                                           background: Palette.off, foreground: Palette.text)
                         } else {
-                            Color.clear.frame(width: 12, height: 12)
+                            Color.clear.frame(width: Self.avatar, height: Self.avatar)
                         }
                         Text(lane.name)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .foregroundStyle(speaking ? Palette.text : Palette.secondary)
                     }
-                    .frame(width: side, alignment: .leading)
+                    .frame(width: columns.left, alignment: .leading)
                     track(lane, speaking: speaking)
                     Text(AppLanguage.current.length(lane.talk))
-                        .frame(width: side, alignment: .leading)
+                        .frame(width: columns.right, alignment: .leading)
                 }
                 .frame(height: 14)
                 .accessibilityElement(children: .ignore)
@@ -168,7 +236,6 @@ struct PlayerBar: View {
         }
         .animation(reduced ? nil : .easeOut(duration: 0.15), value: current)
         .padding(.top, Space.medium)
-        .padding(.bottom, 2)
     }
 
     /// Where one speaker spoke: grey, and bright while they are the one speaking. A click plays from there.
@@ -177,10 +244,13 @@ struct PlayerBar: View {
             ZStack(alignment: .leading) {
                 stretches(lane, color: Palette.off)
                 stretches(lane, color: Palette.text).opacity(speaking ? 1 : 0)
-                Rectangle()
-                    .fill(Palette.played)
-                    .frame(width: 1)
-                    .offset(x: min(1, position / duration) * space.size.width)
+                TimelineView(.animation(paused: !player.isPlaying || dragged != nil)) { timeline in
+                    let now = dragged ?? player.position(at: timeline.date.continuous)
+                    Rectangle()
+                        .fill(Palette.played)
+                        .frame(width: 1)
+                        .offset(x: min(1, now / duration) * space.size.width)
+                }
             }
             .contentShape(Rectangle())
             .onTapGesture { point in
@@ -212,6 +282,13 @@ struct PlayerBar: View {
         return total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
             : String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+private extension Date {
+    /// This moment on the continuous clock, which the player reads its time by.
+    var continuous: ContinuousClock.Instant {
+        .now.advanced(by: .seconds(timeIntervalSinceNow))
     }
 }
 

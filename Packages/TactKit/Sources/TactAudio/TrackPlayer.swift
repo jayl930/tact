@@ -20,6 +20,10 @@ public final class TrackPlayer {
     @ObservationIgnored private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
     /// Where the nodes' own clocks started.
     @ObservationIgnored private var origin: Double = 0
+    /// A straight line through playback for views drawn on every frame: the place at `anchorAt`. The
+    /// nodes' clock moves in render-sized jumps, so it is only re-anchored when it drifts away.
+    @ObservationIgnored private var anchor: Double = 0
+    @ObservationIgnored private var anchorAt = ContinuousClock.now
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var outputChanges: Task<Void, Never>?
     @ObservationIgnored private var wired = false
@@ -98,6 +102,9 @@ public final class TrackPlayer {
         halt()
         position = min(max(0, seconds), duration)
         origin = position
+        // Sound starts 50 ms from now (below), so nothing should move before then.
+        anchor = position
+        anchorAt = .now.advanced(by: .milliseconds(50))
         do {
             try engine.start()
         } catch {
@@ -123,6 +130,21 @@ public final class TrackPlayer {
         }
     }
 
+    /// Where playback is now, for something drawn on every frame: it moves at an even speed between
+    /// the 50 ms reads, so it glides instead of stepping.
+    public func position(at now: ContinuousClock.Instant) -> Double {
+        guard isPlaying else {
+            return position
+        }
+        return min(max(0, line(at: now)), duration)
+    }
+
+    private func line(at now: ContinuousClock.Instant) -> Double {
+        let since = now - anchorAt
+        let seconds = Double(since.components.seconds) + Double(since.components.attoseconds) / 1e18
+        return anchor + max(0, seconds) * Double(rate)
+    }
+
     public func pause() {
         tick()
         halt()
@@ -137,6 +159,10 @@ public final class TrackPlayer {
     }
 
     public func setRate(_ rate: Float) {
+        if isPlaying {
+            anchor = line(at: .now)
+            anchorAt = .now
+        }
         self.rate = rate
         speed.rate = rate
     }
@@ -166,6 +192,11 @@ public final class TrackPlayer {
             return
         }
         position = min(max(origin, origin + played), duration)
+        let now = ContinuousClock.now
+        if abs(line(at: now) - position) > 0.08 * Double(rate) {
+            anchor = position
+            anchorAt = now
+        }
         if position >= duration {
             halt()
             position = 0
