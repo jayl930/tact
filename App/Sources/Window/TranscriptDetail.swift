@@ -92,7 +92,8 @@ struct TranscriptDetail: View {
                     text(result, paragraphs: paragraphs)
                 }
                 if !summaryShown, hasAudio, !loaded || player.duration > 0 {
-                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result), timeOfDay: recording.timeOfDay(atAudio:)) { following = true }
+                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
+                              timeOfDay: recording.timeOfDay(atAudio:)) { following = true }
                 }
             } else {
                 deleteQuestion
