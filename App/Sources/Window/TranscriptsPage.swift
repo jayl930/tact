@@ -21,6 +21,7 @@ struct TranscriptsPage: View {
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
     @Namespace private var selectionSpace
+    @State private var laidOut = LaidOutRows()
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -177,19 +178,21 @@ struct TranscriptsPage: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
+                        let lines = RowLines(groups, lit: lit)
                         // A group's heading stays at the top while its rows scroll under it, so a row deep
                         // in a month still has the month over it.
                         LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                             ForEach(groups) { group in
                                 Section {
-                                    ForEach(Array(group.recordings.enumerated()), id: \.element.id) { index, recording in
-                                        // A line between rows, but not along the picked one: its highlight is the line.
-                                        let ruled = index > 0 && recording.id != lit && group.recordings[index - 1].id != lit
-                                        TranscriptRow(recording: recording, selected: recording.id == lit, ruled: ruled,
+                                    ForEach(group.recordings) { recording in
+                                        TranscriptRow(recording: recording, selected: recording.id == lit,
+                                                      ruled: lines.ruled(recording.id),
                                                       match: query.isEmpty ? nil : said[recording.id]) {
                                             navigation.transcript = recording.id
                                         }
                                         .background { RowRoom(recording: recording.id) }
+                                        .onAppear { _ = laidOut.ids.insert(recording.id) }
+                                        .onDisappear { _ = laidOut.ids.remove(recording.id) }
                                         // The list keeps a row as it was when it moves under a day's heading, date
                                         // and all, unless it is told it is another row.
                                         .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
@@ -210,14 +213,22 @@ struct TranscriptsPage: View {
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
-                        let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
-                        // The room over a row first, so one reached going up isn't left under the heading;
-                        // the row itself when it is too far off to be laid out yet.
-                        scroll.scrollTo(RowRoom.Key(recording: id))
-                        scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
+                        reveal(id, in: groups, with: scroll)
                     }
                 }
             }
+        }
+    }
+
+    /// Scrolls to a picked row and the room over it, so one reached going up isn't left under the
+    /// heading that stays at the top. One far off isn't laid out yet: the row itself first, then its room.
+    private func reveal(_ id: Recording.ID, in groups: [TranscriptGroup], with scroll: ScrollViewProxy) {
+        if laidOut.ids.contains(id) {
+            scroll.scrollTo(RowRoom.Key(recording: id))
+        } else {
+            let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
+            scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
+            Task { scroll.scrollTo(RowRoom.Key(recording: id)) }
         }
     }
 

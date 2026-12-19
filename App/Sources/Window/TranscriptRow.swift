@@ -150,3 +150,34 @@ struct RowRoom: View {
             .accessibilityHidden(true)
     }
 }
+
+/// Which rows have a line over them: every row but a group's first, the picked one and the one after it,
+/// whose line would run along the highlight.
+struct RowLines {
+    private var bare: Set<Recording.ID> = []
+
+    init(_ groups: [TranscriptGroup], lit: Recording.ID?) {
+        for group in groups {
+            if let first = group.recordings.first {
+                bare.insert(first.id)
+            }
+            if let lit, let index = group.recordings.firstIndex(where: { $0.id == lit }) {
+                bare.insert(lit)
+                if index + 1 < group.recordings.count {
+                    bare.insert(group.recordings[index + 1].id)
+                }
+            }
+        }
+    }
+
+    func ruled(_ id: Recording.ID) -> Bool {
+        !bare.contains(id)
+    }
+}
+
+/// The rows the list has laid out, near what is on screen. Kept out of SwiftUI's sight: a row coming
+/// or going while scrolling must not redraw the page.
+@MainActor
+final class LaidOutRows {
+    var ids: Set<Recording.ID> = []
+}
