@@ -80,7 +80,9 @@ extension View {
                 ZStack(alignment: .topLeading) {
                     if let menu {
                         let frame = space[menu.anchor]
-                        // Below the view, or above it when there is no room below.
+                        // Below the view, or above it when there is no room below. It grows from the view
+                        // itself: the frame it scales in spans the window, so a plain .top would pull a
+                        // menu at the right edge in from the left.
                         let below = space.size.height - frame.maxY - 20
                         let upward = below < 160 && frame.minY > below
                         Button(action: menu.close) { Color.clear.contentShape(Rectangle()) }
@@ -93,7 +95,8 @@ extension View {
                         .frame(width: space.size.width, height: max(0, upward ? frame.minY - 6 : space.size.height - frame.maxY - 6),
                                alignment: upward ? .bottomLeading : .topLeading)
                         .offset(y: upward ? 0 : frame.maxY + 6)
-                        .transition(MenuMotion.transition(anchor: upward ? .bottom : .top))
+                        .transition(MenuMotion.transition(anchor: UnitPoint(x: space.size.width > 0 ? frame.midX / space.size.width : 0.5,
+                                                                  y: upward ? 1 : 0)))
                     }
                 }
                 .animation(Motion.menuIn, value: menu != nil)
