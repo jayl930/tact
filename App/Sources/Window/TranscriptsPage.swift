@@ -177,21 +177,27 @@ struct TranscriptsPage: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
-                        LazyVStack(alignment: .leading, spacing: 0) {
+                        // A group's heading stays at the top while its rows scroll under it, so a row deep
+                        // in a month still has the month over it.
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                             ForEach(groups) { group in
-                                heading(group)
-                                ForEach(Array(group.recordings.enumerated()), id: \.element.id) { index, recording in
-                                    // A line between rows, but not along the picked one: its highlight is the line.
-                                    let ruled = index > 0 && recording.id != lit && group.recordings[index - 1].id != lit
-                                    TranscriptRow(recording: recording, selected: recording.id == lit, ruled: ruled,
-                                                  match: query.isEmpty ? nil : said[recording.id]) {
-                                        navigation.transcript = recording.id
+                                Section {
+                                    ForEach(Array(group.recordings.enumerated()), id: \.element.id) { index, recording in
+                                        // A line between rows, but not along the picked one: its highlight is the line.
+                                        let ruled = index > 0 && recording.id != lit && group.recordings[index - 1].id != lit
+                                        TranscriptRow(recording: recording, selected: recording.id == lit, ruled: ruled,
+                                                      match: query.isEmpty ? nil : said[recording.id]) {
+                                            navigation.transcript = recording.id
+                                        }
+                                        .background { RowRoom(recording: recording.id) }
+                                        // The list keeps a row as it was when it moves under a day's heading, date
+                                        // and all, unless it is told it is another row.
+                                        .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
                                     }
-                                    // The list keeps a row as it was when it moves under a day's heading, date
-                                    // and all, unless it is told it is another row.
-                                    .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
+                                    .environment(\.rowsShowDate, group.rowsShowDate)
+                                } header: {
+                                    heading(group)
                                 }
-                                .environment(\.rowsShowDate, group.rowsShowDate)
                             }
                         }
                         .padding(.horizontal, 8)
@@ -205,6 +211,9 @@ struct TranscriptsPage: View {
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
                         let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
+                        // The room over a row first, so one reached going up isn't left under the heading;
+                        // the row itself when it is too far off to be laid out yet.
+                        scroll.scrollTo(RowRoom.Key(recording: id))
                         scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
                     }
                 }
@@ -225,8 +234,10 @@ struct TranscriptsPage: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.top, 14)
         .padding(.bottom, 6)
+        .frame(height: TranscriptRow.headingHeight, alignment: .bottom)
+        // Covers the rows, their lines and the highlight as they scroll under it.
+        .background(Palette.background)
     }
 
     /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.

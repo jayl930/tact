@@ -22,6 +22,8 @@ struct TranscriptRow: View {
 
     /// Two lines with room around them: a long list is read by its titles.
     static let height: CGFloat = 52
+    /// A group's heading over the rows ("어제", "11월"), which stays at the top as they scroll.
+    static let headingHeight: CGFloat = 36
 
     /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
     private var failed: Bool {
@@ -129,5 +131,22 @@ extension View {
                 }
             }
         }
+    }
+}
+
+/// A row and the height of a heading above it: what is scrolled into view when the row is picked, so a
+/// row reached going up stops below the heading that stays at the top instead of under it.
+struct RowRoom: View {
+    struct Key: Hashable {
+        let recording: Recording.ID
+    }
+
+    let recording: Recording.ID
+
+    var body: some View {
+        Color.clear
+            .id(Key(recording: recording))
+            .padding(.top, -TranscriptRow.headingHeight)
+            .accessibilityHidden(true)
     }
 }
