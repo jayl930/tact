@@ -59,6 +59,7 @@ struct PlayerBar: View {
     /// The widths either side of the bar, so each lane lines up with it and nothing leaves a gap:
     /// on the left, play and the time (and with the lanes, the longest name); on the right, the speed
     /// and the lanes button (and each one's talk).
+    @MainActor
     private struct Columns {
         var time: CGFloat
         var left: CGFloat
@@ -169,6 +170,7 @@ struct PlayerBar: View {
     }
 
     /// "오후 3:35" over the bar, centered on where it plays and kept inside the bar at either end.
+    @MainActor
     private struct TimeOfDay: View {
         let text: String
         let x: CGFloat
