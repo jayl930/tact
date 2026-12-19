@@ -1,18 +1,17 @@
 import Foundation
 
-/// How the transcript list is cut up, newest first: the last days by name, then whole months, as Notes
-/// does. Narrowed to some days, the list goes day by day instead.
+/// How the transcript list is cut up, newest first: each of the last 7 days by name, then the rest of
+/// this month, then whole months. Narrowed to some days, the list goes day by day instead.
 public struct TranscriptGroup: Identifiable, Sendable, Hashable {
     public enum Kind: Hashable, Sendable {
         case today
         case yesterday
-        /// The 7 days before yesterday, and the 30 before today.
-        case lastWeek
-        case lastMonth
-        /// The first day of the month.
-        case month(Date)
-        /// The start of the day.
+        /// The start of the day: one of the 5 days before yesterday, or any day of a list narrowed to days.
         case day(Date)
+        /// This month before the last 7 days.
+        case thisMonth
+        /// The first day of an earlier month.
+        case month(Date)
     }
 
     public var kind: Kind
@@ -24,22 +23,22 @@ public struct TranscriptGroup: Identifiable, Sendable, Hashable {
     public var rowsShowDate: Bool {
         switch kind {
         case .today, .yesterday, .day: false
-        case .lastWeek, .lastMonth, .month: true
+        case .thisMonth, .month: true
         }
     }
 
+    /// "오늘", "12월 15일 화요일", "이번 달", "11월"; a month of another year says the year.
     public func title(_ language: AppLanguage, now: Date = Date(), calendar: Calendar = .current) -> String {
         switch kind {
         case .today: language.pick("Today", "오늘")
         case .yesterday: language.pick("Yesterday", "어제")
-        case .lastWeek: language.pick("Previous 7 Days", "지난 7일")
-        case .lastMonth: language.pick("Previous 30 Days", "지난 30일")
-        case .month(let start): language.month(start, calendar: calendar)
-        case .day(let start): language.day(start, now: now, calendar: calendar)
+        case .day(let start): language.dayHeading(start, now: now, calendar: calendar)
+        case .thisMonth: language.pick("This Month", "이번 달")
+        case .month(let start): language.monthHeading(start, now: now, calendar: calendar)
         }
     }
 
-    /// A month says how many it holds: it is far back, and may be long.
+    /// An earlier month says how many it holds: it is far back, and may be long.
     public var showsCount: Bool {
         if case .month = kind {
             return true
@@ -65,13 +64,17 @@ public struct TranscriptGroup: Identifiable, Sendable, Hashable {
     }
 
     private static func kind(of date: Date, today: Date, calendar: Calendar) -> Kind {
-        let ago = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
+        let day = calendar.startOfDay(for: date)
+        let ago = calendar.dateComponents([.day], from: day, to: today).day ?? 0
         switch ago {
         case ...0: return .today
         case 1: return .yesterday
-        case 2...7: return .lastWeek
-        case 8...30: return .lastMonth
-        default: return .month(calendar.dateInterval(of: .month, for: date)?.start ?? date)
+        case 2...6: return .day(day)
+        default:
+            if calendar.isDate(date, equalTo: today, toGranularity: .month) {
+                return .thisMonth
+            }
+            return .month(calendar.dateInterval(of: .month, for: date)?.start ?? date)
         }
     }
 }

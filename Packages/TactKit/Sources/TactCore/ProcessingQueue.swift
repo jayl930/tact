@@ -23,6 +23,9 @@ public final class ProcessingQueue {
     /// Called when a recording got its first transcript (true), and after its title or a speaker's
     /// name changed (false): its summary may have waited for that.
     @ObservationIgnored public var onChange: (@MainActor (Recording.ID, Bool) -> Void)?
+    /// Called after a recording moved to another meeting, with the language's name: its summary's file
+    /// moves with the transcript's, and the new meeting's rule may ask for a summary.
+    @ObservationIgnored public var onMeetingChange: (@MainActor (Recording.ID, String) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -161,7 +164,7 @@ public final class ProcessingQueue {
     }
 
     /// The files of all other transcripts, even ones moved away in Finder: no two may share one.
-    private func files(besides id: Recording.ID) -> Set<String> {
+    func files(besides id: Recording.ID) -> Set<String> {
         Set(library.recordings.lazy.filter { $0.id != id }.compactMap(\.exportPath))
             .union(library.recordings.compactMap(\.summaryPath))
     }
@@ -281,6 +284,7 @@ public final class ProcessingQueue {
             for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
                 meeting.speakers[index].named = true
             }
+            meeting = matchMoved(meeting, in: id, expected: expected, named: named)
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
         } catch is CancellationError {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }

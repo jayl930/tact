@@ -21,6 +21,7 @@ struct TranscriptsPage: View {
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
     @Namespace private var selectionSpace
+    @State private var viewport = ListViewport()
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -177,51 +178,83 @@ struct TranscriptsPage: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
-                        LazyVStack(alignment: .leading, spacing: 0) {
+                        let lines = RowLines(groups, lit: lit)
+                        // A group's heading stays at the top while its rows scroll under it, so a row deep
+                        // in a month still has the month over it.
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                             ForEach(groups) { group in
-                                heading(group)
-                                ForEach(group.recordings) { recording in
-                                    TranscriptRow(recording: recording, selected: recording.id == lit,
-                                                  match: query.isEmpty ? nil : said[recording.id]) {
-                                        navigation.transcript = recording.id
+                                Section {
+                                    ForEach(group.recordings) { recording in
+                                        TranscriptRow(recording: recording, selected: recording.id == lit,
+                                                      ruled: lines.ruled(recording.id),
+                                                      match: query.isEmpty ? nil : said[recording.id]) {
+                                            navigation.transcript = recording.id
+                                        }
+                                        // The list keeps a row as it was when it moves under a day's heading, date
+                                        // and all, unless it is told it is another row.
+                                        .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
                                     }
-                                    // The list keeps a row as it was when it moves under a day's heading, date
-                                    // and all, unless it is told it is another row.
-                                    .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
+                                    .environment(\.rowsShowDate, group.rowsShowDate)
+                                } header: {
+                                    heading(group)
                                 }
-                                .environment(\.rowsShowDate, group.rowsShowDate)
                             }
                         }
                         .padding(.horizontal, 8)
                         .padding(.bottom, 12)
                         .selectionHost(selectionSpace)
+                        .rowRules()
                         .animation(Motion.row, value: shown.map(\.id))
                     }
+                }
+                .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
+                    viewport.visible = rect
                 }
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
-                        let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
-                        scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
+                        reveal(id, in: groups, with: scroll)
                     }
                 }
             }
         }
     }
 
-    /// A group's heading; a month's says how many it holds.
+    /// Scrolls a picked row into view when it isn't: one above, or under the heading that stays at the
+    /// top, stops just below that heading; one below stops at the bottom. Rows are all one height unless a
+    /// search shows lines under them, so where one is can be counted; else the list finds it.
+    private func reveal(_ id: Recording.ID, in groups: [TranscriptGroup], with scroll: ScrollViewProxy) {
+        let key = TranscriptRowKey(recording: id, dated: groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false)
+        let visible = viewport.visible
+        let room = visible.height - TranscriptRow.height
+        guard query.isEmpty, room > TranscriptRow.headingHeight, let top = TranscriptRow.top(of: id, in: groups) else {
+            scroll.scrollTo(key)
+            return
+        }
+        if top < visible.minY + TranscriptRow.headingHeight {
+            scroll.scrollTo(key, anchor: UnitPoint(x: 0, y: TranscriptRow.headingHeight / room))
+        } else if top + TranscriptRow.height > visible.maxY {
+            scroll.scrollTo(key)
+        }
+    }
+
+    /// A group's heading; an earlier month's says how many it holds.
     private func heading(_ group: TranscriptGroup) -> some View {
-        HStack {
-            Text(group.title(.current)).foregroundStyle(group.showsCount ? Palette.text : Palette.secondary)
+        HStack(alignment: .firstTextBaseline) {
+            Text(group.title(.current)).textRole(.secondary, emphasized: true)
             Spacer()
             if group.showsCount {
-                Text("\(group.recordings.count)").monospacedDigit().foregroundStyle(Palette.secondary)
+                Text(tr("\(group.recordings.count)", "\(group.recordings.count)개"))
+                    .textRole(.small)
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondary)
             }
         }
-        .textRole(.small, emphasized: group.showsCount)
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+        .frame(height: TranscriptRow.headingHeight, alignment: .bottom)
+        // Covers the rows, their lines and the highlight as they scroll under it.
+        .background(Palette.background)
     }
 
     /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.
@@ -429,85 +462,6 @@ private struct SaveFavorite: View {
 private struct TranscriptRowKey: Hashable {
     let recording: Recording.ID
     let dated: Bool
-}
-
-/// Two lines: the title, then the time and length. A status takes their place only while it matters.
-struct TranscriptRow: View {
-    @Environment(ProcessingQueue.self) private var queue
-    @Environment(Summarizer.self) private var summarizer
-    @Environment(RecorderController.self) private var recorder
-    let recording: Recording
-    let selected: Bool
-    /// Under a heading that is no one day, the row says its day.
-    @Environment(\.rowsShowDate) private var dated
-    /// Where a search was found in it: how often, and a line that says it.
-    var match: TextMatch?
-    let pick: () -> Void
-
-    /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
-    private var failed: Bool {
-        recording.status == .failed || recording.lastError != nil && recording.status == .done
-    }
-
-    var body: some View {
-        HoverRow(radius: 7, selected: selected, action: pick) {
-            VStack(alignment: .leading, spacing: 2) {
-                RowName(recording.title, picked: selected)
-                    .lineLimit(1)
-                Text(recording.statusText(queue, paused: recorder.isPaused) ?? summarizing ?? time)
-                    .textRole(.small)
-                    .monospacedDigit()
-                    .foregroundStyle(failed ? Palette.failed : Palette.secondary)
-                    .lineLimit(1)
-                if let match {
-                    Text(Self.snippet(match))
-                        .textRole(.small)
-                        .lineLimit(2)
-                        .padding(.top, 1)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, match == nil ? 0 : 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: Metrics.twoLineRow)
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// While its summary is made, the row says so: it may be asked from another transcript's page.
-    private var summarizing: String? {
-        if case .making = summarizer.states[recording.id] {
-            return tr("Summarizing", "요약 중")
-        }
-        return nil
-    }
-
-    /// The line that says what was searched, with those words marked.
-    static func snippet(_ match: TextMatch) -> AttributedString {
-        var found = AttributedString(match.found)
-        found.swiftUI.backgroundColor = Palette.found
-        var line = AttributedString(match.before) + found + AttributedString(match.after)
-        line.swiftUI.foregroundColor = Palette.text
-        return line
-    }
-
-    private var time: String {
-        // Start~end tells apart two meetings of the same morning, which get the same default title.
-        let app = AppLanguage.current
-        if let match {
-            let places = tr(match.count == 1 ? "1 match" : "\(match.count) matches", "\(match.count)곳")
-            return "\(dated ? app.day(recording.startedAt) : app.time(recording.startedAt)) · \(places)"
-        }
-        guard let end = recording.end else {
-            return app.timeRange(recording.startedAt, nil)
-        }
-        let when = dated ? "\(app.day(recording.startedAt)) \(app.time(recording.startedAt))" : app.timeRange(recording.startedAt, end)
-        return "\(when) · \(app.length(recording.duration))"
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var rowsShowDate = false
 }
 
 extension Recording {

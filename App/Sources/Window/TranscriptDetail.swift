@@ -58,7 +58,7 @@ struct TranscriptDetail: View {
                 FindBar(found: $found)
                 moreMenu
             }
-            heading
+            TranscriptHeading(recording: recording, saveAgain: saveAgain)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
                 .padding(.bottom, Space.medium)
@@ -174,52 +174,6 @@ struct TranscriptDetail: View {
     private var summaryShown: Bool { navigation.showsSummary && canSummarize }
 
     // MARK: Header
-
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: Space.tight) {
-            // A narrow window puts the folder on its own line rather than cut the date and length.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Text(meta).fixedSize()
-                    if let path = recording.exportPath {
-                        Text("·").foregroundStyle(Palette.off)
-                        FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain).fixedSize()
-                    }
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(meta).lineLimit(1)
-                    if let path = recording.exportPath {
-                        FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain)
-                    }
-                }
-            }
-            .textRole(.secondary)
-            .foregroundStyle(Palette.secondary)
-            if recording.status == .done, let error = recording.lastError {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(ErrorText.show(error)).foregroundStyle(Palette.failed).fixedSize(horizontal: false, vertical: true)
-                    if recording.fileNotSaved {
-                        ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
-                            queue.export(recording.id, languageName: languageName)
-                        }
-                    }
-                }
-                .textRole(.secondary)
-            }
-            if recording.status == .done, recording.result?.speakersFailed == true {
-                Text(tr("Couldn't tell the speakers apart. Transcribe again to retry.", "참석자를 구분하지 못했어요. 다시 변환하면 구분할 수도 있어요."))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var meta: String {
-        let app = AppLanguage.current
-        let when = "\(app.day(recording.startedAt)) \(app.timeRange(recording.startedAt, recording.end))"
-        return [when, app.length(recording.duration), Languages.shown(recording.language)].joined(separator: " · ")
-    }
 
     private var moreMenu: some View {
         MoreMenu {

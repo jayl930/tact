@@ -286,6 +286,41 @@ public final class Summarizer {
         export(id, languageName: languageName)
     }
 
+    /// After its transcript moved to another meeting: the summary's file goes where the new meeting's
+    /// rule puts it, under the transcript's new name, unless it was edited, renamed or moved outside Tact
+    /// or that folder is away. A recording without a summary follows the new meeting's rule from now on.
+    public func moved(_ id: Recording.ID, languageName: String) {
+        guard let recording = library.recording(id) else {
+            return
+        }
+        guard recording.summary != nil else {
+            if recording.summaryWaiting == true {
+                check(id)
+            } else {
+                transcribed(id)
+            }
+            return
+        }
+        if let path = recording.summaryPath, TranscriptExporter.owns(path, hash: recording.summaryHash) {
+            let old = URL(fileURLWithPath: path)
+            let folder = folder(for: recording) ?? old.deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: folder.path),
+               let target = FileNaming.target(for: old, named: fileName(for: recording, languageName: languageName), in: folder,
+                                              taken: files(besides: id)) {
+                do {
+                    try FileManager.default.moveItem(at: old, to: target)
+                    try library.update(id) {
+                        $0.summaryPath = target.path
+                        $0.summaryBookmark = FileFinder.bookmark(for: target.path)
+                    }
+                } catch {
+                    logger.error("Could not move the summary file: \(error.localizedDescription, privacy: .private)")
+                }
+            }
+        }
+        export(id, languageName: languageName)
+    }
+
     /// Its transcript file's name with " summary" after it.
     func fileName(for recording: Recording, languageName: String) -> String {
         let transcript = recording.exportPath.map { ($0 as NSString).lastPathComponent }

@@ -54,6 +54,32 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return format(date, pick("EEE, d MMM yyyy", "yyyy년 M월 d일 (E)"), calendar)
     }
 
+    /// A list's heading for one day: "12월 15일 화요일", "Tuesday, 15 Dec"; with the year once it is another one.
+    public func dayHeading(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            return format(date, pick("EEEE, d MMM", "M월 d일 EEEE"), calendar)
+        }
+        return format(date, pick("EEEE, d MMM yyyy", "yyyy년 M월 d일 EEEE"), calendar)
+    }
+
+    /// A list's heading for a month: "11월", "November"; with the year once it is another one.
+    public func monthHeading(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            return format(date, pick("MMMM", "M월"), calendar)
+        }
+        return month(date, calendar: calendar)
+    }
+
+    /// A time with its half of the day, so it reads as a time: "오전 10:00", "10:00 AM".
+    public func clock(_ date: Date, calendar: Calendar = .current) -> String {
+        format(date, pick("h:mm a", "a h:mm"), calendar)
+    }
+
+    /// The day of the month and its weekday, under a heading that names the month: "11일 금요일", "Fri 11".
+    public func dayOfMonth(_ date: Date, calendar: Calendar = .current) -> String {
+        format(date, pick("EEE d", "d일 EEEE"), calendar)
+    }
+
     /// "8 Dec"; with the year once it is another one.
     public func date(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)

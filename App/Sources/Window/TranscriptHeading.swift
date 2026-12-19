@@ -1,0 +1,175 @@
+import AppKit
+import DesignSystem
+import SwiftUI
+import TactCore
+
+/// Under a transcript's title: the meeting it was recorded for and the folder its file is in, two quiet
+/// chips alike. The date and the length are in the list already; the language can be read.
+struct TranscriptHeading: View {
+    @Environment(ProcessingQueue.self) private var queue
+    let recording: Recording
+    let saveAgain: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.tight) {
+            // A narrow window puts the folder on its own line rather than cut the meeting's name.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.standard) {
+                    MeetingChip(recording: recording).fixedSize()
+                    folder.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    MeetingChip(recording: recording)
+                    folder
+                }
+            }
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+            if recording.status == .done, let error = recording.lastError {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(ErrorText.show(error)).foregroundStyle(Palette.failed).fixedSize(horizontal: false, vertical: true)
+                    if recording.fileNotSaved {
+                        ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
+                            queue.export(recording.id, languageName: Languages.name(recording.language))
+                        }
+                    }
+                }
+                .textRole(.secondary)
+            }
+            if recording.status == .done, recording.result?.speakersFailed == true {
+                Text(tr("Couldn't tell the speakers apart. Transcribe again to retry.", "참석자를 구분하지 못했어요. 다시 변환하면 구분할 수도 있어요."))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var folder: some View {
+        if let path = recording.exportPath {
+            FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain)
+        }
+    }
+}
+
+/// A small symbol and a word, in grey, that shows a soft background under the pointer: the meeting and
+/// the folder under a transcript's title. The background reaches past the text, so the symbol lines up
+/// with the title above it.
+struct HeaderChip: View {
+    let symbol: String
+    let title: String
+    var lit = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).textRole(.small)
+            Text(title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(lit ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .padding(.horizontal, -5)
+        .padding(.vertical, -2)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The meeting a transcript belongs to. Clicking it lists the meetings to move it to, with a search
+/// and "No meeting". Not while it is being recorded.
+struct MeetingChip: View {
+    @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
+    let recording: Recording
+    @State private var open = false
+    @State private var hovering = false
+
+    private var meeting: Meeting? {
+        recording.meetingID.flatMap { id in library.meetings.first { $0.id == id } }
+    }
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HeaderChip(symbol: "calendar", title: meeting?.name ?? tr("No meeting", "회의 없음"), lit: hovering || open)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .disabled(recording.status == .recording)
+        .help(tr("Change meeting", "회의 바꾸기"))
+        .accessibilityLabel(tr("Meeting: \(meeting?.name ?? "none")", "회의: \(meeting?.name ?? "없음")"))
+        .accessibilityHint(tr("Change meeting", "회의 바꾸기"))
+        .tactMenu(isPresented: $open, width: 240) { _ in
+            MeetingMenu(current: meeting?.id) { picked in
+                try? queue.changeMeeting(recording.id, to: picked, languageName: Languages.name(recording.language))
+            }
+        }
+    }
+}
+
+/// Every meeting, to search through, and "No meeting" at the bottom. The list is as tall as all the
+/// meetings, up to seven, and keeps that size while typing, so the menu doesn't jump.
+struct MeetingMenu: View {
+    @Environment(Library.self) private var library
+    @Environment(\.closeMenu) private var closeMenu
+    let current: Meeting.ID?
+    let pick: (Meeting.ID?) -> Void
+    @State private var query = ""
+    @FocusState private var focused: Bool
+
+    /// Rows the list shows before it scrolls: room for every meeting up to seven, and for the "no match"
+    /// line at least.
+    private var rows: CGFloat { CGFloat(min(max(library.meetings.count, 2), 7)) }
+
+    private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var matches: [Meeting] {
+        typed.isEmpty ? library.meetings : library.meetings.filter { $0.name.localizedCaseInsensitiveContains(typed) }
+    }
+
+    var body: some View {
+        let found = matches
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.secondary)
+                TextField(hint: tr("Search meetings", "회의 검색"), text: $query)
+                    .textFieldStyle(.plain)
+                    .textRole(.secondary)
+                    .takesKeyboard($focused)
+                    .onSubmit {
+                        if let first = found.first {
+                            closeMenu?()
+                            pick(first.id)
+                        }
+                    }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
+            .padding(.bottom, 4)
+            Group {
+                if found.isEmpty {
+                    Text(tr("No matching meetings", "일치하는 회의가 없어요"))
+                        .textRole(.secondary)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(found) { meeting in
+                                MenuRow(meeting.name, trailing: meeting.id == current ? "checkmark" : nil) { pick(meeting.id) }
+                            }
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+            .frame(height: rows * Metrics.control)
+            MenuDivider()
+            MenuRow(tr("No meeting", "회의 없음"), muted: true, trailing: current == nil ? "checkmark" : nil) { pick(nil) }
+        }
+        .padding(5)
+    }
+}

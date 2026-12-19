@@ -130,6 +130,9 @@ final class AppModel {
         queue.onExport = { [weak summarizer] id, languageName in
             summarizer?.follow(id, languageName: languageName)
         }
+        queue.onMeetingChange = { [weak summarizer] id, languageName in
+            summarizer?.moved(id, languageName: languageName)
+        }
         connectSummaryRules()
     }
 
