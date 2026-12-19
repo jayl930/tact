@@ -215,6 +215,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var speakerCount: Int
     public var hasTranscript: Bool
     public var hasSummary: Bool
+    /// Where the recording was paused and for how long; the audio leaves that time out. Nil for
+    /// recordings made before this was kept, and for uploaded files.
+    public var pauses: [RecordingPause]?
 
     public init(
         id: UUID = UUID(),
@@ -253,6 +256,19 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// The people named among its speakers, from the transcript when it is here.
     public var namedSpeakers: [UUID] {
         result.map { $0.speakers.compactMap(\.personID) } ?? speakerPersonIDs
+    }
+
+    /// The time of day at a place in the audio, or nil when it can't be told: a recording from before
+    /// pauses were kept that was paused, since where isn't known.
+    public func timeOfDay(atAudio seconds: Double) -> Date? {
+        if let pauses {
+            let paused = pauses.filter { $0.at <= seconds }.reduce(0) { $0 + $1.length }
+            return startedAt.addingTimeInterval(seconds + paused)
+        }
+        if let endedAt, endedAt.timeIntervalSince(startedAt) - duration > 5 {
+            return nil
+        }
+        return startedAt.addingTimeInterval(seconds)
     }
 
     /// True once it has a transcript, here or not.
@@ -319,5 +335,16 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
             tracks.append(Track(kind: .system, path: systemURL.path))
         }
         return tracks
+    }
+}
+
+/// A pause in a recording: where in the audio, in seconds, and how long it lasted.
+public struct RecordingPause: Codable, Sendable, Hashable {
+    public var at: Double
+    public var length: Double
+
+    public init(at: Double, length: Double) {
+        self.at = at
+        self.length = length
     }
 }

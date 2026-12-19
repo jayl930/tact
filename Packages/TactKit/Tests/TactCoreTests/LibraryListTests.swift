@@ -116,7 +116,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         // Written as that version would have, without the columns added later.
         try db.write { db in
             var values = try recording.databaseDictionary
-            for column in ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary"] {
+            for column in ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses"] {
                 values[column] = nil
             }
             let columns = values.keys.sorted()

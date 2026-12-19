@@ -217,6 +217,12 @@ public enum AppDatabase {
                 )
             }
         }
+        // Where a recording was paused, so a place in its audio gives the right time of day.
+        migrator.registerMigration("v14-recording-pauses") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "pauses", .jsonText)
+            }
+        }
         return migrator
     }
 }
