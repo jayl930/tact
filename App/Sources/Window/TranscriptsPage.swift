@@ -21,7 +21,7 @@ struct TranscriptsPage: View {
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
     @Namespace private var selectionSpace
-    @State private var laidOut = LaidOutRows()
+    @State private var viewport = ListViewport()
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -190,9 +190,6 @@ struct TranscriptsPage: View {
                                                       match: query.isEmpty ? nil : said[recording.id]) {
                                             navigation.transcript = recording.id
                                         }
-                                        .background { RowRoom(recording: recording.id) }
-                                        .onAppear { _ = laidOut.ids.insert(recording.id) }
-                                        .onDisappear { _ = laidOut.ids.remove(recording.id) }
                                         // The list keeps a row as it was when it moves under a day's heading, date
                                         // and all, unless it is told it is another row.
                                         .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
@@ -210,6 +207,9 @@ struct TranscriptsPage: View {
                         .animation(Motion.row, value: shown.map(\.id))
                     }
                 }
+                .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
+                    viewport.visible = rect
+                }
                 // An upload is listed under the day it was recorded, which may be far down.
                 .onChange(of: selected, initial: true) { _, id in
                     if let id {
@@ -220,15 +220,21 @@ struct TranscriptsPage: View {
         }
     }
 
-    /// Scrolls to a picked row and the room over it, so one reached going up isn't left under the
-    /// heading that stays at the top. One far off isn't laid out yet: the row itself first, then its room.
+    /// Scrolls a picked row into view when it isn't: one above, or under the heading that stays at the
+    /// top, stops just below that heading; one below stops at the bottom. Rows are all one height unless a
+    /// search shows lines under them, so where one is can be counted; else the list finds it.
     private func reveal(_ id: Recording.ID, in groups: [TranscriptGroup], with scroll: ScrollViewProxy) {
-        if laidOut.ids.contains(id) {
-            scroll.scrollTo(RowRoom.Key(recording: id))
-        } else {
-            let dated = groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false
-            scroll.scrollTo(TranscriptRowKey(recording: id, dated: dated))
-            Task { scroll.scrollTo(RowRoom.Key(recording: id)) }
+        let key = TranscriptRowKey(recording: id, dated: groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false)
+        let visible = viewport.visible
+        let room = visible.height - TranscriptRow.height
+        guard query.isEmpty, room > TranscriptRow.headingHeight, let top = TranscriptRow.top(of: id, in: groups) else {
+            scroll.scrollTo(key)
+            return
+        }
+        if top < visible.minY + TranscriptRow.headingHeight {
+            scroll.scrollTo(key, anchor: UnitPoint(x: 0, y: TranscriptRow.headingHeight / room))
+        } else if top + TranscriptRow.height > visible.maxY {
+            scroll.scrollTo(key)
         }
     }
 

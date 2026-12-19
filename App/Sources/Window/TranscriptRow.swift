@@ -25,6 +25,19 @@ struct TranscriptRow: View {
     /// A group's heading over the rows ("어제", "11월"), which stays at the top as they scroll.
     static let headingHeight: CGFloat = 36
 
+    /// Where a row starts in a list of these groups: each heading and row has its fixed height.
+    static func top(of id: Recording.ID, in groups: [TranscriptGroup]) -> CGFloat? {
+        var top: CGFloat = 0
+        for group in groups {
+            top += headingHeight
+            if let index = group.recordings.firstIndex(where: { $0.id == id }) {
+                return top + CGFloat(index) * height
+            }
+            top += CGFloat(group.recordings.count) * height
+        }
+        return nil
+    }
+
     /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
     private var failed: Bool {
         recording.status == .failed || recording.lastError != nil && recording.status == .done
@@ -134,23 +147,6 @@ extension View {
     }
 }
 
-/// A row and the height of a heading above it: what is scrolled into view when the row is picked, so a
-/// row reached going up stops below the heading that stays at the top instead of under it.
-struct RowRoom: View {
-    struct Key: Hashable {
-        let recording: Recording.ID
-    }
-
-    let recording: Recording.ID
-
-    var body: some View {
-        Color.clear
-            .id(Key(recording: recording))
-            .padding(.top, -TranscriptRow.headingHeight)
-            .accessibilityHidden(true)
-    }
-}
-
 /// Which rows have a line over them: every row but a group's first, the picked one and the one after it,
 /// whose line would run along the highlight.
 struct RowLines {
@@ -175,9 +171,9 @@ struct RowLines {
     }
 }
 
-/// The rows the list has laid out, near what is on screen. Kept out of SwiftUI's sight: a row coming
-/// or going while scrolling must not redraw the page.
+/// What part of the list is on screen, in the list's own coordinates. Kept out of SwiftUI's sight: it
+/// changes on every frame of a scroll, which must not redraw the page.
 @MainActor
-final class LaidOutRows {
-    var ids: Set<Recording.ID> = []
+final class ListViewport {
+    var visible: CGRect = .zero
 }
