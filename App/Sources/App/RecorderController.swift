@@ -173,7 +173,8 @@ final class RecorderController {
                 id: id,
                 title: draft.title,
                 meetingID: draft.meetingID,
-                startedAt: Date(),
+                // When the audio starts, before Record waited for the mic's first sound.
+                startedAt: Date(timeIntervalSinceNow: session.startedAtHostSeconds - HostClock.now),
                 mode: draft.mode,
                 language: draft.language,
                 folderID: draft.folderID,
@@ -212,6 +213,7 @@ final class RecorderController {
             try library.update(id) {
                 $0.duration = summary.duration
                 $0.endedAt = Date()
+                $0.pauses = summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) }
                 $0.status = status
                 $0.waitReason = reason
             }

@@ -92,7 +92,7 @@ struct TranscriptDetail: View {
                     text(result, paragraphs: paragraphs)
                 }
                 if !summaryShown, hasAudio, !loaded || player.duration > 0 {
-                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result), start: Self.start(of: recording)) { following = true }
+                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result), timeOfDay: recording.timeOfDay(atAudio:)) { following = true }
                 }
             } else {
                 deleteQuestion
@@ -306,15 +306,6 @@ struct TranscriptDetail: View {
             }
         }
         .disabled(!canEdit)
-    }
-
-    /// The time of day when the audio starts, or nil when a pause hides it: the audio leaves paused
-    /// time out, and where the pauses were isn't kept.
-    private static func start(of recording: Recording) -> Date? {
-        guard let end = recording.endedAt else {
-            return recording.startedAt
-        }
-        return end.timeIntervalSince(recording.startedAt) - recording.duration > 5 ? nil : recording.startedAt
     }
 
     private func lanes(_ result: MeetingResult) -> [PlayerBar.Lane] {

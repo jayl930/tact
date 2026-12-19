@@ -43,6 +43,9 @@ public final class RecordingSession: @unchecked Sendable {
         public var micSeconds: Double
         public var systemSeconds: Double?
         public var silencePadded: Double
+        /// Each pause: where in the audio it was, in seconds, and how long it lasted. The audio leaves
+        /// that time out.
+        public var pauses: [(at: Double, length: Double)]
     }
 
     public var onEvent: (@Sendable (Event) -> Void)?
@@ -90,7 +93,15 @@ public final class RecordingSession: @unchecked Sendable {
         var isPaused = false
         /// No audio or sound was expected before this.
         var resumedAt: Double = 0
+        /// When the current pause began.
+        var pausedAt: Double = 0
+        /// The pauses so far, as `Summary.pauses`.
+        var done: [(at: Double, length: Double)] = []
     }
+
+    /// When the audio's first second was, on the host clock: the recording's start, before Record
+    /// waited for the mic's first sound.
+    public var startedAtHostSeconds: Double { startHost }
 
     private struct Health {
         var restarts = 0
@@ -158,14 +169,28 @@ public final class RecordingSession: @unchecked Sendable {
 
     public func pause() {
         let now = HostClock.now
-        pausing.withLock { $0.isPaused = true }
+        pausing.withLock {
+            guard !$0.isPaused else {
+                return
+            }
+            $0.isPaused = true
+            $0.pausedAt = now
+        }
         micWriter.pause(atHostSeconds: now)
         systemWriter?.pause(atHostSeconds: now)
     }
 
     public func resume() {
         let now = HostClock.now
-        pausing.withLock { $0 = Pause(isPaused: false, resumedAt: now) }
+        let start = startHost
+        pausing.withLock { state in
+            guard state.isPaused else {
+                return
+            }
+            state.done.append(Self.pause(from: state.pausedAt, to: now, start: start, before: state.done))
+            state.isPaused = false
+            state.resumedAt = now
+        }
         micWriter.resume(atHostSeconds: now)
         systemWriter?.resume(atHostSeconds: now)
     }
@@ -179,17 +204,31 @@ public final class RecordingSession: @unchecked Sendable {
         mic.stop()
         await system?.stop()
         let end = HostClock.now
+        let start = startHost
+        let pauses = pausing.withLock { state in
+            state.isPaused ? state.done + [Self.pause(from: state.pausedAt, to: end, start: start, before: state.done)] : state.done
+        }
         let micStats = micWriter.finish(atHostSeconds: end)
         let systemStats = systemWriter?.finish(atHostSeconds: end)
         let summary = Summary(
             duration: micStats.secondsWritten,
             micSeconds: micStats.secondsWritten - micStats.silencePadded,
             systemSeconds: systemStats.map { $0.secondsWritten - $0.silencePadded },
-            silencePadded: micStats.silencePadded
+            silencePadded: micStats.silencePadded,
+            pauses: pauses
         )
         let (duration, micSeconds) = (summary.duration, summary.micSeconds)
         logger.info("Stopped: \(duration, format: .fixed(precision: 1)) s, mic audio \(micSeconds, format: .fixed(precision: 1)) s")
         return summary
+    }
+
+    /// A pause from `from` to `to` on the host clock, placed in the audio: the time since the start,
+    /// less the pauses before it.
+    static func pause(
+        from: Double, to: Double, start: Double, before: [(at: Double, length: Double)]
+    ) -> (at: Double, length: Double) {
+        let earlier = before.reduce(0) { $0 + $1.length }
+        return (at: max(0, from - start - earlier), length: max(0, to - from))
     }
 
     // MARK: Watchdog

@@ -24,9 +24,8 @@ struct PlayerBar: View {
     /// The recording's length, until the player has opened its audio.
     let length: Double
     let lanes: [Lane]
-    /// The time of day at the recording's start, or nil when it can't be told (it was paused, and the
-    /// audio doesn't say where).
-    let start: Date?
+    /// The time of day at a place in the audio, or nil when it can't be told.
+    let timeOfDay: (Double) -> Date?
     let seeked: () -> Void
     /// Where the bar is being dragged to.
     @State private var dragged: Double?
@@ -142,8 +141,8 @@ struct PlayerBar: View {
                 .frame(height: 4)
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
-                    if open, let start {
-                        TimeOfDay(text: AppLanguage.current.clock(start.addingTimeInterval(now)), x: x, width: space.size.width)
+                    if open, let date = timeOfDay(now) {
+                        TimeOfDay(text: AppLanguage.current.clock(date), x: x, width: space.size.width)
                             .transition(Motion.reveal)
                     }
                 }
