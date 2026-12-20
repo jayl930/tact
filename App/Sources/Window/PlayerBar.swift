@@ -29,7 +29,9 @@ struct PlayerBar: View {
     let seeked: () -> Void
     /// Where the bar is being dragged to.
     @State private var dragged: Double?
-    @AppStorage("playerLanes") private var showsLanes = false
+    /// Remembered in the defaults. Kept as state, not @AppStorage: a defaults change reaches the view
+    /// outside the click's animation, so the transcript above jumped to its new height in one frame.
+    @State private var showsLanes = UserDefaults.standard.bool(forKey: "playerLanes")
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private static let button: CGFloat = 30
@@ -52,6 +54,10 @@ struct PlayerBar: View {
         .monospacedDigit()
         .foregroundStyle(Palette.secondary)
         .padding(.horizontal, Metrics.inset)
+        // While the height animates, the lanes show only inside the bar's moving top edge, and the bar
+        // covers the transcript's last lines instead of the two drawing over each other.
+        .background(Palette.background)
+        .clipped()
         .overlay(alignment: .top) { Hairline() }
     }
 
@@ -189,7 +195,11 @@ struct PlayerBar: View {
     }
 
     private var lanesButton: some View {
-        Button { showsLanes.toggle() } label: {
+        // The text above gives the lanes their room in the same animation, instead of jumping first.
+        Button {
+            withAnimation(reduced ? nil : Motion.row) { showsLanes.toggle() }
+            UserDefaults.standard.set(showsLanes, forKey: "playerLanes")
+        } label: {
             LanesGlyph()
                 .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
                 .frame(width: 14, height: 14)
