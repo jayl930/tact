@@ -186,40 +186,7 @@ struct TranscriptsPage: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     Highlight(selected) { lit in
-                        let lines = RowLines(groups, lit: lit)
-                        // A group's heading stays at the top while its rows scroll under it, so a row deep
-                        // in a month still has the month over it.
-                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                            ForEach(groups) { group in
-                                Section {
-                                    ForEach(group.recordings) { recording in
-                                        TranscriptRow(recording: recording, selected: recording.id == lit,
-                                                      ruled: lines.ruled(recording.id),
-                                                      match: query.isEmpty || search.isEmpty ? nil : said[recording.id]) {
-                                            navigation.transcript = recording.id
-                                        }
-                                        // Rows that leave go at once and new ones fade in, so old and new
-                                        // never sit on top of each other while the list changes.
-                                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                                        // The list keeps a row as it was when it moves under a day's heading, date
-                                        // and all, unless it is told it is another row.
-                                        .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
-                                    }
-                                    .environment(\.rowsShowDate, group.rowsShowDate)
-                                } header: {
-                                    heading(group)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 12)
-                        .selectionHost(selectionSpace)
-                        .rowRules()
-                        .animation(Motion.row, value: shown.map(\.id))
-                        // A new filter or search is a new list: it fades in whole, in place of the old one.
-                        // Animating it row by row slid the rows that stay over the ones fading in.
-                        .id(Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
-                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        rows(groups, lit: lit, shown: shown)
                     }
                     .animation(Motion.page, value: Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
                 }
@@ -323,6 +290,43 @@ struct TranscriptsPage: View {
             }
             return !query.isEmpty && said[recording.id] != nil
         }
+    }
+
+    private func rows(_ groups: [TranscriptGroup], lit: UUID?, shown: [Recording]) -> some View {
+        let lines = RowLines(groups, lit: lit)
+        // A group's heading stays at the top while its rows scroll under it, so a row deep
+        // in a month still has the month over it.
+        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.recordings) { recording in
+                        TranscriptRow(recording: recording, selected: recording.id == lit,
+                                      ruled: lines.ruled(recording.id),
+                                      match: query.isEmpty || search.isEmpty ? nil : said[recording.id]) {
+                            navigation.transcript = recording.id
+                        }
+                        // Rows that leave go at once and new ones fade in, so old and new
+                        // never sit on top of each other while the list changes.
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        // The list keeps a row as it was when it moves under a day's heading, date
+                        // and all, unless it is told it is another row.
+                        .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
+                    }
+                    .environment(\.rowsShowDate, group.rowsShowDate)
+                } header: {
+                    heading(group)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 12)
+        .selectionHost(selectionSpace)
+        .rowRules()
+        .animation(Motion.row, value: shown.map(\.id))
+        // A new filter or search is a new list: it fades in whole, in place of the old one.
+        // Animating it row by row slid the rows that stay over the ones fading in.
+        .id(Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
+        .transition(.asymmetric(insertion: .opacity, removal: .identity))
     }
 
     /// What the list is narrowed by; a change of it shows a new list.
