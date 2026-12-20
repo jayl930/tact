@@ -188,7 +188,6 @@ struct TranscriptsPage: View {
                     Highlight(selected) { lit in
                         rows(groups, lit: lit, shown: shown)
                     }
-                    .animation(Motion.page, value: Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
                 }
                 .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
                     viewport.visible = rect
@@ -322,11 +321,12 @@ struct TranscriptsPage: View {
         .padding(.bottom, 12)
         .selectionHost(selectionSpace)
         .rowRules()
+        // A new filter or search swaps the list at once. Animated, the rows that stay slid over the ones
+        // fading in, text on text. A row added or deleted on its own still animates in place.
+        .transaction(value: Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query)) {
+            $0.animation = nil
+        }
         .animation(Motion.row, value: shown.map(\.id))
-        // A new filter or search is a new list: it fades in whole, in place of the old one.
-        // Animating it row by row slid the rows that stay over the ones fading in.
-        .id(Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
-        .transition(.asymmetric(insertion: .opacity, removal: .identity))
     }
 
     /// What the list is narrowed by; a change of it shows a new list.
