@@ -44,6 +44,7 @@ struct SettingsPage: View {
     @Environment(Navigation.self) private var navigation
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var autoRowWidth: CGFloat = 1_000
+    @State private var keepRowWidth: CGFloat = 1_000
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
     @State private var systemAudioAllowed = CGPreflightScreenCaptureAccess()
@@ -184,8 +185,11 @@ struct SettingsPage: View {
             }
         }
         row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
-            Segmented(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases) { $0.title }
+            SegmentedOrMenu(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases,
+                            label: tr("Keep audio", "오디오 보관"), compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420),
+                            menuWidth: 140) { $0.title }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { keepRowWidth = $0 }
         fileNameRow($settings.fileName)
     }
 
@@ -204,8 +208,8 @@ struct SettingsPage: View {
             let plugin = ready.first { $0.id == settings.summaryPluginID } ?? first
             row(tr("Automatic summary", "자동 요약"),
                 note: tr("For recordings without a meeting. A meeting can have its own.", "회의를 고르지 않은 녹음에 써요. 회의마다 따로 정할 수 있어요.")) {
-                SummaryAutoPicker(selection: $settings.summaryAuto, label: tr("Automatic summary", "자동 요약"),
-                                  compact: SummaryAutoPicker.compact(row: autoRowWidth, note: true))
+                SegmentedOrMenu(selection: $settings.summaryAuto, options: SummaryAuto.allCases, label: tr("Automatic summary", "자동 요약"),
+                                compact: rowIsNarrow(autoRowWidth, english: 520, korean: 380)) { $0.title(.current) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { autoRowWidth = $0 }
             if settings.summaryAuto == .whenReady {

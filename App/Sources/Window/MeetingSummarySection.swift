@@ -44,8 +44,9 @@ struct MeetingSummarySection: View {
             DetailSection(title: tr("Summary", "요약")) {
                 VStack(spacing: 0) {
                     SettingRow(title: tr("Auto summary", "자동 요약"), first: true) {
-                        SummaryAutoPicker(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
-                                          label: tr("Auto summary", "자동 요약"), compact: SummaryAutoPicker.compact(row: rowWidth))
+                        SegmentedOrMenu(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
+                                        options: SummaryAuto.allCases, label: tr("Auto summary", "자동 요약"),
+                                        compact: rowIsNarrow(rowWidth, english: 440, korean: 300)) { $0.title(.current) }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                     if rule.auto == .whenReady {
@@ -123,31 +124,5 @@ struct MeetingSummarySection: View {
         meeting.summaryRule = rule
         try? library.update(meeting)
         summarizer.checkWaiting()
-    }
-}
-
-/// The three auto-summary choices side by side, or a menu where a narrow window has no room for them:
-/// in English they made the page wider than the window at its smallest.
-struct SummaryAutoPicker: View {
-    @Binding var selection: SummaryAuto
-    let label: String
-    let compact: Bool
-
-    /// The row is too narrow for the title and the three choices beside it.
-    static func compact(row width: CGFloat, note: Bool = false) -> Bool {
-        let needed: CGFloat = AppLanguage.current == .korean ? 300 : 440
-        return width < needed + (note ? 80 : 0)
-    }
-
-    var body: some View {
-        if compact {
-            PopUpValue(label: label, value: selection.title(.current), width: 180) {
-                ForEach(SummaryAuto.allCases, id: \.self) { auto in
-                    MenuRow(auto.title(.current), trailing: auto == selection ? "checkmark" : nil) { selection = auto }
-                }
-            }
-        } else {
-            Segmented(selection: $selection, options: SummaryAuto.allCases) { $0.title(.current) }
-        }
     }
 }
