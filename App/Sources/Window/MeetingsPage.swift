@@ -459,7 +459,7 @@ struct MeetingEditor: View {
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
                 // As wide as the rows above it: a narrow box left the right half of the page empty.
-                PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { adding = false }
+                PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { showPicker(false) }
                     .frame(maxWidth: .infinity)
                     // Gone at once on Done: fading out, it would sit over the rows moving up under it.
                     .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
@@ -472,9 +472,9 @@ struct MeetingEditor: View {
         } accessory: {
             // Stays in its place while the picker is open, so the header doesn't lose its button.
             if adding {
-                ActionButton(tr("Close", "닫기"), kind: .quiet) { adding = false }
+                ActionButton(tr("Close", "닫기"), kind: .quiet) { showPicker(false) }
             } else {
-                ActionButton(tr("Add", "추가"), systemImage: "plus") { adding = true }
+                ActionButton(tr("Add", "추가"), systemImage: "plus") { showPicker(true) }
                     .accessibilityLabel(tr("Add attendees", "참석자 추가"))
             }
         }
@@ -483,6 +483,12 @@ struct MeetingEditor: View {
 
     private func set(_ ids: [UUID]) {
         change { $0.attendeeIDs = ids }
+    }
+
+    /// In one animation for the whole page, so the sections below move with the picker's height instead
+    /// of jumping to their new place.
+    private func showPicker(_ shown: Bool) {
+        withAnimation(Motion.row) { adding = shown }
     }
 
     // MARK: Recording settings

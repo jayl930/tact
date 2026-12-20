@@ -56,8 +56,10 @@ struct TranscriptsPage: View {
             }
         }
         .onChange(of: selected, initial: true) {
-            // Keeps the one shown open when a new recording appears above it.
-            if navigation.transcript.flatMap(library.recording) == nil {
+            // What is shown becomes the pick: a search that lands on a transcript keeps it once the search
+            // is cleared, instead of going back to what was picked before. A new recording above it
+            // doesn't change `selected`, so the one shown stays open.
+            if let selected, navigation.transcript != selected {
                 navigation.transcript = selected
             }
         }

@@ -189,7 +189,8 @@ struct PlayerBar: View {
     }
 
     private var lanesButton: some View {
-        Button { showsLanes.toggle() } label: {
+        // The text above gives the lanes their room in the same animation, instead of jumping first.
+        Button { withAnimation(reduced ? nil : Motion.row) { showsLanes.toggle() } } label: {
             LanesGlyph()
                 .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
                 .frame(width: 14, height: 14)
