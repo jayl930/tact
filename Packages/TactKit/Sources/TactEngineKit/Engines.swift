@@ -88,7 +88,7 @@ extension Diarizer {
 
 /// Gets the transcription model's Neural Engine part ready for its first use in this version of the helper.
 public protocol EncoderPreparing: Sendable {
-    func prepare(directory: String, progress: @Sendable (Double) -> Void) throws
+    func prepare(directory: String, progress: @escaping @Sendable (Double) -> Void) throws
 }
 
 public protocol AudioLoading: Sendable {

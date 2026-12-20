@@ -128,8 +128,6 @@ final class ModelStore {
     let directory: URL
     let speakerDirectory: URL
     @ObservationIgnored private let engine: EngineClient
-    /// What is needed to pick a stopped download up again, by model id. Gone when Tact quits.
-    @ObservationIgnored private var resumeData: [String: Data] = [:]
     /// Called whenever the installed models may have changed, so waiting recordings can start.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Models")
@@ -143,6 +141,28 @@ final class ModelStore {
 
     func folder(for id: String) -> URL {
         directory.appendingPathComponent(id, isDirectory: true)
+    }
+
+    /// Where a file being downloaded grows, kept when Tact quits or the connection drops so the next try
+    /// goes on from there. Named by its checksum, so a newer file never continues an older one.
+    private func partial(_ file: ModelFile) -> URL {
+        directory.appendingPathComponent(".partial", isDirectory: true).appendingPathComponent(file.sha256)
+    }
+
+    private func hasPartial(_ model: ModelInfo) -> Bool {
+        ([model.file] + (model.encoder.map { [$0] } ?? [])).contains {
+            FileManager.default.fileExists(atPath: partial($0).path)
+        }
+    }
+
+    /// Goes on with downloads that Tact was quit during, at launch.
+    func resumeUnfinished() {
+        for model in ModelCatalog.all where !isInstalled(model.id) && hasPartial(model) {
+            if !speakerModelsInstalled {
+                installSpeakerModels()
+            }
+            download(model)
+        }
     }
 
     /// Its model file and, for the Neural Engine, its encoder are in place.
@@ -317,28 +337,28 @@ final class ModelStore {
         downloading[key] = stopped.removeValue(forKey: key).map {
             Download(received: $0.received, total: $0.total)
         } ?? Download(received: before, total: whole)
-        let resume = resumeData.removeValue(forKey: key)
+        let partial = partial(file)
         Task {
             var installed = false
             do {
-                let temp = try await Self.fetch(file.url, resume: resume) { received, _ in
+                let temp = try await Self.fetch(file.url, to: partial) { received, _ in
                     Task { @MainActor in
                         self.downloading[key]?.update(received: before + received, total: whole)
                     }
                 }
-                defer { try? FileManager.default.removeItem(at: temp) }
                 guard try await Self.sha256(of: temp) == file.sha256 else {
+                    try? FileManager.default.removeItem(at: temp)
                     throw EngineError.failed("The download was damaged.")
                 }
                 try await Task.detached(priority: .utility) { try install(temp) }.value
+                try? FileManager.default.removeItem(at: temp)
                 installed = true
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
                 if let download = downloading[key], download.total > 0 {
                     outOfSpace = lacksSpace(for: max(download.total - download.received, 100_000_000))
                 }
-                resumeData[key] = (error as? URLError)?.downloadTaskResumeData
-                stopped[key] = resumeData[key] == nil ? Download() : downloading[key]
+                stopped[key] = downloading[key] ?? Download()
             }
             downloading[key] = nil
             changes += 1
@@ -377,28 +397,31 @@ final class ModelStore {
 
     func delete(_ id: String) {
         try? FileManager.default.removeItem(at: folder(for: id))
+        let model = ModelCatalog.info(id)
+        for file in [model.file] + (model.encoder.map { [$0] } ?? []) {
+            try? FileManager.default.removeItem(at: partial(file))
+        }
         changes += 1
     }
 
-    /// Downloads to a temporary file that the caller owns, going on from `resume` when there is one.
+    /// Downloads `url` into `file`, going on from what is in it already. Returns `file` once complete.
+    /// `received` counts the bytes in the file, including those from earlier tries.
     nonisolated static func fetch(
         _ url: URL,
-        resume: Data?,
+        to file: URL,
         progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void
     ) async throws -> URL {
-        let session = URLSession.shared
-        let task = resume.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
-        let file = try await FileDownload(progress).run(task)
-        // 206 is the rest of a resumed file.
-        if let status = (task.response as? HTTPURLResponse)?.statusCode, status == 200 || status == 206 {
-            return file
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            FileManager.default.createFile(atPath: file.path, contents: nil)
         }
-        try? FileManager.default.removeItem(at: file)
-        guard resume == nil else {
-            // The link behind the first attempt has expired. Start over.
-            return try await fetch(url, resume: nil, progress: progress)
+        let have = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
+        var request = URLRequest(url: url)
+        if have > 0 {
+            request.setValue("bytes=\(have)-", forHTTPHeaderField: "Range")
         }
-        throw EngineError.failed("The server refused the download.")
+        try await FileDownload(file: file, have: have, progress: progress).run(URLSession.shared.dataTask(with: request))
+        return file
     }
 
     private nonisolated static func sha256(of file: URL) async throws -> String {
@@ -414,22 +437,29 @@ final class ModelStore {
     }
 }
 
-/// One download to a file, reporting as it goes. The async `URLSession.download` never reports progress.
-private final class FileDownload: NSObject, URLSessionDownloadDelegate, Sendable {
+/// One download into a file that may hold its start already, reporting as it goes.
+private final class FileDownload: NSObject, URLSessionDataDelegate, Sendable {
     private struct State {
-        var continuation: CheckedContinuation<URL, any Error>?
-        var file: Result<URL, any Error>?
+        var continuation: CheckedContinuation<Void, any Error>?
+        var handle: FileHandle?
+        var received: Int64 = 0
+        var total: Int64 = 0
+        var failure: (any Error)?
         var lastReport: ContinuousClock.Instant?
     }
 
     private let state = Mutex(State())
+    private let file: URL
+    private let have: Int64
     private let progress: @Sendable (_ received: Int64, _ total: Int64) -> Void
 
-    init(_ progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void) {
+    init(file: URL, have: Int64, progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void) {
+        self.file = file
+        self.have = have
         self.progress = progress
     }
 
-    func run(_ task: URLSessionDownloadTask) async throws -> URL {
+    func run(_ task: URLSessionDataTask) async throws {
         try await withCheckedThrowingContinuation { continuation in
             state.withLock { $0.continuation = continuation }
             task.delegate = self
@@ -439,40 +469,77 @@ private final class FileDownload: NSObject, URLSessionDownloadDelegate, Sendable
 
     func urlSession(
         _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard totalBytesExpectedToWrite > 0 else {
-            return
-        }
-        // URLSession calls this for every few kilobytes; ten updates a second are plenty for the bar.
-        let now = ContinuousClock.now
-        let due = state.withLock { state in
-            guard state.lastReport.map({ now - $0 >= .milliseconds(100) }) ?? true else {
-                return false
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse
+    ) async -> URLSession.ResponseDisposition {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let expected = max(response.expectedContentLength, 0)
+        do {
+            switch status {
+            case 206:
+                // The rest of the file, after what is in it.
+                let handle = try FileHandle(forWritingTo: file)
+                try handle.seekToEnd()
+                state.withLock { $0.handle = handle; $0.received = have; $0.total = have + expected }
+            case 200:
+                // The whole file: the server ignored the range, or there was nothing yet.
+                let handle = try FileHandle(forWritingTo: file)
+                try handle.truncate(atOffset: 0)
+                state.withLock { $0.handle = handle; $0.received = 0; $0.total = expected }
+            case 416:
+                // Asked for bytes past the end: the file is all there. The checksum decides.
+                return .cancel
+            default:
+                throw EngineError.failed("The server refused the download.")
             }
-            state.lastReport = now
-            return true
+        } catch {
+            state.withLock { $0.failure = error }
+            return .cancel
         }
-        if due || totalBytesWritten == totalBytesExpectedToWrite {
-            progress(totalBytesWritten, totalBytesExpectedToWrite)
-        }
+        return .allow
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // The system deletes the file when this returns; keep it.
-        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let file = Result {
-            try FileManager.default.moveItem(at: location, to: kept)
-            return kept
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let now = ContinuousClock.now
+        let report: (Int64, Int64)? = state.withLock { state in
+            guard let handle = state.handle, state.failure == nil else {
+                return nil
+            }
+            do {
+                try handle.write(contentsOf: data)
+            } catch {
+                state.failure = error
+                dataTask.cancel()
+                return nil
+            }
+            state.received += Int64(data.count)
+            // Data comes every few kilobytes; ten updates a second are plenty for the bar.
+            guard state.lastReport.map({ now - $0 >= .milliseconds(100) }) ?? true || state.received == state.total else {
+                return nil
+            }
+            state.lastReport = now
+            return state.total > 0 ? (state.received, state.total) : nil
         }
-        state.withLock { $0.file = file }
+        if let report {
+            progress(report.0, report.1)
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let state = state.withLock { $0 }
-        state.continuation?.resume(with: error.map(Result.failure) ?? state.file ?? .failure(URLError(.cannotCreateFile)))
+        let state = state.withLock { state in
+            try? state.handle?.close()
+            state.handle = nil
+            return state
+        }
+        let status = (task.response as? HTTPURLResponse)?.statusCode
+        if let failure = state.failure {
+            state.continuation?.resume(throwing: failure)
+        } else if status == 416 {
+            state.continuation?.resume()
+        } else if let error {
+            state.continuation?.resume(throwing: error)
+        } else {
+            state.continuation?.resume()
+        }
     }
 }

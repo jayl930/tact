@@ -137,10 +137,10 @@ struct SetupPage: View {
             progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("About a minute", "1분 정도"),
                      fraction: neuralEngine.progress ?? 0)
         } else if let download = models.downloading[chosen.id] {
-            progress(tr("Downloading · \(amount(download))", "받는 중 · \(amount(download))"), timeLeft(download),
+            progress(tr("Downloading · \(amount(download))", "다운로드 중 · \(amount(download))"), timeLeft(download),
                      fraction: download.fraction)
         } else if models.speakerProgress != nil {
-            progress(tr("Downloading", "받는 중"), nil, fraction: 0)
+            progress(tr("Downloading", "다운로드 중"), nil, fraction: 0)
         } else if stopped {
             retry(models.outOfSpace ? tr("Not enough free space", "저장 공간이 부족해요") : tr("Download stopped", "다운로드가 중단됐어요")) {
                 start()
@@ -202,7 +202,12 @@ struct SetupPage: View {
         guard let seconds = download.secondsLeft else {
             return nil
         }
-        let minutes = max(1, Int((seconds / 60).rounded()))
+        // Under a minute and a half it counts down in tens of seconds, so the end never reads as stuck.
+        guard seconds >= 90 else {
+            let tens = max(10, Int((seconds / 10).rounded(.up)) * 10)
+            return tr("About \(tens) s left", "약 \(tens)초 남음")
+        }
+        let minutes = Int((seconds / 60).rounded())
         return tr("About \(minutes) min left", "약 \(minutes)분 남음")
     }
 

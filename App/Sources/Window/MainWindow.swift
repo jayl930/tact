@@ -148,14 +148,23 @@ struct MainWindow: View {
 
     var body: some View {
         let ready = models.isReady(modelID: settings.modelID)
-        Group {
-            if ready && !finishing {
-                pages
-            } else {
-                frame(sidebar: Sidebar(settingUp: true).opacity(0.35).allowsHitTesting(false).accessibilityHidden(true)) {
-                    SetupPage()
+        let locked = !ready || finishing
+        // One frame for both, so unlocking only lights the sidebar and swaps the panel: the guide goes at
+        // once and the first page fades in, never the two on top of each other.
+        frame(sidebar: Sidebar(settingUp: locked)
+            .opacity(locked ? 0.35 : 1)
+            .allowsHitTesting(!locked)
+            .accessibilityHidden(locked)) {
+            ZStack {
+                if locked {
+                    SetupPage().transition(.asymmetric(insertion: .identity, removal: .identity))
+                } else {
+                    page
+                        .id(navigation.page)
+                        .transition(Motion.page(reduced: reduced))
                 }
             }
+            .animation(Motion.page, value: navigation.page)
         }
         .onChange(of: ready) { wasReady, isReady in
             guard isReady, !wasReady else {
@@ -164,7 +173,7 @@ struct MainWindow: View {
             finishing = true
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
-                withAnimation(Motion.page) { finishing = false }
+                withAnimation(Motion.unlock) { finishing = false }
             }
         }
         .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
@@ -172,17 +181,6 @@ struct MainWindow: View {
             if let done = uploader.follow(), navigation.page == .upload {
                 navigation.open(transcript: done)
             }
-        }
-    }
-
-    private var pages: some View {
-        frame(sidebar: Sidebar()) {
-            ZStack {
-                page
-                    .id(navigation.page)
-                    .transition(Motion.page(reduced: reduced))
-            }
-            .animation(Motion.page, value: navigation.page)
         }
     }
 

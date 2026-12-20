@@ -172,6 +172,7 @@ final class AppModel {
         try? queue.start()
         neuralEngine.prepare()
         models.finishNeuralEngine(modelID: settings.modelID)
+        models.resumeUnfinished()
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.checkWaiting()
         findFiles()
