@@ -39,7 +39,8 @@ struct CodexSettings: View {
             VStack(alignment: .leading, spacing: Space.small) {
                 VStack(spacing: 0) {
                     SettingRow(title: tr("Location", "위치"), first: true) { location }
-                    if info.install != nil {
+                    // There from the start, so the rows below don't move down once Codex is found.
+                    if info.install != nil || info.finding || !info.searched {
                         SettingRow(title: tr("Account", "계정")) { account }
                     }
                 }
@@ -116,7 +117,7 @@ struct CodexSettings: View {
             } else {
                 Text(tr("Not signed in", "로그인되어 있지 않아요")).textRole(.secondary).foregroundStyle(Palette.warning)
             }
-        } else if info.reading {
+        } else if info.reading || info.finding || !info.searched {
             ProgressView().controlSize(.small)
         } else if let failure = info.readFailure {
             Text(failure.title).textRole(.secondary).foregroundStyle(Palette.warning).lineLimit(1)
@@ -126,7 +127,7 @@ struct CodexSettings: View {
     // MARK: Model and effort
 
     private var modelSection: some View {
-        DetailSection(title: tr("Model", "모델")) {
+        DetailSection(title: tr("Summarizing", "요약 설정")) {
             VStack(alignment: .leading, spacing: Space.small) {
                 VStack(spacing: 0) {
                     SettingRow(title: tr("Model", "모델"), first: true) { modelMenu }

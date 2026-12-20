@@ -33,6 +33,8 @@ final class RecorderController {
 
     /// Called when a recording begins (Record pressed) and when it is over.
     @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
+    /// The devices didn't start (a permission is missing, say): nothing was recorded.
+    @ObservationIgnored var onStartFailed: (() -> Void)?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
@@ -158,6 +160,7 @@ final class RecorderController {
             if recordingID == id {
                 recordingID = nil
                 send(.startFailed(error.localizedDescription))
+                onStartFailed?()
             }
             return
         }
