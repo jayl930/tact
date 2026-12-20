@@ -11,8 +11,8 @@ struct SettingRow<Value: View>: View {
 
     var body: some View {
         HStack(spacing: Space.medium) {
-            // One line, whole: the value beside it gives way first.
-            Text(title).textRole(.body).lineLimit(1).fixedSize()
+            // One line: cut short at the end in a very narrow window rather than broken mid-word.
+            Text(title).textRole(.body).lineLimit(1)
             Spacer(minLength: 0)
             value()
         }
@@ -32,6 +32,7 @@ struct MeetingSummarySection: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Summarizer.self) private var summarizer
     let meeting: Meeting
+    @State private var rowWidth: CGFloat = 1_000
 
     private var rule: SummaryRule { meeting.summaryRule ?? SummaryRule() }
 
@@ -43,18 +44,10 @@ struct MeetingSummarySection: View {
             DetailSection(title: tr("Summary", "요약")) {
                 VStack(spacing: 0) {
                     SettingRow(title: tr("Auto summary", "자동 요약"), first: true) {
-                        // The three choices side by side where they fit, else a menu: in a narrow English
-                        // window they made the page wider than the window.
-                        ViewThatFits(in: .horizontal) {
-                            Segmented(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
-                                      options: SummaryAuto.allCases) { $0.title(.current) }
-                            PopUpValue(label: tr("Auto summary", "자동 요약"), value: rule.auto.title(.current), width: 180) {
-                                ForEach(SummaryAuto.allCases, id: \.self) { auto in
-                                    choice(auto.title(.current), on: auto == rule.auto) { change { $0.auto = auto } }
-                                }
-                            }
-                        }
+                        SummaryAutoPicker(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
+                                          label: tr("Auto summary", "자동 요약"), compact: SummaryAutoPicker.compact(row: rowWidth))
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                     if rule.auto == .whenReady {
                         SettingRow(title: tr("Wait for", "기다릴 것")) {
                             PopUpValue(label: tr("Wait for", "기다릴 것"), value: rule.wait.title(.current), width: 220) {
@@ -130,5 +123,31 @@ struct MeetingSummarySection: View {
         meeting.summaryRule = rule
         try? library.update(meeting)
         summarizer.checkWaiting()
+    }
+}
+
+/// The three auto-summary choices side by side, or a menu where a narrow window has no room for them:
+/// in English they made the page wider than the window at its smallest.
+struct SummaryAutoPicker: View {
+    @Binding var selection: SummaryAuto
+    let label: String
+    let compact: Bool
+
+    /// The row is too narrow for the title and the three choices beside it.
+    static func compact(row width: CGFloat, note: Bool = false) -> Bool {
+        let needed: CGFloat = AppLanguage.current == .korean ? 300 : 440
+        return width < needed + (note ? 80 : 0)
+    }
+
+    var body: some View {
+        if compact {
+            PopUpValue(label: label, value: selection.title(.current), width: 180) {
+                ForEach(SummaryAuto.allCases, id: \.self) { auto in
+                    MenuRow(auto.title(.current), trailing: auto == selection ? "checkmark" : nil) { selection = auto }
+                }
+            }
+        } else {
+            Segmented(selection: $selection, options: SummaryAuto.allCases) { $0.title(.current) }
+        }
     }
 }
