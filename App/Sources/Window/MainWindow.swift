@@ -60,6 +60,10 @@ final class Navigation {
 
     // What each page showed when it was left, so going back to it finds it the same.
     var transcriptSearch = ""
+    /// The last search through the transcripts' text and what it found, so coming back to the list
+    /// shows its results at once instead of an empty list while it looks again.
+    var transcriptQuery = ""
+    var transcriptsSaying: [UUID: TextMatch] = [:]
     var meetingList = ListMemory()
     var peopleList = ListMemory()
     var groupList = ListMemory()
