@@ -63,11 +63,12 @@ private final class Creep: Sendable {
 
     init(_ tick: @escaping @Sendable (TimeInterval) -> Void) {
         let started = Date()
-        let thread = Thread { [stopped, finished] in
+        // Mutex can't be copied into the closure; the thread holds the object until it ends.
+        let thread = Thread { [self] in
             while true {
                 Thread.sleep(forTimeInterval: 0.1)
                 // Held while ticking, so `stop` can't slip in between the check and the tick.
-                let over = stopped.withLock { stopped -> Bool in
+                let over = self.stopped.withLock { stopped -> Bool in
                     if !stopped {
                         tick(Date().timeIntervalSince(started))
                     }
@@ -77,7 +78,7 @@ private final class Creep: Sendable {
                     break
                 }
             }
-            finished.signal()
+            self.finished.signal()
         }
         thread.start()
     }
