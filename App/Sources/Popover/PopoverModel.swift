@@ -33,7 +33,13 @@ final class PopoverModel {
     var newTitle = ""
     private var overrides: [UUID?: Override] = [:]
     /// What Record cleared for the next meeting, given back if the recording doesn't start.
-    private var cleared: (meetingID: UUID?, override: Override?, title: String, attendees: [UUID])?
+    private struct Cleared {
+        var meetingID: UUID?
+        var override: Override?
+        var title: String
+        var attendees: [UUID]
+    }
+    private var cleared: Cleared?
     /// Record was pressed before macOS was asked about the mic: the popover asks first, in place.
     private(set) var asksForMicrophone = false
     /// Opens the popover again, after the system's mic question took it away.
@@ -202,7 +208,7 @@ final class PopoverModel {
         }
         asksForMicrophone = false
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
-        cleared = (meeting?.id, overrides[meeting?.id], newTitle, newAttendees)
+        cleared = Cleared(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees)
         recorder.start(draft)
         overrides[meeting?.id] = nil
         if isNew {
