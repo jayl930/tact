@@ -4,7 +4,7 @@ import Testing
 
 private struct FakeEncoder: EncoderPreparing {
     var seen: Box<String>
-    func prepare(directory: String, progress: @Sendable (Double) -> Void) throws {
+    func prepare(directory: String, progress: @escaping @Sendable (Double) -> Void) throws {
         seen.set(directory)
         progress(1)
     }
