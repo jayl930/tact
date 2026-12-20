@@ -216,7 +216,12 @@ struct TranscriptsPage: View {
                         .selectionHost(selectionSpace)
                         .rowRules()
                         .animation(Motion.row, value: shown.map(\.id))
+                        // A new filter or search is a new list: it fades in whole, in place of the old one.
+                        // Animating it row by row slid the rows that stay over the ones fading in.
+                        .id(Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     }
+                    .animation(Motion.page, value: Narrowing(filter: navigation.filter, query: search.isEmpty ? "" : query))
                 }
                 .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
                     viewport.visible = rect
@@ -318,6 +323,12 @@ struct TranscriptsPage: View {
             }
             return !query.isEmpty && said[recording.id] != nil
         }
+    }
+
+    /// What the list is narrowed by; a change of it shows a new list.
+    private struct Narrowing: Hashable {
+        var filter: TranscriptFilter
+        var query: String
     }
 
     /// Searched again when the text changes or another recording is transcribed.
