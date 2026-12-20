@@ -103,7 +103,15 @@ struct TranscriptsPage: View {
             && !SearchSuggestions.suggestions(typed, library: library, filter: navigation.filter).isEmpty
         return VStack(alignment: .leading, spacing: Space.small) {
             HStack(spacing: Space.tight) {
-                SearchField(text: Binding { search } set: { search = $0 }, prompt: tr("Search", "검색")) {
+                // Starting or emptying a search shows or hides the count line: animated, so the list under
+                // it moves down with it instead of in one frame.
+                SearchField(text: Binding { search } set: { typed in
+                    if typed.isEmpty != search.isEmpty {
+                        withAnimation(Motion.row) { search = typed }
+                    } else {
+                        search = typed
+                    }
+                }, prompt: tr("Search", "검색")) {
                     settled = search
                 }
                 if !library.recordings.isEmpty {

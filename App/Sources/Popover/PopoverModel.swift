@@ -32,6 +32,8 @@ final class PopoverModel {
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
     private var overrides: [UUID?: Override] = [:]
+    /// What Record cleared for the next meeting, given back if the recording doesn't start.
+    private var cleared: (meetingID: UUID?, override: Override?, title: String, attendees: [UUID])?
     /// Record was pressed before macOS was asked about the mic: the popover asks first, in place.
     private(set) var asksForMicrophone = false
     /// Opens the popover again, after the system's mic question took it away.
@@ -41,6 +43,20 @@ final class PopoverModel {
     init(app: AppModel) {
         self.app = app
         meetingID = app.library.meetings.first?.id
+        app.recorder.onStartFailed = { [weak self] in self?.restoreCleared() }
+    }
+
+    /// Record failed to start, so the tiles show what was picked for it again, not the meeting's own.
+    private func restoreCleared() {
+        guard let cleared else {
+            return
+        }
+        overrides[cleared.meetingID] = cleared.override
+        if cleared.meetingID == nil {
+            newTitle = cleared.title
+            newAttendees = cleared.attendees
+        }
+        self.cleared = nil
     }
 
     private var meetings: [Meeting] { app.library.meetings }
@@ -186,6 +202,7 @@ final class PopoverModel {
         }
         asksForMicrophone = false
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
+        cleared = (meeting?.id, overrides[meeting?.id], newTitle, newAttendees)
         recorder.start(draft)
         overrides[meeting?.id] = nil
         if isNew {
