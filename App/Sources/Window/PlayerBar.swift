@@ -54,6 +54,10 @@ struct PlayerBar: View {
         .monospacedDigit()
         .foregroundStyle(Palette.secondary)
         .padding(.horizontal, Metrics.inset)
+        // While the height animates, the lanes show only inside the bar's moving top edge, and the bar
+        // covers the transcript's last lines instead of the two drawing over each other.
+        .background(Palette.background)
+        .clipped()
         .overlay(alignment: .top) { Hairline() }
     }
 
