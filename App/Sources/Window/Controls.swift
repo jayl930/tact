@@ -521,7 +521,9 @@ struct PopUpValue<Choices: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .fixedSize()
+        // Its own width wherever there is room; in a row too narrow for it the value is cut short with
+        // "…" instead of pushing the page wider than the window.
+        .fixedSize(horizontal: false, vertical: true)
         .tactMenu(isPresented: $open, width: width, trailing: trailing) { _ in choices() }
         .accessibilityLabel(label)
         .accessibilityValue(value)
