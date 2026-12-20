@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// A name that is plain text. Clicking it does nothing: a "Change name" button or menu item next to it
 /// opens a field with Cancel and Save. Return or a click elsewhere saves, Esc and Cancel don't. An empty
