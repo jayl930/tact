@@ -11,7 +11,8 @@ struct SettingRow<Value: View>: View {
 
     var body: some View {
         HStack(spacing: Space.medium) {
-            Text(title).textRole(.body)
+            // One line, whole: the value beside it gives way first.
+            Text(title).textRole(.body).lineLimit(1).fixedSize()
             Spacer(minLength: 0)
             value()
         }
@@ -41,7 +42,7 @@ struct MeetingSummarySection: View {
         if settings.pluginsEnabled, !ready.isEmpty {
             DetailSection(title: tr("Summary", "요약")) {
                 VStack(spacing: 0) {
-                    SettingRow(title: tr("Automatic summary", "자동 요약"), first: true) {
+                    SettingRow(title: tr("Auto summary", "자동 요약"), first: true) {
                         Segmented(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
                                   options: SummaryAuto.allCases) { $0.title(.current) }
                     }

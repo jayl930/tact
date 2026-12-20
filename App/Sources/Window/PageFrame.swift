@@ -297,7 +297,9 @@ struct RowName: View {
         Text(text)
             .font(.system(size: TextRole.body.size, weight: picked ? .medium : .regular))
             .tracking(picked ? NameWidth.squeeze(text) : 0)
-            .transaction { $0.animation = nil }
+            // The weight swaps at once, but the name still moves with its row: dropping the whole
+            // animation left names behind while their avatars slid, after a delete.
+            .contentTransition(.identity)
     }
 }
 

@@ -132,7 +132,13 @@ struct SettingsPage: View {
     @ViewBuilder private var general: some View {
         @Bindable var settings = settings
         row(tr("Appearance", "화면 모드")) {
-            Segmented(selection: $settings.appearance, options: AppSettings.Appearance.allCases) { $0.title }
+            // Without animation: the whole window changes at once, so a sliding thumb kept this one
+            // control in the old colors for a moment.
+            Segmented(selection: Binding(get: { settings.appearance }, set: { appearance in
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { settings.appearance = appearance }
+            }), options: AppSettings.Appearance.allCases) { $0.title }
         }
         row(tr("App language", "앱 언어")) {
             Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases) { $0.title }
