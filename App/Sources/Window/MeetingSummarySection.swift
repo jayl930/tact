@@ -43,8 +43,17 @@ struct MeetingSummarySection: View {
             DetailSection(title: tr("Summary", "요약")) {
                 VStack(spacing: 0) {
                     SettingRow(title: tr("Auto summary", "자동 요약"), first: true) {
-                        Segmented(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
-                                  options: SummaryAuto.allCases) { $0.title(.current) }
+                        // The three choices side by side where they fit, else a menu: in a narrow English
+                        // window they made the page wider than the window.
+                        ViewThatFits(in: .horizontal) {
+                            Segmented(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
+                                      options: SummaryAuto.allCases) { $0.title(.current) }
+                            PopUpValue(label: tr("Auto summary", "자동 요약"), value: rule.auto.title(.current), width: 180) {
+                                ForEach(SummaryAuto.allCases, id: \.self) { auto in
+                                    choice(auto.title(.current), on: auto == rule.auto) { change { $0.auto = auto } }
+                                }
+                            }
+                        }
                     }
                     if rule.auto == .whenReady {
                         SettingRow(title: tr("Wait for", "기다릴 것")) {
