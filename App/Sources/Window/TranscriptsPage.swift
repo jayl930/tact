@@ -12,11 +12,17 @@ struct TranscriptsPage: View {
         get { navigation.transcriptSearch }
         nonmutating set { navigation.transcriptSearch = newValue }
     }
-    /// What the list is searched for: `search` after a short pause in typing.
-    @State private var query = ""
+    /// What the list is searched for: `search` after a short pause in typing. Kept by Navigation.
+    private var query: String {
+        get { navigation.transcriptQuery }
+        nonmutating set { navigation.transcriptQuery = newValue }
+    }
     /// The transcripts with `query` in their text, and where. Looking through every transcript's text
     /// takes a moment, so it happens once per search, off the main thread.
-    @State private var said: [UUID: TextMatch] = [:]
+    private var said: [UUID: TextMatch] {
+        get { navigation.transcriptsSaying }
+        nonmutating set { navigation.transcriptsSaying = newValue }
+    }
     @State private var savingFavorite = false
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
@@ -189,9 +195,12 @@ struct TranscriptsPage: View {
                                     ForEach(group.recordings) { recording in
                                         TranscriptRow(recording: recording, selected: recording.id == lit,
                                                       ruled: lines.ruled(recording.id),
-                                                      match: query.isEmpty ? nil : said[recording.id]) {
+                                                      match: query.isEmpty || search.isEmpty ? nil : said[recording.id]) {
                                             navigation.transcript = recording.id
                                         }
+                                        // Rows that leave go at once and new ones fade in, so old and new
+                                        // never sit on top of each other while the list changes.
+                                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                                         // The list keeps a row as it was when it moves under a day's heading, date
                                         // and all, unless it is told it is another row.
                                         .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
@@ -286,10 +295,12 @@ struct TranscriptsPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Titles and names are matched against what is typed at once; the transcripts' own text (`said`)
-    /// follows after the pause, so the list never lags a key behind for what is quick to look up.
+    /// The list follows the search once its text search has answered: until then it stays as it was,
+    /// so typing never flashes an empty list or "no matching transcripts" for a moment. Emptying the
+    /// search shows everything at once.
     private var filtered: [Recording] {
-        let typed = search.trimmingCharacters(in: .whitespaces)
+        let now = search.trimmingCharacters(in: .whitespaces)
+        let typed = now.isEmpty ? now : query
         let people = Set(library.people.filter { $0.name.localizedCaseInsensitiveContains(typed) }.map(\.id))
         return library.recordings.filter { recording in
             guard navigation.filter.matches(recording) else {

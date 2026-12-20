@@ -180,7 +180,8 @@ final class PopoverModel {
         }
         // macOS asks only once, in a window of its own that closes the popover. Say why first.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            asksForMicrophone = true
+            // In the popover's own animation, so its bottom edge moves with the card instead of first.
+            withAnimation(LauncherView.fold) { asksForMicrophone = true }
             return false
         }
         asksForMicrophone = false

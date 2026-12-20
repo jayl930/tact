@@ -55,7 +55,10 @@ struct TranscriptDetail: View {
                     _ = try? queue.rename(recording.id, to: title, languageName: languageName)
                 }
                 Spacer(minLength: Space.small)
-                FindBar(found: $found)
+                // It searches the conversation, so it leaves while the summary shows.
+                if !summaryShown {
+                    FindBar(found: $found)
+                }
                 moreMenu
             }
             TranscriptHeading(recording: recording, saveAgain: saveAgain)
