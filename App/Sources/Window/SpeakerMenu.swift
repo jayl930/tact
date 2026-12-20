@@ -242,7 +242,7 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
             if count < items.count {
                 HStack(spacing: spacing) {
                     ForEach(items.prefix(count), id: \.self) { chip($0, false) }
-                    Button { expanded = true } label: {
+                    Button { withAnimation(Motion.row) { expanded = true } } label: {
                         Text(verbatim: "+\(items.count - count)")
                             .textRole(.secondary)
                             .foregroundStyle(Palette.secondary)

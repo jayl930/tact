@@ -11,7 +11,8 @@ struct SettingRow<Value: View>: View {
 
     var body: some View {
         HStack(spacing: Space.medium) {
-            Text(title).textRole(.body)
+            // One line: cut short at the end in a very narrow window rather than broken mid-word.
+            Text(title).textRole(.body).lineLimit(1)
             Spacer(minLength: 0)
             value()
         }
@@ -31,6 +32,7 @@ struct MeetingSummarySection: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Summarizer.self) private var summarizer
     let meeting: Meeting
+    @State private var rowWidth: CGFloat = 1_000
 
     private var rule: SummaryRule { meeting.summaryRule ?? SummaryRule() }
 
@@ -41,10 +43,12 @@ struct MeetingSummarySection: View {
         if settings.pluginsEnabled, !ready.isEmpty {
             DetailSection(title: tr("Summary", "요약")) {
                 VStack(spacing: 0) {
-                    SettingRow(title: tr("Automatic summary", "자동 요약"), first: true) {
-                        Segmented(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
-                                  options: SummaryAuto.allCases) { $0.title(.current) }
+                    SettingRow(title: tr("Auto summary", "자동 요약"), first: true) {
+                        SegmentedOrMenu(selection: Binding(get: { rule.auto }, set: { auto in change { $0.auto = auto } }),
+                                        options: SummaryAuto.allCases, label: tr("Auto summary", "자동 요약"),
+                                        compact: rowIsNarrow(rowWidth, english: 440, korean: 300)) { $0.title(.current) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                     if rule.auto == .whenReady {
                         SettingRow(title: tr("Wait for", "기다릴 것")) {
                             PopUpValue(label: tr("Wait for", "기다릴 것"), value: rule.wait.title(.current), width: 220) {

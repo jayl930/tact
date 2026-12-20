@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// A name that is plain text. Clicking it does nothing: a "Change name" button or menu item next to it
 /// opens a field with Cancel and Save. Return or a click elsewhere saves, Esc and Cancel don't. An empty
@@ -521,7 +522,9 @@ struct PopUpValue<Choices: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .fixedSize()
+        // Its own width wherever there is room; in a row too narrow for it the value is cut short with
+        // "…" instead of pushing the page wider than the window.
+        .fixedSize(horizontal: false, vertical: true)
         .tactMenu(isPresented: $open, width: width, trailing: trailing) { _ in choices() }
         .accessibilityLabel(label)
         .accessibilityValue(value)
@@ -550,5 +553,34 @@ struct PlainSwitch: ToggleStyle {
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// True when a settings row is too narrow for its title and a segmented control beside it.
+/// The widths are what the row needs for both, in each language.
+@MainActor func rowIsNarrow(_ width: CGFloat, english: CGFloat, korean: CGFloat) -> Bool {
+    width < (AppLanguage.current == .korean ? korean : english)
+}
+
+/// Choices side by side, or a menu where a narrow window has no room for them: side by side they
+/// squeezed the row's title to a few letters a line, or made the page wider than the window.
+struct SegmentedOrMenu<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let label: String
+    let compact: Bool
+    var menuWidth: CGFloat = 180
+    let title: (Value) -> String
+
+    var body: some View {
+        if compact {
+            PopUpValue(label: label, value: title(selection), width: menuWidth) {
+                ForEach(options, id: \.self) { option in
+                    MenuRow(title(option), trailing: option == selection ? "checkmark" : nil) { selection = option }
+                }
+            }
+        } else {
+            Segmented(selection: $selection, options: options, title: title)
+        }
     }
 }
