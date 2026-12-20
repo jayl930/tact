@@ -296,7 +296,7 @@ struct TranscriptsPage: View {
         let lines = RowLines(groups, lit: lit)
         // A group's heading stays at the top while its rows scroll under it, so a row deep
         // in a month still has the month over it.
-        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
             ForEach(groups) { group in
                 Section {
                     ForEach(group.recordings) { recording in
