@@ -30,6 +30,8 @@ struct EditableTitle: View {
                 .font(.system(size: size, weight: .semibold))
                 .kerning(-0.3)
                 .lineLimit(lines)
+                // A name that wraps may also get a little smaller before it is cut short.
+                .minimumScaleFactor(lines > 1 ? 0.8 : 1)
                 .truncationMode(.tail)
                 .help(name)
         }

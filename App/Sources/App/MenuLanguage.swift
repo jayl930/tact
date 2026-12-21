@@ -13,6 +13,7 @@ final class MenuLanguage {
     private var watching = false
     private var pending = false
     private var renaming = false
+    private var others: [NSMenu] = []
 
     func apply(_ language: AppLanguage) {
         self.language = language
@@ -27,8 +28,9 @@ final class MenuLanguage {
         watching = true
         let center = NotificationCenter.default
         for name in [NSMenu.didAddItemNotification, NSMenu.didChangeItemNotification] {
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.renameSoon() }
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                MainActor.assumeIsolated { self?.renameSoon(menu) }
             }
         }
         // A menu about to show, also a text field's own (Cut, Copy, Paste), is renamed before it draws.
@@ -38,9 +40,16 @@ final class MenuLanguage {
         }
     }
 
-    /// Once for a burst of changes, after SwiftUI is done with the menu.
-    private func renameSoon() {
-        guard !renaming, !pending else {
+    /// Once for a burst of changes, after SwiftUI is done with the menu. A menu outside the menu bar,
+    /// like a text field's, gets items added while it opens (AutoFill, Services): it is renamed too.
+    private func renameSoon(_ menu: NSMenu?) {
+        guard !renaming else {
+            return
+        }
+        if let menu, !others.contains(where: { $0 === menu }) {
+            others.append(menu)
+        }
+        guard !pending else {
             return
         }
         pending = true
@@ -49,7 +58,12 @@ final class MenuLanguage {
                 return
             }
             pending = false
+            let menus = others
+            others = []
             rename(NSApp.mainMenu)
+            for menu in menus where !menu.isInMainMenu {
+                rename(menu)
+            }
         }
     }
 
@@ -121,19 +135,40 @@ final class MenuLanguage {
 
     private func translated(_ title: String) -> String? {
         let other = language == .korean
-            ? Self.korean[title] ?? Self.moveKorean(title)
-            : Self.english[title] ?? Self.moveEnglish(title)
+            ? Self.korean[title] ?? Self.patterns.lazy.compactMap { $0.korean(title) }.first
+            : Self.english[title] ?? Self.patterns.lazy.compactMap { $0.english(title) }.first
         return other == title ? nil : other
     }
 
-    /// Window › "Move to iPad", named after the device.
-    private static func moveKorean(_ title: String) -> String? {
-        title.hasPrefix("Move to ") ? String(title.dropFirst("Move to ".count)) + "(으)로 이동" : nil
+    /// Items named after something: a device, or the words picked in a text field.
+    private struct Pattern {
+        let englishBefore: String
+        let englishAfter: String
+        let koreanBefore: String
+        let koreanAfter: String
+
+        func korean(_ title: String) -> String? {
+            Self.middle(of: title, englishBefore, englishAfter).map { koreanBefore + $0 + koreanAfter }
+        }
+
+        func english(_ title: String) -> String? {
+            Self.middle(of: title, koreanBefore, koreanAfter).map { englishBefore + $0 + englishAfter }
+        }
+
+        private static func middle(of title: String, _ before: String, _ after: String) -> String? {
+            guard title.count > before.count + after.count, title.hasPrefix(before), title.hasSuffix(after) else {
+                return nil
+            }
+            return String(title.dropFirst(before.count).dropLast(after.count))
+        }
     }
 
-    private static func moveEnglish(_ title: String) -> String? {
-        title.hasSuffix("(으)로 이동") ? "Move to " + String(title.dropLast("(으)로 이동".count)) : nil
-    }
+    private static let patterns = [
+        Pattern(englishBefore: "Move to ", englishAfter: "", koreanBefore: "", koreanAfter: "(으)로 이동"),
+        Pattern(englishBefore: "Look Up “", englishAfter: "”", koreanBefore: "찾아보기: ‘", koreanAfter: "’"),
+        Pattern(englishBefore: "Translate “", englishAfter: "”", koreanBefore: "‘", koreanAfter: "’ 번역"),
+        Pattern(englishBefore: "Search With ", englishAfter: "", koreanBefore: "", koreanAfter: "(으)로 검색"),
+    ]
 
     /// English to Korean, as macOS names them. Where macOS has two Korean names for one item, the
     /// first is shown and both read back as English.
@@ -160,7 +195,7 @@ final class MenuLanguage {
         ("Stop Speaking", "말하기 중단"), ("Writing Tools", "글쓰기 도구"),
         ("Show Writing Tools", "글쓰기 도구 표시"), ("AutoFill", "자동 완성"), ("Contact…", "연락처…"),
         ("Passwords…", "암호…"), ("Credit Card…", "신용카드…"), ("Start Dictation…", "받아쓰기 시작…"),
-        ("Emoji & Symbols", "이모지 및 기호"),
+        ("Emoji & Symbols", "이모지 및 기호"), ("Share…", "공유…"),
         ("View", "보기"), ("Enter Full Screen", "전체 화면 시작"), ("Exit Full Screen", "전체 화면 종료"),
         ("Window", "윈도우"), ("Minimize", "최소화"), ("Minimize All", "모두 최소화"), ("Zoom", "확대/축소"),
         ("Zoom All", "모두 확대/축소"), ("Fill", "채우기"), ("Center", "중앙 정렬"),
@@ -185,5 +220,18 @@ final class MenuLanguage {
 
     private static let english: [String: String] = pairs.reduce(into: [:]) { table, pair in
         table[pair.1] = pair.0
+    }
+}
+
+private extension NSMenu {
+    var isInMainMenu: Bool {
+        var menu: NSMenu? = self
+        while let current = menu {
+            if current === NSApp.mainMenu {
+                return true
+            }
+            menu = current.supermenu
+        }
+        return false
     }
 }

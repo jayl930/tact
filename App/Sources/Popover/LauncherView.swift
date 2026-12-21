@@ -558,7 +558,7 @@ struct SlidingText: View {
 private struct SlideThrough: ViewModifier, Animatable {
     /// -1 arriving from the right, 0 in place, 1 gone to the left.
     var phase: CGFloat
-    private let distance: CGFloat = 44
+    private let distance: CGFloat = 16
 
     nonisolated var animatableData: CGFloat {
         get { phase }
