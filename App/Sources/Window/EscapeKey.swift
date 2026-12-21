@@ -42,7 +42,7 @@ private struct EscapeKey: NSViewRepresentable {
                 return
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+                guard let self, event.keyCode == 53, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
                       let window, event.window === window, !(window.firstResponder is NSText) else {
                     return event
                 }
