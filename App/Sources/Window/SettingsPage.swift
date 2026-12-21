@@ -117,10 +117,7 @@ struct SettingsPage: View {
         case .model: model
         case .plugins: plugins
         case .about:
-            row(
-                "Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")",
-                detail: updates.version.map { " · " + tr("\($0) available", "\($0) 있음") } ?? ""
-            ) {
+            row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
                 ActionButton(updates.isAvailable ? tr("Update", "업데이트") : tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
             }
             // Tact is open source: where its code lives, and what anyone may do with it.
