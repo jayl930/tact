@@ -13,7 +13,9 @@ struct SettingRow<Value: View>: View {
         // The value goes under the name where the two don't fit side by side.
         RowFit {
             Text(title).textRole(.body).lineLimit(1)
-            value()
+            // One view, whatever the value is made of: RowFit lays out exactly two, and a value of
+            // several views (Codex's path, how it was found and its buttons) was drawn in one pile.
+            HStack(spacing: Space.small) { value() }
         }
         .padding(.vertical, Space.small)
         .frame(minHeight: Metrics.formRow)

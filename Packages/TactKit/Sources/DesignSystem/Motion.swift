@@ -17,17 +17,18 @@ public enum Motion {
     /// A picked row's background moving to the next one picked, in the sidebar and the lists. The
     /// detail beside a list changes at once: a fade there made a big detail draw again on every frame.
     public static let selection = Animation.spring(duration: 0.25, bounce: 0)
-    /// A segmented control's thumb moving to the choice: the same as a list's highlight.
-    public static let segment = selection
+    /// A segmented control's thumb moving to the choice. Quicker than a list's highlight: the list's
+    /// spring took 21 frames here, most of it a slow settle on a short way.
+    public static let segment = Animation.snappy(duration: 0.22)
     /// A view that slides over the page and back, like Teach voices.
     public static let push = Animation.spring(duration: 0.3, bounce: 0)
     /// One part of a line swapping for another, like a name's buttons for its field, a status word for
     /// the next, or a fill or color that changes with a state.
     public static let swap = Animation.easeOut(duration: 0.15)
     /// Something opening or closing in place: a delete question, a row added or removed, a list
-    /// narrowed by search or a filter. A spring, not a curve: cut off by the next change (typing on,
-    /// another click) it carries on from where it is at its speed, instead of restarting with a kink.
-    public static let row = Animation.smooth(duration: 0.2)
+    /// narrowed by search or a filter. A curve, not a spring: a spring of the same length settled
+    /// longer and dropped more frames while typing in search.
+    public static let row = Animation.easeOut(duration: 0.2)
     /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
     /// the meeting shown in the popover, when transcription starts.
     public static let cycle = Animation.smooth(duration: 0.35)
@@ -48,7 +49,7 @@ public enum Motion {
     public static let menuIn = Animation.easeOut(duration: 0.12)
     public static let menuOut = Animation.easeOut(duration: 0.15)
     /// A filter chip coming in or going.
-    public static let chip = Animation.smooth(duration: 0.2)
+    public static let chip = Animation.easeOut(duration: 0.2)
     /// How long work may take before a spinner shows.
     public static let spinnerDelay = Duration.milliseconds(300)
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
@@ -76,9 +77,13 @@ public enum Motion {
         return .asymmetric(insertion: appear.animation(menuIn), removal: AnyTransition.opacity.animation(menuOut))
     }
 
-    /// A filter chip: fades in from 90 %.
+    /// A filter chip: fades in from 90 %, and goes at once, like a list's rows: the list it narrowed
+    /// changes in that frame, and a chip still fading sat over the rows moving up under it.
     public static func chip(reduced: Bool) -> AnyTransition {
-        reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
+        .asymmetric(
+            insertion: reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9)),
+            removal: .identity
+        )
     }
 }
 
