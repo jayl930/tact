@@ -401,7 +401,7 @@ private struct FavoriteRow: View {
         .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         .onTapGesture(perform: open)
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
@@ -479,7 +479,7 @@ struct SidebarRow: View {
         }
         .buttonStyle(RowPressStyle(radius: 7))
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .zIndex(selected ? -1 : 0)
     }
@@ -497,6 +497,7 @@ struct ProcessingCard: View {
                     Text(tr("Processing", "처리 중"))
                     Spacer()
                     Text("\(Int(current.progress.fraction * 100))%").monospacedDigit()
+                        .numberRoll(Int(current.progress.fraction * 100))
                 }
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)

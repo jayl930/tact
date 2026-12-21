@@ -136,7 +136,7 @@ struct MeetingsPage: View {
                     row(meeting, movable: true, lit: lit)
                         .offset(y: offset(of: index))
                         .zIndex(drag?.from == index ? 1 : meeting.id == lit ? -1 : 0)
-                        .animation(drag == nil || drag?.from == index ? nil : .easeOut(duration: 0.15), value: drag?.to)
+                        .animation(drag == nil || drag?.from == index ? nil : Motion.row, value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
@@ -241,7 +241,7 @@ struct MeetingsPage: View {
                 drag = RowDrag(from: index, distance: rows * Self.rowHeight, to: index + Int(rows.rounded()))
             }
             .onEnded { _ in
-                withAnimation(.easeOut(duration: 0.15)) {
+                withAnimation(Motion.row) {
                     if let drag {
                         move(drag.from, to: drag.to)
                     }
@@ -292,7 +292,7 @@ private struct MeetingRow: View {
         .padding(.trailing, 8)
         .frame(height: Metrics.twoLineRow)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
     }
 }
 
@@ -585,6 +585,6 @@ private struct AttendeeCell: View {
         }
         .frame(width: 64)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
     }
 }

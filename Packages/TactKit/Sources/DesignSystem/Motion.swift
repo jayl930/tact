@@ -4,8 +4,12 @@ import SwiftUI
 /// kind of change always moves the same way. With Reduce Motion on, things only fade: nothing slides,
 /// grows or moves.
 public enum Motion {
-    /// The pointer enters or leaves anything.
+    /// The pointer enters anything: quick.
     public static let hover = Animation.easeOut(duration: 0.12)
+    /// The pointer leaves: a little softer, so a pointer sweeping a list leaves a calm trail.
+    public static let unhover = Animation.easeOut(duration: 0.2)
+    /// `hover` coming in, `unhover` going out.
+    public static func hovering(_ on: Bool) -> Animation { on ? hover : unhover }
     /// Another page from the sidebar: the new one fades in and rises 4 pt.
     public static let page = Animation.easeOut(duration: 0.18)
     /// The window opening up after the setup guide: the sidebar lights and the first page fades in.
@@ -13,20 +17,40 @@ public enum Motion {
     /// A picked row's background moving to the next one picked, in the sidebar and the lists. The
     /// detail beside a list changes at once: a fade there made a big detail draw again on every frame.
     public static let selection = Animation.spring(duration: 0.25, bounce: 0)
-    /// A segmented control's thumb moving to the choice.
-    public static let segment = Animation.snappy(duration: 0.22)
+    /// A segmented control's thumb moving to the choice: the same as a list's highlight.
+    public static let segment = selection
     /// A view that slides over the page and back, like Teach voices.
     public static let push = Animation.spring(duration: 0.3, bounce: 0)
-    /// One part of a line swapping for another, like a name's buttons for its field.
+    /// One part of a line swapping for another, like a name's buttons for its field, a status word for
+    /// the next, or a fill or color that changes with a state.
     public static let swap = Animation.easeOut(duration: 0.15)
     /// Something opening or closing in place: a delete question, a row added or removed, a list
-    /// narrowed by search or a filter.
-    public static let row = Animation.easeOut(duration: 0.2)
+    /// narrowed by search or a filter. A spring, not a curve: cut off by the next change (typing on,
+    /// another click) it carries on from where it is at its speed, instead of restarting with a kink.
+    public static let row = Animation.smooth(duration: 0.2)
+    /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
+    /// the meeting shown in the popover, when transcription starts.
+    public static let cycle = Animation.smooth(duration: 0.35)
+    /// Scrolling to a place Tact picked: the line being played, a search match.
+    public static let scroll = Animation.easeInOut(duration: 0.25)
+    /// A whole state of a page or box swapped for another (Upload before and after a file), and a
+    /// part dimmed while another is looked at.
+    public static let fade = Animation.easeInOut(duration: 0.25)
+    /// Pausing and resuming a recording: the bars settle, the timer dims.
+    public static let pause = Animation.easeInOut(duration: 0.3)
+    /// A press: the fill deepens and the control dips at once, then eases back.
+    public static func press(_ down: Bool) -> Animation { .easeOut(duration: down ? 0.06 : 0.16) }
+    /// A progress bar moving on. Never back: a new task starts it at 0 at once.
+    public static let progress = Animation.smooth(duration: 0.3)
+    /// A file held over the Upload page lifting the card.
+    public static let lift = Animation.spring(response: 0.3, dampingFraction: 0.75)
     /// A menu opening, and closing a little slower, like the system's.
     public static let menuIn = Animation.easeOut(duration: 0.12)
     public static let menuOut = Animation.easeOut(duration: 0.15)
     /// A filter chip coming in or going.
-    public static let chip = Animation.easeOut(duration: 0.2)
+    public static let chip = Animation.smooth(duration: 0.2)
+    /// How long work may take before a spinner shows.
+    public static let spinnerDelay = Duration.milliseconds(300)
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
     public static let waiting = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
     /// How long "Saved" stays after a change is saved.
@@ -64,6 +88,15 @@ extension View {
     /// of cutting from one to the other in a frame. With Reduce Motion the two only cross-fade.
     public func symbolSwap(_ value: some Equatable) -> some View {
         modifier(SymbolSwap(value: value))
+    }
+}
+
+extension View {
+    /// A number that changes on its own, like a percentage: its digits roll to the next instead of
+    /// cutting. For a number in `.monospacedDigit()` text, so nothing beside it moves.
+    public func numberRoll(_ value: Int) -> some View {
+        contentTransition(.numericText(value: Double(value)))
+            .animation(Motion.swap, value: value)
     }
 }
 

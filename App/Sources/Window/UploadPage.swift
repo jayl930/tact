@@ -45,8 +45,8 @@ struct UploadPage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.easeInOut(duration: 0.25), value: uploader.file)
-        .animation(.easeInOut(duration: 0.3), value: uploader.isRunning)
+        .animation(Motion.fade, value: uploader.file)
+        .animation(Motion.fade, value: uploader.isRunning)
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, !uploader.isRunning else {
                 return false
@@ -85,7 +85,7 @@ struct UploadPage: View {
             .opacity(dropTargeted ? 0 : 1)
             problem
         }
-        .animation(.easeOut(duration: 0.18), value: dropTargeted)
+        .animation(Motion.swap, value: dropTargeted)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, Metrics.band)
     }
@@ -344,7 +344,7 @@ private struct FileStack: View {
                 .scaleEffect(lifted ? 1.04 : 1)
         }
         .frame(width: 84, height: 64)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: lifted)
+        .animation(Motion.lift, value: lifted)
         .accessibilityHidden(true)
     }
 }
@@ -378,7 +378,7 @@ private struct TranscribeControl: View {
                 .help(tr("Transcribe", "변환"))
                 .accessibilityLabel(tr("Transcribe", "변환"))
                 .onHover { hovering = $0 }
-                .animation(Motion.hover, value: hovering)
+                .animation(Motion.hovering(hovering), value: hovering)
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {
@@ -398,7 +398,8 @@ private struct TranscribeControl: View {
                 HStack {
                     Text(phase)
                     Spacer()
-                    Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(Palette.secondary)
+                    Text("\(Int(fraction * 100))%").monospacedDigit().numberRoll(Int(fraction * 100))
+                        .foregroundStyle(Palette.secondary)
                 }
                 .textRole(.secondary)
                 ProgressBar(fraction: fraction)
@@ -436,18 +437,28 @@ private struct TranscribeControl: View {
     }
 }
 
-/// The thin progress line on Upload and in an unfinished transcript.
+/// The thin progress line on Upload and in an unfinished transcript. It eases forward; when a new task
+/// starts it again from less, it is there at once instead of running backwards.
 struct ProgressBar: View {
     let fraction: Double
     var color = Palette.on
+    @State private var shown: Double
+
+    init(fraction: Double, color: Color = Palette.on) {
+        self.fraction = fraction
+        self.color = color
+        _shown = State(initialValue: fraction)
+    }
 
     var body: some View {
         GeometryReader { space in
             Capsule().fill(Palette.track)
-            Capsule().fill(color).frame(width: space.size.width * min(max(fraction, 0), 1))
+            Capsule().fill(color).frame(width: space.size.width * min(max(shown, 0), 1))
         }
         .frame(height: 4)
-        .animation(.linear(duration: 0.3), value: fraction)
+        .onChange(of: fraction) { old, new in
+            withAnimation(new < old ? nil : Motion.progress) { shown = new }
+        }
         .accessibilityElement()
         .accessibilityValue("\(Int(fraction * 100))%")
     }

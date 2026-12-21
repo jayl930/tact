@@ -74,7 +74,7 @@ struct SavedRow: View {
         .padding(.horizontal, 10)
         .frame(height: 32)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
-        .animation(.easeOut(duration: 0.2), value: recording.status)
+        .animation(Motion.swap, value: recording.status)
     }
 
     @ViewBuilder
@@ -82,8 +82,10 @@ struct SavedRow: View {
         switch recording.status {
         case .processing:
             let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
-            Text(tr("Transcribing \(Int((progress?.fraction ?? 0) * 100))%", "변환 중 \(Int((progress?.fraction ?? 0) * 100))%"))
+            let percent = Int((progress?.fraction ?? 0) * 100)
+            Text(tr("Transcribing \(percent)%", "변환 중 \(percent)%"))
                 .monospacedDigit()
+                .numberRoll(percent)
                 .foregroundStyle(Palette.secondary)
         case .queued:
             Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)

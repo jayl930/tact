@@ -357,7 +357,7 @@ struct TranscriptDetail: View {
                         .onDisappear { layout.frames[paragraph.id] = nil }
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: openSpeaker)
+                .animation(Motion.fade, value: openSpeaker)
                 .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
             }
             .coordinateSpace(.named(TextLayout.space))
@@ -387,7 +387,7 @@ struct TranscriptDetail: View {
         let height = layout.visible.height
         guard let frame = layout.frames[paragraph.id], height > 0 else {
             // Not laid out yet: far from what is on screen.
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(Motion.scroll) {
                 scroll.scrollTo(paragraph.id, anchor: TextLayout.anchor(of: line, in: paragraph, of: result))
             }
             return
@@ -396,7 +396,7 @@ struct TranscriptDetail: View {
         guard lineY < height * 0.3 || lineY > height * 0.7 else {
             return
         }
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(Motion.scroll) {
             position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * 0.3))
         }
     }

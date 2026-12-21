@@ -365,7 +365,7 @@ struct HoverRow<Content: View>: View {
         }
         .buttonStyle(RowPressStyle(radius: radius))
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         // Under the other rows, so the highlight doesn't cover the names it slides past.
         .zIndex(selected ? -1 : 0)
     }

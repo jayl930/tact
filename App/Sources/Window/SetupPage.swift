@@ -78,7 +78,7 @@ struct SetupPage: View {
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.text)
             }
         } else if let progress = models.speakerProgress {
-            Text("\(Int(progress * 100))%").monospacedDigit()
+            Text("\(Int(progress * 100))%").monospacedDigit().numberRoll(Int(progress * 100))
         } else {
             Text("21 MB")
         }
