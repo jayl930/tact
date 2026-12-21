@@ -8,9 +8,8 @@ import SwiftUI
 /// and Sparkle's window opens in front when that is clicked.
 @MainActor @Observable
 final class Updates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
-    /// The newer version that is out, unless it was skipped.
-    private(set) var version: String?
-    var isAvailable: Bool { version != nil }
+    /// A newer version is out, and it was not skipped.
+    private(set) var isAvailable = false
     @ObservationIgnored private var sparkle: SPUStandardUpdaterController?
 
     func start() {
@@ -28,16 +27,16 @@ final class Updates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUs
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        version = item.displayVersionString
+        isAvailable = true
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
-        version = nil
+        isAvailable = false
     }
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
         if choice == .skip {
-            version = nil
+            isAvailable = false
         }
     }
 
