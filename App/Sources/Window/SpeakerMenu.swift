@@ -35,7 +35,7 @@ struct SpeakerChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.2), value: open)
+        .animation(Motion.swap, value: open)
         .help(Self.spoke(talkTime))
         .accessibilityHint(person == nil
             ? tr("Pick who this is", "누구인지 선택")

@@ -44,7 +44,7 @@ struct RecorderRow: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: paused)
+        .animation(Motion.pause, value: paused)
         .onChange(of: recorder.state) { old, new in
             if new == .stopping || (old != .idle && new == .idle && stoppedAt == 0) {
                 stoppedAt = recorder.elapsed

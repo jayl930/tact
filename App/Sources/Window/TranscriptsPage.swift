@@ -142,16 +142,18 @@ struct TranscriptsPage: View {
             .animation(Motion.menuIn, value: suggesting)
             // Over the chips and the count below it, which the suggestions hang over.
             .zIndex(1)
+            // Both go at once when the last filter or the search is cleared: the list under them moves
+            // up in that same frame, and while they faded its heading and first row slid under them.
             if !navigation.filter.isEmpty {
                 filterChips
-                    .transition(Motion.reveal)
+                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
             }
             if !typed.isEmpty || !navigation.filter.isEmpty {
                 Text(count(shown, searching: !query.isEmpty))
                     .textRole(.small)
                     .monospacedDigit()
                     .foregroundStyle(Palette.secondary)
-                    .transition(Motion.reveal)
+                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
             }
         }
         .animation(Motion.row, value: navigation.filter.isEmpty)
@@ -396,7 +398,8 @@ struct TranscriptsPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(Motion.chip, value: navigation.filter)
+        // Only the new chip moves, by its own transition: the count and the list jump to their places, and
+        // a chip still sliding up a line when another was removed sat on the count.
     }
 
     private func closeMenus() {

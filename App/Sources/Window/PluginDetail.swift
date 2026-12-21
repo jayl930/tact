@@ -408,7 +408,7 @@ struct PluginTestBar: View {
     @ViewBuilder private var status: some View {
         switch test {
         case .running:
-            ProgressView().controlSize(.small)
+            Spinner()
             line(tr("Testing…", "테스트 중…"), note: tr("Sending a sample meeting", "샘플 회의를 보내고 있어요"))
             // Codex can think for a minute or more: the time so far says it is still going.
             if let start = runner.testStarted[plugin.id] {

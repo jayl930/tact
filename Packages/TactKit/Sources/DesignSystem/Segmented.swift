@@ -87,6 +87,6 @@ private struct SegmentPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.15), value: configuration.isPressed)
+            .animation(Motion.press(configuration.isPressed), value: configuration.isPressed)
     }
 }

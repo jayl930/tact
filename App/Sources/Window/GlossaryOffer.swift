@@ -160,6 +160,6 @@ private struct OfferButton: View {
         }
         .buttonStyle(.pressable)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
     }
 }

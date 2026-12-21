@@ -237,7 +237,8 @@ private struct Splitting: View {
             VStack(spacing: Space.medium) {
                 Text(tr("Splitting by voice…", "참석자별로 나누는 중…")).textRole(.section)
                 ProgressBar(fraction: fraction).frame(width: 260)
-                Text("\(Int(fraction * 100))%").textRole(.secondary).monospacedDigit().foregroundStyle(Palette.secondary)
+                Text("\(Int(fraction * 100))%").textRole(.secondary).monospacedDigit().numberRoll(Int(fraction * 100))
+                    .foregroundStyle(Palette.secondary)
                 ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

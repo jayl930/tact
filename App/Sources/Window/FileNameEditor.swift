@@ -233,6 +233,6 @@ private struct PickedPiece: View {
             }
         }
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
     }
 }

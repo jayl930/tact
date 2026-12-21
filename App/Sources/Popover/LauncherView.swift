@@ -143,7 +143,7 @@ struct LauncherView: View {
             recorded = recorder.active
             // The button turns into the recorder under a still pointer, which reports no exit.
             hoveringRecord = false
-            withAnimation(.easeOut(duration: 0.15)) { faded = true } completion: {
+            withAnimation(Motion.swap) { faded = true } completion: {
                 guard recorder.isRecording else {
                     return
                 }
@@ -175,6 +175,9 @@ struct LauncherView: View {
                     Text(recorder.isPaused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중"))
                         .fontWeight(.medium)
                         .foregroundStyle(Palette.text)
+                        // Cross-fades with the pause button, instead of cutting while that eases.
+                        .contentTransition(.opacity)
+                        .animation(Motion.swap, value: recorder.isPaused)
                 } else {
                     Text(tr("\(model.index + 1) of \(model.count)", "\(model.index + 1) / \(model.count)"))
                         .monospacedDigit()
@@ -309,7 +312,7 @@ struct LauncherView: View {
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
             .onHover { hoveringRecord = $0 }
-            .animation(Motion.hover, value: hoveringRecord)
+            .animation(Motion.hovering(hoveringRecord), value: hoveringRecord)
             .opacity(faded ? 0 : 1)
             RecorderRow()
                 .padding(.horizontal, 14)
@@ -331,7 +334,7 @@ struct LauncherView: View {
                 .overlay(alignment: .topTrailing) { UpdateDot().padding(4) }
             Spacer()
             Button {
-                withAnimation(.smooth(duration: 0.35)) {
+                withAnimation(Motion.cycle) {
                     settings.timing = all[(position + 1) % all.count]
                 }
             } label: {
@@ -339,7 +342,7 @@ struct LauncherView: View {
                     .frame(width: 110)
                     .font(.system(size: 12))
                     // Only the colour follows the pointer: an animated hover also slid the word.
-                    .animation(Motion.hover) { $0.foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary) }
+                    .animation(Motion.hovering(hoveringTiming)) { $0.foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary) }
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .contentShape(Rectangle())
@@ -390,9 +393,9 @@ struct PresentationToggle: View {
         }
         .buttonStyle(.pressableIcon)
         .opacity(named ? 1 : 0.75)
-        .animation(.easeOut(duration: 0.2), value: isOn)
+        .animation(Motion.swap, value: isOn)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         .help(isOn
             ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
                  "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
@@ -420,7 +423,7 @@ struct HoverIconButton: View {
         .buttonStyle(.plain)
         .opacity(hovering ? 1 : 0.75)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }

@@ -157,7 +157,7 @@ private struct AlliConnectionSection: View {
                 Text(tr("Shows after the key", "키를 넣으면 보여요"))
                     .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             } else if loadingApps {
-                ProgressView().controlSize(.small)
+                Spinner()
             } else {
                 ActionButton(tr("Refresh the list", "앱 목록 새로고침"), systemImage: "arrow.clockwise", iconOnly: true) { loadApps() }
             }

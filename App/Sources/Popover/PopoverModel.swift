@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import AVFoundation
 import Observation
 import SwiftUI
@@ -96,20 +97,17 @@ final class PopoverModel {
         }
     }
 
-    /// The meeting's name and its tiles' values slide over this long, the same way.
-    static let sliding = Animation.smooth(duration: 0.35)
-
     /// Makes `change` with everything sliding `direction`. A name or value that leaves goes the way it
     /// was last drawn with, so when the direction turns round the popover is drawn once with the new
     /// one first; otherwise after → the old name left the wrong way on ←, over the new one.
     private func slide(_ direction: Int, _ change: @escaping @MainActor @Sendable () -> Void) {
         guard direction != self.direction else {
-            withAnimation(Self.sliding, change)
+            withAnimation(Motion.cycle, change)
             return
         }
         self.direction = direction
         DispatchQueue.main.async {
-            withAnimation(Self.sliding, change)
+            withAnimation(Motion.cycle, change)
         }
     }
 

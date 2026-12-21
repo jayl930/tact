@@ -58,12 +58,10 @@ struct PositionDots: View {
             }
             // With Reduce Motion the dot moves at once.
             let steps = direction < 0 ? -((old - new + count) % count) : (new - old + count) % count
-            withAnimation(reduced ? nil : Self.step) { turns += steps }
+            withAnimation(reduced ? nil : Motion.cycle) { turns += steps }
         }
         .onChange(of: count) { turns = position }
     }
-
-    static let step = Animation.smooth(duration: 0.35)
 
     /// One picked dot for this lap and one each for the laps either side, so there is always one
     /// coming in while the other goes out.

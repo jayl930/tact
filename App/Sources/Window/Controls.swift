@@ -126,7 +126,7 @@ struct PressStyle: ButtonStyle {
                 .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
                 // With Reduce Motion only the fill deepens.
                 .scaleEffect(down && !reduced ? scale : 1)
-                .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
+                .animation(Motion.press(down), value: down)
         }
     }
 }
@@ -142,7 +142,7 @@ struct RowPressStyle: ButtonStyle {
                 RoundedRectangle(cornerRadius: radius)
                     .fill(Palette.rowHover)
                     .opacity(configuration.isPressed ? 1 : 0)
-                    .animation(.easeOut(duration: configuration.isPressed ? 0.06 : 0.16), value: configuration.isPressed)
+                    .animation(Motion.press(configuration.isPressed), value: configuration.isPressed)
             }
     }
 }
@@ -214,8 +214,8 @@ struct ActionStyle: ButtonStyle {
                 .opacity(enabled ? 1 : 0.4)
                 .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
                 .scaleEffect(down && !reduced ? (square ? 0.95 : 0.96) : 1)
-                .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
-                .animation(Motion.hover, value: hovering)
+                .animation(Motion.press(down), value: down)
+                .animation(Motion.hovering(hovering), value: hovering)
                 .onHover { hovering = $0 }
         }
 
@@ -457,7 +457,7 @@ struct RemoveButton: View {
         }
         .buttonStyle(.pressableIcon)
         .onHover { hovering = $0 }
-        .animation(Motion.hover, value: hovering)
+        .animation(Motion.hovering(hovering), value: hovering)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -556,10 +556,26 @@ struct PlainSwitch: ToggleStyle {
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(Palette.background).frame(width: 16, height: 16).padding(2)
                 }
-                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+                .animation(Motion.swap, value: configuration.isOn)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// The small spinner for work that may be quick: it holds its place at once but shows only once the
+/// work has taken `Motion.spinnerDelay`, so a check that answers at once doesn't flash it.
+struct Spinner: View {
+    @State private var shown = false
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .opacity(shown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: Motion.spinnerDelay)
+                withAnimation(Motion.swap) { shown = true }
+            }
     }
 }

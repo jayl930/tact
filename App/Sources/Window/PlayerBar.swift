@@ -244,7 +244,7 @@ struct PlayerBar: View {
                 .accessibilityLabel("\(lane.name), \(AppLanguage.current.length(lane.talk))")
             }
         }
-        .animation(reduced ? nil : .easeOut(duration: 0.15), value: current)
+        .animation(reduced ? nil : Motion.swap, value: current)
         .padding(.top, Space.medium)
     }
 

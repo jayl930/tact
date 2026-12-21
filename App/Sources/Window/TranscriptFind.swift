@@ -553,7 +553,7 @@ extension View {
             }
             let place = places[min(found.wrappedValue.current, places.count - 1)]
             if let paragraph = paragraphs.first(where: { $0.lines.contains(place.line) }) {
-                withAnimation(.easeInOut(duration: 0.25)) {
+                withAnimation(Motion.scroll) {
                     scroll.scrollTo(paragraph.id, anchor: .center)
                 }
             }

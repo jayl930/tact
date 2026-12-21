@@ -67,7 +67,7 @@ struct CodexSettings: View {
 
     @ViewBuilder private var location: some View {
         if info.finding {
-            ProgressView().controlSize(.small)
+            Spinner()
             Text(tr("Looking…", "찾는 중…")).textRole(.secondary).foregroundStyle(Palette.secondary)
         } else if let install = info.install {
             Text(Self.shortPath(install.executable.path))
@@ -118,7 +118,7 @@ struct CodexSettings: View {
                 Text(tr("Not signed in", "로그인되어 있지 않아요")).textRole(.secondary).foregroundStyle(Palette.warning)
             }
         } else if info.reading || info.finding || !info.searched {
-            ProgressView().controlSize(.small)
+            Spinner()
         } else if let failure = info.readFailure {
             Text(failure.title).textRole(.secondary).foregroundStyle(Palette.warning).lineLimit(1)
         }
@@ -146,7 +146,7 @@ struct CodexSettings: View {
         } accessory: {
             HStack(spacing: Space.small) {
                 if info.reading {
-                    ProgressView().controlSize(.small)
+                    Spinner()
                 }
                 ActionButton(tr("Refresh list", "목록 새로고침"), systemImage: "arrow.clockwise", kind: .quiet) {
                     info.refresh(preferred: plugin.codex.executable, force: true)
