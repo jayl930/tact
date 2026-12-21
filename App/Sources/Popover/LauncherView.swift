@@ -11,6 +11,7 @@ struct LauncherView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(PresentationMode.self) private var presentation
     @Environment(\.appActions) private var actions
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
@@ -159,7 +160,8 @@ struct LauncherView: View {
                 guard !recorder.isRecording else {
                     return
                 }
-                withAnimation(.easeIn(duration: 0.15)) { faded = false }
+                // Coming in, so it starts quick and settles, like every other entrance.
+                withAnimation(Motion.swap) { faded = false }
             }
         }
     }
@@ -233,7 +235,7 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
-        .transition(.push(from: model.direction > 0 ? .trailing : .leading))
+        .transition(reduced ? .opacity : .push(from: model.direction > 0 ? .trailing : .leading))
         .clipped()
     }
 
@@ -436,13 +438,13 @@ struct Tile: View {
     var body: some View {
         let changed = model.isChangedForNow(kind)
         TileFace(label: label, value: value, icon: kind.icon,
-                 position: position, count: count, changed: changed,
+                 position: position, count: count, direction: model.direction, changed: changed,
                  hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
                                                   "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
             guard count > 1 else {
                 return
             }
-            withAnimation(.smooth(duration: 0.35)) { model.cycle(kind, by: 1) }
+            model.step(kind)
         }
         .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : "")
         .accessibilityAdjustableAction { direction in
@@ -469,6 +471,8 @@ struct TileFace: View {
     let position: Int
     let count: Int
     var muted = false
+    /// Which way a new value slides in: +1 from the right, −1 from the left (after ← changed the meeting).
+    var direction = 1
     /// Changed for this recording only, on a saved meeting: a small dot after the icon.
     var changed = false
     var hint = ""
@@ -491,10 +495,10 @@ struct TileFace: View {
                                 .animation(Motion.hover, value: changed)
                         }
                 }
-                SlidingText(value, alignment: .center)
+                SlidingText(value, alignment: .center, direction: direction)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(muted ? Palette.secondary : Palette.text)
-                PositionDots(position: position, count: count)
+                PositionDots(position: position, count: count, direction: direction)
                     .padding(.top, 2)
             }
             .padding(.horizontal, 8)
@@ -511,20 +515,24 @@ struct TileFace: View {
     }
 }
 
-/// One line of text that slides in from the right when it changes, like the meeting slide.
-/// The old value is gone before it nears the tile's edge, and the new one shows only once it is
-/// clear of it, so neither is ever seen cut off at the edge or beside the other.
+/// One line of text that slides in when it changes, from the right unless `direction` is −1, like the
+/// meeting slide. The old value is gone before it nears the tile's edge, and the new one shows only once
+/// it is clear of it, so neither is ever seen cut off at the edge or beside the other. With Reduce
+/// Motion it only fades.
 struct SlidingText: View {
     let text: String
     /// A small symbol before the text that moves with it, like a folder's.
     var icon: String?
     let alignment: Alignment
+    let direction: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
     private let fade: CGFloat = 8
 
-    init(_ text: String, icon: String? = nil, alignment: Alignment = .leading) {
+    init(_ text: String, icon: String? = nil, alignment: Alignment = .leading, direction: Int = 1) {
         self.text = text
         self.icon = icon
         self.alignment = alignment
+        self.direction = direction
     }
 
     var body: some View {
@@ -539,7 +547,7 @@ struct SlidingText: View {
                     .lineLimit(1)
             }
             .id(text)
-            .transition(.slideThrough)
+            .transition(reduced ? .opacity : .slideThrough(direction))
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .padding(.horizontal, fade)
@@ -575,11 +583,13 @@ private struct SlideThrough: ViewModifier, Animatable {
 }
 
 extension AnyTransition {
-    /// For `SlidingText`: in from the right, out to the left, fading fast so the two never overlap.
-    static var slideThrough: AnyTransition {
-        .asymmetric(
-            insertion: .modifier(active: SlideThrough(phase: -1), identity: SlideThrough(phase: 0)),
-            removal: .modifier(active: SlideThrough(phase: 1), identity: SlideThrough(phase: 0))
+    /// For `SlidingText`: in from the right and out to the left (or the other way for −1), fading fast
+    /// so the two never overlap.
+    static func slideThrough(_ direction: Int) -> AnyTransition {
+        let way = CGFloat(direction < 0 ? -1 : 1)
+        return .asymmetric(
+            insertion: .modifier(active: SlideThrough(phase: -way), identity: SlideThrough(phase: 0)),
+            removal: .modifier(active: SlideThrough(phase: way), identity: SlideThrough(phase: 0))
         )
     }
 }
