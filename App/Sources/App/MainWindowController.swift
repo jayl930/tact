@@ -14,9 +14,11 @@ final class MainWindowController {
     private var clicks: Any?
     private var keys: Any?
     private let deletions: Deletions
+    private let updates: Updates
 
-    init(model: AppModel, actions: AppActions, navigation: Navigation) {
+    init(model: AppModel, updates: Updates, actions: AppActions, navigation: Navigation) {
         self.model = model
+        self.updates = updates
         self.actions = actions
         self.navigation = navigation
         deletions = Deletions(library: model.library, queue: model.queue, navigation: navigation)
@@ -45,6 +47,7 @@ final class MainWindowController {
                 .environment(model.summarizer)
                 .environment(navigation)
                 .environment(deletions)
+                .environment(updates)
                 .environment(\.appActions, actions)
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1_060, height: 660),

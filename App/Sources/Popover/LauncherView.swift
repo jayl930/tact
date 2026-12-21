@@ -10,6 +10,7 @@ struct LauncherView: View {
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
     @Environment(PresentationMode.self) private var presentation
+    @Environment(Updates.self) private var updates
     @Environment(\.appActions) private var actions
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
@@ -324,7 +325,17 @@ struct LauncherView: View {
         let all = TranscriptionTiming.allCases
         let position = all.firstIndex(of: settings.timing) ?? 0
         return HStack {
-            HoverIconButton(systemImage: "square.grid.2x2", size: 15, label: tr("Open Tact", "Tact 열기")) { actions.openWindow() }
+            HoverIconButton(
+                systemImage: "square.grid.2x2",
+                size: 15,
+                label: updates.isAvailable ? tr("Open Tact (update available)", "Tact 열기 (업데이트 있음)") : tr("Open Tact", "Tact 열기")
+            ) { actions.openWindow() }
+                // The window's sidebar has the update itself.
+                .overlay(alignment: .topTrailing) {
+                    if updates.isAvailable {
+                        Circle().fill(Palette.text).frame(width: 5, height: 5).padding(4).allowsHitTesting(false)
+                    }
+                }
             Spacer()
             Button {
                 withAnimation(.smooth(duration: 0.35)) {

@@ -224,6 +224,8 @@ struct Sidebar: View {
     @Environment(Uploader.self) private var uploader
     @Environment(Navigation.self) private var navigation
     @Environment(AppSettings.self) private var settings
+    @Environment(Updates.self) private var updates
+    @Environment(\.appActions) private var actions
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
     @Namespace private var selection
@@ -277,6 +279,12 @@ struct Sidebar: View {
                 ProcessingCard()
                     .padding(.bottom, 8)
             }
+            if updates.isAvailable {
+                SidebarRow(icon: "arrow.down.circle", title: tr("Update Tact", "Tact 업데이트"), count: nil, selected: false, notice: true) {
+                    actions.checkForUpdates()
+                }
+                .transition(Motion.reveal)
+            }
             row(.settings)
         }
         .padding(.horizontal, 10)
@@ -289,6 +297,7 @@ struct Sidebar: View {
             withAnimation(Motion.selection) { lit = new }
         }
         .animation(Motion.row, value: pages)
+        .animation(Motion.row, value: updates.isAvailable)
     }
 
     /// What the sidebar shows as picked: a page, or a favorite.
@@ -450,6 +459,8 @@ struct SidebarRow: View {
     let title: String
     let count: Int?
     let selected: Bool
+    /// Something to act on, not a page: it reads as brightly as the picked one.
+    var notice = false
     let action: () -> Void
     @State private var hovering = false
 
@@ -468,7 +479,7 @@ struct SidebarRow: View {
                 }
             }
             .textRole(.body)
-            .foregroundStyle(selected ? Palette.text : Palette.secondary)
+            .foregroundStyle(selected || notice ? Palette.text : Palette.secondary)
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }

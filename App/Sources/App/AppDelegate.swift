@@ -1,6 +1,5 @@
 import AppKit
 import os
-import Sparkle
 import SwiftUI
 
 @MainActor
@@ -11,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkey: Hotkey?
     /// The main window's page. The File menu names what ⌘N makes on it.
     let navigation = Navigation()
-    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    private let updates = Updates()
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -36,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         self.model = model
+        updates.start()
         model.settings.applyAppearance()
         model.launch()
         Notifier.requestPermission()
@@ -51,11 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.closePopover()
                 self?.window?.show(meeting: id)
             },
-            checkForUpdates: { [weak self] in self?.updater.checkForUpdates(nil) },
+            checkForUpdates: { [weak self] in self?.updates.check() },
             quit: { NSApp.terminate(nil) }
         )
-        statusItem = StatusItemController(model: model, popover: popover, actions: actions)
-        window = MainWindowController(model: model, actions: actions, navigation: navigation)
+        statusItem = StatusItemController(model: model, popover: popover, updates: updates, actions: actions)
+        window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
         hotkey = Hotkey { [weak self] in
             if !popover.toggleRecording() {
                 self?.statusItem?.show()
