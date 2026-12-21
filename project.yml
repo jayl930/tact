@@ -9,7 +9,7 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "1.0.0"
     # Sparkle compares this one. Raise it for every release.
-    CURRENT_PROJECT_VERSION: "8"
+    CURRENT_PROJECT_VERSION: "9"
     # The engine library is built for Apple Silicon only.
     ARCHS: arm64
     ENABLE_HARDENED_RUNTIME: NO
