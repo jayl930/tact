@@ -60,18 +60,21 @@ struct PositionDots: View {
     static let step = Animation.smooth(duration: 0.35)
 
     /// One picked dot for this lap and one each for the laps either side, so there is always one
-    /// coming in while the other goes out. The strip is clipped to the dots.
+    /// coming in while the other goes out.
     private var picked: some View {
         let lap = turns >= 0 ? turns / count : (turns - count + 1) / count
         return ZStack(alignment: .leading) {
             ForEach(lap - 1...lap + 1, id: \.self) { round in
+                let place = turns - round * count
+                // Shown only on the strip: one leaving fades out as it slides off the end, one arriving
+                // fades in, instead of being cut in half at the edge.
                 Circle()
                     .fill(Palette.on)
                     .frame(width: size, height: size)
-                    .offset(x: CGFloat(turns - round * count) * (size + gap))
+                    .offset(x: CGFloat(place) * (size + gap))
+                    .opacity((0..<count).contains(place) ? 1 : 0)
             }
         }
         .frame(width: CGFloat(count) * size + CGFloat(count - 1) * gap, alignment: .leading)
-        .clipped()
     }
 }

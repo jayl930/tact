@@ -10,13 +10,13 @@ struct SettingRow<Value: View>: View {
     @ViewBuilder let value: () -> Value
 
     var body: some View {
-        HStack(spacing: Space.medium) {
-            // One line: cut short at the end in a very narrow window rather than broken mid-word.
+        // The value goes under the name where the two don't fit side by side.
+        RowFit {
             Text(title).textRole(.body).lineLimit(1)
-            Spacer(minLength: 0)
             value()
         }
-        .frame(height: Metrics.formRow)
+        .padding(.vertical, Space.small)
+        .frame(minHeight: Metrics.formRow)
         .overlay(alignment: .top) {
             if !first {
                 Hairline()

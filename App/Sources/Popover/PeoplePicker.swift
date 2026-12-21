@@ -29,6 +29,7 @@ struct PeoplePicker: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .onSubmit(pickFirst)
+                    .onExitCommand(perform: done)
             }
             .padding(.horizontal, 9)
             .frame(height: 28)

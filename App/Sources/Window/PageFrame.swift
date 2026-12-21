@@ -7,6 +7,8 @@ import TactCore
 /// the titles of a list and its detail sit on the same line and nothing moves between pages.
 struct HeaderBand<Content: View>: View {
     var inset: CGFloat = Metrics.inset
+    /// Taller than the band for a name that wraps, as a meeting's can in a narrow window.
+    var grows = false
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -14,7 +16,8 @@ struct HeaderBand<Content: View>: View {
             content
         }
         .padding(.horizontal, inset)
-        .frame(maxWidth: .infinity, minHeight: Metrics.band, maxHeight: Metrics.band, alignment: .leading)
+        .padding(.vertical, grows ? Space.small : 0)
+        .frame(maxWidth: .infinity, minHeight: Metrics.band, maxHeight: grows ? nil : Metrics.band, alignment: .leading)
     }
 }
 

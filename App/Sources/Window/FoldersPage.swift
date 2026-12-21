@@ -134,7 +134,7 @@ private struct FolderDetail: View {
                         VStack(spacing: 0) {
                             info(tr("Path", "경로"), missing ? tr("Can’t find this folder. It may have been moved or renamed.",
                                                                 "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : path,
-                                 warning: missing, first: true)
+                                 warning: missing, first: true, help: missing ? nil : fullPath)
                             info(tr("Transcripts", "회의록"), transcripts.isEmpty ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts.count))
                         }
                     }
@@ -188,7 +188,8 @@ private struct FolderDetail: View {
         .fixedSize()
     }
 
-    private func info(_ title: String, _ value: String, warning: Bool = false, first: Bool = false) -> some View {
+    private func info(_ title: String, _ value: String, warning: Bool = false, first: Bool = false,
+                      help: String? = nil) -> some View {
         HStack(spacing: Space.medium) {
             Text(title).textRole(.body)
             Spacer(minLength: Space.medium)
@@ -197,6 +198,7 @@ private struct FolderDetail: View {
                 .foregroundStyle(warning ? Palette.warning : Palette.secondary)
                 .lineLimit(1)
                 .truncationMode(.head)
+                .help(help ?? "")
         }
         .frame(height: Metrics.formRow)
         .overlay(alignment: .top) {
@@ -206,8 +208,13 @@ private struct FolderDetail: View {
         }
     }
 
-    /// "~ › Documents › exports › 04_회의록".
+    /// The last two folders, as in a transcript's header: "exports › 04_회의록".
     private var path: String {
+        folder.path.split(separator: "/", omittingEmptySubsequences: true).suffix(2).joined(separator: " › ")
+    }
+
+    /// All of it, in the tooltip: "~ › Documents › exports › 04_회의록".
+    private var fullPath: String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let shown = folder.path.hasPrefix(home) ? "~" + folder.path.dropFirst(home.count) : folder.path
         return shown.split(separator: "/", omittingEmptySubsequences: true).joined(separator: " › ")

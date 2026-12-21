@@ -397,6 +397,9 @@ struct SearchSuggestions: View {
         return people + meetings + folders
     }
 
+    /// Room for "Meeting" in English, "회의" in Korean, on one line.
+    private static var labelWidth: CGFloat { AppLanguage.current == .korean ? 30 : 50 }
+
     var body: some View {
         let items = Self.suggestions(typed, library: library, filter: navigation.filter)
         VStack(alignment: .leading, spacing: 0) {
@@ -404,7 +407,8 @@ struct SearchSuggestions: View {
             ForEach(items) { item in
                 HoverRow(radius: Radius.small, selected: false) { pick(item) } content: {
                     HStack(spacing: Space.small) {
-                        Text(kind(item.kind)).textRole(.small).foregroundStyle(Palette.secondary).frame(width: 30, alignment: .leading)
+                        Text(kind(item.kind)).textRole(.small).foregroundStyle(Palette.secondary)
+                            .frame(width: Self.labelWidth, alignment: .leading)
                         Text(PickList.marked(item.name, typed)).textRole(.body).lineLimit(1)
                         Spacer(minLength: Space.tight)
                         Text("\(item.count)").textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
@@ -415,8 +419,8 @@ struct SearchSuggestions: View {
             }
             heading(tr("Search", "검색"))
             HStack(spacing: Space.small) {
-                Text(tr("Text", "내용")).textRole(.small).foregroundStyle(Palette.secondary).frame(width: 30, alignment: .leading)
-                Text(tr("Transcripts that say “\(typed)”", "“\(typed)” 들어간 회의록")).textRole(.body).lineLimit(1)
+                Text(tr("Text", "내용")).textRole(.small).foregroundStyle(Palette.secondary).frame(width: Self.labelWidth, alignment: .leading)
+                Text(tr("Mentions “\(typed)”", "“\(typed)” 들어간 회의록")).textRole(.body).lineLimit(1)
                 Spacer(minLength: Space.tight)
                 Image(systemName: "return").textRole(.small).foregroundStyle(Palette.secondary)
             }
@@ -554,15 +558,31 @@ extension View {
                 }
             }
         }
-        return onChange(of: FindKey(text: text, lines: lines), initial: true) {
-            found.wrappedValue = FoundPlaces(text, in: result)
+        let key = FindKey(text: text, lines: lines)
+        return onChange(of: key, initial: true) { old, new in
+            // The place being looked at stays when the page is left and opened again, or a line is
+            // edited: only a new search or another transcript starts from the first place.
+            let edited = old != new && old.text == new.text && old.lines.count == new.lines.count
+            if old.text != new.text {
+                FindKey.spots.removeAll()
+            }
+            var next = FoundPlaces(text, in: result)
+            let kept = edited ? found.wrappedValue.current : FindKey.spots[new.hashValue]
+            next.current = min(kept ?? 0, max(next.places.count - 1, 0))
+            found.wrappedValue = next
             show()
         }
-        .onChange(of: found.wrappedValue.current) { show() }
+        .onChange(of: found.wrappedValue.current) {
+            FindKey.spots[key.hashValue] = found.wrappedValue.current
+            show()
+        }
     }
 }
 
-private struct FindKey: Equatable {
+private struct FindKey: Hashable {
     let text: String
     let lines: [String]
+
+    /// The place last looked at, by search and transcript (as their hash), for as long as Tact runs.
+    @MainActor static var spots: [Int: Int] = [:]
 }

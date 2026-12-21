@@ -35,9 +35,8 @@ struct FileNameRow: View {
                     made(lines: 1).fixedSize()
                     picker
                 }
-                HStack(spacing: Space.medium) {
+                RowFit {
                     label(showing: true)
-                    Spacer(minLength: Space.medium)
                     picker
                 }
             }
@@ -58,7 +57,7 @@ struct FileNameRow: View {
                 Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if showing {
-                made(lines: 2).fixedSize(horizontal: false, vertical: true)
+                made(lines: 4).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -77,6 +77,12 @@ final class MainWindowController {
     private func watchKeys(in window: NSWindow) {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
             let taken = MainActor.assumeIsolated {
+                // ⌃⌘F, the full-screen keys most Mac apps still take beside 🌐F, which the menu shows.
+                if let window, event.window === window, event.keyCode == 3,
+                   event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .control] {
+                    window.toggleFullScreen(nil)
+                    return true
+                }
                 guard let self, let window, event.window === window, !(window.firstResponder is NSText),
                       let command = Self.command(for: event), self.navigation.takes(command) else {
                     return false

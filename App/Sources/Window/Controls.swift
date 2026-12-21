@@ -10,6 +10,8 @@ struct EditableTitle: View {
     let name: String
     let size: CGFloat
     @Binding var editing: Bool
+    /// Lines the name may take before it is cut short; the whole name is in the tooltip.
+    var lines = 1
     /// True for a name that can't be used: the field stays open with it, so it can be changed.
     var refuses: (String) -> Bool = { _ in false }
     /// Each change to the text, so a note about the last try can go.
@@ -27,8 +29,11 @@ struct EditableTitle: View {
             Text(name)
                 .font(.system(size: size, weight: .semibold))
                 .kerning(-0.3)
-                .lineLimit(1)
+                .lineLimit(lines)
+                // A name that wraps may also get a little smaller before it is cut short.
+                .minimumScaleFactor(lines > 1 ? 0.8 : 1)
                 .truncationMode(.tail)
+                .help(name)
         }
     }
 
@@ -553,34 +558,5 @@ struct PlainSwitch: ToggleStyle {
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
-    }
-}
-
-/// True when a settings row is too narrow for its title and a segmented control beside it.
-/// The widths are what the row needs for both, in each language.
-@MainActor func rowIsNarrow(_ width: CGFloat, english: CGFloat, korean: CGFloat) -> Bool {
-    width < (AppLanguage.current == .korean ? korean : english)
-}
-
-/// Choices side by side, or a menu where a narrow window has no room for them: side by side they
-/// squeezed the row's title to a few letters a line, or made the page wider than the window.
-struct SegmentedOrMenu<Value: Hashable>: View {
-    @Binding var selection: Value
-    let options: [Value]
-    let label: String
-    let compact: Bool
-    var menuWidth: CGFloat = 180
-    let title: (Value) -> String
-
-    var body: some View {
-        if compact {
-            PopUpValue(label: label, value: title(selection), width: menuWidth) {
-                ForEach(options, id: \.self) { option in
-                    MenuRow(title(option), trailing: option == selection ? "checkmark" : nil) { selection = option }
-                }
-            }
-        } else {
-            Segmented(selection: $selection, options: options, title: title)
-        }
     }
 }
