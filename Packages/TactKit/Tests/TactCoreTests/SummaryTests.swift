@@ -68,7 +68,7 @@ private final class FakePlugin: @unchecked Sendable {
             embeddingModelID: "fake"
         )
         try library.save(recording)
-        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { try FileManager.default.removeItem(at: $0) },
+        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { try FileManager.default.removeItem(at: $0); return nil },
                                     context: { nil })
         queue.export(recording.id, languageName: "한국어")
         let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), now: { Date(timeIntervalSince1970: 100) },

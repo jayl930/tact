@@ -134,10 +134,27 @@ final class MenuLanguage {
     }
 
     private func translated(_ title: String) -> String? {
+        if let title = undoTitle(title) {
+            return title
+        }
         let other = language == .korean
             ? Self.korean[title] ?? Self.patterns.lazy.compactMap { $0.korean(title) }.first
             : Self.english[title] ?? Self.patterns.lazy.compactMap { $0.english(title) }.first
         return other == title ? nil : other
+    }
+
+    /// "Undo Delete Transcript": macOS adds the first word in the language Tact started in, and the rest
+    /// is in the one it had when it was done.
+    private func undoTitle(_ title: String) -> String? {
+        for pattern in Self.undoPatterns {
+            guard let name = pattern.name(in: title) else {
+                continue
+            }
+            return language == .korean
+                ? pattern.korean(naming: Self.korean[name] ?? name)
+                : pattern.english(naming: Self.english[name] ?? name)
+        }
+        return nil
     }
 
     /// Items named after something: a device, or the words picked in a text field.
@@ -148,12 +165,20 @@ final class MenuLanguage {
         let koreanAfter: String
 
         func korean(_ title: String) -> String? {
-            Self.middle(of: title, englishBefore, englishAfter).map { koreanBefore + $0 + koreanAfter }
+            Self.middle(of: title, englishBefore, englishAfter).map(korean(naming:))
         }
 
         func english(_ title: String) -> String? {
-            Self.middle(of: title, koreanBefore, koreanAfter).map { englishBefore + $0 + englishAfter }
+            Self.middle(of: title, koreanBefore, koreanAfter).map(english(naming:))
         }
+
+        /// What the item is named after, in either language.
+        func name(in title: String) -> String? {
+            Self.middle(of: title, englishBefore, englishAfter) ?? Self.middle(of: title, koreanBefore, koreanAfter)
+        }
+
+        func korean(naming name: String) -> String { koreanBefore + name + koreanAfter }
+        func english(naming name: String) -> String { englishBefore + name + englishAfter }
 
         private static func middle(of title: String, _ before: String, _ after: String) -> String? {
             guard title.count > before.count + after.count, title.hasPrefix(before), title.hasSuffix(after) else {
@@ -162,6 +187,11 @@ final class MenuLanguage {
             return String(title.dropFirst(before.count).dropLast(after.count))
         }
     }
+
+    private static let undoPatterns = [
+        Pattern(englishBefore: "Undo ", englishAfter: "", koreanBefore: "", koreanAfter: " 실행 취소"),
+        Pattern(englishBefore: "Redo ", englishAfter: "", koreanBefore: "", koreanAfter: " 실행 복귀"),
+    ]
 
     private static let patterns = [
         Pattern(englishBefore: "Move to ", englishAfter: "", koreanBefore: "", koreanAfter: "(으)로 이동"),
@@ -177,7 +207,7 @@ final class MenuLanguage {
         ("Hide Tact", "Tact 가리기"), ("Hide Others", "기타 가리기"), ("Show All", "모두 보기"),
         ("Quit Tact", "Tact 종료"), ("Quit and Keep Windows", "종료 및 윈도우 유지"),
         ("File", "파일"), ("Close", "닫기"), ("Close All", "모두 닫기"),
-        ("Edit", "편집"), ("Undo", "실행 취소"), ("Redo", "실행 복귀"), ("Cut", "오려두기"),
+        ("Edit", "편집"), ("Undo", "실행 취소"), ("Redo", "실행 복귀"), ("Typing", "입력"), ("Cut", "오려두기"),
         ("Copy", "복사하기"), ("Copy", "복사"), ("Paste", "붙여넣기"),
         ("Paste and Match Style", "붙여넣고 스타일 일치"), ("Delete", "삭제"), ("Select All", "전체 선택"),
         ("Find", "찾기"), ("Find…", "찾기…"), ("Find and Replace…", "찾기 및 대치…"), ("Find Next", "다음 찾기"),
@@ -210,7 +240,7 @@ final class MenuLanguage {
         ("Bottom & Quarters", "하단 및 사분면"), ("Return to Previous Size", "이전 크기로 돌아가기"),
         ("Full Screen Tile", "전체 화면 타일"), ("Left of Screen", "화면 왼쪽"), ("Right of Screen", "화면 오른쪽"),
         ("Help", "도움말"), ("Tact Help", "Tact 도움말"),
-    ]
+    ] + Deletions.Kind.allCases.map(\.names)
 
     private static let korean: [String: String] = pairs.reduce(into: [:]) { table, pair in
         if table[pair.0] == nil {

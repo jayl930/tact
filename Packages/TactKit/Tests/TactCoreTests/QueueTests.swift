@@ -395,7 +395,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let queue = ProcessingQueue(
             library: library,
             engine: FakeEngine(),
-            removeFile: { url in removed.value.append(url.path) },
+            removeFile: { url in removed.value.append(url.path); return nil },
             context: { .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 }) }
         )
         queue.kick()
@@ -419,7 +419,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         queue.kick()
         await waitUntilIdle(queue, library: library)
         let file = try #require(library.recording(recording.id)?.exportPath)
-        #expect(try queue.delete(recording.id)?.path == file)
+        #expect(try queue.delete(recording.id)?.left?.path == file)
         #expect(library.recording(recording.id) == nil)
     }
 

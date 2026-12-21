@@ -14,6 +14,7 @@ struct TranscriptCursor: Equatable {
 
 struct TranscriptDetail: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Navigation.self) private var navigation
     @Environment(RecorderController.self) private var recorder
@@ -232,7 +233,7 @@ struct TranscriptDetail: View {
         let next = listed.firstIndex { $0.id == recording.id }.flatMap { index in
             listed.dropFirst(index + 1).first ?? listed.prefix(index).last
         }
-        let left = try? queue.delete(recording.id)
+        let left = deletions.delete(recording)
         if library.recording(recording.id) == nil {
             navigation.transcript = next?.id
         }

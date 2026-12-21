@@ -122,7 +122,7 @@ final class PluginRunner {
     func delete(_ plugin: Plugin) {
         forgetTest(of: plugin.id)
         secrets.set([:], of: plugin.id)
-        try? library.delete(plugin)
+        _ = try? library.delete(plugin)
     }
 }
 

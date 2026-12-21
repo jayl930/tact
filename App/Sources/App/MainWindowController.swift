@@ -13,11 +13,13 @@ final class MainWindowController {
     private let navigation: Navigation
     private var clicks: Any?
     private var keys: Any?
+    private let deletions: Deletions
 
     init(model: AppModel, actions: AppActions, navigation: Navigation) {
         self.model = model
         self.actions = actions
         self.navigation = navigation
+        deletions = Deletions(library: model.library, queue: model.queue, navigation: navigation)
     }
 
     func show(page: Page? = nil, meeting: UUID? = nil) {
@@ -42,6 +44,7 @@ final class MainWindowController {
                 .environment(model.plugins)
                 .environment(model.summarizer)
                 .environment(navigation)
+                .environment(deletions)
                 .environment(\.appActions, actions)
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1_060, height: 660),
@@ -60,6 +63,8 @@ final class MainWindowController {
             window.center()
             window.setFrameAutosaveName(Self.id.rawValue)
             self.window = window
+            // The window's own, so ⌘Z takes back typing and deletes in the order they were done.
+            deletions.undoManager = window.undoManager
             watchClicks(in: window)
             watchKeys(in: window)
         }

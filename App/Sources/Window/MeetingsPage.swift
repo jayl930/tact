@@ -315,6 +315,7 @@ private struct Grip: View {
 
 struct MeetingEditor: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
     let meeting: Meeting
@@ -339,7 +340,7 @@ struct MeetingEditor: View {
             }
             if confirmingDelete {
                 InlineConfirm(question: deleteQuestion, cancel: { confirmingDelete = false }, confirm: {
-                    try? library.delete(meeting)
+                    deletions.delete(meeting)
                 })
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)

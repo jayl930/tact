@@ -355,6 +355,7 @@ struct Sidebar: View {
 /// A saved filter. Click shows its transcripts; double-click (or the right-click menu) renames it.
 private struct FavoriteRow: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
     let favorite: Favorite
     let count: Int
@@ -404,7 +405,7 @@ private struct FavoriteRow: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
             Button(tr("Rename", "이름 변경")) { startRenaming() }
-            Button(tr("Remove", "제거")) { try? library.delete(favorite) }
+            Button(tr("Remove", "제거")) { deletions.delete(favorite) }
         }
         .accessibilityElement(children: renaming ? .contain : .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

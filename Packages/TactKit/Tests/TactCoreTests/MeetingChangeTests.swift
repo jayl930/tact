@@ -87,7 +87,7 @@ private struct NoEngine: Engine {
             embeddingModelID: "fake"
         )
         try library.save(recording)
-        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { try FileManager.default.removeItem(at: $0) },
+        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { try FileManager.default.removeItem(at: $0); return nil },
                                     context: { nil })
         let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets())
         queue.onExport = { [weak summarizer] id, languageName in

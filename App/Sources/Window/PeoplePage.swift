@@ -347,6 +347,7 @@ struct PeoplePage: View {
 /// A person: their name, groups and voice.
 private struct PersonDetail: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     @Environment(ProcessingQueue.self) private var queue
     let person: Person
     let addGroup: () -> Void
@@ -376,8 +377,7 @@ private struct PersonDetail: View {
                 if confirmingDelete {
                     InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name)님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
                                   cancel: { confirmingDelete = false }, confirm: {
-                        try? library.delete(person)
-                        queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                        deletions.delete(person)
                     })
                     .transition(Motion.reveal)
                 }
@@ -514,7 +514,7 @@ private struct PersonDetail: View {
                         .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
-                    RemoveButton(tr("Remove clip", "샘플 삭제")) { try? library.delete(clip) }
+                    RemoveButton(tr("Remove clip", "샘플 삭제")) { deletions.delete(clip) }
                 }
                 .frame(height: Metrics.row)
             }

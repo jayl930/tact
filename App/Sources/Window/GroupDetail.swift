@@ -5,6 +5,7 @@ import TactCore
 /// A group: its name and who is in it.
 struct GroupDetail: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     let group: PersonGroup
     @State private var renaming = false
     @State private var confirmingDelete = false
@@ -21,7 +22,7 @@ struct GroupDetail: View {
             if confirmingDelete {
                 InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
                               cancel: { confirmingDelete = false }, confirm: {
-                    try? library.delete(group)
+                    deletions.delete(group)
                 })
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
