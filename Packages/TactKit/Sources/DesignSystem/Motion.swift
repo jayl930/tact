@@ -58,6 +58,16 @@ public enum Motion {
     }
 }
 
+extension View {
+    /// A symbol that turns into another when `value` changes, like play into pause or a waveform into
+    /// a check: the old one shrinks and blurs away as the new one grows in (the system's Replace), instead
+    /// of cutting from one to the other in a frame.
+    public func symbolSwap(_ value: some Equatable) -> some View {
+        contentTransition(.symbolEffect(.replace))
+            .animation(Motion.swap, value: value)
+    }
+}
+
 /// A picked row's background, which moves from row to row (`Motion.selection`) in a list that
 /// `selectionHost` marks. Without one, or with Reduce Motion on, it is drawn in the row itself.
 ///

@@ -132,6 +132,7 @@ struct RoundControl: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: size))
+                .symbolSwap(systemImage)
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
                 .background(fill, in: Circle())

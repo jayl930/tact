@@ -100,6 +100,7 @@ struct PlayerBar: View {
                 } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 10))
+                        .symbolSwap(player.isPlaying)
                         .frame(width: Self.button, height: Self.button)
                         .background(Palette.tile, in: Circle())
                         .contentShape(Circle())

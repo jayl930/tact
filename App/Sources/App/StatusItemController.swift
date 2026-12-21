@@ -125,9 +125,10 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         model.recorder.clearError()
         fadingOut = true
         panel.ignoresMouseEvents = true
-        withAnimation(PopoverRoot.closing) { popoverModel.isOpen = false }
+        // Only the panel fades. Fading the popover inside it as well made the two multiply, so it was
+        // nearly gone halfway through.
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = PopoverRoot.closing
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in

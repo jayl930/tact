@@ -219,7 +219,7 @@ struct SpeakerMenu: View {
                 }
             }
         } icon: {
-            Image(systemName: learned ? "checkmark" : "waveform").textRole(.small).frame(width: 14)
+            Image(systemName: learned ? "checkmark" : "waveform").textRole(.small).symbolSwap(learned).frame(width: 14)
         }
         .disabled(learned || tooUnclear || learning)
         .help(tr("Adds this speaker's clear parts to their voice.", "이 참석자의 또렷한 부분으로 목소리를 학습해요."))

@@ -22,7 +22,7 @@ final class PopoverModel {
     /// The saved meeting shown, or nil for "New meeting". Not its position, which changes when meetings
     /// are reordered or deleted.
     private var meetingID: UUID?
-    /// +1 when moving forward, −1 back: drives the slide direction.
+    /// +1 when moving forward, −1 back: which way the meeting and its tile values slide.
     private(set) var direction = 1
     var pickerShown = false
     /// The popover has come in: false while the panel is ordered out, so each opening starts from
@@ -90,10 +90,26 @@ final class PopoverModel {
 
     /// Slides there, whether it came from a button, an arrow key or a swipe.
     private func show(_ index: Int, direction: Int) {
-        self.direction = direction
-        withAnimation(.smooth(duration: 0.35)) {
+        slide(direction) { [self] in
             meetingID = meetings.indices.contains(index) ? meetings[index].id : nil
             pickerShown = false
+        }
+    }
+
+    /// The meeting's name and its tiles' values slide over this long, the same way.
+    static let sliding = Animation.smooth(duration: 0.35)
+
+    /// Makes `change` with everything sliding `direction`. A name or value that leaves goes the way it
+    /// was last drawn with, so when the direction turns round the popover is drawn once with the new
+    /// one first; otherwise after → the old name left the wrong way on ←, over the new one.
+    private func slide(_ direction: Int, _ change: @escaping @MainActor @Sendable () -> Void) {
+        guard direction != self.direction else {
+            withAnimation(Self.sliding, change)
+            return
+        }
+        self.direction = direction
+        DispatchQueue.main.async {
+            withAnimation(Self.sliding, change)
         }
     }
 
@@ -144,6 +160,11 @@ final class PopoverModel {
             meeting.attendeeIDs = newValue + me
             try? app.library.update(meeting)
         }
+    }
+
+    /// A click on a tile: its next value, always sliding forward, round and round.
+    func step(_ tile: TileKind) {
+        slide(1) { [self] in cycle(tile, by: 1) }
     }
 
     func cycle(_ tile: TileKind, by step: Int) {

@@ -16,7 +16,8 @@ struct PopoverRoot: View {
     /// drop in from 6 pt up while growing from 96 %, and rise again on close: an up-and-down that
     /// read as the popover moving, not appearing.
     static let opening = Animation.easeOut(duration: 0.12)
-    static let closing = Animation.easeOut(duration: 0.15)
+    /// Seconds the panel takes to fade out.
+    static let closing: TimeInterval = 0.15
 
     @Environment(PopoverModel.self) private var model
     /// Where the popover is in the panel, so a click beside it can close it.

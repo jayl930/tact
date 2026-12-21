@@ -12,20 +12,24 @@ extension PopoverModel.TileKind {
     }
 }
 
-/// The tiles' little dots: which of N options is picked. The picked dot only ever moves forward, like
-/// the tile: from the last option it slides off the right end while the next one comes in from the left,
-/// round and round instead of running back to the start.
+/// The tiles' little dots: which of N options is picked. The picked dot moves forward, like the tile:
+/// from the last option it slides off the right end while the next one comes in from the left, round and
+/// round instead of running back to the start. After ← changed the meeting it goes round the other way,
+/// with the value above it.
 struct PositionDots: View {
     let position: Int
     let count: Int
+    var direction = 1
     /// The position counted without wrapping: it grows by one for every step forward.
     @State private var turns: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
     private let size: CGFloat = 4
     private let gap: CGFloat = 3
 
-    init(position: Int, count: Int) {
+    init(position: Int, count: Int, direction: Int = 1) {
         self.position = position
         self.count = count
+        self.direction = direction
         _turns = State(initialValue: position)
     }
 
@@ -52,7 +56,9 @@ struct PositionDots: View {
             guard count > 0 else {
                 return
             }
-            withAnimation(Self.step) { turns += (new - old + count) % count }
+            // With Reduce Motion the dot moves at once.
+            let steps = direction < 0 ? -((old - new + count) % count) : (new - old + count) % count
+            withAnimation(reduced ? nil : Self.step) { turns += steps }
         }
         .onChange(of: count) { turns = position }
     }

@@ -475,6 +475,7 @@ private struct VoiceRow: View {
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 9))
+                    .symbolSwap(playing)
                     .frame(width: 26, height: 26)
                     .background(playing ? Palette.control : Palette.tile, in: Circle())
                     .contentShape(Circle())
@@ -560,6 +561,7 @@ private struct PartRow: View {
             Button { teacher.togglePlay(part, of: voice) } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 8))
+                    .symbolSwap(isPlaying)
                     .frame(width: 22, height: 22)
                     .background(isPlaying ? Palette.control : Palette.tile, in: Circle())
                     .contentShape(Circle())

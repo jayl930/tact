@@ -118,12 +118,14 @@ struct PressStyle: ButtonStyle {
         let scale: CGFloat
         @Environment(\.colorScheme) private var scheme
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduced
 
         var body: some View {
             let down = pressed && enabled
             label
                 .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
-                .scaleEffect(down ? scale : 1)
+                // With Reduce Motion only the fill deepens.
+                .scaleEffect(down && !reduced ? scale : 1)
                 .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
         }
     }
@@ -150,8 +152,8 @@ extension ButtonStyle where Self == PressStyle {
     static var pressable: PressStyle { PressStyle() }
     /// A whole row: a smaller dip.
     static var pressableRow: PressStyle { PressStyle(scale: 0.985) }
-    /// A bare icon: a bigger dip.
-    static var pressableIcon: PressStyle { PressStyle(scale: 0.92) }
+    /// A bare icon: a bigger dip, but no deeper than 95 %: more read as a jolt on a small button.
+    static var pressableIcon: PressStyle { PressStyle(scale: 0.95) }
 }
 
 /// The kinds of button in the window. Each comes in one shape, `Metrics.control` tall, and
@@ -189,6 +191,7 @@ struct ActionStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         @Environment(\.colorScheme) private var scheme
+        @Environment(\.accessibilityReduceMotion) private var reduced
         @State private var hovering = false
 
         var body: some View {
@@ -210,7 +213,7 @@ struct ActionStyle: ButtonStyle {
                 .contentShape(shape)
                 .opacity(enabled ? 1 : 0.4)
                 .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
-                .scaleEffect(down ? (square ? 0.92 : 0.96) : 1)
+                .scaleEffect(down && !reduced ? (square ? 0.95 : 0.96) : 1)
                 .animation(.easeOut(duration: down ? 0.06 : 0.16), value: down)
                 .animation(Motion.hover, value: hovering)
                 .onHover { hovering = $0 }

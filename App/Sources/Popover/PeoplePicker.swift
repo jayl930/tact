@@ -14,6 +14,7 @@ struct PeoplePicker: View {
     }
 
     @Environment(Library.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Binding var ids: [UUID]
     let done: () -> Void
     @State private var tab = Tab.people
@@ -217,7 +218,8 @@ struct PeoplePicker: View {
         let known = Set(people.map(\.id))
         let kept = ids.filter { known.contains($0) && (on || !members.contains($0)) }
         let added = on ? members.filter { !kept.contains($0) } : []
-        withAnimation(Self.reorder) {
+        // With Reduce Motion they take their places at once.
+        withAnimation(reduced ? nil : Self.reorder) {
             ids = kept + added
         }
     }
