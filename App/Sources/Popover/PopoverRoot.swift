@@ -78,8 +78,10 @@ struct IconButton: View {
                 .font(.system(size: 10, weight: .semibold))
                 .frame(width: 24, height: 24)
                 .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        // Dips like every other icon button when pressed.
+        .buttonStyle(.pressableIcon)
         .accessibilityLabel(label)
     }
 }

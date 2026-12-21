@@ -61,9 +61,20 @@ public enum Motion {
 extension View {
     /// A symbol that turns into another when `value` changes, like play into pause or a waveform into
     /// a check: the old one shrinks and blurs away as the new one grows in (the system's Replace), instead
-    /// of cutting from one to the other in a frame.
+    /// of cutting from one to the other in a frame. With Reduce Motion the two only cross-fade.
     public func symbolSwap(_ value: some Equatable) -> some View {
-        contentTransition(.symbolEffect(.replace))
+        modifier(SymbolSwap(value: value))
+    }
+}
+
+private struct SymbolSwap<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        content
+            // The system's Replace takes about 0.45 s on its own; twice as fast is the 0.25 s of an icon swap.
+            .contentTransition(reduced ? .opacity : .symbolEffect(.replace, options: .speed(1.8)))
             .animation(Motion.swap, value: value)
     }
 }
