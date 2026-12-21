@@ -560,7 +560,7 @@ private struct SlideThrough: ViewModifier, Animatable {
     var phase: CGFloat
     private let distance: CGFloat = 44
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { phase }
         set { phase = newValue }
     }

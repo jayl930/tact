@@ -33,7 +33,7 @@ final class MenuLanguage {
         }
         // A menu about to show, also a text field's own (Cut, Copy, Paste), is renamed before it draws.
         center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] note in
-            let menu = note.object as? NSMenu
+            nonisolated(unsafe) let menu = note.object as? NSMenu
             MainActor.assumeIsolated { self?.rename(menu) }
         }
     }
@@ -77,8 +77,19 @@ final class MenuLanguage {
     }
 
     private func translated(_ title: String) -> String? {
-        let other = language == .korean ? Self.korean[title] : Self.english[title]
+        let other = language == .korean
+            ? Self.korean[title] ?? Self.moveKorean(title)
+            : Self.english[title] ?? Self.moveEnglish(title)
         return other == title ? nil : other
+    }
+
+    /// Window › "Move to iPad", named after the device.
+    private static func moveKorean(_ title: String) -> String? {
+        title.hasPrefix("Move to ") ? String(title.dropFirst("Move to ".count)) + "(으)로 이동" : nil
+    }
+
+    private static func moveEnglish(_ title: String) -> String? {
+        title.hasSuffix("(으)로 이동") ? "Move to " + String(title.dropLast("(으)로 이동".count)) : nil
     }
 
     /// English to Korean, as macOS names them. Where macOS has two Korean names for one item, the

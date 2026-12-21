@@ -559,6 +559,9 @@ extension View {
             // The place being looked at stays when the page is left and opened again, or a line is
             // edited: only a new search or another transcript starts from the first place.
             let edited = old != new && old.text == new.text && old.lines.count == new.lines.count
+            if old.text != new.text {
+                FindKey.spots.removeAll()
+            }
             var next = FoundPlaces(text, in: result)
             let kept = edited ? found.wrappedValue.current : FindKey.spots[new.hashValue]
             next.current = min(kept ?? 0, max(next.places.count - 1, 0))
