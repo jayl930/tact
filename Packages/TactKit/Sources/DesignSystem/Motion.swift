@@ -20,7 +20,7 @@ public enum Motion {
     /// A segmented control's thumb moving to the choice. Quicker than a list's highlight: the list's
     /// spring took 21 frames here, most of it a slow settle on a short way.
     public static let segment = Animation.snappy(duration: 0.22)
-    /// A view that slides over the page and back, like Teach voices.
+    /// A view that slides in over the page, like Teach voices, and the page coming back.
     public static let push = Animation.spring(duration: 0.3, bounce: 0)
     /// One part of a line swapping for another, like a name's buttons for its field, a status word for
     /// the next, or a fill or color that changes with a state.
@@ -61,11 +61,6 @@ public enum Motion {
     /// does not rise: every page's header sits in the same band, and a header that moves reads as a jump.
     public static func page(reduced _: Bool) -> AnyTransition {
         .asymmetric(insertion: .opacity, removal: .identity)
-    }
-
-    /// A view pushed over the page from the trailing edge, or the page coming back from the leading one.
-    public static func push(from edge: Edge, reduced: Bool) -> AnyTransition {
-        reduced ? AnyTransition.opacity : AnyTransition.move(edge: edge).combined(with: .opacity)
     }
 
     /// Something opening in place: it fades while the space for it opens.

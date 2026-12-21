@@ -238,8 +238,7 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
-        .transition(reduced ? .opacity : .push(from: model.direction > 0 ? .trailing : .leading))
-        .clipped()
+        .modifier(MeetingSlideMotion(direction: model.direction, reduced: reduced))
     }
 
     /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line
@@ -515,84 +514,5 @@ struct TileFace: View {
         .buttonStyle(.plain)
         .help(hint.isEmpty ? label : label + "\n" + hint)
         .accessibilityLabel("\(label): \(value)")
-    }
-}
-
-/// One line of text that slides in when it changes, from the right unless `direction` is −1, like the
-/// meeting slide. The old value is gone before it nears the tile's edge, and the new one shows only once
-/// it is clear of it, so neither is ever seen cut off at the edge or beside the other. With Reduce
-/// Motion it only fades.
-struct SlidingText: View {
-    let text: String
-    /// A small symbol before the text that moves with it, like a folder's.
-    var icon: String?
-    let alignment: Alignment
-    let direction: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    private let fade: CGFloat = 8
-
-    init(_ text: String, icon: String? = nil, alignment: Alignment = .leading, direction: Int = 1) {
-        self.text = text
-        self.icon = icon
-        self.alignment = alignment
-        self.direction = direction
-    }
-
-    var body: some View {
-        ZStack(alignment: alignment) {
-            HStack(spacing: 4) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Palette.secondary)
-                }
-                Text(text)
-                    .lineLimit(1)
-            }
-            .id(text)
-            .transition(reduced ? .opacity : .slideThrough(direction))
-        }
-        .frame(maxWidth: .infinity, alignment: alignment)
-        .padding(.horizontal, fade)
-        .mask {
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: fade)
-                Rectangle()
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: fade)
-            }
-        }
-        .padding(.horizontal, -fade)
-    }
-}
-
-/// A short slide to the left with a quick fade: out of sight halfway through the move.
-private struct SlideThrough: ViewModifier, Animatable {
-    /// -1 arriving from the right, 0 in place, 1 gone to the left.
-    var phase: CGFloat
-    private let distance: CGFloat = 16
-
-    nonisolated var animatableData: CGFloat {
-        get { phase }
-        set { phase = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .offset(x: -phase * distance)
-            .opacity(max(0, 1 - abs(phase) * 2))
-    }
-}
-
-extension AnyTransition {
-    /// For `SlidingText`: in from the right and out to the left (or the other way for −1), fading fast
-    /// so the two never overlap.
-    static func slideThrough(_ direction: Int) -> AnyTransition {
-        let way = CGFloat(direction < 0 ? -1 : 1)
-        return .asymmetric(
-            insertion: .modifier(active: SlideThrough(phase: -way), identity: SlideThrough(phase: 0)),
-            removal: .modifier(active: SlideThrough(phase: way), identity: SlideThrough(phase: 0))
-        )
     }
 }
