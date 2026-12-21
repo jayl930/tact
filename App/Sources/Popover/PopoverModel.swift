@@ -97,7 +97,6 @@ final class PopoverModel {
         }
     }
 
-
     /// Makes `change` with everything sliding `direction`. A name or value that leaves goes the way it
     /// was last drawn with, so when the direction turns round the popover is drawn once with the new
     /// one first; otherwise after → the old name left the wrong way on ←, over the new one.
