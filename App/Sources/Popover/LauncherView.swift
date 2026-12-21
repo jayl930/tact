@@ -325,6 +325,8 @@ struct LauncherView: View {
         let position = all.firstIndex(of: settings.timing) ?? 0
         return HStack {
             HoverIconButton(systemImage: "square.grid.2x2", size: 15, label: tr("Open Tact", "Tact 열기")) { actions.openWindow() }
+                // The window leads on to the update, in Settings.
+                .overlay(alignment: .topTrailing) { UpdateDot().padding(4) }
             Spacer()
             Button {
                 withAnimation(.smooth(duration: 0.35)) {

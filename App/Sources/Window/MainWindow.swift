@@ -329,7 +329,8 @@ struct Sidebar: View {
             icon: page.icon,
             title: page.title,
             count: count(page),
-            selected: !settingUp && (lit ?? picked) == AnyHashable(page)
+            selected: !settingUp && (lit ?? picked) == AnyHashable(page),
+            update: page == .settings
         ) {
             navigation.page = page
             navigation.filter = TranscriptFilter()
@@ -450,6 +451,8 @@ struct SidebarRow: View {
     let title: String
     let count: Int?
     let selected: Bool
+    /// Leads to an update that is out.
+    var update = false
     let action: () -> Void
     @State private var hovering = false
 
@@ -458,7 +461,7 @@ struct SidebarRow: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .frame(width: 16)
-                RowName(title, picked: selected)
+                RowName(title, picked: selected).updateDot(update)
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")

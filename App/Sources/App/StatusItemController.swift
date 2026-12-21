@@ -33,7 +33,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     /// Cuts the panel down once the popover has finished shrinking.
     private var shrink: DispatchWorkItem?
 
-    init(model: AppModel, popover popoverModel: PopoverModel, actions: AppActions) {
+    init(model: AppModel, popover popoverModel: PopoverModel, updates: Updates, actions: AppActions) {
         self.model = model
         self.popoverModel = popoverModel
         super.init()
@@ -58,6 +58,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(model.models)
             .environment(model.neuralEngine)
             .environment(popoverModel)
+            .environment(updates)
             .environment(\.appActions, actions)
         let hosting = NSHostingController(rootView: root)
         // The panel's size never comes from the content; see `fit`.

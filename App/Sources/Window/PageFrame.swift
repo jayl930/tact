@@ -135,6 +135,8 @@ struct PickRow<Icon: View>: View {
     var subtitle: String?
     /// The line under the name says something is wrong.
     var warning = false
+    /// Leads to an update that is out.
+    var update = false
     let selected: Bool
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
@@ -147,7 +149,7 @@ struct PickRow<Icon: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    RowName(title, picked: selected).lineLimit(1)
+                    RowName(title, picked: selected).lineLimit(1).updateDot(update)
                     if let subtitle {
                         Text(subtitle)
                             .textRole(.small)
