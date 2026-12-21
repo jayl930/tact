@@ -36,7 +36,7 @@ struct SegmentedOrMenu<Value: Hashable>: View {
 /// letters a line. Takes exactly two views, the name first.
 struct RowFit: Layout {
     var spacing: CGFloat = Space.medium
-    /// What the name needs beside the control before the two go on separate lines.
+    /// The most the name needs beside the control before the two go on separate lines.
     var nameRoom: CGFloat = 150
     var lineGap: CGFloat = Space.small
 
@@ -49,7 +49,7 @@ struct RowFit: Layout {
             let name = subviews[0].sizeThatFits(.unspecified)
             return CGSize(width: name.width + spacing + control.width, height: max(name.height, control.height))
         }
-        if fits(width, control: control) {
+        if fits(width, control: control, name: subviews[0]) {
             let name = subviews[0].sizeThatFits(ProposedViewSize(width: width - spacing - control.width, height: nil))
             return CGSize(width: width, height: max(name.height, control.height))
         }
@@ -63,7 +63,7 @@ struct RowFit: Layout {
             return
         }
         let control = subviews[1].sizeThatFits(.unspecified)
-        if fits(bounds.width, control: control) {
+        if fits(bounds.width, control: control, name: subviews[0]) {
             let room = ProposedViewSize(width: bounds.width - spacing - control.width, height: nil)
             subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: room)
             subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
@@ -76,7 +76,8 @@ struct RowFit: Layout {
                           proposal: full)
     }
 
-    private func fits(_ width: CGFloat, control: CGSize) -> Bool {
-        control.width + spacing + nameRoom <= width
+    /// A short name needs only its own width; a long one, or one with a note, wraps within `nameRoom`.
+    private func fits(_ width: CGFloat, control: CGSize, name: LayoutSubview) -> Bool {
+        control.width + spacing + min(name.sizeThatFits(.unspecified).width, nameRoom) <= width
     }
 }

@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // MenuLanguage puts Enter Full Screen in the View menu itself: AppKit finds that menu by its
+        // name in the launch language, so after a language switch it put the item under Window, or nowhere.
+        UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
         // macOS adds "Start Dictation…" to Edit. In an app that turns speech into text it reads as one
         // of Tact's own features, which it is not.
         UserDefaults.standard.set(true, forKey: "NSDisabledDictationMenuItem")

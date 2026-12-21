@@ -10,6 +10,8 @@ struct EditableTitle: View {
     let name: String
     let size: CGFloat
     @Binding var editing: Bool
+    /// Lines the name may take before it is cut short; the whole name is in the tooltip.
+    var lines = 1
     /// True for a name that can't be used: the field stays open with it, so it can be changed.
     var refuses: (String) -> Bool = { _ in false }
     /// Each change to the text, so a note about the last try can go.
@@ -27,8 +29,9 @@ struct EditableTitle: View {
             Text(name)
                 .font(.system(size: size, weight: .semibold))
                 .kerning(-0.3)
-                .lineLimit(1)
+                .lineLimit(lines)
                 .truncationMode(.tail)
+                .help(name)
         }
     }
 

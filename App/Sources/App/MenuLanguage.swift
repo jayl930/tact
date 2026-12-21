@@ -60,6 +60,49 @@ final class MenuLanguage {
         renaming = true
         defer { renaming = false }
         walk(menu)
+        if menu === NSApp.mainMenu {
+            placeFullScreen(in: menu)
+        }
+    }
+
+    /// Enter Full Screen, last in the View menu, once. The window names it Enter or Exit as it goes, in
+    /// the launch language, and the rename follows.
+    private func placeFullScreen(in main: NSMenu) {
+        let action = #selector(NSWindow.toggleFullScreen(_:))
+        let viewTitle = language == .korean ? "보기" : "View"
+        guard let view = main.items.first(where: { $0.submenu?.title == viewTitle })?.submenu else {
+            return
+        }
+        var items: [NSMenuItem] = []
+        collect(action, in: main, into: &items)
+        let item = items.first { $0.menu === view } ?? items.first ?? {
+            let title = language == .korean ? "전체 화면 시작" : "Enter Full Screen"
+            let made = NSMenuItem(title: title, action: action, keyEquivalent: "f")
+            made.keyEquivalentModifierMask = [.control, .command]
+            return made
+        }()
+        for other in items where other !== item {
+            other.menu?.removeItem(other)
+        }
+        guard item.menu !== view else {
+            return
+        }
+        item.menu?.removeItem(item)
+        if let last = view.items.last, !last.isSeparatorItem {
+            view.addItem(.separator())
+        }
+        view.addItem(item)
+    }
+
+    private func collect(_ action: Selector, in menu: NSMenu, into items: inout [NSMenuItem]) {
+        for item in menu.items {
+            if item.action == action {
+                items.append(item)
+            }
+            if let submenu = item.submenu {
+                collect(action, in: submenu, into: &items)
+            }
+        }
     }
 
     private func walk(_ menu: NSMenu) {
