@@ -11,7 +11,7 @@ format = "UDZO"
 filesystem = "HFS+"
 files = [application]
 symlinks = {"Applications": "/Applications"}
-# No hide_extension: the hidden-extension flag lands on the signed bundle and breaks codesign --strict.
+# No hide_extension: the flag lands on the signed bundle and breaks codesign --strict. Finder hides .app anyway.
 
 icon = os.path.join(application, "Contents", "Resources", "AppIcon.icns")
 if not os.path.exists(icon):
