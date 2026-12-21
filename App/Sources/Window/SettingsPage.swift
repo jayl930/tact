@@ -317,11 +317,10 @@ struct SettingsPage: View {
 
     // MARK: Transcription
 
-    /// "  Neural Engine · 2.0 GB". Where it has to wrap, "· 2.0 GB" goes to the next line whole
-    /// instead of leaving the dot at the end of the first.
+    /// "  Neural Engine · 2.0 GB". Where it has to wrap, all of it goes to the next line as one piece.
     private func detail(_ model: ModelInfo) -> String {
-        let size = model.size.replacingOccurrences(of: " ", with: "\u{00A0}")
-        return (model.variant.map { "  \($0)" } ?? "") + " ·\u{00A0}\(size)"
+        let piece = (model.variant.map { "\($0) · " } ?? "· ") + model.size
+        return (model.variant == nil ? " " : "  ") + piece.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
     @ViewBuilder

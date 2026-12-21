@@ -326,7 +326,7 @@ struct MeetingEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand {
+            HeaderBand(grows: true) {
                 header
             }
             if nameTaken {
@@ -391,7 +391,7 @@ struct MeetingEditor: View {
     /// The name, and the buttons beside it, which shrink to icons before the name is cut.
     private var header: some View {
         HStack(spacing: 6) {
-            EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming, lines: 2, refuses: { name in
+            EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming, lines: 3, refuses: { name in
                 nameTaken = library.meeting(named: name).map { $0.id != meeting.id } ?? false
                 return nameTaken
             }, edited: { nameTaken = false }, save: { name in

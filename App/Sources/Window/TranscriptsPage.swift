@@ -26,6 +26,9 @@ struct TranscriptsPage: View {
     @State private var savingFavorite = false
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
+    /// The transcript the list opened by itself as the search narrowed it: not a pick, so it leaves the
+    /// suggestions open.
+    @State private var followed: UUID?
     @Namespace private var selectionSpace
     @State private var viewport = ListViewport()
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -66,6 +69,7 @@ struct TranscriptsPage: View {
             // is cleared, instead of going back to what was picked before. A new recording above it
             // doesn't change `selected`, so the one shown stays open.
             if let selected, navigation.transcript != selected {
+                followed = selected
                 navigation.transcript = selected
             }
         }
@@ -152,7 +156,11 @@ struct TranscriptsPage: View {
         }
         .animation(Motion.row, value: navigation.filter.isEmpty)
         // Opening a transcript puts the suggestions away, as Return does.
-        .onChange(of: navigation.transcript) { settled = search }
+        .onChange(of: navigation.transcript) { _, now in
+            if now != followed {
+                settled = search
+            }
+        }
         // Coming back to the page, a search kept from before is not being typed: no suggestions.
         .onAppear { settled = search }
         .padding(.horizontal, Metrics.listInset)
