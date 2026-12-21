@@ -11,7 +11,7 @@ format = "UDZO"
 filesystem = "HFS+"
 files = [application]
 symlinks = {"Applications": "/Applications"}
-hide_extension = [appname]
+# No hide_extension: the hidden-extension flag lands on the signed bundle and breaks codesign --strict.
 
 icon = os.path.join(application, "Contents", "Resources", "AppIcon.icns")
 if not os.path.exists(icon):
