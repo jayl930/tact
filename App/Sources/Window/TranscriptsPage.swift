@@ -398,7 +398,8 @@ struct TranscriptsPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(Motion.chip, value: navigation.filter)
+        // Only the new chip moves, by its own transition: the count and the list jump to their places, and
+        // a chip still sliding up a line when another was removed sat on the count.
     }
 
     private func closeMenus() {

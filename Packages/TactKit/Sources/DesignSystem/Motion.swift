@@ -80,10 +80,8 @@ public enum Motion {
     /// A filter chip: fades in from 90 %, and goes at once, like a list's rows: the list it narrowed
     /// changes in that frame, and a chip still fading sat over the rows moving up under it.
     public static func chip(reduced: Bool) -> AnyTransition {
-        .asymmetric(
-            insertion: reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9)),
-            removal: .identity
-        )
+        let appear = reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
+        return .asymmetric(insertion: appear.animation(chip), removal: .identity)
     }
 }
 
