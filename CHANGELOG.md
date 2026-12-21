@@ -2,6 +2,12 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
+## 1.0.1
+
+- Undo a delete with ⌘Z: transcripts, meetings, people, groups and folders come back as they were.
+- The highlight in Transcripts slides smoothly past the date headings again.
+- A small dot shows when an update is out, and Settings > About names the new version.
+
 ## 1.0.0
 
 The first release.
