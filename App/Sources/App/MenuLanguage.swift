@@ -1,0 +1,135 @@
+import AppKit
+import TactCore
+
+/// Keeps the menu bar in the app's language. macOS names its own menus and items (Edit, Window, Undo,
+/// Minimize…) once, at launch, in the language Tact started in; Tact's own items follow `tr` at once.
+/// So after a switch in Settings, this renames the system's ones from a table, and again whenever
+/// SwiftUI rebuilds a menu or one opens.
+@MainActor
+final class MenuLanguage {
+    static let shared = MenuLanguage()
+
+    private var language = AppLanguage.english
+    private var watching = false
+    private var pending = false
+    private var renaming = false
+
+    func apply(_ language: AppLanguage) {
+        self.language = language
+        watch()
+        rename(NSApp?.mainMenu)
+    }
+
+    private func watch() {
+        guard !watching else {
+            return
+        }
+        watching = true
+        let center = NotificationCenter.default
+        for name in [NSMenu.didAddItemNotification, NSMenu.didChangeItemNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.renameSoon() }
+            }
+        }
+        // A menu about to show, also a text field's own (Cut, Copy, Paste), is renamed before it draws.
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] note in
+            let menu = note.object as? NSMenu
+            MainActor.assumeIsolated { self?.rename(menu) }
+        }
+    }
+
+    /// Once for a burst of changes, after SwiftUI is done with the menu.
+    private func renameSoon() {
+        guard !renaming, !pending else {
+            return
+        }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            pending = false
+            rename(NSApp.mainMenu)
+        }
+    }
+
+    private func rename(_ menu: NSMenu?) {
+        guard let menu else {
+            return
+        }
+        renaming = true
+        defer { renaming = false }
+        walk(menu)
+    }
+
+    private func walk(_ menu: NSMenu) {
+        if let title = translated(menu.title) {
+            menu.title = title
+        }
+        for item in menu.items {
+            if let title = translated(item.title) {
+                item.title = title
+            }
+            if let submenu = item.submenu {
+                walk(submenu)
+            }
+        }
+    }
+
+    private func translated(_ title: String) -> String? {
+        let other = language == .korean ? Self.korean[title] : Self.english[title]
+        return other == title ? nil : other
+    }
+
+    /// English to Korean, as macOS names them. Where macOS has two Korean names for one item, the
+    /// first is shown and both read back as English.
+    private static let pairs: [(String, String)] = [
+        ("About Tact", "Tact에 관하여"), ("Services", "서비스"), ("Services Settings…", "서비스 설정…"),
+        ("Hide Tact", "Tact 가리기"), ("Hide Others", "기타 가리기"), ("Show All", "모두 보기"),
+        ("Quit Tact", "Tact 종료"), ("Quit and Keep Windows", "종료 및 윈도우 유지"),
+        ("File", "파일"), ("Close", "닫기"), ("Close All", "모두 닫기"),
+        ("Edit", "편집"), ("Undo", "실행 취소"), ("Redo", "실행 복귀"), ("Cut", "오려두기"),
+        ("Copy", "복사하기"), ("Copy", "복사"), ("Paste", "붙여넣기"),
+        ("Paste and Match Style", "붙여넣고 스타일 일치"), ("Delete", "삭제"), ("Select All", "전체 선택"),
+        ("Find", "찾기"), ("Find…", "찾기…"), ("Find and Replace…", "찾기 및 대치…"), ("Find Next", "다음 찾기"),
+        ("Find Previous", "이전 찾기"), ("Use Selection for Find", "선택 부분으로 찾기"),
+        ("Jump to Selection", "선택 부분으로 이동"), ("Spelling and Grammar", "맞춤법 및 문법"),
+        ("Show Spelling and Grammar", "맞춤법 및 문법 보기"), ("Check Document Now", "지금 문서 검사"),
+        ("Check Spelling While Typing", "입력하는 동안 맞춤법 검사"),
+        ("Check Grammar With Spelling", "맞춤법 및 문법 검사"),
+        ("Correct Spelling Automatically", "맞춤법 자동 수정"), ("Substitutions", "대체"),
+        ("Show Substitutions", "대체 보기"), ("Smart Copy/Paste", "스마트 복사하기/붙여넣기"),
+        ("Smart Quotes", "스마트 인용 부호"), ("Smart Dashes", "스마트 대시"), ("Smart Links", "스마트 링크"),
+        ("Data Detectors", "데이터 탐색기"), ("Text Replacement", "텍스트 대치"), ("Transformations", "변형"),
+        ("Make Upper Case", "대문자로 만들기"), ("Make Lower Case", "소문자로 만들기"),
+        ("Capitalize", "대문자로 시작"), ("Speech", "말하기"), ("Start Speaking", "말하기 시작"),
+        ("Stop Speaking", "말하기 중단"), ("Writing Tools", "글쓰기 도구"),
+        ("Show Writing Tools", "글쓰기 도구 표시"), ("AutoFill", "자동 완성"), ("Contact…", "연락처…"),
+        ("Passwords…", "암호…"), ("Credit Card…", "신용카드…"), ("Start Dictation…", "받아쓰기 시작…"),
+        ("Emoji & Symbols", "이모지 및 기호"),
+        ("View", "보기"), ("Enter Full Screen", "전체 화면 시작"), ("Exit Full Screen", "전체 화면 종료"),
+        ("Window", "윈도우"), ("Minimize", "최소화"), ("Minimize All", "모두 최소화"), ("Zoom", "확대/축소"),
+        ("Zoom All", "모두 확대/축소"), ("Fill", "채우기"), ("Center", "중앙 정렬"),
+        ("Bring All to Front", "모두 앞으로 가져오기"), ("Arrange in Front", "차례대로 정렬"),
+        ("Remove Window from Set", "세트에서 윈도우 제거"), ("Move & Resize", "이동 및 크기 조절"),
+        ("Halves", "이분면"), ("Left", "왼쪽"), ("Right", "오른쪽"), ("Top", "상단"), ("Bottom", "하단"),
+        ("Quarters", "사분면"), ("Top Left", "왼쪽 상단"), ("Top Right", "오른쪽 상단"),
+        ("Bottom Left", "왼쪽 하단"), ("Bottom Right", "오른쪽 하단"), ("Arrange", "정렬"),
+        ("Left & Right", "왼쪽과 오른쪽"), ("Left & Quarters", "왼쪽 및 사분면"),
+        ("Right & Left", "오른쪽 및 왼쪽"), ("Right & Quarters", "오른쪽 및 사분면"),
+        ("Top & Bottom", "상단 및 하단"), ("Top & Quarters", "상단 및 사분면"), ("Bottom & Top", "아래와 위"),
+        ("Bottom & Quarters", "하단 및 사분면"), ("Return to Previous Size", "이전 크기로 돌아가기"),
+        ("Full Screen Tile", "전체 화면 타일"), ("Left of Screen", "화면 왼쪽"), ("Right of Screen", "화면 오른쪽"),
+        ("Help", "도움말"), ("Tact Help", "Tact 도움말"),
+    ]
+
+    private static let korean: [String: String] = pairs.reduce(into: [:]) { table, pair in
+        if table[pair.0] == nil {
+            table[pair.0] = pair.1
+        }
+    }
+
+    private static let english: [String: String] = pairs.reduce(into: [:]) { table, pair in
+        table[pair.1] = pair.0
+    }
+}

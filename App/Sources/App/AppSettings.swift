@@ -156,6 +156,7 @@ final class AppSettings {
     private func applyLanguage() {
         defaults.set(appLanguage.rawValue, forKey: "appLanguage")
         Localization.shared.language = appLanguage
+        MenuLanguage.shared.apply(appLanguage)
         onLanguageChange?(appLanguage)
     }
 

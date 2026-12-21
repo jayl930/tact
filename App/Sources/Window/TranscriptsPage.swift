@@ -130,7 +130,9 @@ struct TranscriptsPage: View {
                         settled = nil
                     }
                     .offset(y: Metrics.control + 6)
-                    .transition(MenuMotion.transition(anchor: .top))
+                    // Never half see-through: the day headings and rows under it showed through its text
+                    // while it faded. It opens from 98 % at full strength and goes at once.
+                    .transition(.asymmetric(insertion: .scale(scale: 0.98, anchor: .top), removal: .identity))
                 }
             }
             .animation(Motion.menuIn, value: suggesting)

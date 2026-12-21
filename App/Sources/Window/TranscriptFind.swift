@@ -554,15 +554,28 @@ extension View {
                 }
             }
         }
-        return onChange(of: FindKey(text: text, lines: lines), initial: true) {
-            found.wrappedValue = FoundPlaces(text, in: result)
+        let key = FindKey(text: text, lines: lines)
+        return onChange(of: key, initial: true) { old, new in
+            // The place being looked at stays when the page is left and opened again, or a line is
+            // edited: only a new search or another transcript starts from the first place.
+            let edited = old != new && old.text == new.text && old.lines.count == new.lines.count
+            var next = FoundPlaces(text, in: result)
+            let kept = edited ? found.wrappedValue.current : FindKey.spots[new.hashValue]
+            next.current = min(kept ?? 0, max(next.places.count - 1, 0))
+            found.wrappedValue = next
             show()
         }
-        .onChange(of: found.wrappedValue.current) { show() }
+        .onChange(of: found.wrappedValue.current) {
+            FindKey.spots[key.hashValue] = found.wrappedValue.current
+            show()
+        }
     }
 }
 
-private struct FindKey: Equatable {
+private struct FindKey: Hashable {
     let text: String
     let lines: [String]
+
+    /// The place last looked at, by search and transcript (as their hash), for as long as Tact runs.
+    @MainActor static var spots: [Int: Int] = [:]
 }

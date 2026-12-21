@@ -303,7 +303,8 @@ struct LauncherView: View {
             // In the people picker Return picks the person found.
             .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(!model.hasFolder || recording)
-            .help(tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
+            // None while a card or a note sits right under the button: the tooltip would cover it.
+            .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
             .onHover { hoveringRecord = $0 }
             .animation(Motion.hover, value: hoveringRecord)
@@ -508,9 +509,9 @@ struct TileFace: View {
     }
 }
 
-/// One line of text that pushes in from the right when it changes, like the meeting slide.
-/// It slides across the whole width it is given (not just the width of the text), and fades out
-/// over a few points past each edge instead of being cut off, so it reads as one moving piece.
+/// One line of text that slides in from the right when it changes, like the meeting slide.
+/// The old value is gone before it nears the tile's edge, and the new one shows only once it is
+/// clear of it, so neither is ever seen cut off at the edge or beside the other.
 struct SlidingText: View {
     let text: String
     /// A small symbol before the text that moves with it, like a folder's.
@@ -536,7 +537,7 @@ struct SlidingText: View {
                     .lineLimit(1)
             }
             .id(text)
-            .transition(.push(from: .trailing))
+            .transition(.slideThrough)
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .padding(.horizontal, fade)
@@ -550,5 +551,33 @@ struct SlidingText: View {
             }
         }
         .padding(.horizontal, -fade)
+    }
+}
+
+/// A short slide to the left with a quick fade: out of sight halfway through the move.
+private struct SlideThrough: ViewModifier, Animatable {
+    /// -1 arriving from the right, 0 in place, 1 gone to the left.
+    var phase: CGFloat
+    private let distance: CGFloat = 44
+
+    var animatableData: CGFloat {
+        get { phase }
+        set { phase = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: -phase * distance)
+            .opacity(max(0, 1 - abs(phase) * 2))
+    }
+}
+
+extension AnyTransition {
+    /// For `SlidingText`: in from the right, out to the left, fading fast so the two never overlap.
+    static var slideThrough: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: SlideThrough(phase: -1), identity: SlideThrough(phase: 0)),
+            removal: .modifier(active: SlideThrough(phase: 1), identity: SlideThrough(phase: 0))
+        )
     }
 }
