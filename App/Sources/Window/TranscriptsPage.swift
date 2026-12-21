@@ -255,8 +255,13 @@ struct TranscriptsPage: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
         .frame(height: TranscriptRow.headingHeight, alignment: .bottom)
-        // Covers the rows, their lines and the highlight as they scroll under it.
-        .background(Palette.background)
+        // Stuck at the top, it covers what scrolls under it. In its own place it is clear: a covered
+        // heading cut the highlight in two as it slid from one day's row to the next's.
+        .background {
+            Palette.background.visualEffect { cover, place in
+                cover.opacity(place.frame(in: .scrollView).minY < 0.5 ? 1 : 0)
+            }
+        }
     }
 
     /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.
