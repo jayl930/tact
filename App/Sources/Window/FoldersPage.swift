@@ -92,6 +92,7 @@ struct FoldersPage: View {
 /// One folder: where it is, the meetings that save to it, and its latest transcripts, each a click away.
 private struct FolderDetail: View {
     @Environment(Library.self) private var library
+    @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
     let folder: Folder
@@ -122,7 +123,7 @@ private struct FolderDetail: View {
             }
             if confirming {
                 InlineConfirm(question: removeQuestion, confirmTitle: tr("Remove", "제거"),
-                              cancel: { confirming = false }, confirm: { try? library.delete(folder) })
+                              cancel: { confirming = false }, confirm: { deletions.delete(folder) })
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.medium)
                     .transition(Motion.reveal)

@@ -123,9 +123,11 @@ public final class Library {
 
     /// Deleting a folder or meeting clears it from recordings and meetings (ON DELETE SET NULL), and
     /// deleting a person removes their voice clips, so those tables reload too. Favorites stop filtering
-    /// by what was deleted, and go once they filter by nothing.
-    public func delete<Record: PersistableRecord>(_ record: Record) throws {
-        try db.write { db in
+    /// by what was deleted, and go once they filter by nothing. Returns what `restore` needs to undo it.
+    @discardableResult
+    public func delete<Record: LibraryRecord>(_ record: Record) throws -> Deleted {
+        let deleted = try db.write { db in
+            var deleted = try Deleted.reading(record, in: db)
             _ = try record.delete(db)
             let people = Set(try Person.fetchAll(db).map(\.id))
             for var favorite in try Favorite.fetchAll(db) where !(record is Favorite) {
@@ -138,6 +140,8 @@ public final class Library {
                     _ = try favorite.delete(db)
                 }
             }
+            try deleted.keepChangedFavorites(in: db)
+            return deleted
         }
         reload(Favorite.databaseTableName)
         if let recording = record as? Recording {
@@ -145,7 +149,7 @@ public final class Library {
             whole[recording.id] = nil
             // Voices learned from it stay, without the link to it.
             reload(VoiceClip.databaseTableName)
-            return
+            return deleted
         }
         reload(Record.databaseTableName)
         switch Record.databaseTableName {
@@ -159,6 +163,22 @@ public final class Library {
         default:
             break
         }
+        return deleted
+    }
+
+    /// Undoes a delete: the record, what went with it and the links to it. A person or meeting whose
+    /// name was taken since is refused.
+    public func restore(_ deleted: Deleted) throws {
+        guard !isNameTaken(deleted) else {
+            throw NameTaken()
+        }
+        try db.write { db in
+            try deleted.restore(in: db)
+            if let recording = deleted.record as? Recording {
+                try Self.storeText(of: recording, in: db)
+            }
+        }
+        reload()
     }
 
     public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {

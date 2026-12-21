@@ -48,7 +48,7 @@ private final class Removed: @unchecked Sendable {
         )
         try library.save(recording)
         let removed = Removed()
-        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { removed.paths.append($0.path) },
+        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { removed.paths.append($0.path); return nil },
                                     context: { nil })
         queue.export(recording.id, languageName: "English")
         return World(library: library, folder: folder, queue: queue, id: recording.id, removed: removed)

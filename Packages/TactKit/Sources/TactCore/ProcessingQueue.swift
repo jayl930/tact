@@ -32,19 +32,19 @@ public final class ProcessingQueue {
     /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
     @ObservationIgnored private let context: @MainActor () -> Context?
     @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let removeFile: @Sendable (URL) throws -> Void
-    @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored let removeFile: @Sendable (URL) throws -> URL?
+    @ObservationIgnored var worker: Task<Void, Never>?
     /// The recording the worker is on, set as soon as it starts (before `current`).
-    @ObservationIgnored private var working: Recording.ID?
+    @ObservationIgnored var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
-    @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
+    @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
     public init(
         library: Library,
         engine: any Engine,
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
-        removeFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+        removeFile: @escaping @Sendable (URL) throws -> URL? = ProcessingQueue.trash,
         context: @escaping @MainActor () -> Context?
     ) {
         self.library = library
@@ -92,38 +92,6 @@ public final class ProcessingQueue {
                 return
             }
             Self.markStopped(&$0)
-        }
-    }
-
-    /// Removes a recording from the library, stopping it first if it is transcribing. Its audio and
-    /// its Markdown file go to the Trash. Returns the Markdown file when it couldn't: some drives have
-    /// no Trash.
-    @discardableResult
-    public func delete(_ id: Recording.ID) throws -> URL? {
-        guard let recording = library.recording(id) else {
-            return nil
-        }
-        if working == id {
-            worker?.cancel()
-        }
-        try library.delete(recording)
-        try? removeFile(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true))
-        // Its files go too, unless they were edited, renamed or moved outside Tact: those are someone's
-        // now. One on a drive without a Trash stays, like the audio.
-        if TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash), let summary = recording.summaryPath {
-            try? removeFile(URL(fileURLWithPath: summary))
-        }
-        guard let path = recording.exportPath, !files(besides: id).contains(path),
-              TranscriptExporter.owns(path, hash: recording.exportHash) else {
-            return nil
-        }
-        let file = URL(fileURLWithPath: path)
-        do {
-            try removeFile(file)
-            return nil
-        } catch {
-            logger.error("Could not move a transcript file to the Trash: \(error.localizedDescription, privacy: .private)")
-            return file
         }
     }
 
