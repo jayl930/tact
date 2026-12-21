@@ -65,21 +65,16 @@ struct PositionDots: View {
         let lap = turns >= 0 ? turns / count : (turns - count + 1) / count
         return ZStack(alignment: .leading) {
             ForEach(lap - 1...lap + 1, id: \.self) { round in
+                let place = turns - round * count
+                // Shown only on the strip: one leaving fades out as it slides off the end, one arriving
+                // fades in, instead of being cut in half at the edge.
                 Circle()
                     .fill(Palette.on)
                     .frame(width: size, height: size)
-                    .offset(x: CGFloat(turns - round * count) * (size + gap))
+                    .offset(x: CGFloat(place) * (size + gap))
+                    .opacity((0..<count).contains(place) ? 1 : 0)
             }
         }
         .frame(width: CGFloat(count) * size + CGFloat(count - 1) * gap, alignment: .leading)
-        // Fades out over one dot's width past each end instead of being cut in half there.
-        .mask {
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: size + gap)
-                Rectangle()
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: size + gap)
-            }
-            .padding(.horizontal, -(size + gap))
-        }
     }
 }
