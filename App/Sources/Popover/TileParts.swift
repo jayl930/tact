@@ -60,7 +60,7 @@ struct PositionDots: View {
     static let step = Animation.smooth(duration: 0.35)
 
     /// One picked dot for this lap and one each for the laps either side, so there is always one
-    /// coming in while the other goes out. The strip is clipped to the dots.
+    /// coming in while the other goes out.
     private var picked: some View {
         let lap = turns >= 0 ? turns / count : (turns - count + 1) / count
         return ZStack(alignment: .leading) {
@@ -72,6 +72,14 @@ struct PositionDots: View {
             }
         }
         .frame(width: CGFloat(count) * size + CGFloat(count - 1) * gap, alignment: .leading)
-        .clipped()
+        // Fades out over one dot's width past each end instead of being cut in half there.
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: size + gap)
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: size + gap)
+            }
+            .padding(.horizontal, -(size + gap))
+        }
     }
 }
