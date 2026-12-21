@@ -5,6 +5,8 @@
 #   scripts/release.sh              signed with "Tact Signing" (or Developer ID, notarized), and for updates
 #   scripts/release.sh --dry-run    ad hoc, no update signature
 #
+# Once per Mac:
+#   - dmgbuild, which lays out the disk image's window: pip3 install --user dmgbuild
 # Once per Mac, for a real release:
 #   - scripts/make-signing-cert.sh, or a "Developer ID Application" certificate (paid Apple Developer
 #     account) and xcrun notarytool store-credentials tact
@@ -34,6 +36,8 @@ fail() { echo "error: $*" >&2; exit 1; }
 
 # What can be checked before the long part.
 [ -d Vendor/transcribe2.xcframework ] || fail "the engine library is missing. Run scripts/build-engine.sh"
+dmgbuild=$(command -v dmgbuild || echo "$(python3 -m site --user-base)/bin/dmgbuild")
+[ -x "$dmgbuild" ] || fail "dmgbuild is missing. Run: pip3 install --user dmgbuild"
 notes=$(awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
 [ -n "${notes//[[:space:]]/}" ] || fail "CHANGELOG.md has nothing under \"## $version\""
 if [ -n "$dry" ]; then
@@ -107,11 +111,8 @@ if [ -n "$notarize" ]; then
 fi
 
 echo "Making the disk image"
-mkdir "$out/dmg"
-ditto "$app" "$out/dmg/Tact.app"
-ln -s /Applications "$out/dmg/Applications"
-hdiutil create -volname Tact -srcfolder "$out/dmg" -fs HFS+ -format UDZO -quiet "$dmg"
-rm -rf "$out/dmg"
+# The window people see: Tact and Applications on either side of the wave mark (scripts/dmg).
+"$dmgbuild" -s scripts/dmg/settings.py -D app="$app" -D background=scripts/dmg/background.png Tact "$dmg" >/dev/null
 if [ -n "$notarize" ]; then
     "${sign[@]}" "$dmg"
     submit "$dmg"
