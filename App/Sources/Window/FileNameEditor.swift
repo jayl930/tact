@@ -35,9 +35,8 @@ struct FileNameRow: View {
                     made(lines: 1).fixedSize()
                     picker
                 }
-                HStack(spacing: Space.medium) {
+                RowFit {
                     label(showing: true)
-                    Spacer(minLength: Space.medium)
                     picker
                 }
             }

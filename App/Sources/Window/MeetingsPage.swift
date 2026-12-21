@@ -404,6 +404,7 @@ struct MeetingEditor: View {
                 ViewThatFits(in: .horizontal) {
                     buttons(compact: false)
                     buttons(compact: true)
+                    buttons(compact: true, countOnly: true)
                 }
                 .opacity(confirmingDelete ? 0.5 : 1)
                 .fadesIn()
@@ -413,16 +414,19 @@ struct MeetingEditor: View {
     }
 
     /// The transcripts link, Change name and Delete. `compact` keeps only the icons of the last two,
-    /// for a narrow window.
-    private func buttons(compact: Bool) -> some View {
+    /// for a narrow window; `countOnly` shortens the link to an icon and the number, so a long name
+    /// still shows whole.
+    private func buttons(compact: Bool, countOnly: Bool = false) -> some View {
         Group {
             HStack(spacing: 6) {
                 let count = transcriptCount
                 if count > 0 {
-                    ActionButton(AppLanguage.transcripts(count), kind: .quiet) {
+                    ActionButton(countOnly ? "\(count)" : AppLanguage.transcripts(count),
+                                 systemImage: countOnly ? "doc.text" : nil, kind: .quiet) {
                         navigation.filter = TranscriptFilter(meetingID: meeting.id)
                         navigation.page = .transcripts
                     }
+                    .help(countOnly ? AppLanguage.transcripts(count) : "")
                 }
                 ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
                 ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
@@ -461,6 +465,8 @@ struct MeetingEditor: View {
                 // As wide as the rows above it: a narrow box left the right half of the page empty.
                 PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { showPicker(false) }
                     .frame(maxWidth: .infinity)
+                    // Esc closes it when its search field doesn't have the focus too.
+                    .onEscape(adding) { showPicker(false) }
                     // Gone at once on Done: fading out, it would sit over the rows moving up under it.
                     .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
             }

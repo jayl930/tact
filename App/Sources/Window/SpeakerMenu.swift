@@ -261,6 +261,8 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Esc folds the chips shown in full back into the "+2".
+        .onEscape(expanded && fitting < items.count) { withAnimation(Motion.row) { expanded = false } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
         .background(alignment: .topLeading) {
             HStack(spacing: spacing) {

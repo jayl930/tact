@@ -387,14 +387,14 @@ struct SettingsPage: View {
 
     private func row(_ title: String, detail: String = "", note: String? = nil, divided: Bool = true,
                      @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: 16) {
+        // The control goes under the name where the two don't fit side by side.
+        RowFit(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(Text(title))\(Text(detail).foregroundStyle(Palette.secondary))").textRole(.body)
                 if let note {
                     Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 0)
             trailing()
         }
         .padding(.vertical, Space.small)

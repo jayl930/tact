@@ -149,6 +149,8 @@ final class AppSettings {
         summaryAuto = SummaryAuto(rawValue: defaults.string(forKey: "summaryAuto") ?? "") ?? .manual
         summaryWait = SummaryWait(rawValue: defaults.string(forKey: "summaryWait") ?? "") ?? .titleAndNames
         applyLanguage()
+        // The language picked at first launch, from the Mac's, is the one the system menus use next time too.
+        defaults.set([appLanguage.rawValue], forKey: "AppleLanguages")
     }
 
     private func applyLanguage() {
