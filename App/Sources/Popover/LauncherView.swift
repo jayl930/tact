@@ -238,8 +238,7 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
-        .transition(reduced ? .opacity : .push(from: model.direction > 0 ? .trailing : .leading))
-        .clipped()
+        .modifier(MeetingSlideMotion(direction: model.direction, reduced: reduced))
     }
 
     /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line
@@ -564,6 +563,28 @@ struct SlidingText: View {
             }
         }
         .padding(.horizontal, -fade)
+    }
+}
+
+/// How the meeting's name and people change: the tiles' own short slide with a fast fade, behind soft
+/// edges, so the old name is gone before the new one comes and neither is ever cut off at a hard edge.
+/// It used to push the whole width inside a hard edge: both names showed at once, cut in half.
+private struct MeetingSlideMotion: ViewModifier {
+    let direction: Int
+    let reduced: Bool
+    private let fade: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .transition(reduced ? .opacity : .slideThrough(direction))
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+                }
+                .padding(.horizontal, -fade)
+            }
     }
 }
 

@@ -16,17 +16,21 @@ struct PeoplePage: View {
     @State private var drafting: [UUID]?
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduced
+    /// Teach voices has been opened from here, so People coming back slides in; opening the page from
+    /// the sidebar doesn't.
+    @State private var cameBack = false
 
     var body: some View {
-        // Teach voices slides in from the trailing edge, People back from the leading one.
+        // Teach voices slides in from the trailing edge, People back from the leading one. The page left
+        // goes in the same frame: the swap itself is not animated, only the arriving page's own slide.
+        // Animated, the old page waited for the whole slide to settle before going, under the new one.
         ZStack {
             if teaching {
                 TeachVoicesView(done: {
                     teacher.reset()
                     teaching = false
                 })
-                // The page it leaves goes at once: sliding out too, it stayed behind the new one, cut at the edge.
-                .transition(arriving(from: .trailing))
+                .modifier(PageArrival(from: .trailing, slides: true))
             } else {
                 ListDetail {
                     list
@@ -44,11 +48,16 @@ struct PeoplePage: View {
                 .onChange(of: library.groups.map(\.id)) { old, new in
                     selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
                 }
-                .transition(arriving(from: .leading))
+                .modifier(PageArrival(from: .leading, slides: cameBack))
             }
         }
         .clipped()
-        .animation(Motion.push, value: teaching)
+        .transaction(value: teaching) { $0.animation = nil }
+        .onChange(of: teaching) { _, now in
+            if now {
+                cameBack = true
+            }
+        }
         .onRequest([.previous, .next, .new]) { command in
             if command == .new, tab == .people {
                 addPerson()
@@ -60,10 +69,6 @@ struct PeoplePage: View {
         }
     }
 
-    /// Slides in; the page it replaces goes at once.
-    private func arriving(from edge: Edge) -> AnyTransition {
-        .asymmetric(insertion: Motion.push(from: edge, reduced: reduced), removal: .identity)
-    }
 
     // Kept by Navigation, so People is the way it was left when you come back to it.
     private var tab: Tab {
@@ -541,5 +546,34 @@ private struct PersonDetail: View {
     /// When the meeting was, or when the sample was added if it came from a file.
     private func date(_ clip: VoiceClip) -> Date {
         clip.recordingID.flatMap(library.recording)?.startedAt ?? clip.createdAt
+    }
+}
+
+/// A page that slides in over the one it replaces, which has already gone: 24 pt from the side it comes
+/// from, fading in as it comes; with Reduce Motion it only fades. Across the whole pane it left the pane
+/// nearly empty for the first frames.
+private struct PageArrival: ViewModifier {
+    let edge: Edge
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var settled: Bool
+    private static let distance: CGFloat = 24
+
+    init(from edge: Edge, slides: Bool) {
+        self.edge = edge
+        _settled = State(initialValue: !slides)
+    }
+
+    func body(content: Content) -> some View {
+        let sign: CGFloat = edge == .trailing ? 1 : -1
+        let away = settled || reduced ? 0 : sign * Self.distance
+        content
+            .opacity(settled ? 1 : 0)
+            .offset(x: away)
+            .onAppear {
+                guard !settled else {
+                    return
+                }
+                withAnimation(Motion.push) { settled = true }
+            }
     }
 }
