@@ -42,6 +42,7 @@ struct SettingsPage: View {
     @Environment(NeuralEngineStore.self) private var neuralEngine
     @Environment(\.appActions) private var actions
     @Environment(Navigation.self) private var navigation
+    @Environment(Updates.self) private var updates
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var autoRowWidth: CGFloat = 1_000
     @State private var keepRowWidth: CGFloat = 1_000
@@ -60,7 +61,7 @@ struct SettingsPage: View {
                 Highlight(picked) { lit in
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(SettingsSection.allCases, id: \.self) { section in
-                            PickRow(title: section.title, selected: section == lit) {
+                            PickRow(title: section.title, update: section == .about, selected: section == lit) {
                                 navigation.settingsSection = section
                             } icon: {
                                 Image(systemName: section.symbol)
@@ -116,8 +117,11 @@ struct SettingsPage: View {
         case .model: model
         case .plugins: plugins
         case .about:
-            row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
-                ActionButton(tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
+            row(
+                "Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")",
+                detail: updates.version.map { " · " + tr("\($0) available", "\($0) 있음") } ?? ""
+            ) {
+                ActionButton(updates.isAvailable ? tr("Update", "업데이트") : tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
             }
             // Tact is open source: where its code lives, and what anyone may do with it.
             row(tr("Source code", "소스 코드"), detail: " · GitHub") {

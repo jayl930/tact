@@ -330,12 +330,8 @@ struct LauncherView: View {
                 size: 15,
                 label: updates.isAvailable ? tr("Open Tact (update available)", "Tact 열기 (업데이트 있음)") : tr("Open Tact", "Tact 열기")
             ) { actions.openWindow() }
-                // The window's sidebar has the update itself.
-                .overlay(alignment: .topTrailing) {
-                    if updates.isAvailable {
-                        Circle().fill(Palette.text).frame(width: 5, height: 5).padding(4).allowsHitTesting(false)
-                    }
-                }
+                // The window leads on to the update, in Settings.
+                .overlay(alignment: .topTrailing) { UpdateDot().padding(4).accessibilityHidden(true) }
             Spacer()
             Button {
                 withAnimation(.smooth(duration: 0.35)) {
