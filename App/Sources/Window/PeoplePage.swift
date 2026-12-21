@@ -15,10 +15,9 @@ struct PeoplePage: View {
     /// A new person or group being named at the top of the list; the members a new group starts with.
     @State private var drafting: [UUID]?
     @Namespace private var selectionSpace
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    /// Teach voices has been opened from here, so People coming back slides in; opening the page from
-    /// the sidebar doesn't.
-    @State private var cameBack = false
+    /// The page is up, so what replaces what it shows slides in. What it opens with, People or Teach
+    /// voices, doesn't: the page itself fades in then.
+    @State private var shown = false
 
     var body: some View {
         // Teach voices slides in from the trailing edge, People back from the leading one. The page left
@@ -30,7 +29,7 @@ struct PeoplePage: View {
                     teacher.reset()
                     teaching = false
                 })
-                .modifier(PageArrival(from: .trailing, slides: true))
+                .modifier(PageArrival(from: .trailing, slides: shown))
             } else {
                 ListDetail {
                     list
@@ -48,16 +47,12 @@ struct PeoplePage: View {
                 .onChange(of: library.groups.map(\.id)) { old, new in
                     selection = rowAfterDeleting(selection, from: old, to: new) ?? selection
                 }
-                .modifier(PageArrival(from: .leading, slides: cameBack))
+                .modifier(PageArrival(from: .leading, slides: shown))
             }
         }
         .clipped()
         .transaction(value: teaching) { $0.animation = nil }
-        .onChange(of: teaching) { _, now in
-            if now {
-                cameBack = true
-            }
-        }
+        .onAppear { shown = true }
         .onRequest([.previous, .next, .new]) { command in
             if command == .new, tab == .people {
                 addPerson()
@@ -68,7 +63,6 @@ struct PeoplePage: View {
             }
         }
     }
-
 
     // Kept by Navigation, so People is the way it was left when you come back to it.
     private var tab: Tab {
