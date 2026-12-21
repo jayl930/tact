@@ -36,8 +36,8 @@ fail() { echo "error: $*" >&2; exit 1; }
 
 # What can be checked before the long part.
 [ -d Vendor/transcribe2.xcframework ] || fail "the engine library is missing. Run scripts/build-engine.sh"
-dmgbuild=$(command -v dmgbuild || echo "$(python3 -m site --user-base)/bin/dmgbuild")
-[ -x "$dmgbuild" ] || fail "dmgbuild is missing. Run: pip3 install --user dmgbuild"
+dmgbuild=$(command -v dmgbuild || ls "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | tail -1 || true)
+[ -n "$dmgbuild" ] && [ -x "$dmgbuild" ] || fail "dmgbuild is missing. Run: pip3 install --user dmgbuild"
 notes=$(awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)
 [ -n "${notes//[[:space:]]/}" ] || fail "CHANGELOG.md has nothing under \"## $version\""
 if [ -n "$dry" ]; then

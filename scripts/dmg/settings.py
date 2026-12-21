@@ -18,7 +18,8 @@ if not os.path.exists(icon):
     icon = None
 
 background = defines["background"]  # noqa: F821
-window_rect = ((200, 160), (660, 400))
+# 400 points of background plus the 32-point title bar.
+window_rect = ((200, 160), (660, 432))
 default_view = "icon-view"
 show_status_bar = False
 show_tab_view = False
