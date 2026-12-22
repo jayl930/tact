@@ -320,12 +320,17 @@ struct InlineConfirm: View {
             Spacer(minLength: 0)
             // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
             // takes a click.
-            ActionButton(cancelTitle, kind: .quiet, action: cancel)
+            ActionButton(cancelTitle, kind: .quiet) { answer(cancel) }
                 .keyboardShortcut(cancelKey)
-            ActionButton(confirmTitle, kind: confirmKind, action: confirm)
+            ActionButton(confirmTitle, kind: confirmKind) { answer(confirm) }
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func answer(_ action: () -> Void) {
+        SecondClick.ignore()
+        action()
     }
 }
 
