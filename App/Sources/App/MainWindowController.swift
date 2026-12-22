@@ -75,7 +75,8 @@ final class MainWindowController {
             navigation.page = .meetings
         }
         letGo?.cancel()
-        if window == nil {
+        let isNew = window == nil
+        if isNew {
             let root = MainWindow()
                 .environment(model)
                 .environment(model.settings)
@@ -115,6 +116,10 @@ final class MainWindowController {
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        if isNew {
+            // A new window puts the keyboard in its first field, where the page's keys did nothing.
+            window?.makeFirstResponder(nil)
+        }
     }
 
     /// A menu item's command, for the page the window shows.

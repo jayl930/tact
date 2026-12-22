@@ -290,7 +290,7 @@ struct TranscriptDetail: View {
             }
         default:
             if player.duration > 0 {
-                player.seek(to: min(max(0, player.position + (command == .back ? -5 : 5)), player.duration))
+                player.seek(to: min(max(0, player.position(at: .now) + (command == .back ? -5 : 5)), player.duration))
             }
         }
     }
@@ -526,7 +526,7 @@ private struct UnfinishedTranscript: View {
     }
 }
 
-/// Turns the playing time into a line and word. A view of its own, so only it redraws with every tick.
+/// Turns the playing time into a line and word.
 private struct CursorTracker: View {
     let player: TrackPlayer
     let segments: [Segment]
@@ -534,14 +534,18 @@ private struct CursorTracker: View {
     let cursor: TranscriptCursor
 
     var body: some View {
-        Color.clear.onChange(of: player.position) { _, now in
-            guard now > 0, let line = Transcript.line(at: now, in: segments) else {
-                cursor.move(to: nil)
-                return
+        Color.clear
+            .onChange(of: segments, initial: true) {
+                player.follow("cursor") { [segments, language, cursor] now in
+                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
+                        cursor.move(to: nil)
+                        return
+                    }
+                    let words = Transcript.words(of: segments[line], language: language)
+                    cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
+                }
             }
-            let words = Transcript.words(of: segments[line], language: language)
-            cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
-        }
+            .onDisappear { player.unfollow("cursor") }
     }
 }
 

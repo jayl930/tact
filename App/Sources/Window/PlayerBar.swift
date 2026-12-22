@@ -39,8 +39,8 @@ struct PlayerBar: View {
     private static let button: CGFloat = 30
     private static let avatar: CGFloat = 12
     private var duration: Double { player.duration > 0 ? player.duration : max(length, 1) }
-    /// To the second, which is all the clock shows: the bar itself moves by its own timeline.
-    private var position: Double { dragged ?? Double(player.second) }
+    /// Right to the second, which is all the clock shows: the bar itself moves by its own timeline.
+    private var position: Double { dragged ?? player.position }
     private var open: Bool { showsLanes && !lanes.isEmpty }
 
     var body: some View {
@@ -179,7 +179,7 @@ struct PlayerBar: View {
         .accessibilityLabel(tr("Position", "재생 위치"))
         .accessibilityValue(Self.clock(position))
         .accessibilityAdjustableAction { direction in
-            player.seek(to: player.position + (direction == .increment ? 10 : -10))
+            player.seek(to: player.position(at: .now) + (direction == .increment ? 10 : -10))
         }
     }
 
@@ -316,20 +316,35 @@ private struct Stretches: View, Equatable {
     }
 }
 
-/// Turns the playing time into the lane of who is speaking. A view of its own, so only it follows every tick.
+/// Turns the playing time into the lane of who is speaking, or while the bar is dragged, who spoke there.
 private struct SpeakerTracker: View {
     let player: TrackPlayer
     let dragged: Double?
     let lanes: [PlayerBar.Lane]
     @Binding var speaking: Int?
 
+    private struct Key: Equatable {
+        var places: [[ClosedRange<Double>]]
+        var dragged: Double?
+    }
+
     var body: some View {
-        Color.clear.onChange(of: dragged ?? player.position, initial: true) { _, now in
-            let lane = lanes.first { lane in lane.stretches.contains { $0.contains(now) } }?.id
-            if speaking != lane {
-                speaking = lane
+        Color.clear
+            .onChange(of: Key(places: lanes.map(\.stretches), dragged: dragged), initial: true) {
+                let show = { [lanes, shown = $speaking] (now: Double) in
+                    let lane = lanes.first { lane in lane.stretches.contains { $0.contains(now) } }?.id
+                    if shown.wrappedValue != lane {
+                        shown.wrappedValue = lane
+                    }
+                }
+                if let dragged {
+                    player.unfollow("lanes")
+                    show(dragged)
+                } else {
+                    player.follow("lanes", show)
+                }
             }
-        }
+            .onDisappear { player.unfollow("lanes") }
     }
 }
 
