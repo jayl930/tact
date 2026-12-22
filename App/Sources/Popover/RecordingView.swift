@@ -6,6 +6,7 @@ import TactCore
 /// Paused: the bars stop, the timer dims and slowly blinks, pause becomes play. Nothing red.
 struct RecorderRow: View {
     @Environment(RecorderController.self) private var recorder
+    @Environment(PopoverModel.self) private var popover
     /// The time when recording stopped, shown while the recorder folds away instead of 00:00.
     @State private var stoppedAt: TimeInterval = 0
 
@@ -14,8 +15,10 @@ struct RecorderRow: View {
         let stopped = recorder.state == .stopping || !recorder.isRecording
         let busy = recorder.state == .starting || recorder.state == .stopping
         VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped)) { context in
-                HStack {
+            HStack {
+                // Only what moves is in the timeline, and it rests while the popover is closed: the panel is
+                // kept, and drew its bars 30 times a second through the whole meeting.
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: stopped || !popover.isOpen)) { context in
                     HStack(spacing: 12) {
                         LevelBars(date: context.date, running: !paused && !stopped, level: Double(recorder.level))
                         Text(Self.format(stopped ? stoppedAt : recorder.elapsed))
@@ -24,23 +27,25 @@ struct RecorderRow: View {
                             .monospacedDigit()
                             .foregroundStyle(paused ? Palette.dim : Palette.text)
                             .opacity(paused ? Self.blink(context.date) : 1)
+                            // Opening goes from the time it was closed at to now at once.
+                            .contentTransition(.identity)
                     }
-                    Spacer()
-                    HStack(spacing: 8) {
-                        RoundControl(
-                            systemImage: paused ? "play.fill" : "pause.fill",
-                            size: 10,
-                            label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"),
-                            fill: paused ? Palette.off : Palette.control
-                        ) {
-                            recorder.togglePause()
-                        }
-                        .disabled(busy)
-                        RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "정지하고 저장"), fill: Palette.control) {
-                            recorder.stop()
-                        }
-                        .disabled(recorder.state == .stopping)
+                }
+                Spacer()
+                HStack(spacing: 8) {
+                    RoundControl(
+                        systemImage: paused ? "play.fill" : "pause.fill",
+                        size: 10,
+                        label: paused ? tr("Resume", "계속") : tr("Pause", "일시정지"),
+                        fill: paused ? Palette.off : Palette.control
+                    ) {
+                        recorder.togglePause()
                     }
+                    .disabled(busy)
+                    RoundControl(systemImage: "stop.fill", size: 9, label: tr("Stop and save", "정지하고 저장"), fill: Palette.control) {
+                        recorder.stop()
+                    }
+                    .disabled(recorder.state == .stopping)
                 }
             }
         }
