@@ -27,8 +27,8 @@ import TactEngineKit
         func saveSummary(in folder: Folder?) { summarizer.save(id, in: folder?.id, languageName: "English") }
     }
 
-    /// Two empty folders, and a finished transcript with a summary, both only in Tact.
-    private func make(meeting: Meeting? = nil) throws -> World {
+    /// Two empty folders, and a finished transcript, with a summary unless the test makes it, both only in Tact.
+    private func make(meeting: Meeting? = nil, summarized: Bool = true) throws -> World {
         let library = try Library(db: AppDatabase.inMemory())
         let temp = try #require(FileManager.default.temporaryDirectory.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
         let base = URL(fileURLWithPath: temp).appendingPathComponent(UUID().uuidString)
@@ -50,7 +50,9 @@ import TactEngineKit
             speakers: [Speaker(index: 0, personID: nil, unknownNumber: 1, embedding: [], talkTime: 1)],
             modelID: "fake", embeddingModelID: "fake"
         )
-        recording.summary = MeetingSummary(text: "- Ship.", pluginID: nil, pluginName: "Alli", createdAt: Date(timeIntervalSince1970: 100))
+        if summarized {
+            recording.summary = MeetingSummary(text: "- Ship.", pluginID: nil, pluginName: "Alli", createdAt: Date(timeIntervalSince1970: 100))
+        }
         try library.save(recording)
         let remove: @Sendable (URL) throws -> URL? = { try FileManager.default.removeItem(at: $0); return nil }
         let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: remove, context: { nil })
@@ -211,8 +213,8 @@ import TactEngineKit
     /// Others like it go to a folder, and the user kept this one in Tact: so its summary is too.
     @Test func aTranscriptKeptInTactKeepsItsFirstSummaryThere() async throws {
         for isKept in [true, false] {
-            let world = try make()
-            try world.library.update(world.id) { $0.summary = nil }
+            let world = try make(summarized: false)
+            #expect(world.recording?.summary == nil)
             let (notes, clients) = (world.notes.id, world.clients.id)
             world.summarizer.defaultRule = { SummaryRule(folderID: clients) }
             world.summarizer.transcriptFolderID = { isKept ? notes : nil }
