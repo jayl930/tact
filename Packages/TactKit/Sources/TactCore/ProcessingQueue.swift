@@ -256,9 +256,7 @@ public final class ProcessingQueue {
             await library.findFiles(of: id)
             meeting = matchMoved(meeting, in: id, expected: expected, named: named)
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
-        } catch is CancellationError {
-            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
-        } catch EngineError.cancelled {
+        } catch is CancellationError, EngineError.cancelled {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch where Task.isCancelled {
             // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
