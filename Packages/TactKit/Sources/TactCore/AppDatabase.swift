@@ -318,6 +318,6 @@ public enum AppDatabase {
             DROP TABLE oldRecordingText;
             CREATE INDEX recordingTextNotIndexed ON recordingText(id) WHERE indexed = 0;
             """)
-        try SearchIndex.reset(db)
+        try SearchIndex.create(in: db)
     }
 }

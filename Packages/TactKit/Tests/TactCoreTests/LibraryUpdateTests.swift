@@ -63,6 +63,54 @@ import TactEngineKit
         #expect(try await old.read { try Int.fetchOne($0, sql: "SELECT COUNT(result) FROM recording") } == 2)
     }
 
+    /// Writes over the index's own record of its parts, in the file: SQLite doesn't let a statement do it.
+    private func damageIndex(at url: URL) throws {
+        var data = try Data(contentsOf: url)
+        let start = Data([0xFF, 0x00, 0x00, 0x01])
+        var isDamaged = false
+        while let place = data.range(of: start) {
+            data.replaceSubrange(place, with: Data(repeating: 0xFF, count: 4))
+            isDamaged = true
+        }
+        #expect(isDamaged)
+        try data.write(to: url)
+    }
+
+    /// A damaged index never keeps a transcript from being saved, searched or deleted.
+    @Test func aDamagedIndexStartsOver() async throws {
+        let url = place()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let transcript = { (text: String) in
+            MeetingResult(segments: [Segment(start: 0, end: 1, text: text, speaker: 0, track: .mic)], speakers: [],
+                          modelID: "m", embeddingModelID: "e")
+        }
+        var db = try AppDatabase.open(at: url)
+        var library = Library(db: db)
+        var ids: [UUID] = []
+        for index in 0..<20 {
+            var recording = Recording(title: "\(index)", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko", folderID: nil,
+                                      attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+            recording.result = transcript("견적서 \(index)")
+            try library.save(recording)
+            ids.append(recording.id)
+        }
+        try db.close()
+        try damageIndex(at: url)
+        db = try AppDatabase.open(at: url)
+        library = Library(db: db)
+        #expect(try await library.transcripts(saying: "견적").count == 20)
+        try library.update(ids[0]) { $0.result = transcript("예산") }
+        #expect(try await library.transcripts(saying: "예산").count == 1)
+        await library.indexTexts()
+        #expect(try await db.read { try SearchIndex.candidates(for: "예산", in: $0).count } == 1)
+        #expect(try await library.transcripts(saying: "견적").count == 19)
+        try db.close()
+        try damageIndex(at: url)
+        library = Library(db: try AppDatabase.open(at: url))
+        try library.delete(try #require(library.recording(ids[1])))
+        #expect(try await library.transcripts(saying: "견적").count == 18)
+    }
+
     @Test func theCopyGoesAfterAWeekAndANewLibraryHasNone() throws {
         let url = place()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

@@ -216,29 +216,6 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(Library(db: db).recording(id) == whole)
     }
 
-    /// A damaged index never keeps a transcript from being saved, searched or deleted.
-    @Test func aDamagedIndexStartsOver() async throws {
-        let db = try AppDatabase.inMemory()
-        let library = Library(db: db)
-        var ids: [UUID] = []
-        for index in 0..<20 {
-            var recording = makeRecording()
-            recording.result = transcript(["견적서 \(index)"])
-            try library.save(recording)
-            ids.append(recording.id)
-        }
-        let damage: @Sendable (Database) throws -> Void = { try $0.execute(sql: "UPDATE recordingPairs_data SET block = x'00FF13'") }
-        try await db.write(damage)
-        #expect(try await library.transcripts(saying: "견적").count == 20)
-        try library.update(ids[0]) { $0.result = transcript(["예산"]) }
-        #expect(try await library.transcripts(saying: "예산").count == 1)
-        await library.indexTexts()
-        #expect(try await library.transcripts(saying: "견적").count == 19)
-        try await db.write(damage)
-        try library.delete(try #require(library.recording(ids[1])))
-        #expect(try await library.transcripts(saying: "견적").count == 18)
-    }
-
     /// The index lets go of old text: after a change, and after a delete.
     @Test func theIndexFollowsChangesAndDeletes() throws {
         let db = try AppDatabase.inMemory()

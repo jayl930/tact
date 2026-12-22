@@ -39,16 +39,17 @@ enum SearchIndex {
         }
     }
 
-    /// Indexes some of the texts that aren't yet. False once there are none.
+    /// Indexes some of the texts that aren't yet. False once there are none, or when it can't.
     static func indexSome(_ count: Int, in db: Database) throws -> Bool {
         let rows = try Row.fetchAll(db, sql: "SELECT id, text FROM recordingText WHERE indexed = 0 LIMIT ?", arguments: [count])
-        for row in rows {
-            try index(row["text"], as: row["id"], in: db)
+        for row in rows where try !index(row["text"], as: row["id"], in: db) {
+            return false
         }
         return !rows.isEmpty
     }
 
-    private static func index(_ text: String, as id: Int64, in db: Database) throws {
+    @discardableResult
+    private static func index(_ text: String, as id: Int64, in db: Database) throws -> Bool {
         try surviving(db) {
             try db.execute(sql: "DELETE FROM recordingPairs WHERE rowid = ?", arguments: [id])
             try db.execute(sql: "INSERT INTO recordingPairs (rowid, pairs) VALUES (?, ?)", arguments: [id, pairs(of: text)])
@@ -56,25 +57,38 @@ enum SearchIndex {
         }
     }
 
-    /// Runs a change of the index. If the index turns out damaged it starts over empty, and what is being
-    /// saved or deleted goes on.
-    private static func surviving(_ db: Database, _ change: () throws -> Void) throws {
+    /// Runs a change of the index. If the index turns out damaged it is emptied and the change tried once
+    /// more; if even that fails, every text counts as not indexed. Either way what is being saved or
+    /// deleted goes on. Returns whether the change was made.
+    @discardableResult
+    private static func surviving(_ db: Database, _ change: () throws -> Void) throws -> Bool {
+        if try succeeds(db, change) {
+            return true
+        }
+        let isMended = try succeeds(db) {
+            try db.execute(sql: "INSERT INTO recordingPairs (recordingPairs) VALUES ('delete-all')")
+        }
+        try db.execute(sql: "UPDATE recordingText SET indexed = 0 WHERE indexed = 1")
+        return try isMended && succeeds(db, change)
+    }
+
+    /// False, with nothing changed, when the index is damaged.
+    private static func succeeds(_ db: Database, _ change: () throws -> Void) throws -> Bool {
         do {
             try db.inSavepoint {
                 try change()
                 return .commit
             }
+            return true
         } catch let error as DatabaseError where error.resultCode == .SQLITE_CORRUPT {
-            try reset(db)
+            return false
         }
     }
 
-    /// An empty index. Only the pairs are kept, not what they were made from: about a tenth of the texts' size.
-    static func reset(_ db: Database) throws {
+    /// Only the pairs are kept, not what they were made from: about a tenth of the texts' size.
+    static func create(in db: Database) throws {
         try db.execute(sql: """
-            DROP TABLE IF EXISTS recordingPairs;
-            CREATE VIRTUAL TABLE recordingPairs USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii');
-            UPDATE recordingText SET indexed = 0 WHERE indexed = 1;
+            CREATE VIRTUAL TABLE recordingPairs USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii')
             """)
     }
 
