@@ -104,11 +104,10 @@ final class MainWindowController {
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.identifier = Self.id
+            // Tact keeps the window's place itself. What macOS kept from a run that was cut short could undo it.
+            window.isRestorable = false
             // The smallest size comes from the content: the window's own `minSize` is replaced by it.
-            let content = NSHostingController(rootView: root.frame(minWidth: 860, minHeight: 520))
-            // Only that: with the content's ideal size as well, the window could open at its smallest.
-            content.sizingOptions = [.minSize]
-            window.contentViewController = content
+            window.contentViewController = NSHostingController(rootView: root.frame(minWidth: 860, minHeight: 520))
             // Setting the content shrinks the window to it. The place it was left in, if any, comes last.
             window.setContentSize(NSSize(width: 1_060, height: 660))
             window.center()
