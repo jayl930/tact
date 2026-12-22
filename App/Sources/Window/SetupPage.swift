@@ -3,67 +3,111 @@ import SwiftUI
 import TactCore
 
 /// First launch: installs the speaker models and one transcription model, next to a dimmed sidebar.
-/// The rest of the window opens once both are installed, and for the Neural Engine prepared.
+/// The rest of the window opens once both are installed, and for the Neural Engine prepared. While they
+/// download the first time, `SetupIntro` takes the page.
 struct SetupPage: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ModelStore.self) private var models
     @Environment(NeuralEngineStore.self) private var neuralEngine
+    /// Opens the rest of the window, from the intro.
+    let finish: () -> Void
 
     var body: some View {
-        @Bindable var settings = settings
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tr("Set up Tact", "시작하기"))
-                    .font(.system(size: 22, weight: .semibold))
-                    .padding(.bottom, 6)
-                Text(tr("Tact transcribes on this Mac. Download two models once. After that it works offline, and your meetings never leave the Mac.",
-                        "Tact는 Mac 안에서 음성을 텍스트로 변환해요. 처음 한 번만 모델을 내려받으면 인터넷 없이도 쓸 수 있고, 회의 내용은 외부로 전송되지 않아요."))
-                    .textRole(.body)
-                    .lineSpacing(3)
-                    .foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // Picked from the Mac's language at first launch; this is the first place to change it.
-                line {
-                    Text(tr("Language", "언어")).textRole(.section)
-                } trailing: {
-                    Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
-                        .frame(width: 180)
-                }
-                .padding(.top, 28)
-
-                line {
-                    Text(tr("Speaker models", "참석자 구분 모델")).textRole(.section)
-                } trailing: {
-                    speakerState.textRole(.secondary).foregroundStyle(Palette.secondary)
-                }
-                .padding(.top, 10)
-
-                Text(tr("Transcription model", "변환 모델"))
-                    .textRole(.section)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 8)
-                    .overlay(alignment: .bottom) { Hairline() }
-                    .padding(.top, 22)
-                Text(ModelCatalog.gpu.name)
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .padding(.top, 12)
-                HStack(spacing: 10) {
-                    ForEach(ModelCatalog.all) { model in
-                        tile(model)
-                    }
-                }
-                .padding(.top, 8)
-
-                action.padding(.top, 22)
+            if showsIntro {
+                SetupIntro(skip: skip) { introStatus }
+                    .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
+                    .frame(maxWidth: .infinity)
+            } else {
+                setup
             }
-            // One centered column, as wide as the board's, at any window width.
-            .frame(maxWidth: 524, alignment: .leading)
-            .padding(EdgeInsets(top: 64, leading: 28, bottom: 28, trailing: 28))
-            .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var setup: some View {
+        @Bindable var settings = settings
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(tr("Set up Tact", "시작하기"))
+                .font(.system(size: 22, weight: .semibold))
+                .padding(.bottom, 6)
+            Text(tr("Tact transcribes on this Mac. Download two models once. After that it works offline, and your meetings never leave the Mac.",
+                    "Tact는 Mac 안에서 음성을 텍스트로 변환해요. 처음 한 번만 모델을 내려받으면 인터넷 없이도 쓸 수 있고, 회의 내용은 외부로 전송되지 않아요."))
+                .textRole(.body)
+                .lineSpacing(3)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // Picked from the Mac's language at first launch; this is the first place to change it.
+            line {
+                Text(tr("Language", "언어")).textRole(.section)
+            } trailing: {
+                Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
+                    .frame(width: 180)
+            }
+            .padding(.top, 28)
+
+            line {
+                Text(tr("Speaker models", "참석자 구분 모델")).textRole(.section)
+            } trailing: {
+                speakerState.textRole(.secondary).foregroundStyle(Palette.secondary)
+            }
+            .padding(.top, 10)
+
+            Text(tr("Transcription model", "변환 모델"))
+                .textRole(.section)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 8)
+                .overlay(alignment: .bottom) { Hairline() }
+                .padding(.top, 22)
+            Text(ModelCatalog.gpu.name)
+                .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
+                .padding(.top, 12)
+            HStack(spacing: 10) {
+                ForEach(ModelCatalog.all) { model in
+                    tile(model)
+                }
+            }
+            .padding(.top, 8)
+
+            action.padding(.top, 22)
+        }
+        // One centered column, as wide as the board's, at any window width.
+        .frame(maxWidth: 524, alignment: .leading)
+        .padding(EdgeInsets(top: 64, leading: 28, bottom: 28, trailing: 28))
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Intro
+
+    /// Once a download starts, until the cards were skipped or seen to the end. Out of space, the page
+    /// itself is back: a smaller model may fit.
+    private var showsIntro: Bool {
+        !settings.introSeen && !models.outOfSpace
+            // Between the last download and the preparing, and after that failed, all is installed.
+            && (running || stopped || (models.isInstalled(chosen.id) && models.speakerModelsInstalled))
+    }
+
+    private func skip() {
+        guard !models.isReady(modelID: chosen.id) else {
+            return finish()
+        }
+        settings.introSeen = true
+    }
+
+    /// The download as below, except that the end waits for a click: a card may still be being read.
+    @ViewBuilder private var introStatus: some View {
+        if models.isReady(modelID: chosen.id) {
+            HStack {
+                Text(tr("Tact is ready", "이제 Tact를 쓸 수 있어요")).textRole(.body).foregroundStyle(Palette.secondary)
+                Spacer()
+                ActionButton(tr("Get started", "시작하기"), kind: .primary, action: finish)
+            }
+            .frame(minHeight: 36)
+        } else {
+            action
+        }
     }
 
     private var chosen: ModelInfo { ModelCatalog.info(settings.modelID) }

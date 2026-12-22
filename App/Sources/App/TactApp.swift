@@ -41,6 +41,10 @@ struct TactApp: App {
                 Button(tr("Back 5 Seconds (←)", "5초 뒤로 (←)")) { delegate.send(.back) }
                 Button(tr("Forward 5 Seconds (→)", "5초 앞으로 (→)")) { delegate.send(.forward) }
             }
+            // In place of macOS's own item, which says there is no help.
+            CommandGroup(replacing: .help) {
+                Button(tr("Tact Guide", "Tact 가이드")) { Guide.open() }
+            }
         }
     }
 }

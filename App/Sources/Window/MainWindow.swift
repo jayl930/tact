@@ -147,7 +147,8 @@ struct MainWindow: View {
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
     @Environment(Uploader.self) private var uploader
-    /// The setup guide stays a moment after the last step, so it can say Tact is ready.
+    /// The setup guide stays a moment after the last step, so it can say Tact is ready. With the intro's
+    /// cards open it stays until a click.
     @State private var finishing = false
 
     var body: some View {
@@ -161,7 +162,7 @@ struct MainWindow: View {
             .accessibilityHidden(locked)) {
             ZStack {
                 if locked {
-                    SetupPage().transition(.asymmetric(insertion: .identity, removal: .identity))
+                    SetupPage(finish: open).transition(.asymmetric(insertion: .identity, removal: .identity))
                 } else {
                     page
                         .id(navigation.page)
@@ -175,9 +176,19 @@ struct MainWindow: View {
                 return
             }
             finishing = true
+            guard settings.introSeen else {
+                return
+            }
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
-                withAnimation(Motion.unlock) { finishing = false }
+                open()
+            }
+        }
+        // Set up before there was an intro, or closed on its last step: the window just opens.
+        .onAppear {
+            if ready {
+                settings.introSeen = true
+                finishing = false
             }
         }
         .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
@@ -186,6 +197,11 @@ struct MainWindow: View {
                 navigation.open(transcript: done)
             }
         }
+    }
+
+    private func open() {
+        settings.introSeen = true
+        withAnimation(Motion.unlock) { finishing = false }
     }
 
     @ViewBuilder

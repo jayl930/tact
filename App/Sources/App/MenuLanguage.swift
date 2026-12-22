@@ -239,7 +239,7 @@ final class MenuLanguage {
         ("Top & Bottom", "상단 및 하단"), ("Top & Quarters", "상단 및 사분면"), ("Bottom & Top", "아래와 위"),
         ("Bottom & Quarters", "하단 및 사분면"), ("Return to Previous Size", "이전 크기로 돌아가기"),
         ("Full Screen Tile", "전체 화면 타일"), ("Left of Screen", "화면 왼쪽"), ("Right of Screen", "화면 오른쪽"),
-        ("Help", "도움말"), ("Tact Help", "Tact 도움말"),
+        ("Help", "도움말"),
     ] + Deletions.Kind.allCases.map(\.names)
 
     private static let korean: [String: String] = pairs.reduce(into: [:]) { table, pair in
