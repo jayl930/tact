@@ -109,7 +109,12 @@ final class MainWindowController {
             // Setting the content shrinks the window to it. The place it was left in, if any, comes last.
             window.setContentSize(NSSize(width: 1_060, height: 660))
             window.center()
+            let place = Self.savedFrame
             window.setFrameAutosaveName(Self.id.rawValue)
+            // Taking the name moves the window to the display in use. One left on another goes back there.
+            if let place {
+                window.setFrame(place, display: false)
+            }
             self.window = window
             deletions.undoManager = window.undoManager
             watchClicks(in: window)
@@ -121,6 +126,19 @@ final class MainWindowController {
             // A window that opens puts the keyboard in its first field, where the page's keys did nothing.
             window?.makeFirstResponder(nil)
         }
+    }
+
+    /// Where the window was left, read from what AppKit saved: "x y width height", then the display's own.
+    /// Nil when its title bar would be on no display there is now: AppKit then finds it a place.
+    private static var savedFrame: NSRect? {
+        let saved = UserDefaults.standard.string(forKey: "NSWindow Frame \(id.rawValue)") ?? ""
+        let numbers = saved.split(separator: " ").compactMap { Double($0) }
+        guard numbers.count >= 4 else {
+            return nil
+        }
+        let frame = NSRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
+        let titleBar = NSPoint(x: frame.midX, y: frame.maxY - 1)
+        return NSScreen.screens.contains { $0.visibleFrame.contains(titleBar) } ? frame : nil
     }
 
     /// A menu item's command, for the page the window shows.
