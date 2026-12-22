@@ -120,6 +120,9 @@ struct SettingsPage: View {
         case .model: model
         case .plugins: plugins
         case .about:
+            row(tr("Guide", "가이드")) {
+                ActionButton(tr("Open", "열기"), systemImage: "arrow.up.right", kind: .quiet, action: Guide.open)
+            }
             row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
                 ActionButton(updates.isAvailable ? tr("Update", "업데이트") : tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
             }

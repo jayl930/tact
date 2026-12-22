@@ -81,6 +81,8 @@ final class AppSettings {
             onModelChange?()
         }
     }
+    /// The cards shown while the models download the first time were skipped or seen.
+    var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
     /// Lets recordings that waited for a model start once one is picked.
     @ObservationIgnored var onModelChange: (() -> Void)?
     /// Words to spell the user's way, mostly remembered from corrections in transcripts.
@@ -156,6 +158,7 @@ final class AppSettings {
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
+        introSeen = defaults.bool(forKey: "introSeen")
         // The Replace words rules of earlier versions become the glossary's first words.
         glossary = defaults.string(forKey: "glossary").map { Glossary(stored: $0) }
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")

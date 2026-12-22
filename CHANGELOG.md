@@ -16,5 +16,6 @@ The first release.
 - Summaries with Codex, Alli or your own API, by hand or after each meeting. Off until you turn plugins on.
 - Transcribe audio or video files recorded elsewhere.
 - Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
+- A short intro while the models download, and a guide on the website, from Settings and the Help menu.
 - In English and Korean.
 - Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.0 GB for the Neural Engine, or 2.3 GB for the GPU).
