@@ -4,7 +4,7 @@
 
 <h1 align="center">Tact</h1>
 
-<p align="center"><b>Your meetings, by speaker, in your folder.</b></p>
+<p align="center"><b>Your meetings, by speaker, on your Mac.</b></p>
 
 <p align="center">
   <a href="https://github.com/jayl930/tact/releases/latest">Download</a> ·
@@ -25,8 +25,9 @@
 </p>
 
 A macOS menu bar app that records in-person, online, and hybrid meetings in Korean and English, and
-saves speaker-labeled Markdown transcripts to a folder you choose. Runs locally on your Mac with no
-account, server, or audio uploads. [Privacy](#privacy)
+turns them into speaker-labeled transcripts. Keep them in Tact, or save them as Markdown files in a
+folder you choose. Runs locally on your Mac with no account, server, or audio uploads.
+[Privacy](#privacy)
 
 ## Features
 
@@ -36,7 +37,7 @@ account, server, or audio uploads. [Privacy](#privacy)
 <td width="50%"><img src="docs/screenshots/shot-3-speakers.png" alt="A transcript with a speaker menu open on Learn voice"></td>
 </tr>
 <tr>
-<td><b>Meeting presets.</b> Save attendees, language, and output folder for recurring calls.</td>
+<td><b>Meeting presets.</b> Attendees, language, and where to save stay set for recurring calls.</td>
 <td><b>Speaker recognition.</b> Label a voice once and Tact identifies that speaker in future meetings.</td>
 </tr>
 <tr>
@@ -53,7 +54,7 @@ account, server, or audio uploads. [Privacy](#privacy)
 </tr>
 <tr>
 <td><b>Local transcription.</b> Transcribes an hour-long meeting in about 80 seconds on Apple Silicon.</td>
-<td><b>한국어 지원.</b> 한국어와 영어 회의 모두 화자를 구분해 지정한 폴더에 바로 저장해요.</td>
+<td><b>한국어 지원.</b> 한국어와 영어 회의 모두 화자를 구분해 회의록으로 정리해요.</td>
 </tr>
 </table>
 
