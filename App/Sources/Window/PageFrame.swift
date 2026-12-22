@@ -277,7 +277,8 @@ struct FolderLink: View {
                 Task {
                     // It may have turned up since: then there is nothing to save again.
                     await library.findFiles(of: recording, fresh: true)
-                    if missing {
+                    // `missing` alone is from when the menu opened.
+                    if self.missing {
                         saveAgain?()
                     }
                 }
