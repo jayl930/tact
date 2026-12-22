@@ -106,7 +106,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
 
     /// Updating from the version before: the list's fields and the text to search come from the
     /// transcripts already there.
-    @Test func updateFillsTheListFieldsAndTheText() async throws {
+    @Test func updateFillsTheListFieldsAndTheText() throws {
         let db = try DatabaseQueue()
         try AppDatabase.migrator.migrate(db, upTo: "v13-file-bookmarks")
         let jisoo = UUID()
@@ -134,7 +134,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         // The transcript and summary came along whole, and the text can be searched.
         let whole = try #require(library.recording(recording.id))
         #expect(whole.result == recording.result && whole.summary == recording.summary)
-        #expect(try await library.transcripts(saying: "견적").keys.contains(recording.id))
+        #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
         #expect(try db.read { try $0.columns(in: "recording").map(\.name) }.contains("result") == false)
         #expect(try db.read { try $0.tableExists("oldRecordingText") } == false)
     }
