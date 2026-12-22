@@ -137,6 +137,12 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
         #expect(try db.read { try $0.columns(in: "recording").map(\.name) }.contains("result") == false)
         #expect(try db.read { try $0.tableExists("oldRecordingText") } == false)
+        // Found before it is indexed, and after.
+        #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 1)
+        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) })
+        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) } == false)
+        #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 0)
+        #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
     }
 
     private func stored(_ value: (some Encodable)?, as column: String) throws -> DatabaseValue {
@@ -166,6 +172,71 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
             #expect(Set(try await library.transcripts(saying: text).keys) == expected, "\(text)")
         }
         #expect(try await library.transcripts(saying: "").isEmpty)
+    }
+
+    /// More than are read at a time, and a query longer than the pairs asked for.
+    @Test func findsManyAndLongTexts() async throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let long = (0..<200).map { "문장 \($0)번은 서로 달라요" }.joined(separator: " ")
+        for index in 0..<120 {
+            var recording = makeRecording(title: "\(index)")
+            recording.result = transcript(["견적서 \(index)", index == 7 ? long : "네"])
+            try library.save(recording)
+        }
+        #expect(try await library.transcripts(saying: "견적").count == 120)
+        #expect(try await library.transcripts(saying: long).count == 1)
+    }
+
+    /// Letters whose composed form exists only in lower case are kept apart, as the text has them.
+    @Test func marksOnCapitalsAreFound() async throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        var recording = makeRecording()
+        recording.result = transcript(["H\u{331}amza"])
+        try library.save(recording)
+        #expect(try await library.transcripts(saying: "H").count == 1)
+    }
+
+    /// A summary leaves the text and its number alone; new text keeps the number a running search holds.
+    @Test func theTextKeepsItsNumber() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        for text in ["하나", "둘"] {
+            var recording = makeRecording(title: text)
+            recording.result = transcript([text])
+            try library.save(recording)
+        }
+        let numbers = { try db.read { try Int64.fetchAll($0, sql: "SELECT id FROM recordingText ORDER BY id") } }
+        let id = try #require(library.recordings.first { $0.title == "하나" }?.id)
+        let summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 0))
+        try library.update(id) { $0.summary = summary }
+        try library.update(id) { $0.result = transcript(["셋"]) }
+        #expect(try numbers() == [1, 2])
+        let whole = try #require(library.recording(id))
+        #expect(whole.summary == summary && whole.result == transcript(["셋"]))
+        #expect(Library(db: db).recording(id) == whole)
+    }
+
+    /// A damaged index never keeps a transcript from being saved, searched or deleted.
+    @Test func aDamagedIndexStartsOver() async throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var ids: [UUID] = []
+        for index in 0..<20 {
+            var recording = makeRecording()
+            recording.result = transcript(["견적서 \(index)"])
+            try library.save(recording)
+            ids.append(recording.id)
+        }
+        let damage: @Sendable (Database) throws -> Void = { try $0.execute(sql: "UPDATE recordingPairs_data SET block = x'00FF13'") }
+        try await db.write(damage)
+        #expect(try await library.transcripts(saying: "견적").count == 20)
+        try library.update(ids[0]) { $0.result = transcript(["예산"]) }
+        #expect(try await library.transcripts(saying: "예산").count == 1)
+        await library.indexTexts()
+        #expect(try await library.transcripts(saying: "견적").count == 19)
+        try await db.write(damage)
+        try library.delete(try #require(library.recording(ids[1])))
+        #expect(try await library.transcripts(saying: "견적").count == 18)
     }
 
     /// The index lets go of old text: after a change, and after a delete.

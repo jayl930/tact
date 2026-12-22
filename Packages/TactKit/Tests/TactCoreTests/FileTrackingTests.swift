@@ -121,6 +121,36 @@ private final class Removed: @unchecked Sendable {
         #expect(world.library.recording(world.id)?.exportHash != nil)
     }
 
+    /// Pulled in after the folders were read: not seen until they are read again, as Save again does.
+    @Test func savingAgainLooksOnceMore() async throws {
+        let world = try make()
+        let path = try #require(world.path)
+        let text = try world.text(path)
+        try FileManager.default.removeItem(atPath: path)
+        await world.library.findFiles(of: world.id)
+        let pulled = world.folder.appendingPathComponent("pulled.md")
+        try text.write(to: pulled, atomically: true, encoding: .utf8)
+        await world.library.findFiles(of: world.id)
+        #expect(world.path == path)
+        await world.library.findFiles(of: world.id, fresh: true)
+        #expect(world.path == pulled.path && world.library.missingFiles.isEmpty)
+    }
+
+    /// Another note took the name a file was found under: it isn't this recording's.
+    @Test func aNoteWithoutTheLineIsNotTaken() async throws {
+        let world = try make()
+        let path = try #require(world.path)
+        let moved = world.folder.appendingPathComponent("moved.md")
+        try world.text(path).write(to: moved, atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(atPath: path)
+        // The folders are read now, for another recording.
+        world.library.fileScan = FileScan(folders: Set(world.library.folders.map(\.url.standardizedFileURL.path)), date: Date(),
+                                          files: Task { [mark = FileKind.transcript.mark(world.id)] in [mark: [moved]] })
+        try "a stranger's note".write(to: moved, atomically: true, encoding: .utf8)
+        await world.library.findFiles(of: world.id)
+        #expect(world.path == path && world.library.missingFiles == [path])
+    }
+
     @Test func theHiddenLineIsFoundAtTheEndOrAbove() throws {
         let world = try make()
         let mark = FileKind.transcript.mark(world.id)

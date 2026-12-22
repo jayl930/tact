@@ -20,6 +20,8 @@ public final class Library {
     public private(set) var plugins: [Plugin] = []
     /// Newest first, without transcripts and summaries.
     public private(set) var recordings: [Recording] = []
+    /// False when they couldn't be read: then what isn't in `recordings` may still exist.
+    @ObservationIgnored public private(set) var hasReadRecordings = false
     /// Files Tact wrote that it couldn't find when their transcript was last open, by the path they had:
     /// see `findFiles`.
     public internal(set) var missingFiles: Set<String> = []
@@ -65,7 +67,9 @@ public final class Library {
                     plugins = try Plugin.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
                     whole = [:]
+                    hasReadRecordings = false
                     recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
+                    hasReadRecordings = true
                 default:
                     break
                 }
@@ -131,6 +135,9 @@ public final class Library {
     public func delete<Record: LibraryRecord>(_ record: Record) throws -> Deleted {
         let deleted = try db.write { db in
             var deleted = try Deleted.reading(record, in: db)
+            if let recording = record as? Recording {
+                try SearchIndex.remove(recording.id, in: db)
+            }
             _ = try record.delete(db)
             let people = Set(try Person.fetchAll(db).map(\.id))
             for var favorite in try Favorite.fetchAll(db) where !(record is Favorite) {
@@ -181,16 +188,20 @@ public final class Library {
         reload()
     }
 
+    /// Changes a recording. `change` gets it without its transcript and summary, which take time to read;
+    /// it may set new ones.
     public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
         let changed = try db.write { db -> Recording? in
-            guard var recording = try Recording.whole(id, in: db) else {
+            guard var recording = try Recording.fetchOne(db, key: id) else {
                 return nil
             }
-            let before = recording
             change(&recording)
             recording.refreshListFields()
             try recording.update(db)
-            if recording.result != before.result || recording.summary != before.summary {
+            if recording.result != nil || recording.summary != nil {
+                let stored = try RecordingBody.fetchOne(db, key: id)
+                recording.result = recording.result ?? stored?.result
+                recording.summary = recording.summary ?? stored?.summary
                 try recording.saveBody(in: db)
             }
             return recording
@@ -233,13 +244,30 @@ public final class Library {
     /// Puts one saved recording in its place in the list, and keeps it whole for `recording(_:)`.
     private func show(_ recording: Recording) {
         let row = recording.listed
-        whole[recording.id] = row.isListed ? recording : nil
+        if row.isListed {
+            var recording = recording
+            if recording.isListed, let kept = whole[recording.id] {
+                recording.result = kept.result
+                recording.summary = kept.summary
+            }
+            if !recording.isListed {
+                keep(recording)
+            }
+        }
         if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
             recordings[index] = row
         } else {
             let index = recordings.firstIndex { $0.startedAt < recording.startedAt } ?? recordings.endIndex
             recordings.insert(row, at: index)
         }
+    }
+
+    /// A few only: a long meeting's transcript is large.
+    private func keep(_ recording: Recording) {
+        if whole[recording.id] == nil, whole.count >= 8 {
+            whole = [:]
+        }
+        whole[recording.id] = recording
     }
 
     /// Order matters: it is the order in the popover.
@@ -273,10 +301,7 @@ public final class Library {
             guard let read = try db.read({ try Recording.whole(id, in: $0) }) else {
                 return row
             }
-            if whole.count >= 32 {
-                whole = [:]
-            }
-            whole[id] = read
+            keep(read)
             return read
         } catch {
             logger.error("Reading a recording failed: \(error.localizedDescription, privacy: .public)")
@@ -285,6 +310,18 @@ public final class Library {
     }
 
     // MARK: Search
+
+    /// Indexes the transcripts that aren't yet, a few at a time so the app stays smooth: all of them
+    /// after the update that brought the index, none after that.
+    public nonisolated func indexTexts() async {
+        do {
+            while try await db.write({ try SearchIndex.indexSome(4, in: $0) }) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        } catch {
+            logger.error("Indexing stopped: \(error.localizedDescription, privacy: .public)")
+        }
+    }
 
     /// The transcripts that say `text`, with how often and the first line that does. Reads only the
     /// text of those that can, off the main actor.

@@ -71,6 +71,19 @@ private func recording(_ date: Date) -> Recording {
         #expect(groups.map(\.recordings.count) == [1, 2, 1, 1, 2, 2, 1])
     }
 
+    /// In Cairo the clocks went forward at midnight, so that day began at 1:00 and has 23 hours.
+    @Test func groupsAreOneEachWhenClocksChangeAtMidnight() throws {
+        var cairo = Calendar(identifier: .gregorian)
+        cairo.timeZone = try #require(TimeZone(identifier: "Africa/Cairo"))
+        let at = { (day: Int, hour: Int) in cairo.date(from: DateComponents(year: 2026, month: 4, day: day, hour: hour)) ?? .distantPast }
+        for today in 24...27 {
+            let dates = (20...today).reversed().flatMap { [at($0, 15), at($0, 9)] }
+            let groups = TranscriptGroup.groups(dates.map(recording), byDay: false, now: at(today, 18), calendar: cairo)
+            #expect(Set(groups.map(\.kind)).count == groups.count)
+            #expect(groups.flatMap(\.recordings).count == dates.count)
+        }
+    }
+
     @Test func daysTakeWholeDays() {
         let range = DayRange(day(11, 14, 18), day(11, 3, 9), calendar: calendar)
         #expect(range.first == day(11, 3, 0) && range.last == day(11, 14, 0))

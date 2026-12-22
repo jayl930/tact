@@ -99,7 +99,7 @@ private struct TeachSources: View {
                 PageTitle(tr("Teach voices", "목소리 학습"))
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(transcripts) { recording in
                         row(recording)
                     }

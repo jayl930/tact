@@ -60,7 +60,12 @@ public struct TranscriptGroup: Identifiable, Sendable, Hashable {
             }
             let kind = byDay ? .day(calendar.startOfDay(for: recording.startedAt))
                 : kind(of: recording.startedAt, today: today, calendar: calendar)
-            groups.append(TranscriptGroup(kind: kind, recordings: [recording]))
+            // Where clocks change at midnight, the day before can count as today.
+            if groups.last?.kind == kind {
+                groups[groups.count - 1].recordings.append(recording)
+            } else {
+                groups.append(TranscriptGroup(kind: kind, recordings: [recording]))
+            }
             start = switch kind {
             case .today: today
             case .yesterday, .day: calendar.startOfDay(for: recording.startedAt)

@@ -21,7 +21,6 @@ final class AppModel {
     let plugins: PluginRunner
     let summarizer: Summarizer
     let presentation = PresentationMode()
-    /// When the folders were last read for missing files.
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.
@@ -174,6 +173,10 @@ final class AppModel {
         models.resumeUnfinished()
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.checkWaiting()
+        Task { [library] in
+            await library.addMissingBookmarks()
+            await library.indexTexts()
+        }
         measureRecoveredAudio()
         deleteVoiceAudio()
         deleteUnusedAudio()
@@ -243,6 +246,9 @@ final class AppModel {
 
     /// Runs at launch only, before any recording or upload can be starting.
     private func deleteUnusedAudio() {
+        guard library.hasReadRecordings else {
+            return
+        }
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: audio.path)) ?? []
         for name in RetentionPolicy.unusedAudioFolders(names, recordings: library.recordings) {

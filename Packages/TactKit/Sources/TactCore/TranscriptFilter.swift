@@ -14,7 +14,7 @@ public struct DayRange: Hashable, Sendable {
         let (one, other) = (calendar.startOfDay(for: one), calendar.startOfDay(for: other))
         first = min(one, other)
         last = max(one, other)
-        end = calendar.date(byAdding: .day, value: 1, to: last) ?? last
+        end = calendar.date(byAdding: .day, value: 1, to: last).map(calendar.startOfDay) ?? last
     }
 
     /// The whole month `date` is in.

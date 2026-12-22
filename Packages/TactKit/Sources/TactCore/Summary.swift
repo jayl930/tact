@@ -152,6 +152,8 @@ public final class Summarizer {
         startedAt[id] = now()
         running[id] = Task { [send] in
             let answer = await send(plugin, keys, values)
+            // The transcript's file may have been moved while it wasn't open: the summary goes beside it.
+            await library.findFiles(of: id)
             if !Task.isCancelled {
                 finish(id, plugin: plugin, answer, languageName: languageName)
             }

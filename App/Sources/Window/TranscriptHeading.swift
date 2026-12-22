@@ -47,7 +47,7 @@ struct TranscriptHeading: View {
 
     @ViewBuilder private var folder: some View {
         if let path = recording.exportPath {
-            FolderLink(file: URL(fileURLWithPath: path), saveAgain: saveAgain)
+            FolderLink(file: URL(fileURLWithPath: path), recording: recording.id, saveAgain: saveAgain)
         }
     }
 }

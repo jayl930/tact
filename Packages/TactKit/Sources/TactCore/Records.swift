@@ -253,42 +253,13 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.hasSummary = false
     }
 
-    /// Every column of its row: all but `result` and `summary`, which `RecordingBody` saves. A new
+    /// The columns of its row: all but `result` and `summary`, which `RecordingBody` saves. A new
     /// property goes here too.
-    public func encode(to encoder: any Encoder) throws {
-        var row = encoder.container(keyedBy: CodingKeys.self)
-        try row.encode(id, forKey: .id)
-        try row.encode(title, forKey: .title)
-        try row.encodeIfPresent(meetingID, forKey: .meetingID)
-        try row.encode(startedAt, forKey: .startedAt)
-        try row.encodeIfPresent(endedAt, forKey: .endedAt)
-        try row.encode(duration, forKey: .duration)
-        try row.encode(mode, forKey: .mode)
-        try row.encode(language, forKey: .language)
-        try row.encodeIfPresent(folderID, forKey: .folderID)
-        try row.encode(attendeeIDs, forKey: .attendeeIDs)
-        try row.encode(audioDirectory, forKey: .audioDirectory)
-        try row.encode(micFileName, forKey: .micFileName)
-        try row.encode(hasSystemTrack, forKey: .hasSystemTrack)
-        try row.encode(audioDeleted, forKey: .audioDeleted)
-        try row.encode(status, forKey: .status)
-        try row.encodeIfPresent(waitReason, forKey: .waitReason)
-        try row.encode(attempts, forKey: .attempts)
-        try row.encodeIfPresent(lastError, forKey: .lastError)
-        try row.encodeIfPresent(nextAttemptAt, forKey: .nextAttemptAt)
-        try row.encodeIfPresent(modelUsed, forKey: .modelUsed)
-        try row.encodeIfPresent(exportPath, forKey: .exportPath)
-        try row.encodeIfPresent(exportHash, forKey: .exportHash)
-        try row.encodeIfPresent(exportBookmark, forKey: .exportBookmark)
-        try row.encodeIfPresent(summaryPath, forKey: .summaryPath)
-        try row.encodeIfPresent(summaryHash, forKey: .summaryHash)
-        try row.encodeIfPresent(summaryBookmark, forKey: .summaryBookmark)
-        try row.encodeIfPresent(summaryWaiting, forKey: .summaryWaiting)
-        try row.encode(speakerPersonIDs, forKey: .speakerPersonIDs)
-        try row.encode(speakerCount, forKey: .speakerCount)
-        try row.encode(hasTranscript, forKey: .hasTranscript)
-        try row.encode(hasSummary, forKey: .hasSummary)
-        try row.encodeIfPresent(pauses, forKey: .pauses)
+    private enum CodingKeys: String, CodingKey {
+        case id, title, meetingID, startedAt, endedAt, duration, mode, language, folderID, attendeeIDs,
+            audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
+            nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryPath, summaryHash,
+            summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
     }
 
     /// The people named among its speakers, from the transcript when it is here.

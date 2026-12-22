@@ -4,11 +4,59 @@ import TactEngineKit
 
 /// Opens the SQLite library and applies migrations. Only the app process opens it.
 public enum AppDatabase {
+    /// A newer Tact changed the library: this one would lose what it doesn't know.
+    public struct NewerLibrary: LocalizedError {
+        public var errorDescription: String? { "This library was used by a newer Tact. Download the latest version." }
+    }
+
     public static func open(at url: URL) throws -> DatabaseQueue {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let queue = try DatabaseQueue(path: url.path)
-        try migrator.migrate(queue)
+        let migrator = Self.migrator
+        let (known, isNew, isCurrent) = try queue.read { db in
+            try (!migrator.hasBeenSuperseded(db), migrator.appliedIdentifiers(db).isEmpty, migrator.hasCompletedMigrations(db))
+        }
+        guard known else {
+            throw NewerLibrary()
+        }
+        let backup = backup(of: url)
+        if isCurrent {
+            forget(backup)
+        } else {
+            if !isNew {
+                keep(url, as: backup)
+            }
+            try migrator.migrate(queue)
+        }
         return queue
+    }
+
+    /// The library as it was before the last update that changed it, kept a week beside it.
+    static func backup(of url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension("before-update.sqlite")
+    }
+
+    /// On the Mac's own disk the copy shares its space with the library until that changes. Without room for
+    /// it the update goes on: a migration that fails leaves the library as it was.
+    private static func keep(_ library: URL, as backup: URL) {
+        let files = FileManager.default
+        let copy = backup.appendingPathExtension("new")
+        try? files.removeItem(at: copy)
+        do {
+            try files.copyItem(at: library, to: copy)
+            try files.setAttributes([.modificationDate: Date()], ofItemAtPath: copy.path)
+            try? files.removeItem(at: backup)
+            try files.moveItem(at: copy, to: backup)
+        } catch {
+            try? files.removeItem(at: copy)
+        }
+    }
+
+    private static func forget(_ backup: URL) {
+        let kept = try? FileManager.default.attributesOfItem(atPath: backup.path)[.modificationDate] as? Date
+        if let kept, Date().timeIntervalSince(kept) > 7 * 86_400 {
+            try? FileManager.default.removeItem(at: backup)
+        }
     }
 
     public static func inMemory() throws -> DatabaseQueue {
@@ -195,8 +243,11 @@ public enum AppDatabase {
             try db.execute(sql: "UPDATE recording SET hasSummary = 1 WHERE summary IS NOT NULL")
             let decoder = Recording.databaseJSONDecoder(for: "result")
             let encoder = Recording.databaseJSONEncoder(for: "speakerPersonIDs")
-            let rows = try Row.fetchAll(db, sql: "SELECT id, result FROM recording WHERE result IS NOT NULL")
-            for row in rows {
+            // One at a time: all of them can be more than the Mac's memory.
+            for id in try DatabaseValue.fetchAll(db, sql: "SELECT id FROM recording WHERE result IS NOT NULL") {
+                guard let row = try Row.fetchOne(db, sql: "SELECT id, result FROM recording WHERE id = ?", arguments: [id]) else {
+                    continue
+                }
                 let data: Data
                 switch (row["result"] as DatabaseValue).storage {
                 case .string(let json): data = Data(json.utf8)
@@ -227,7 +278,7 @@ public enum AppDatabase {
         // is read without going past them, and a new title is saved without writing them again.
         migrator.registerMigration("v15-recording-body", migrate: moveBodies)
         // What each transcript's text is made of, so a search reads only the ones that can match.
-        migrator.registerMigration("v16-search-index", migrate: indexText)
+        migrator.registerMigration("v16-search-index", migrate: numberTexts)
         return migrator
     }
 
@@ -252,26 +303,21 @@ public enum AppDatabase {
         }
     }
 
-    /// The index knows a text by a number, which stays the same only in a column of its own.
-    private static func indexText(_ db: Database) throws {
+    /// The index knows a text by a number, which stays the same only in a column of its own. It starts
+    /// empty: `Library.indexTexts` fills it after launch, and a text it lacks is read by every search.
+    private static func numberTexts(_ db: Database) throws {
         try db.rename(table: "recordingText", to: "oldRecordingText")
         try db.create(table: "recordingText") { table in
             table.primaryKey("id", .integer)
             table.column("recordingID", .blob).notNull().unique().references("recording", onDelete: .cascade)
+            table.column("indexed", .boolean).notNull().defaults(to: false)
             table.column("text", .text).notNull()
         }
-        // Only the index is kept, not what it was made from: about a tenth of the text's size.
         try db.execute(sql: """
-            CREATE VIRTUAL TABLE recordingPairs USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii');
-            CREATE TRIGGER recordingTextDeleted AFTER DELETE ON recordingText BEGIN
-                DELETE FROM recordingPairs WHERE rowid = old.id;
-            END;
+            INSERT INTO recordingText (recordingID, text) SELECT recordingID, text FROM oldRecordingText;
+            DROP TABLE oldRecordingText;
+            CREATE INDEX recordingTextNotIndexed ON recordingText(id) WHERE indexed = 0;
             """)
-        for id in try DatabaseValue.fetchAll(db, sql: "SELECT recordingID FROM oldRecordingText") {
-            if let text = try String.fetchOne(db, sql: "SELECT text FROM oldRecordingText WHERE recordingID = ?", arguments: [id]) {
-                try SearchIndex.store(text, of: id, in: db)
-            }
-        }
-        try db.drop(table: "oldRecordingText")
+        try SearchIndex.reset(db)
     }
 }
