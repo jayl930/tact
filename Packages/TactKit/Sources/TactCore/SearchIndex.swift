@@ -34,7 +34,7 @@ enum SearchIndex {
     static func remove(_ recordingID: Recording.ID, in db: Database) throws {
         if let id = try Int64.fetchOne(db, sql: "SELECT id FROM recordingText WHERE recordingID = ?", arguments: [recordingID]) {
             try surviving(db) {
-                try db.execute(sql: "DELETE FROM recordingPairs WHERE rowid = ?", arguments: [id])
+                try db.execute(sql: "DELETE FROM \($0) WHERE rowid = ?", arguments: [id])
             }
         }
     }
@@ -42,8 +42,10 @@ enum SearchIndex {
     /// Indexes some of the texts that aren't yet. False once there are none, or when it can't.
     static func indexSome(_ count: Int, in db: Database) throws -> Bool {
         let rows = try Row.fetchAll(db, sql: "SELECT id, text FROM recordingText WHERE indexed = 0 LIMIT ?", arguments: [count])
-        for row in rows where try !index(row["text"], as: row["id"], in: db) {
-            return false
+        for row in rows {
+            guard try index(row["text"], as: row["id"], in: db) else {
+                return false
+            }
         }
         return !rows.isEmpty
     }
@@ -51,25 +53,28 @@ enum SearchIndex {
     @discardableResult
     private static func index(_ text: String, as id: Int64, in db: Database) throws -> Bool {
         try surviving(db) {
-            try db.execute(sql: "DELETE FROM recordingPairs WHERE rowid = ?", arguments: [id])
-            try db.execute(sql: "INSERT INTO recordingPairs (rowid, pairs) VALUES (?, ?)", arguments: [id, pairs(of: text)])
+            try db.execute(sql: "DELETE FROM \($0) WHERE rowid = ?", arguments: [id])
+            try db.execute(sql: "INSERT INTO \($0) (rowid, pairs) VALUES (?, ?)", arguments: [id, pairs(of: text)])
             try db.execute(sql: "UPDATE recordingText SET indexed = 1 WHERE id = ?", arguments: [id])
         }
     }
 
-    /// Runs a change of the index. If the index turns out damaged it is emptied and the change tried once
-    /// more; if even that fails, every text counts as not indexed. Either way what is being saved or
-    /// deleted goes on. Returns whether the change was made.
+    /// Runs a change of the index, given its table's name. If the index turns out damaged a new one is
+    /// started, with no texts in it, and the change is made to that one. Either way what is being saved
+    /// or deleted goes on. Returns whether the change was made.
     @discardableResult
-    private static func surviving(_ db: Database, _ change: () throws -> Void) throws -> Bool {
-        if try succeeds(db, change) {
+    private static func surviving(_ db: Database, _ change: (String) throws -> Void) throws -> Bool {
+        let current = try name(in: db)
+        if let current, try succeeds(db, { try change(current) }) {
             return true
         }
-        let isMended = try succeeds(db) {
-            try db.execute(sql: "INSERT INTO recordingPairs (recordingPairs) VALUES ('delete-all')")
+        if let current {
+            // Some versions of SQLite can't even drop a damaged one: then it stays, unused.
+            _ = try succeeds(db) { try db.execute(sql: "DROP TABLE \(current)") }
         }
+        let new = try create(in: db, after: current)
         try db.execute(sql: "UPDATE recordingText SET indexed = 0 WHERE indexed = 1")
-        return try isMended && succeeds(db, change)
+        return try succeeds(db) { try change(new) }
     }
 
     /// False, with nothing changed, when the index is damaged.
@@ -85,11 +90,26 @@ enum SearchIndex {
         }
     }
 
-    /// Only the pairs are kept, not what they were made from: about a tenth of the texts' size.
-    static func create(in db: Database) throws {
-        try db.execute(sql: """
-            CREATE VIRTUAL TABLE recordingPairs USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii')
+    /// The index's table: `recordingPairs1`, or a later number once one was damaged.
+    static func name(in db: Database) throws -> String? {
+        let names = try String.fetchAll(db, sql: """
+            SELECT name FROM sqlite_master WHERE name GLOB 'recordingPairs[0-9]*' AND sql LIKE 'CREATE VIRTUAL TABLE%'
             """)
+        return names.max { number(of: $0) < number(of: $1) }
+    }
+
+    private static func number(of name: String) -> Int {
+        Int(name.dropFirst("recordingPairs".count)) ?? 0
+    }
+
+    /// Only the pairs are kept, not what they were made from: about a tenth of the texts' size.
+    @discardableResult
+    static func create(in db: Database, after old: String? = nil) throws -> String {
+        let name = "recordingPairs\((old.map(number) ?? 0) + 1)"
+        try db.execute(sql: """
+            CREATE VIRTUAL TABLE \(name) USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii')
+            """)
+        return name
     }
 
     /// The texts, by their number, that have every pair of `search`, and the ones not indexed yet.
@@ -97,9 +117,12 @@ enum SearchIndex {
         guard let query = query(for: search) else {
             return []
         }
+        guard let index = try name(in: db) else {
+            return try Int64.fetchAll(db, sql: "SELECT id FROM recordingText")
+        }
         do {
             return try Int64.fetchAll(db, sql: """
-                SELECT rowid FROM recordingPairs WHERE recordingPairs MATCH ?
+                SELECT rowid FROM \(index) WHERE \(index) MATCH ?
                 UNION SELECT id FROM recordingText WHERE indexed = 0
                 """, arguments: [query])
         } catch let error as DatabaseError where error.resultCode == .SQLITE_CORRUPT {

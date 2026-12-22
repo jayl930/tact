@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test the library
         run: |
-          sqlite3 --version
+          /usr/bin/sqlite3 --version
           swift test --package-path Packages/TactKit --filter TactCoreTests
 
   # Tests and the app build share one macOS job. Most of CI's wall time is waiting for a hosted
