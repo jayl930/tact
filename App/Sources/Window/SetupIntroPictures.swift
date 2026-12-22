@@ -47,12 +47,6 @@ private extension View {
     func raised(_ color: Color, radius: CGFloat) -> some View {
         modifier(Raised(color: color, radius: radius))
     }
-
-    /// Text that goes on past the picture fades out, so no line is cut through its letters.
-    func fadesOut() -> some View {
-        mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 0.97)],
-                            startPoint: .top, endPoint: .bottom))
-    }
 }
 
 // MARK: Recording
@@ -183,13 +177,10 @@ struct IntroSavingPicture: View {
                     Text(weekly).textRole(.title)
                     IntroLine.first
                     IntroLine.second
-                    IntroLine.third
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, Space.standard)
-                // As much as the picture shows of the window, which goes on below it.
-                .frame(height: IntroStage.size.height - 54, alignment: .top)
-                .fadesOut()
+                // The window goes on below the picture; the text ends inside it, in both languages.
                 .frame(width: 262, height: 330, alignment: .topLeading)
                 .raised(Palette.background, radius: 12)
             }
@@ -306,8 +297,6 @@ struct IntroVoicePicture: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 18)
-            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .fadesOut()
         }
     }
 
@@ -396,13 +385,13 @@ private struct IntroLine: View {
 
     static var second: IntroLine {
         IntroLine(speaker: Someone.team[1], time: "0:12",
-                  text: tr("Onboarding is done. We cut it from five screens to three, and the first test group finished in under a minute.",
+                  text: tr("Onboarding is done. We cut it from five screens to three, and testing went well.",
                            "온보딩은 끝났습니다. 화면을 다섯 개에서 세 개로 줄였고, 첫 테스트 그룹이 1분 안에 마쳤어요."))
     }
 
     static var third: IntroLine {
         IntroLine(speaker: Someone.team[3], time: "0:24",
-                  text: tr("I heard the same in the interviews. People like that it only asks for permissions when they’re needed.",
-                           "인터뷰에서도 비슷한 이야기를 들었어요. 필요할 때만 권한을 묻는 게 좋다고 하더라고요."))
+                  text: tr("I heard the same in the interviews.",
+                           "인터뷰에서도 비슷한 이야기를 들었어요."))
     }
 }
