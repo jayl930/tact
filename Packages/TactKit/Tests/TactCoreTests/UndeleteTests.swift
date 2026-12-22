@@ -107,6 +107,20 @@ import Testing
         try check { try library.delete(library.recordings[0]) }
     }
 
+    /// An empty path would be the folder Tact runs in, and all of it would go to the Trash.
+    @Test func aRecordingWithoutAnAudioFolderTakesNoOther() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { file in
+            Issue.record("removed \(file.path)")
+            return nil
+        }, context: { nil })
+        let recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
+                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "", hasSystemTrack: false)
+        try library.save(recording)
+        try queue.delete(recording.id)
+        #expect(library.recordings.isEmpty)
+    }
+
     @Test func severalDeletesComeBackInTurn() throws {
         let world = try make()
         let library = world.library

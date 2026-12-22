@@ -71,6 +71,9 @@ xcodegen generate >/dev/null
 xcodebuild -project Tact.xcodeproj -scheme Tact -configuration Release -derivedDataPath "$dd" \
     -destination 'generic/platform=macOS' build -quiet
 ditto "$dd/Build/Products/Release/Tact.app" "$app"
+# The names of functions are a third of the app, and only a debugger reads them. For a crash report they
+# stay in the .dSYM files beside the build.
+strip -S -x "$app/Contents/MacOS/Tact" "$app/Contents/XPCServices/TactEngine.xpc/Contents/MacOS/TactEngine"
 
 sparkle=$dd/SourcePackages/artifacts/sparkle/Sparkle/bin
 if [ -z "$dry" ]; then

@@ -24,7 +24,33 @@ final class Deletions {
         }
     }
 
-    @ObservationIgnored weak var undoManager: UndoManager?
+    /// The main window's own, so ⌘Z takes back typing and deletes in the order they were done. The window
+    /// is let go some time after it closes; the next one's can still undo what was deleted before.
+    @ObservationIgnored weak var undoManager: UndoManager? {
+        didSet {
+            guard let undoManager else {
+                return
+            }
+            // Each its own ⌘Z: by itself the undo manager makes one of all that is added at once.
+            undoManager.groupsByEvent = false
+            for delete in deletes {
+                undoManager.beginUndoGrouping()
+                add(delete, to: undoManager)
+                undoManager.endUndoGrouping()
+            }
+            undoManager.groupsByEvent = true
+        }
+    }
+    /// What can be undone, oldest first.
+    @ObservationIgnored private var deletes: [Delete] = []
+
+    private struct Delete {
+        let id = UUID()
+        let kind: Kind
+        let undo: () throws -> Void
+        let redo: () -> Void
+    }
+
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
     @ObservationIgnored private let navigation: Navigation
@@ -120,21 +146,29 @@ final class Deletions {
         guard let undoManager else {
             return
         }
-        undoManager.registerUndo(withTarget: self) { deletions in
+        let delete = Delete(kind: kind, undo: undo, redo: redo)
+        deletes.append(delete)
+        add(delete, to: undoManager)
+    }
+
+    private func add(_ delete: Delete, to undoManager: UndoManager) {
+        let names = delete.kind.names
+        undoManager.registerUndo(withTarget: self) { [weak undoManager] deletions in
             MainActor.assumeIsolated {
+                deletions.deletes.removeAll { $0.id == delete.id }
                 do {
-                    try undo()
+                    try delete.undo()
                 } catch {
                     deletions.explain(error)
                     // Still there to undo, say once the name is free again.
-                    DispatchQueue.main.async { deletions.undoable(kind, undo: undo, redo: redo) }
+                    DispatchQueue.main.async { deletions.undoable(delete.kind, undo: delete.undo, redo: delete.redo) }
                     return
                 }
-                undoManager.registerUndo(withTarget: deletions) { _ in MainActor.assumeIsolated { redo() } }
-                undoManager.setActionName(tr(kind.names.0, kind.names.1))
+                undoManager?.registerUndo(withTarget: deletions) { _ in MainActor.assumeIsolated { delete.redo() } }
+                undoManager?.setActionName(tr(names.0, names.1))
             }
         }
-        undoManager.setActionName(tr(kind.names.0, kind.names.1))
+        undoManager.setActionName(tr(names.0, names.1))
     }
 
     private func explain(_ error: any Error) {

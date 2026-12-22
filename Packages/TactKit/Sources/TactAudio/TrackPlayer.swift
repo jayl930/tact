@@ -8,8 +8,11 @@ import Observation
 @Observable
 public final class TrackPlayer {
     public private(set) var isPlaying = false
-    /// Seconds from the start.
-    public private(set) var position: Double = 0
+    /// Seconds from the start. While playing it changes once a second, and at once on a seek, so a view that
+    /// shows it isn't drawn 20 times a second; `position(at:)` is exact, and `follow` tells every step.
+    public private(set) var position: Double = 0 {
+        didSet { place = position }
+    }
     /// Zero until `load` has opened a track.
     public private(set) var duration: Double = 0
     public private(set) var rate: Float = 1
@@ -18,6 +21,15 @@ public final class TrackPlayer {
     @ObservationIgnored private let mixer = AVAudioMixerNode()
     @ObservationIgnored private let speed = AVAudioUnitTimePitch()
     @ObservationIgnored private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
+    /// Where playback was last read to be.
+    @ObservationIgnored private var place: Double = 0 {
+        didSet {
+            for follower in followers.values {
+                follower(place)
+            }
+        }
+    }
+    @ObservationIgnored private var followers: [String: (Double) -> Void] = [:]
     /// Where the nodes' own clocks started.
     @ObservationIgnored private var origin: Double = 0
     /// A straight line through playback for views drawn on every frame: the place at `anchorAt`. The
@@ -41,6 +53,18 @@ public final class TrackPlayer {
         engine.attach(speed)
         engine.connect(mixer, to: speed, format: nil)
         engine.connect(speed, to: engine.mainMixerNode, format: nil)
+        speed.bypass = rate == 1
+    }
+
+    /// Calls `follower` with the place now, then 20 times a second while playing and whenever it is moved.
+    /// Outside SwiftUI's sight, so what follows closely draws only when what it shows changes. One per name.
+    public func follow(_ name: String, _ follower: @escaping (Double) -> Void) {
+        followers[name] = follower
+        follower(place)
+    }
+
+    public func unfollow(_ name: String) {
+        followers[name] = nil
     }
 
     private struct Opened: @unchecked Sendable {
@@ -148,6 +172,9 @@ public final class TrackPlayer {
     public func pause() {
         tick()
         halt()
+        if position != place {
+            position = place
+        }
     }
 
     public func seek(to seconds: Double) {
@@ -165,6 +192,8 @@ public final class TrackPlayer {
         }
         self.rate = rate
         speed.rate = rate
+        // Changing the speed without the pitch takes work even when there is nothing to change.
+        speed.bypass = rate == 1
     }
 
     private func halt() {
@@ -191,15 +220,17 @@ public final class TrackPlayer {
         guard let played else {
             return
         }
-        position = min(max(origin, origin + played), duration)
+        place = min(max(origin, origin + played), duration)
         let now = ContinuousClock.now
-        if abs(line(at: now) - position) > 0.08 * Double(rate) {
-            anchor = position
+        if abs(line(at: now) - place) > 0.08 * Double(rate) {
+            anchor = place
             anchorAt = now
         }
-        if position >= duration {
+        if place >= duration {
             halt()
             position = 0
+        } else if Int(place) != Int(position) {
+            position = place
         }
     }
 }

@@ -29,6 +29,8 @@ struct PlayerBar: View {
     let seeked: () -> Void
     /// Where the bar is being dragged to.
     @State private var dragged: Double?
+    /// The lane of who is speaking.
+    @State private var speaking: Int?
     /// Remembered in the defaults. Kept as state, not @AppStorage: a defaults change reaches the view
     /// outside the click's animation, so the transcript above jumped to its new height in one frame.
     @State private var showsLanes = UserDefaults.standard.bool(forKey: "playerLanes")
@@ -37,6 +39,7 @@ struct PlayerBar: View {
     private static let button: CGFloat = 30
     private static let avatar: CGFloat = 12
     private var duration: Double { player.duration > 0 ? player.duration : max(length, 1) }
+    /// Right to the second, which is all the clock shows: the bar itself moves by its own timeline.
     private var position: Double { dragged ?? player.position }
     private var open: Bool { showsLanes && !lanes.isEmpty }
 
@@ -59,6 +62,11 @@ struct PlayerBar: View {
         .background(Palette.background)
         .clipped()
         .overlay(alignment: .top) { Hairline() }
+        .background {
+            if open {
+                SpeakerTracker(player: player, dragged: dragged, lanes: lanes, speaking: $speaking)
+            }
+        }
     }
 
     /// The widths either side of the bar, so each lane lines up with it and nothing leaves a gap:
@@ -135,10 +143,10 @@ struct PlayerBar: View {
     }
 
     /// One color: what was played is bright, the rest is a quiet track. With the lanes open, the time
-    /// of day rides over where it is playing, moved on every frame so it glides.
+    /// of day rides over where it is playing.
     private var bar: some View {
         GeometryReader { space in
-            TimelineView(.animation(paused: !player.isPlaying || dragged != nil)) { timeline in
+            TimelineView(moving(across: space.size.width)) { timeline in
                 let now = dragged ?? player.position(at: timeline.date.continuous)
                 let x = min(1, now / duration) * space.size.width
                 ZStack(alignment: .leading) {
@@ -171,8 +179,15 @@ struct PlayerBar: View {
         .accessibilityLabel(tr("Position", "재생 위치"))
         .accessibilityValue(Self.clock(position))
         .accessibilityAdjustableAction { direction in
-            player.seek(to: player.position + (direction == .increment ? 10 : -10))
+            player.seek(to: player.position(at: .now) + (direction == .increment ? 10 : -10))
         }
+    }
+
+    /// Drawn again only when it has moved half a pixel: in an hour's recording that is about once a second,
+    /// and on every frame it was most of what playing cost. A short one still glides.
+    private func moving(across width: CGFloat) -> AnimationTimelineSchedule {
+        let step = duration / max(1, Double(width)) / 4 / Double(player.rate)
+        return .animation(minimumInterval: min(max(step, 1.0 / 60), 0.5), paused: !player.isPlaying || dragged != nil)
     }
 
     /// "오후 3:35" over the bar, centered on where it plays and kept inside the bar at either end.
@@ -216,11 +231,9 @@ struct PlayerBar: View {
     // MARK: Lanes
 
     private func laneRows(_ columns: Columns) -> some View {
-        let now = position
-        let current = lanes.first { lane in lane.stretches.contains { $0.contains(now) } }?.id
-        return VStack(spacing: Space.tight) {
+        VStack(spacing: Space.tight) {
             ForEach(lanes) { lane in
-                let speaking = lane.id == current
+                let speaking = lane.id == self.speaking
                 HStack(spacing: Space.medium) {
                     HStack(spacing: 6) {
                         if lane.id >= 0 {
@@ -244,7 +257,7 @@ struct PlayerBar: View {
                 .accessibilityLabel("\(lane.name), \(AppLanguage.current.length(lane.talk))")
             }
         }
-        .animation(reduced ? nil : Motion.swap, value: current)
+        .animation(reduced ? nil : Motion.swap, value: speaking)
         .padding(.top, Space.medium)
     }
 
@@ -252,9 +265,10 @@ struct PlayerBar: View {
     private func track(_ lane: Lane, speaking: Bool) -> some View {
         GeometryReader { space in
             ZStack(alignment: .leading) {
-                stretches(lane, color: Palette.off)
-                stretches(lane, color: Palette.text).opacity(speaking ? 1 : 0)
-                TimelineView(.animation(paused: !player.isPlaying || dragged != nil)) { timeline in
+                Stretches(places: lane.stretches, duration: duration, color: Palette.off).equatable()
+                Stretches(places: lane.stretches, duration: duration, color: Palette.text).equatable()
+                    .opacity(speaking ? 1 : 0)
+                TimelineView(moving(across: space.size.width)) { timeline in
                     let now = dragged ?? player.position(at: timeline.date.continuous)
                     Rectangle()
                         .fill(Palette.played)
@@ -269,18 +283,6 @@ struct PlayerBar: View {
         }
     }
 
-    private func stretches(_ lane: Lane, color: Color) -> some View {
-        Canvas { context, size in
-            for stretch in lane.stretches {
-                let x = stretch.lowerBound / duration * size.width
-                let width = max(1, (stretch.upperBound - stretch.lowerBound) / duration * size.width)
-                context.fill(Path(roundedRect: CGRect(x: x, y: 0, width: width, height: size.height), cornerRadius: 1),
-                             with: .color(color))
-            }
-        }
-        .frame(height: 4)
-    }
-
     private func seek(to time: Double) {
         seeked()
         player.seek(to: time)
@@ -292,6 +294,57 @@ struct PlayerBar: View {
         return total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
             : String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// Where a lane's speaker spoke. Equatable, so it isn't drawn again as the playback moves over it.
+private struct Stretches: View, Equatable {
+    let places: [ClosedRange<Double>]
+    let duration: Double
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            for place in places {
+                let x = place.lowerBound / duration * size.width
+                let width = max(1, (place.upperBound - place.lowerBound) / duration * size.width)
+                context.fill(Path(roundedRect: CGRect(x: x, y: 0, width: width, height: size.height), cornerRadius: 1),
+                             with: .color(color))
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
+/// Turns the playing time into the lane of who is speaking, or while the bar is dragged, who spoke there.
+private struct SpeakerTracker: View {
+    let player: TrackPlayer
+    let dragged: Double?
+    let lanes: [PlayerBar.Lane]
+    @Binding var speaking: Int?
+
+    private struct Key: Equatable {
+        var places: [[ClosedRange<Double>]]
+        var dragged: Double?
+    }
+
+    var body: some View {
+        Color.clear
+            .onChange(of: Key(places: lanes.map(\.stretches), dragged: dragged), initial: true) {
+                let show = { [lanes, shown = $speaking] (now: Double) in
+                    let lane = lanes.first { lane in lane.stretches.contains { $0.contains(now) } }?.id
+                    if shown.wrappedValue != lane {
+                        shown.wrappedValue = lane
+                    }
+                }
+                if let dragged {
+                    player.unfollow("lanes")
+                    show(dragged)
+                } else {
+                    player.follow("lanes", show)
+                }
+            }
+            .onDisappear { player.unfollow("lanes") }
     }
 }
 

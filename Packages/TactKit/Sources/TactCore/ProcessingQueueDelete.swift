@@ -30,7 +30,10 @@ extension ProcessingQueue {
             worker?.cancel()
         }
         var removed = DeletedRecording(deleted: try library.delete(recording))
-        try? remove(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true), from: &removed)
+        // An empty path would mean the folder Tact happens to run in.
+        if !recording.audioDirectory.isEmpty {
+            try? remove(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true), from: &removed)
+        }
         // Its files go too, unless they were edited, renamed or moved outside Tact: those are someone's
         // now. One on a drive without a Trash stays, like the audio.
         if TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash), let summary = recording.summaryPath {

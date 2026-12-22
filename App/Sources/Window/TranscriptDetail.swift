@@ -5,11 +5,24 @@ import TactAudio
 import TactCore
 import TactEngineKit
 
-/// Where playback is in the transcript.
-struct TranscriptCursor: Equatable {
-    var line: Int
+/// Where playback is in the transcript. The word moves several times a second: a view that asks only for
+/// the line isn't drawn again for it, and the page around the text asks for neither.
+@MainActor
+@Observable
+final class TranscriptCursor {
+    /// Nil until something was played.
+    private(set) var line: Int?
     /// Position of the word within the line.
-    var word: Int
+    private(set) var word = 0
+
+    func move(to line: Int?, word: Int = 0) {
+        if self.line != line {
+            self.line = line
+        }
+        if self.word != word {
+            self.word = word
+        }
+    }
 }
 
 struct TranscriptDetail: View {
@@ -22,8 +35,7 @@ struct TranscriptDetail: View {
     let recording: Recording
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
-    /// Nil until something was played.
-    @State private var cursor: TranscriptCursor?
+    @State private var cursor = TranscriptCursor()
     /// The speaker whose menu is open.
     @State private var openSpeaker: Int?
     /// The paragraph being corrected, and its text so far.
@@ -116,7 +128,7 @@ struct TranscriptDetail: View {
         })
         .background {
             if let segments = recording.result?.segments {
-                CursorTracker(player: player, segments: segments, language: recording.language, cursor: $cursor)
+                CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
             }
         }
         .task(id: hasAudio) {
@@ -278,7 +290,7 @@ struct TranscriptDetail: View {
             }
         default:
             if player.duration > 0 {
-                player.seek(to: min(max(0, player.position + (command == .back ? -5 : 5)), player.duration))
+                player.seek(to: min(max(0, player.position(at: .now) + (command == .back ? -5 : 5)), player.duration))
             }
         }
     }
@@ -372,11 +384,13 @@ struct TranscriptDetail: View {
                     following = false
                 }
             }
-            .onChange(of: cursor?.line) { _, line in
-                let clicked = line == clickedLine
-                clickedLine = nil
-                if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
-                    follow(line, in: paragraph, of: result, scroll: scroll)
+            .background {
+                LineTracker(cursor: cursor) { line in
+                    let clicked = line == clickedLine
+                    clickedLine = nil
+                    if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
+                        follow(line, in: paragraph, of: result, scroll: scroll)
+                    }
                 }
             }
         }
@@ -512,24 +526,35 @@ private struct UnfinishedTranscript: View {
     }
 }
 
-/// Turns the playing time into a line and word. A view of its own, so only it redraws with every tick.
+/// Turns the playing time into a line and word.
 private struct CursorTracker: View {
     let player: TrackPlayer
     let segments: [Segment]
     let language: String
-    @Binding var cursor: TranscriptCursor?
+    let cursor: TranscriptCursor
 
     var body: some View {
-        Color.clear.onChange(of: player.position) { _, now in
-            guard now > 0, let line = Transcript.line(at: now, in: segments) else {
-                cursor = nil
-                return
+        Color.clear
+            .onChange(of: segments, initial: true) {
+                player.follow("cursor") { [segments, language, cursor] now in
+                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
+                        cursor.move(to: nil)
+                        return
+                    }
+                    let words = Transcript.words(of: segments[line], language: language)
+                    cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
+                }
             }
-            let words = Transcript.words(of: segments[line], language: language)
-            let next = TranscriptCursor(line: line, word: words.lastIndex { $0.start <= now } ?? 0)
-            if cursor != next {
-                cursor = next
-            }
-        }
+            .onDisappear { player.unfollow("cursor") }
+    }
+}
+
+/// Tells when playback gets to another line, without drawing the text again for it.
+private struct LineTracker: View {
+    let cursor: TranscriptCursor
+    let moved: (Int?) -> Void
+
+    var body: some View {
+        Color.clear.onChange(of: cursor.line) { _, line in moved(line) }
     }
 }
