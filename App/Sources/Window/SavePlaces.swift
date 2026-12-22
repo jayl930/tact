@@ -69,7 +69,7 @@ struct PlacePopUp: View {
 
     var body: some View {
         let folder = library.folder(folderID)
-        PopUpValue(label: label, value: folder?.name ?? SavePlace.tactName, plain: plain) {
+        PopUpValue(label: label, value: folder?.name ?? SavePlace.tactName, plain: plain, scrolls: true) {
             PlaceRows(current: SavePlace(folder), pick: pick)
         }
     }
@@ -121,22 +121,25 @@ struct PlaceChip: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(tr("Change where it is saved", "저장 위치 바꾸기"))
+        .help(missing ? tr("Can’t find the file", "파일을 찾을 수 없어요") : tr("Change where it is saved", "저장 위치 바꾸기"))
+        .accessibilityValue(missing ? tr("Can’t find the file", "파일을 찾을 수 없어요") : "")
         .accessibilityLabel(tr("Save to: \(title)", "저장 위치: \(title)"))
-        .tactMenu(isPresented: $open, width: 200) { _ in
-            if let path {
-                if !missing {
-                    MenuRow(tr("Show in Finder", "Finder에서 보기")) {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        .tactMenu(isPresented: $open, width: 200) { height in
+            ScrollingMenu(height: height) {
+                if let path {
+                    if !missing {
+                        MenuRow(tr("Show in Finder", "Finder에서 보기")) {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                        }
+                        MenuDivider()
+                    } else if let folder = folder ?? listed {
+                        MenuRow(tr("Save again", "다시 저장")) { saveAgain(in: folder) }
+                        MenuDivider()
                     }
-                    MenuDivider()
-                } else if folder != nil {
-                    MenuRow(tr("Save again", "다시 저장"), action: saveAgain)
-                    MenuDivider()
                 }
-            }
-            PlaceRows(current: path != nil && listed == nil ? nil : SavePlace(listed)) { place in
-                save(in: place)
+                PlaceRows(current: path != nil && listed == nil ? nil : SavePlace(listed)) { place in
+                    save(in: place)
+                }
             }
         }
     }
@@ -150,17 +153,18 @@ struct PlaceChip: View {
         }
     }
 
-    private func saveAgain() {
+    private func saveAgain(in folder: Folder) {
+        let lost = path
         Task {
-            // It may have turned up since: then there is nothing to save again.
+            // It may have turned up since, or been saved elsewhere: then there is nothing to save again.
             await library.findFiles(of: recording.id, fresh: true)
-            guard let path, library.missingFiles.contains(path), !FileManager.default.fileExists(atPath: path) else {
+            let now = library.recordings.first { $0.id == recording.id }
+            guard let lost, (kind == .transcript ? now?.exportPath : now?.summaryPath) == lost,
+                  library.missingFiles.contains(lost), !FileManager.default.fileExists(atPath: lost) else {
                 return
             }
-            switch kind {
-            case .transcript: _ = try? queue.saveAgain(recording.id, languageName: languageName)
-            case .summary: summarizer.saveAgain(recording.id, languageName: languageName)
-            }
+            // The missing file is let go of, and the folder gets a new one.
+            save(in: .folder(folder.id))
         }
     }
 }
@@ -181,7 +185,7 @@ struct MeetingPlaces: View {
         let ids: [Recording.ID]
     }
 
-    private var hasSummaries: Bool { settings.pluginsEnabled && library.plugins.contains(where: \.isReady) }
+    private var hasSummaries: Bool { settings.makesSummaries(in: library) }
 
     var body: some View {
         let transcripts = library.folder(meeting.folderID)
@@ -286,6 +290,13 @@ struct MeetingPlaces: View {
                                           attendees: meeting.attendeeIDs)
         return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)),
                            ofSummary: ofSummary)
+    }
+}
+
+extension AppSettings {
+    /// Plugins are on and one is ready. Until then nothing is said about where summaries go.
+    func makesSummaries(in library: Library) -> Bool {
+        pluginsEnabled && library.plugins.contains(where: \.isReady)
     }
 }
 

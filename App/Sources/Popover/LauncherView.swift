@@ -452,7 +452,7 @@ struct Tile: View {
         case .mode: tr("Click for the next mode", "눌러서 다음 방식으로 변경")
         case .language: tr("Click for the next language", "눌러서 다음 언어로 변경")
         // A long folder name is cut off in the tile.
-        case .folder: value + (count > 1 ? tr(" · Click for the next folder", " · 눌러서 다음 폴더로 변경")
+        case .folder: value + (count > 1 ? tr(" · Click for the next place", " · 눌러서 다음 위치로 변경")
                                    : tr(" · Click to add a folder", " · 눌러서 폴더 추가"))
         }
     }

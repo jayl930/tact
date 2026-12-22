@@ -106,14 +106,12 @@ extension ProcessingQueue {
             return
         }
         do {
-            let file = try FileNaming.move(old, named: fileName(for: recording, languageName: languageName), to: folder,
-                                           taken: files(besides: id))
-            guard file != old else {
-                return
-            }
-            try library.update(id) {
-                $0.exportPath = file.path
-                $0.exportBookmark = FileFinder.bookmark(for: file.path)
+            try FileNaming.move(old, named: fileName(for: recording, languageName: languageName), to: folder,
+                                taken: files(besides: id)) { file in
+                try library.update(id) {
+                    $0.exportPath = file.path
+                    $0.exportBookmark = FileFinder.bookmark(for: file.path)
+                }
             }
         } catch {
             Logger(subsystem: "Kryptic.Tact", category: "Queue")

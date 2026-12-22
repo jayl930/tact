@@ -208,7 +208,7 @@ struct SettingsPage: View {
                 settings.transcriptFolderID = $0.folderID
             }
         }
-        if settings.pluginsEnabled, library.plugins.contains(where: \.isReady) {
+        if settings.makesSummaries(in: library) {
             row(tr("Summary", "요약")) {
                 PlacePopUp(label: tr("Save summaries to", "요약 저장 위치"), folderID: settings.summaryFolderID) {
                     settings.summaryFolderID = $0.folderID
@@ -414,10 +414,13 @@ struct SettingsPage: View {
     }
 
     private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
+        let onlySummaries = library.folder(settings.transcriptFolderID) == nil && settings.makesSummaries(in: library)
+            && library.folder(settings.summaryFolderID) != nil
         let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
         let example = FileNameRow.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
                                           language: Languages.supported[0], attendees: [])
-        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.supported[0]))
+        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.supported[0]),
+                           ofSummary: onlySummaries)
             .overlay(alignment: .bottom) { Hairline() }
     }
 }

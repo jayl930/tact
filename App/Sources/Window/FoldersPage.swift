@@ -81,7 +81,7 @@ struct FoldersPage: View {
             return tr("Can’t find this folder", "폴더를 찾을 수 없어요")
         }
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
-        let count = library.recordings.reduce(0) { $0 + $1.files(in: folder.id).count }
+        let count = library.recordings.reduce(0) { $0 + $1.files(in: folder).count }
         let files = tr(count == 1 ? "1 file" : "\(count) files", "파일 \(count)개")
         return tr("In \(parent)", "\(parent) 안") + " · " + (count == 0 ? tr("Empty", "비어 있음") : files)
     }
@@ -98,6 +98,7 @@ private struct FolderDetail: View {
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Summarizer.self) private var summarizer
+    @Environment(AppSettings.self) private var settings
     let folder: Folder
     @State private var confirming = false
 
@@ -105,11 +106,15 @@ private struct FolderDetail: View {
     /// What Tact saved here, the latest meeting first.
     private var files: [SavedFile] {
         library.recordings.flatMap { recording in
-            recording.files(in: folder.id).map { SavedFile(recording: recording, kind: $0) }
+            recording.files(in: folder).map { SavedFile(recording: recording, kind: $0) }
         }
     }
     private var meetings: [Meeting] {
-        library.meetings.filter { $0.folderID == folder.id || $0.summaryRule?.folderID == folder.id }
+        library.meetings.filter { $0.folderID == folder.id || savesSummaries($0) }
+    }
+
+    private func savesSummaries(_ meeting: Meeting) -> Bool {
+        meeting.summaryRule?.folderID == folder.id && settings.makesSummaries(in: library)
     }
 
     private struct SavedFile: Identifiable {
@@ -205,7 +210,7 @@ private struct FolderDetail: View {
     private func saved(by meeting: Meeting) -> String {
         [
             meeting.folderID == folder.id ? FileKind.transcript.name : nil,
-            meeting.summaryRule?.folderID == folder.id ? FileKind.summary.name : nil,
+            savesSummaries(meeting) ? FileKind.summary.name : nil,
         ].compactMap(\.self).joined(separator: ", ")
     }
 
@@ -324,11 +329,16 @@ extension FileKind {
 }
 
 extension Recording {
-    /// Its files that belong in a folder.
-    func files(in folder: Folder.ID) -> [FileKind] {
-        [
-            summaryFolderID == folder && summaryPath != nil ? .summary : nil,
-            folderID == folder && exportPath != nil ? .transcript : nil,
-        ].compactMap(\.self)
+    /// Its files that are in a folder, or were when Tact last saw them.
+    func files(in folder: Folder) -> [FileKind] {
+        let inside = folder.path + "/"
+        var kinds: [FileKind] = []
+        if summaryPath?.hasPrefix(inside) == true {
+            kinds.append(.summary)
+        }
+        if exportPath?.hasPrefix(inside) == true {
+            kinds.append(.transcript)
+        }
+        return kinds
     }
 }

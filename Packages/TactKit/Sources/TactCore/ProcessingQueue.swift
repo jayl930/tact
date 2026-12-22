@@ -18,8 +18,8 @@ public final class ProcessingQueue {
     @ObservationIgnored public var appLanguage: AppLanguage = .english
     /// How files of recordings without a meeting are named; a meeting's own pieces win.
     @ObservationIgnored public var defaultFileName = FileNameTemplate.standard
-    /// Called after a transcript's file was written, or would have been if it had a folder, with the
-    /// language's name: its summary's file follows.
+    /// Called after a transcript was saved, whatever became of its file, with the language's name: its
+    /// summary's file follows.
     @ObservationIgnored public var onExport: (@MainActor (Recording.ID, String) -> Void)?
     /// Called when a recording got its first transcript (true), and after its title or a speaker's
     /// name changed (false): its summary may have waited for that.
@@ -111,9 +111,8 @@ public final class ProcessingQueue {
             var renamed = recording
             renamed.title = title
             do {
-                let file = try FileNaming.move(old, named: fileName(for: renamed, languageName: languageName),
-                                               to: old.deletingLastPathComponent(), taken: files(besides: id))
-                if file != old {
+                try FileNaming.move(old, named: fileName(for: renamed, languageName: languageName),
+                                    to: old.deletingLastPathComponent(), taken: files(besides: id)) { file in
                     try library.update(id) {
                         $0.exportPath = file.path
                         $0.exportBookmark = FileFinder.bookmark(for: file.path)
@@ -325,6 +324,7 @@ public final class ProcessingQueue {
         guard let recording = library.recording(id), let result = recording.result else {
             return true
         }
+        defer { onExport?(id, languageName) }
         let markdown = TranscriptRenderer.markdown(
             for: recording,
             result: result,
@@ -348,7 +348,6 @@ public final class ProcessingQueue {
                     $0.exportBookmark = FileFinder.bookmark(for: path)
                     $0.lastError = nil
                 }
-                onExport?(id, languageName)
             case .leftAlone(let path):
                 if path != recording.exportPath {
                     // Renamed or moved since: point to it there, and leave it.
@@ -365,7 +364,6 @@ public final class ProcessingQueue {
                 if recording.lastError != nil {
                     try library.update(id) { $0.lastError = nil }
                 }
-                onExport?(id, languageName)
             }
         } catch {
             note(error, on: id)
@@ -415,8 +413,7 @@ public final class ProcessingQueue {
         }.map(\.id)
         Task {
             for id in ids {
-                if let recording = library.recording(id),
-                   recording.exportPath.map({ FileManager.default.fileExists(atPath: $0) }) ?? true {
+                if let recording = library.recording(id) {
                     export(id, languageName: languageName(recording.language))
                 }
                 await Task.yield()

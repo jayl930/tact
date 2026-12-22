@@ -6,7 +6,6 @@ import TactEngineKit
 struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
-    @Environment(ProcessingQueue.self) private var queue
     /// Kept by Navigation, so the list is still searched when you come back to it.
     private var search: String {
         get { navigation.transcriptSearch }

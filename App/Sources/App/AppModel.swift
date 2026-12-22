@@ -142,6 +142,7 @@ final class AppModel {
     /// recordings without a meeting. Only while plugins are on.
     private func connectSummaryRules() {
         summarizer.defaultRule = { [settings] in settings.summaryRule }
+        summarizer.transcriptFolderID = { [settings] in settings.transcriptFolderID }
         summarizer.isEnabled = { [settings] in settings.pluginsEnabled }
         settings.onSummaryRuleChange = { [weak summarizer] in
             summarizer?.checkWaiting()

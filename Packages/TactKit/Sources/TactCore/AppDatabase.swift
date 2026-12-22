@@ -338,39 +338,54 @@ public enum AppDatabase {
             table.add(column: "summaryFolderID", .text).references("folder", onDelete: .setNull)
         }
         let folders = try Row.fetchAll(db, sql: "SELECT id, path FROM folder ORDER BY position")
-        if let row = folders.first {
-            let first: DatabaseValue = row["id"]
-            try db.execute(sql: "UPDATE meeting SET folderID = ? WHERE folderID IS NULL", arguments: [first])
-            try db.execute(sql: "UPDATE recording SET folderID = ? WHERE folderID IS NULL AND exportPath IS NULL", arguments: [first])
-        } else {
+            .map { row in (id: row["id"] as UUID, path: row["path"] as String) }
+        guard let first = folders.first?.id else {
             // They waited for a folder to be added. Without one is fine now.
             try db.execute(
                 sql: "UPDATE recording SET lastError = NULL WHERE exportPath IS NULL AND status = 'done' AND lastError LIKE ?",
                 arguments: [Recording.fileErrorPrefix + "%"]
             )
+            return
         }
-        for row in try Row.fetchAll(db, sql: "SELECT id, folderID, summaryPath FROM recording WHERE hasSummary = 1") {
-            var folder: DatabaseValue = row["folderID"]
-            if let path = row["summaryPath"] as String? {
-                let parent = (path as NSString).deletingLastPathComponent
-                folder = folders.first { ($0["path"] as String) == parent }.map { $0["id"] as DatabaseValue } ?? .null
+        let settings = folders.first { $0.id == summaryFolder }?.id
+        let places = try settleMeetings(db, folders: folders.map(\.id), first: first, settings: settings)
+        let holding = { (path: String?) in
+            path.flatMap { path in folders.first { $0.path == (path as NSString).deletingLastPathComponent } }?.id
+        }
+        let rows = try Row.fetchAll(db, sql: "SELECT id, meetingID, folderID, exportPath, summaryPath, hasSummary FROM recording")
+        for row in rows {
+            let folder = row["folderID"] as UUID? ?? holding(row["exportPath"]) ?? first
+            let usual = (row["meetingID"] as UUID?).flatMap { places[$0] } ?? (transcripts: first, summaries: settings)
+            var summary: UUID?
+            if row["hasSummary"] as Bool {
+                summary = holding(row["summaryPath"]) ?? usual.summaries ?? folder
+            } else if usual.summaries == nil, folder != usual.transcripts {
+                // Its summary, if one is made, goes beside the transcript as it would have.
+                summary = folder
             }
-            try db.execute(sql: "UPDATE recording SET summaryFolderID = ? WHERE id = ?", arguments: [folder, row["id"] as DatabaseValue])
+            try db.execute(sql: "UPDATE recording SET folderID = ?, summaryFolderID = ? WHERE id = ?",
+                           arguments: [folder, summary, row["id"] as UUID])
         }
-        // A meeting's summaries went where Settings said, beside the transcript, or to a folder of its own.
-        let known = Set(folders.map { $0["id"] as UUID })
+    }
+
+    /// A meeting's summaries went where Settings said, beside the transcript, or to a folder of its own.
+    /// Returns where each meeting's went: no folder for its summaries is beside the transcript.
+    private static func settleMeetings(_ db: Database, folders: [UUID], first: UUID,
+                                       settings: UUID?) throws -> [UUID: (transcripts: UUID, summaries: UUID?)] {
+        var places: [UUID: (transcripts: UUID, summaries: UUID?)] = [:]
         for row in try Row.fetchAll(db, sql: "SELECT id, folderID, summaryRule FROM meeting") {
+            let id: UUID = row["id"]
+            let folder = row["folderID"] as UUID? ?? first
             let stored = (row["summaryRule"] as String?).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
             var rule = stored as? [String: Any] ?? [:]
             let place = rule.removeValue(forKey: "place") as? String
-            let named = place == "beside" ? nil : place.flatMap(UUID.init(uuidString:)) ?? summaryFolder
-            let folder = named.flatMap { known.contains($0) ? $0 : nil } ?? row["folderID"] as UUID?
-            rule["folderID"] = folder?.uuidString
-            guard !rule.isEmpty else {
-                continue
-            }
+            let named = place == "beside" ? nil : place.flatMap(UUID.init(uuidString:)) ?? settings
+            let summaries = named.flatMap { folders.contains($0) ? $0 : nil }
+            places[id] = (folder, summaries)
+            rule["folderID"] = (summaries ?? folder).uuidString
             let json = String(bytes: try JSONSerialization.data(withJSONObject: rule), encoding: .utf8)
-            try db.execute(sql: "UPDATE meeting SET summaryRule = ? WHERE id = ?", arguments: [json, row["id"] as DatabaseValue])
+            try db.execute(sql: "UPDATE meeting SET folderID = ?, summaryRule = ? WHERE id = ?", arguments: [folder, json, id])
         }
+        return places
     }
 }

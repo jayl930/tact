@@ -106,6 +106,8 @@ public final class Summarizer {
     /// The rule for recordings without a meeting, with the plugin every rule falls back to: the ones in
     /// Settings.
     @ObservationIgnored public var defaultRule: @MainActor () -> SummaryRule = { SummaryRule() }
+    /// Where transcripts of recordings without a meeting are saved: the folder in Settings.
+    @ObservationIgnored public var transcriptFolderID: @MainActor () -> Folder.ID? = { nil }
     /// False while plugins are switched off: no rule asks for anything then.
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
     /// The glossary's words, as the user wants them written.
@@ -188,9 +190,7 @@ public final class Summarizer {
         case .success(let text):
             states[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
-            let recording = library.recording(id)
-            // Its rule says where the first one goes. Made again, it stays where it is.
-            let folder = recording?.summary == nil ? recording.flatMap { library.folder(rule(for: $0).folderID)?.id } : recording?.summaryFolderID
+            let folder = library.recording(id).flatMap(place)
             try? library.update(id) {
                 $0.summary = summary
                 $0.summaryFolderID = folder
@@ -200,6 +200,19 @@ public final class Summarizer {
                 saveAgain(id, languageName: languageName)
             }
         }
+    }
+
+    /// The folder a new summary goes to. Made again, it stays where it is; the first one follows its rule,
+    /// unless the user kept this transcript in Tact though others like it go to a folder.
+    private func place(of recording: Recording) -> Folder.ID? {
+        guard recording.summary == nil, recording.summaryFolderID == nil else {
+            return recording.summaryFolderID
+        }
+        let usual = recording.meetingID == nil ? transcriptFolderID() : meeting(of: recording)?.folderID
+        if recording.folderID == nil, recording.exportPath == nil, library.folder(usual) != nil {
+            return nil
+        }
+        return library.folder(rule(for: recording).folderID)?.id
     }
 
     /// Writes (or rewrites) the summary's file. Returns false if the file was edited, renamed or moved
@@ -288,6 +301,7 @@ public final class Summarizer {
             return
         }
         guard recording.summary != nil else {
+            try? library.update(id) { $0.summaryFolderID = nil }
             if recording.summaryWaiting == true {
                 check(id)
             } else {
@@ -296,7 +310,9 @@ public final class Summarizer {
             return
         }
         let isOurs = recording.summaryPath == nil || TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash)
-        if isOurs, let folder = library.folder(rule(for: recording).folderID), FileManager.default.fileExists(atPath: folder.path) {
+        // Without a meeting nobody asked for it to go anywhere: like the transcript, it stays.
+        if isOurs, recording.meetingID != nil, let folder = library.folder(rule(for: recording).folderID),
+           FileManager.default.fileExists(atPath: folder.path) {
             save(id, in: folder.id, languageName: languageName)
         }
         follow(id, languageName: languageName)
@@ -353,14 +369,12 @@ public final class Summarizer {
         guard FileManager.default.fileExists(atPath: folder.path) else {
             throw TranscriptExporter.Failure.missingFolder(folder.lastPathComponent)
         }
-        let file = try FileNaming.move(old, named: fileName(for: recording, languageName: languageName), to: folder,
-                                       taken: files(besides: recording.id))
-        guard file != old else {
-            return
-        }
-        try library.update(recording.id) {
-            $0.summaryPath = file.path
-            $0.summaryBookmark = FileFinder.bookmark(for: file.path)
+        try FileNaming.move(old, named: fileName(for: recording, languageName: languageName), to: folder,
+                            taken: files(besides: recording.id)) { file in
+            try library.update(recording.id) {
+                $0.summaryPath = file.path
+                $0.summaryBookmark = FileFinder.bookmark(for: file.path)
+            }
         }
     }
 
@@ -373,19 +387,14 @@ public final class Summarizer {
         }
     }
 
-    /// Its transcript file's name with " summary" after it.
+    /// Its transcript file's name with " summary" after it. A file that is gone, or was changed outside
+    /// Tact, keeps an old name: the summary goes by the one a new file would get.
     public func fileName(for recording: Recording, languageName: String) -> String {
-        let transcript = transcriptFile(of: recording)?.lastPathComponent
-            ?? transcriptFileName?(recording, languageName)
+        let transcript = recording.exportPath.flatMap {
+            TranscriptExporter.owns($0, hash: recording.exportHash) ? ($0 as NSString).lastPathComponent : nil
+        } ?? transcriptFileName?(recording, languageName)
             ?? "\(recording.title).md"
         return SummaryRenderer.fileName(forTranscript: transcript, language: appLanguage)
-    }
-
-    /// Where the transcript's file is now, or was last: it may have been moved since it was open.
-    private func transcriptFile(of recording: Recording) -> URL? {
-        recording.exportPath.map { path in
-            FileFinder.follow(path: path, bookmark: recording.exportBookmark) ?? URL(fileURLWithPath: path)
-        }
     }
 
     // MARK: Rules

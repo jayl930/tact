@@ -54,7 +54,7 @@ import TactEngineKit
         try library.save(recording)
         let remove: @Sendable (URL) throws -> URL? = { try FileManager.default.removeItem(at: $0); return nil }
         let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: remove, context: { nil })
-        let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), removeFile: remove)
+        let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), removeFile: remove) { _, _, _ in .success("- Ship.") }
         summarizer.transcriptFileName = { [weak queue] in queue?.fileName(for: $0, languageName: $1) ?? "" }
         queue.onExport = { [weak summarizer] in summarizer?.follow($0, languageName: $1) }
         return World(library: library, queue: queue, summarizer: summarizer, notes: folders[0], clients: folders[1], id: recording.id)
@@ -151,6 +151,7 @@ import TactEngineKit
         let away = Folder(name: "Away", path: "/nowhere/\(UUID().uuidString)", position: 2)
         try world.library.save(away)
         world.saveTranscript(in: away)
+        #expect(world.recording?.fileNotSaved == true)
         #expect(FileManager.default.fileExists(atPath: path) && world.recording?.exportPath == path)
     }
 
@@ -165,6 +166,90 @@ import TactEngineKit
         try world.library.restore(removed)
         world.queue.saveMissingFiles { _ in "English" }
         #expect(try world.files(in: world.notes).count == 2)
+
+        // Put in Tact while the folder was gone: undoing that doesn't take it back.
+        let again = try world.library.delete(world.notes)
+        world.saveSummary(in: nil)
+        try world.library.restore(again)
+        world.summarizer.saveMissingFiles()
+        #expect(world.recording?.summaryFolderID == nil && world.recording?.folderID == world.notes.id)
+        #expect(try world.files(in: world.notes).count == 1)
+    }
+
+    /// The transcript's file was changed, or is gone: the summary's goes on without it.
+    @Test func aSummaryFollowsWithoutTheTranscriptsFile() throws {
+        for isGone in [true, false] {
+            let world = try make()
+            world.saveTranscript(in: world.notes)
+            world.saveSummary(in: world.clients)
+            let transcript = try #require(world.recording?.exportPath)
+            if isGone {
+                try FileManager.default.removeItem(atPath: transcript)
+            } else {
+                try "mine".write(toFile: transcript, atomically: true, encoding: .utf8)
+            }
+            try world.queue.rename(world.id, to: "Review", languageName: "English")
+            let summary = try #require(world.recording?.summaryPath)
+            #expect(summary.hasSuffix("Review summary.md"))
+            #expect(try String(contentsOfFile: summary, encoding: .utf8).hasPrefix("# Review summary"))
+            #expect(FileManager.default.fileExists(atPath: transcript) != isGone)
+        }
+    }
+
+    @Test func withoutAMeetingTheSummaryStays() throws {
+        let meeting = Meeting(name: "Weekly", colorIndex: 0, mode: .inPerson, language: "en", folderID: nil, position: 0)
+        let world = try make(meeting: meeting)
+        world.saveSummary(in: world.clients)
+        let notes = world.notes.id
+        world.summarizer.defaultRule = { SummaryRule(folderID: notes) }
+        world.queue.onMeetingChange = { [summarizer = world.summarizer] in summarizer.moved($0, languageName: $1) }
+        try world.queue.changeMeeting(world.id, to: nil, languageName: "English")
+        #expect(world.clients.holds(world.recording?.summaryPath) && world.recording?.summaryFolderID == world.clients.id)
+        #expect(try world.files(in: world.notes).isEmpty)
+    }
+
+    /// Others like it go to a folder, and the user kept this one in Tact: so its summary is too.
+    @Test func aTranscriptKeptInTactKeepsItsFirstSummaryThere() async throws {
+        for isKept in [true, false] {
+            let world = try make()
+            try world.library.update(world.id) { $0.summary = nil }
+            let (notes, clients) = (world.notes.id, world.clients.id)
+            world.summarizer.defaultRule = { SummaryRule(folderID: clients) }
+            world.summarizer.transcriptFolderID = { isKept ? notes : nil }
+            var plugin = Plugin(name: "Alli", kind: .api, position: 0, connection: APIConnection(url: "https://alli.example.com/run"))
+            plugin.isOn = true
+            plugin.testedAt = Date(timeIntervalSince1970: 50)
+            world.summarizer.summarize(world.id, with: plugin, languageName: "English")
+            for _ in 0..<200 where world.recording?.summary == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(world.recording?.summary != nil)
+            #expect(world.recording?.summaryFolderID == (isKept ? nil : clients))
+            #expect(try world.files(in: world.clients).count == (isKept ? 0 : 1))
+        }
+    }
+
+    @Test func onlyTheCaseOfANumberedNameChanges() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["weekly.md", "weekly 2.md"] {
+            try "x".write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        let old = folder.appendingPathComponent("weekly 2.md")
+        #expect(FileNaming.target(for: old, named: "Weekly.md", in: folder, taken: [])?.lastPathComponent == "Weekly 2.md")
+        #expect(FileNaming.target(for: old, named: "weekly.md", in: folder, taken: []) == nil)
+    }
+
+    @Test func aMoveThatIsNotRecordedIsTakenBack() throws {
+        struct Full: Error {}
+        let world = try make()
+        world.saveTranscript(in: world.notes)
+        let old = URL(fileURLWithPath: try #require(world.recording?.exportPath))
+        #expect(throws: Full.self) {
+            try FileNaming.move(old, named: "New.md", to: world.clients.url, taken: []) { _ in throw Full() }
+        }
+        #expect(FileManager.default.fileExists(atPath: old.path))
+        #expect(try world.files(in: world.clients).isEmpty)
     }
 
     @Test func aMeetingsEarlierOnesAreFound() throws {
@@ -186,33 +271,40 @@ import TactEngineKit
         let recordings: [UUID]
     }
 
+    /// A recording as it was: its meeting, by number, its folder and its files, by path.
+    private struct Row {
+        var meeting: Int?
+        var folder: Folder?
+        var file: String?
+        var summary: String?
+        var hasSummary = false
+    }
+
     /// Meetings: no folder and no rule, summaries beside the transcript, and in a folder of their own.
-    /// Recordings: never saved, for want of a folder, and one with both files.
-    private func makeOld(folders: [Folder]) throws -> Old {
+    private func makeOld(folders: [Folder], rows: [Row]) throws -> Old {
         let db = try DatabaseQueue()
         try AppDatabase.migrator.migrate(db, upTo: "v16-search-index")
-        let meetings = (0..<3).map { _ in UUID() }, recordings = (0..<2).map { _ in UUID() }
+        let meetings = (0..<3).map { _ in UUID() }, recordings = rows.map { _ in UUID() }
         try db.write { db in
             for folder in folders {
                 try folder.insert(db)
             }
-            let rules = [nil, #"{"auto":"immediately","place":"beside"}"#, folders.last.map { #"{"place":"\($0.id.uuidString)"}"# }]
+            let rules = [nil, #"{"auto":"immediately","place":"beside"}"#, folders.last.map { #"{"place":"\#($0.id.uuidString)"}"# }]
             for (index, id) in meetings.enumerated() {
                 let own = index == 1 ? folders.last?.id : nil
                 try Meeting(id: id, name: "\(index)", colorIndex: 0, mode: .inPerson, language: "en", folderID: own, position: index).insert(db)
                 try db.execute(sql: "UPDATE meeting SET summaryRule = ? WHERE id = ?", arguments: [rules[index], id])
             }
-            for (index, id) in recordings.enumerated() {
-                let last = index == 1 ? folders.last : nil
-                var recording = Recording(id: id, title: "Old", meetingID: nil, startedAt: Date(timeIntervalSince1970: Double(index)),
-                                          mode: .inPerson, language: "en", folderID: last?.id, attendeeIDs: [], audioDirectory: "/tmp",
+            for (row, id) in zip(rows, recordings) {
+                var recording = Recording(id: id, title: "Old", meetingID: row.meeting.map { meetings[$0] }, startedAt: Date(),
+                                          mode: .inPerson, language: "en", folderID: row.folder?.id, attendeeIDs: [], audioDirectory: "/tmp",
                                           hasSystemTrack: false)
                 recording.status = .done
                 recording.hasTranscript = true
-                recording.hasSummary = index == 1
-                recording.lastError = index == 0 ? Recording.fileErrorPrefix + "Add a folder first." : nil
-                recording.exportPath = last.map { $0.path + "/Old.md" }
-                recording.summaryPath = last.map { $0.path + "/Old summary.md" }
+                recording.hasSummary = row.hasSummary || row.summary != nil
+                recording.lastError = row.file == nil ? Recording.fileErrorPrefix + "Add a folder first." : nil
+                recording.exportPath = row.file
+                recording.summaryPath = row.summary
                 try recording.insert(db, without: ["summaryFolderID"])
             }
         }
@@ -221,19 +313,31 @@ import TactEngineKit
 
     @Test func anEarlierLibraryKeepsItsFolders() throws {
         let folders = ["A", "B", "C"].enumerated().map { Folder(name: $1, path: "/tmp/\($1)", position: $0) }
-        let old = try makeOld(folders: folders)
-        try AppDatabase.migrator(summaryFolder: folders[1].id).migrate(old.db)
+        let (first, settings, last) = (folders[0], folders[1], folders[2])
+        let old = try makeOld(folders: folders, rows: [
+            Row(),
+            Row(folder: last, file: "/tmp/C/1.md", summary: "/tmp/C/1 summary.md"),
+            // Moved within the vault, a folder that was removed, and a summary never written for want of its drive.
+            Row(folder: first, file: "/tmp/A/2.md", summary: "/tmp/A/2026/2 summary.md"),
+            Row(file: "/tmp/C/3.md"),
+            Row(meeting: 2, folder: first, file: "/tmp/A/4.md", hasSummary: true),
+            // Beside the transcript, which was saved somewhere else than its meeting's.
+            Row(meeting: 1, folder: first, file: "/tmp/A/5.md"),
+            Row(meeting: 1, folder: last, file: "/tmp/C/6.md"),
+        ])
+        try AppDatabase.migrator(summaryFolder: settings.id).migrate(old.db)
         let library = Library(db: old.db)
         let meetings = old.meetings.map { id in library.meetings.first { $0.id == id } }
-        #expect(meetings.map { $0?.folderID } == [folders[0].id, folders[2].id, folders[0].id])
-        #expect(meetings.map { $0?.summaryRule?.folderID } == [folders[1].id, folders[2].id, folders[2].id])
+        #expect(meetings.map { $0?.folderID } == [first.id, last.id, first.id])
+        #expect(meetings.map { $0?.summaryRule?.folderID } == [settings.id, last.id, last.id])
         #expect(meetings[1]?.summaryRule?.auto == .immediately)
-        #expect(library.recording(old.recordings[0])?.folderID == folders[0].id)
-        #expect(library.recording(old.recordings[1])?.folderIDs == [folders[2].id])
+        let recordings = old.recordings.map(library.recording)
+        #expect(recordings.map { $0?.folderID } == [first.id, last.id, first.id, last.id, first.id, first.id, last.id])
+        #expect(recordings.map { $0?.summaryFolderID } == [nil, last.id, settings.id, nil, last.id, first.id, nil])
     }
 
     @Test func anEarlierLibraryWithoutFoldersIsOnlyInTact() throws {
-        let old = try makeOld(folders: [])
+        let old = try makeOld(folders: [], rows: [Row(), Row(meeting: 0)])
         try AppDatabase.migrator.migrate(old.db)
         let library = Library(db: old.db)
         #expect(library.meetings.count == 3 && library.meetings.allSatisfy { $0.folderID == nil && $0.summaryRule?.folderID == nil })

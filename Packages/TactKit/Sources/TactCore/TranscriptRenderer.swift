@@ -136,20 +136,26 @@ public enum FileNaming {
             return folder.appendingPathComponent(name)
         }
         // Its own name is free to it: "Weekly 2.md" keeps its number while there is a "Weekly.md".
-        let own = here ? old.lastPathComponent : nil
+        let own = here ? old.lastPathComponent.lowercased() : nil
         let place = unique(name, in: folder) {
-            $0.lastPathComponent != own && (FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path))
+            $0.lastPathComponent.lowercased() != own && (FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path))
         }
-        return place.lastPathComponent == own ? nil : place
+        return here && place.lastPathComponent == old.lastPathComponent ? nil : place
     }
 
-    /// Moves a file to be `name` in `folder`, or the first free name there. Returns where it is now.
-    static func move(_ old: URL, named name: String, to folder: URL, taken: Set<String>) throws -> URL {
+    /// Moves a file to be `name` in `folder`, or the first free name there. `record` notes where it is
+    /// then; when it can't, the file goes back, so Tact doesn't take it for one the user moved.
+    static func move(_ old: URL, named name: String, to folder: URL, taken: Set<String>, record: (URL) throws -> Void) throws {
         guard let target = target(for: old, named: name, in: folder, taken: taken) else {
-            return old
+            return
         }
         try FileManager.default.moveItem(at: old, to: target)
-        return target
+        do {
+            try record(target)
+        } catch {
+            try? FileManager.default.moveItem(at: target, to: old)
+            throw error
+        }
     }
 
     /// Appends " 2", " 3" … until the name is free.

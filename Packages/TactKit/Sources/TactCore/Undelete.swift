@@ -19,6 +19,9 @@ public struct Deleted: Sendable {
     var recordings: [UUID] = []
     /// Recordings whose summary was saved in the folder.
     var summaries: [UUID] = []
+    /// Those of both that had no file. One that had a file and lost it since was put in Tact by the user.
+    var recordingsWithoutFile: [UUID] = []
+    var summariesWithoutFile: [UUID] = []
     var clipsLearnedFrom: [UUID] = []
 }
 
@@ -34,6 +37,8 @@ extension Deleted {
             deleted.meetings = try ids(in: Meeting.databaseTableName, where: "folderID", are: folder.id, db)
             deleted.recordings = try ids(in: Recording.databaseTableName, where: "folderID", are: folder.id, db)
             deleted.summaries = try ids(in: Recording.databaseTableName, where: "summaryFolderID", are: folder.id, db)
+            deleted.recordingsWithoutFile = try deleted.recordings.filter { try !hasFile($0, "exportPath", db) }
+            deleted.summariesWithoutFile = try deleted.summaries.filter { try !hasFile($0, "summaryPath", db) }
         case let meeting as Meeting:
             deleted.recordings = try ids(in: Recording.databaseTableName, where: "meetingID", are: meeting.id, db)
         case let person as Person:
@@ -59,14 +64,20 @@ extension Deleted {
         try UUID.fetchAll(db, sql: "SELECT id FROM \(table) WHERE \(column) = ?", arguments: [id])
     }
 
+    private static func hasFile(_ id: UUID, _ column: String, _ db: Database) throws -> Bool {
+        try String.fetchOne(db, sql: "SELECT \(column) FROM recording WHERE id = ?", arguments: [id]) != nil
+    }
+
     /// Links changed since the delete stay as they are now, and links to what is gone by now are left out.
     func restore(in db: Database) throws {
         switch record {
         case let folder as Folder:
             try folder.save(db)
             try link(meetings, in: Meeting.databaseTableName, "folderID", to: folder.id, db)
-            try link(recordings, in: Recording.databaseTableName, "folderID", to: folder.id, db)
-            try link(summaries, in: Recording.databaseTableName, "summaryFolderID", to: folder.id, db)
+            let kept = try recordings.filter { try recordingsWithoutFile.contains($0) || Self.hasFile($0, "exportPath", db) }
+            try link(kept, in: Recording.databaseTableName, "folderID", to: folder.id, db)
+            let keptSummaries = try summaries.filter { try summariesWithoutFile.contains($0) || Self.hasFile($0, "summaryPath", db) }
+            try link(keptSummaries, in: Recording.databaseTableName, "summaryFolderID", to: folder.id, db)
         case var meeting as Meeting:
             meeting.folderID = try existing(Folder.self, meeting.folderID, db)
             try meeting.save(db)

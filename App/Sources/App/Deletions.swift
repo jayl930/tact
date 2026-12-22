@@ -107,7 +107,7 @@ final class Deletions {
 
     func delete(_ folder: Folder) {
         delete(folder, .folder) { [navigation, queue, summarizer] in
-            // What was made while it was gone goes there after all.
+            // What couldn't be written before it was removed goes there after all.
             queue.saveMissingFiles { Languages.name($0) }
             summarizer.saveMissingFiles()
             navigation.page = .folders

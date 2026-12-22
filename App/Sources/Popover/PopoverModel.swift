@@ -122,14 +122,14 @@ final class PopoverModel {
         let override = overrides[key] ?? Override()
         let mode = override.mode ?? meeting?.mode ?? .inPerson
         let language = Languages.offered(override.language ?? meeting?.language ?? languages[0])
-        let own = override.place?.folderID ?? (override.place == nil ? usualFolderID : nil)
+        // One picked here, unless it was taken off the list since.
+        let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID
         return LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? newTitleOrDefault,
             mode: mode,
             language: language,
-            // Its folder may have been taken off the list since: then it is Tact.
-            folderID: app.library.folder(own)?.id,
+            folderID: folder,
             attendeeIDs: meeting.map { app.library.attendees(of: $0).map(\.id) } ?? newAttendees
         )
     }
@@ -184,7 +184,9 @@ final class PopoverModel {
         case .language:
             override.language = Self.step(languages, from: current.language, by: step)
         case .folder:
-            override.place = Self.step(places, from: SavePlace(app.library.folder(current.folderID)), by: step)
+            let place = Self.step(places, from: SavePlace(app.library.folder(current.folderID)), by: step)
+            // Back where it started is no change: a later one in Settings or the meeting counts again.
+            override.place = place == SavePlace(app.library.folder(usualFolderID)) ? nil : place
         }
         overrides[key] = override
     }

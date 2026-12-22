@@ -183,8 +183,12 @@ struct UploadPage: View {
     }
 
     private var folder: Folder? {
-        let place = uploader.choice.place ?? SavePlace(library.folder(meeting == nil ? settings.transcriptFolderID : meeting?.folderID))
-        return library.folder(place.folderID)
+        if uploader.choice.place == .tact {
+            return nil
+        }
+        // One picked here, unless it was taken off the list since.
+        return library.folder(uploader.choice.place?.folderID)
+            ?? library.folder(meeting == nil ? settings.transcriptFolderID : meeting?.folderID)
     }
 
     /// One box of rows, values at the end. A new meeting also gets a name and its people.
