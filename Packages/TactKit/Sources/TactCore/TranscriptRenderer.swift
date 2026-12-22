@@ -125,9 +125,9 @@ public enum TranscriptRenderer {
 }
 
 public enum FileNaming {
-    /// `taken` is asked for only when the name changes: it goes through the whole library.
     /// Where a file goes to be `name` in `folder`: nil when it is that already, the same place when only
-    /// the case of its letters changes, else the first free name there.
+    /// the case of its letters changes, else the first free name there. `taken` is asked for only when the
+    /// name changes: it goes through the whole library.
     public static func target(for old: URL, named name: String, in folder: URL, taken: @autoclosure () -> Set<String>) -> URL? {
         let here = folder.standardizedFileURL.path == old.deletingLastPathComponent().standardizedFileURL.path
         if here, name == old.lastPathComponent {
