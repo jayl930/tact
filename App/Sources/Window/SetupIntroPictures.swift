@@ -39,13 +39,19 @@ private struct Raised: ViewModifier {
             .background(color, in: shape)
             .clipShape(shape)
             .overlay(shape.strokeBorder(Palette.popoverEdge))
-            .background(shape.fill(color).shadow(color: .black.opacity(0.25), radius: 18, y: 10))
+            .background(shape.fill(color).shadow(color: .black.opacity(0.2), radius: 9, y: 4))
     }
 }
 
 private extension View {
     func raised(_ color: Color, radius: CGFloat) -> some View {
         modifier(Raised(color: color, radius: radius))
+    }
+
+    /// Text that goes on past the picture fades out, so no line is cut through its letters.
+    func fadesOut() -> some View {
+        mask(LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 0.97)],
+                            startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -177,10 +183,13 @@ struct IntroSavingPicture: View {
                     Text(weekly).textRole(.title)
                     IntroLine.first
                     IntroLine.second
+                    IntroLine.third
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, Space.standard)
-                // Longer than the picture, which cuts it off.
+                .padding(.top, Space.standard)
+                // As much as the picture shows of the window, which goes on below it.
+                .frame(height: IntroStage.size.height - 54, alignment: .top)
+                .fadesOut()
                 .frame(width: 262, height: 330, alignment: .topLeading)
                 .raised(Palette.background, radius: 12)
             }
@@ -297,6 +306,8 @@ struct IntroVoicePicture: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 18)
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .fadesOut()
         }
     }
 

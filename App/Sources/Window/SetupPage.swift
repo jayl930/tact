@@ -11,11 +11,12 @@ struct SetupPage: View {
     @Environment(NeuralEngineStore.self) private var neuralEngine
     /// Opens the rest of the window, from the intro.
     let finish: () -> Void
+    @State private var height: CGFloat = 0
 
     var body: some View {
         ScrollView {
             if showsIntro {
-                SetupIntro(skip: skip) { introStatus }
+                SetupIntro(height: height - 68, skip: skip) { introStatus }
                     .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
                     .frame(maxWidth: .infinity)
             } else {
@@ -23,6 +24,7 @@ struct SetupPage: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 
     private var setup: some View {

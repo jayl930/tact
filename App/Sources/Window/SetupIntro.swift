@@ -6,6 +6,8 @@ import TactCore
 /// Three cards to look at while the models download: recording from the menu bar, where a meeting is
 /// saved, and teaching a voice. Everything else is in the guide on the website.
 struct SetupIntro<Status: View>: View {
+    /// The height the cards have. In a low window the picture shrinks, so the download stays in view.
+    let height: CGFloat
     let skip: () -> Void
     /// How far the download is; stays below the cards.
     @ViewBuilder let status: () -> Status
@@ -19,6 +21,8 @@ struct SetupIntro<Status: View>: View {
                     .background(Palette.sidebar)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
+                    .scaleEffect(scale)
+                    .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
                     // A picture of the app, not the app: the text under it says what it shows.
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -31,6 +35,12 @@ struct SetupIntro<Status: View>: View {
             status()
         }
         .frame(width: IntroStage.size.width)
+    }
+
+    private var scale: CGFloat {
+        // What the text, the buttons and the progress take under the picture.
+        let below: CGFloat = 207
+        return height > 0 ? min(1, max(0.5, (height - below) / IntroStage.size.height)) : 1
     }
 
     @ViewBuilder private var picture: some View {
@@ -89,6 +99,8 @@ struct SetupIntro<Status: View>: View {
                 }
             }
         }
+        // Buttons that take each other's place change at once; fading, their words overlapped.
+        .transaction { $0.animation = nil }
     }
 
     private func show(_ next: IntroCard) {
