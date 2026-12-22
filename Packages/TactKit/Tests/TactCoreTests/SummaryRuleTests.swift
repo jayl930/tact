@@ -71,10 +71,8 @@ private final class Asked: @unchecked Sendable {
 
     @Test func aRuleSavedByAnotherVersionStillReads() throws {
         let folder = UUID()
-        let rule = SummaryRule(auto: .whenReady, wait: .names, pluginID: UUID(), place: .folder(folder))
+        let rule = SummaryRule(auto: .whenReady, wait: .names, pluginID: UUID(), folderID: folder)
         #expect(try JSONDecoder().decode(SummaryRule.self, from: JSONEncoder().encode(rule)) == rule)
-        let beside = SummaryRule(place: .besideTranscript)
-        #expect(try JSONDecoder().decode(SummaryRule.self, from: JSONEncoder().encode(beside)) == beside)
 
         let partial = try JSONDecoder().decode(SummaryRule.self, from: Data(#"{"auto":"immediately"}"#.utf8))
         #expect(partial == SummaryRule(auto: .immediately))
@@ -88,7 +86,7 @@ private final class Asked: @unchecked Sendable {
         var meeting = Meeting(name: "Weekly", colorIndex: 0, mode: .inPerson, language: "ko", folderID: nil, position: 0)
         try library.save(meeting)
         #expect(library.meetings.first?.summaryRule == nil)
-        meeting.summaryRule = SummaryRule(auto: .whenReady, wait: .title, place: .besideTranscript)
+        meeting.summaryRule = SummaryRule(auto: .whenReady, wait: .title, folderID: UUID())
         try library.update(meeting)
         #expect(library.meetings.first?.summaryRule == meeting.summaryRule)
     }

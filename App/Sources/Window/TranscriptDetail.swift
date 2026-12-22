@@ -32,6 +32,7 @@ struct TranscriptDetail: View {
     @Environment(Navigation.self) private var navigation
     @Environment(RecorderController.self) private var recorder
     @Environment(AppSettings.self) private var settings
+    @Environment(Summarizer.self) private var summarizer
     let recording: Recording
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
@@ -74,7 +75,7 @@ struct TranscriptDetail: View {
                 }
                 moreMenu
             }
-            TranscriptHeading(recording: recording, saveAgain: saveAgain)
+            TranscriptHeading(recording: recording, showsSummary: summaryShown)
                 .findsFiles(of: recording.id)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
@@ -198,6 +199,12 @@ struct TranscriptDetail: View {
             MenuRow(tr("Rename", "이름 변경")) { renaming = true }
             if let result = recording.result {
                 MenuRow(tr("Copy text", "텍스트 복사")) { copy(result) }
+                MenuRow(tr("Export transcript…", "회의록 내보내기…")) {
+                    MarkdownExport.save(markdown(result), as: queue.fileName(for: recording, languageName: languageName))
+                }
+                if canSummarize, let summary = recording.summary {
+                    MenuRow(tr("Export summary…", "요약 내보내기…")) { export(summary) }
+                }
             }
             if let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
                 MenuRow(tr("Open Markdown file", "Markdown 파일 열기")) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
@@ -229,15 +236,19 @@ struct TranscriptDetail: View {
 
     /// The transcript as it is in its Markdown file, for pasting elsewhere.
     private func copy(_ result: MeetingResult) {
-        let text = TranscriptRenderer.markdown(for: recording, result: result, names: library.names,
-                                               languageName: languageName, language: queue.appLanguage)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.general.setString(markdown(result), forType: .string)
     }
 
-    /// Its file is gone: a new one in its folder.
-    private func saveAgain() {
-        _ = try? queue.saveAgain(recording.id, languageName: languageName)
+    private func markdown(_ result: MeetingResult) -> String {
+        TranscriptRenderer.markdown(for: recording, result: result, names: library.names, languageName: languageName,
+                                    language: queue.appLanguage)
+    }
+
+    private func export(_ summary: MeetingSummary) {
+        let text = SummaryRenderer.markdown(for: recording, summary: summary, names: library.names, languageName: languageName,
+                                            language: queue.appLanguage)
+        MarkdownExport.save(text, as: summarizer.fileName(for: recording, languageName: languageName))
     }
 
     /// Goes on to the next one in the list, not back to the top.
@@ -297,8 +308,11 @@ struct TranscriptDetail: View {
 
     @ViewBuilder private var deleteQuestion: some View {
         if confirmingDelete {
-            InlineConfirm(question: tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
-                                       "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요."),
+            let hasFile = recording.exportPath != nil || recording.summaryPath != nil
+            InlineConfirm(question: hasFile
+                              ? tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
+                                   "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요.")
+                              : tr("Delete this transcript? Its audio moves to the Trash.", "이 회의록을 삭제할까요? 오디오는 휴지통으로 이동해요."),
                           cancel: { confirmingDelete = false }, confirm: delete)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)

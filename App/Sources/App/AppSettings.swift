@@ -103,7 +103,9 @@ final class AppSettings {
     @ObservationIgnored var onPluginsChange: ((Bool) -> Void)?
     /// The plugin a new summary is made with; nil, or one that is gone, is the first that is ready.
     var summaryPluginID: UUID? { didSet { defaults.set(summaryPluginID?.uuidString, forKey: "summaryPluginID") } }
-    /// The folder summaries are saved in; nil, or one that is gone, puts each beside its transcript.
+    /// Where transcripts and summaries of recordings without a meeting are saved; nil, or a folder that
+    /// is gone, keeps them in Tact.
+    var transcriptFolderID: UUID? { didSet { defaults.set(transcriptFolderID?.uuidString, forKey: "transcriptFolderID") } }
     var summaryFolderID: UUID? { didSet { defaults.set(summaryFolderID?.uuidString, forKey: "summaryFolderID") } }
     /// Whether recordings made without a meeting get their summary by themselves, and what that waits
     /// for. By hand at first: a summary costs money. Each meeting has its own on the Meetings page.
@@ -122,11 +124,26 @@ final class AppSettings {
     /// A recording that waits for its summary may have what the new rule asks.
     @ObservationIgnored var onSummaryRuleChange: (() -> Void)?
 
-    /// The rule for recordings without a meeting. A meeting's rule takes its plugin and its folder from
-    /// here when it names none.
+    /// The rule for recordings without a meeting. A meeting's rule takes its plugin from here when it
+    /// names none.
     var summaryRule: SummaryRule {
-        SummaryRule(auto: summaryAuto, wait: summaryWait, pluginID: summaryPluginID,
-                    place: summaryFolderID.map(SummaryPlace.folder) ?? .besideTranscript)
+        SummaryRule(auto: summaryAuto, wait: summaryWait, pluginID: summaryPluginID, folderID: summaryFolderID)
+    }
+
+    /// Before there was a choice, transcripts went to the first folder and summaries beside them. Whoever
+    /// had folders then keeps that; for everyone else both start in Tact.
+    func settlePlaces(in folders: [Folder]) {
+        let key = "savePlacesSettled"
+        guard !defaults.bool(forKey: key) else {
+            return
+        }
+        if let first = folders.first {
+            transcriptFolderID = first.id
+            if !folders.contains(where: { $0.id == summaryFolderID }) {
+                summaryFolderID = first.id
+            }
+        }
+        defaults.set(true, forKey: key)
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -145,6 +162,7 @@ final class AppSettings {
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
+        transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))
         summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))
         summaryAuto = SummaryAuto(rawValue: defaults.string(forKey: "summaryAuto") ?? "") ?? .manual
         summaryWait = SummaryWait(rawValue: defaults.string(forKey: "summaryWait") ?? "") ?? .titleAndNames

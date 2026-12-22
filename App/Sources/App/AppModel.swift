@@ -32,8 +32,12 @@ final class AppModel {
 
     init() throws {
         let settings = AppSettings()
-        let db = try AppDatabase.open(at: Self.support.appendingPathComponent("Library.sqlite"))
+        let db = try AppDatabase.open(at: Self.support.appendingPathComponent("Library.sqlite"),
+                                      summaryFolder: settings.summaryFolderID)
         let library = Library(db: db)
+        if library.hasReadRecordings {
+            settings.settlePlaces(in: library.folders)
+        }
         try library.seedIfEmpty(language: settings.appLanguage)
         try library.nameMe(settings.appLanguage)
 
@@ -124,7 +128,7 @@ final class AppModel {
             Notifier.post(title: tr("Couldn't make a summary", "요약을 만들지 못했어요"),
                           body: "\(title) · \(plugin.name): \(SummaryView.reason(failure))")
         }
-        // A new title or a speaker's new name reaches the summary's file with the transcript's.
+        // A new title or a speaker's new name reaches the summary's file after the transcript's.
         queue.onExport = { [weak summarizer] id, languageName in
             summarizer?.follow(id, languageName: languageName)
         }
@@ -138,6 +142,7 @@ final class AppModel {
     /// recordings without a meeting. Only while plugins are on.
     private func connectSummaryRules() {
         summarizer.defaultRule = { [settings] in settings.summaryRule }
+        summarizer.transcriptFolderID = { [settings] in settings.transcriptFolderID }
         summarizer.isEnabled = { [settings] in settings.pluginsEnabled }
         settings.onSummaryRuleChange = { [weak summarizer] in
             summarizer?.checkWaiting()
@@ -172,6 +177,7 @@ final class AppModel {
         models.finishNeuralEngine(modelID: settings.modelID)
         models.resumeUnfinished()
         queue.saveMissingFiles { Languages.name($0) }
+        summarizer.saveMissingFiles()
         summarizer.checkWaiting()
         Task { [library] in
             await library.addMissingBookmarks()
@@ -193,6 +199,7 @@ final class AppModel {
             MainActor.assumeIsolated {
                 self?.queue.macDidWake()
                 self?.queue.saveMissingFiles { Languages.name($0) }
+                self?.summarizer.saveMissingFiles()
                 self?.deleteExpiredAudio()
             }
         }

@@ -105,6 +105,21 @@ extension View {
     }
 }
 
+/// A menu that scrolls when there are more folders than fit.
+struct ScrollingMenu<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0, content: content)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: min(320, height))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// How every menu looks: radius 10, one shadow, rows of 28. VoiceOver stays inside it
 /// while it is open; Esc closes it.
 struct MenuPanel<Content: View>: View {

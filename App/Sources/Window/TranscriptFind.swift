@@ -268,7 +268,7 @@ private struct FolderPick: View {
     @Environment(Navigation.self) private var navigation
 
     var body: some View {
-        let counts = Dictionary(grouping: library.recordings.compactMap(\.folderID)) { $0 }.mapValues(\.count)
+        let counts = Dictionary(grouping: library.recordings.flatMap(\.folderIDs)) { $0 }.mapValues(\.count)
         let items = library.folders.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0) }
         let picked = navigation.filter.folderID
         return PickList(items: items, prompt: tr("Search folders", "폴더 검색"), picked: Set([picked].compactMap { $0 })) { id in
@@ -392,7 +392,7 @@ struct SearchSuggestions: View {
             Suggestion(kind: .meeting, id: meeting.id, name: meeting.name, count: library.recordings.count { $0.meetingID == meeting.id })
         }
         let folders = library.folders.filter { has($0.name) && filter.folderID != $0.id }.prefix(1).map { folder in
-            Suggestion(kind: .folder, id: folder.id, name: folder.name, count: library.recordings.count { $0.folderID == folder.id })
+            Suggestion(kind: .folder, id: folder.id, name: folder.name, count: library.recordings.count { $0.folderIDs.contains(folder.id) })
         }
         return people + meetings + folders
     }

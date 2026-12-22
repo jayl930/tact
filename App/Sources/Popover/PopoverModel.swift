@@ -16,7 +16,7 @@ final class PopoverModel {
     private struct Override: Equatable {
         var mode: MeetingMode?
         var language: String?
-        var folderID: UUID?
+        var place: SavePlace?
     }
 
     let app: AppModel
@@ -122,16 +122,14 @@ final class PopoverModel {
         let override = overrides[key] ?? Override()
         let mode = override.mode ?? meeting?.mode ?? .inPerson
         let language = Languages.offered(override.language ?? meeting?.language ?? languages[0])
-        // A meeting's folder may have been removed since; fall back to the first one, or none.
-        let folderIDs = folders.map(\.id)
-        let folderID = [override.folderID, meeting?.folderID].compactMap { $0 }.first(where: folderIDs.contains)
-            ?? folderIDs.first
+        // One picked here, unless it was taken off the list since.
+        let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID
         return LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? newTitleOrDefault,
             mode: mode,
             language: language,
-            folderID: folderID,
+            folderID: folder,
             attendeeIDs: meeting.map { app.library.attendees(of: $0).map(\.id) } ?? newAttendees
         )
     }
@@ -142,7 +140,18 @@ final class PopoverModel {
         return typed.isEmpty ? AppLanguage.current.untitledMeeting(Date()) : typed
     }
 
-    var hasFolder: Bool { draft.folderID != nil }
+    /// Where the shown meeting is saved unless its tile was changed.
+    private var usualFolderID: Folder.ID? {
+        app.library.folder(meeting == nil ? app.settings.transcriptFolderID : meeting?.folderID)?.id
+    }
+
+    /// Tact, then each folder: what a click on the third tile goes through.
+    var places: [SavePlace] { [.tact] + folders.map { .folder($0.id) } }
+
+    /// A folder just added from the tile.
+    func pick(_ folder: Folder) {
+        overrides[meeting?.id, default: Override()].place = .folder(folder.id)
+    }
 
     /// Who is in the shown meeting. For a saved meeting the change is kept with the meeting, so the
     /// next time it is recorded the same people are there; people come and go in recurring meetings.
@@ -175,7 +184,9 @@ final class PopoverModel {
         case .language:
             override.language = Self.step(languages, from: current.language, by: step)
         case .folder:
-            override.folderID = Self.step(folders.map(\.id), from: current.folderID ?? UUID(), by: step)
+            let place = Self.step(places, from: SavePlace(app.library.folder(current.folderID)), by: step)
+            // Back where it started is no change: a later one in Settings or the meeting counts again.
+            override.place = place == SavePlace(app.library.folder(usualFolderID)) ? nil : place
         }
         overrides[key] = override
     }
@@ -189,7 +200,7 @@ final class PopoverModel {
         switch tile {
         case .mode: return override.mode != nil && draft.mode != meeting.mode
         case .language: return override.language != nil && draft.language != Languages.offered(meeting.language)
-        case .folder: return override.folderID != nil && draft.folderID != meeting.folderID
+        case .folder: return override.place != nil && draft.folderID != usualFolderID
         }
     }
 
@@ -216,7 +227,7 @@ final class PopoverModel {
             recorder.stop()
             return true
         }
-        guard hasFolder && isSetUp else {
+        guard isSetUp else {
             return false
         }
         // macOS asks only once, in a window of its own that closes the popover. Say why first.

@@ -34,7 +34,7 @@ struct PositionDots: View {
     }
 
     // More than this is wider than the tile.
-    private var shown: Bool { (2...8).contains(count) }
+    private var shown: Bool { (1...8).contains(count) }
 
     var body: some View {
         HStack(spacing: gap) {

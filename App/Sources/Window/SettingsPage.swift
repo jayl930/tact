@@ -10,12 +10,13 @@ import TactCore
 
 /// The parts of Settings, each its own row in the list.
 enum SettingsSection: CaseIterable {
-    case general, recording, words, model, plugins, about
+    case general, recording, saving, words, model, plugins, about
 
     @MainActor var title: String {
         switch self {
         case .general: tr("General", "일반")
         case .recording: tr("Recording", "녹음")
+        case .saving: tr("Saving", "저장")
         case .words: tr("Glossary", "단어장")
         case .model: tr("Transcription model", "텍스트 변환 모델")
         case .plugins: Page.plugins.title
@@ -27,6 +28,7 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .general: "gearshape"
         case .recording: "mic"
+        case .saving: "folder"
         case .words: "character.book.closed"
         case .model: "waveform"
         case .plugins: Page.plugins.icon
@@ -113,6 +115,7 @@ struct SettingsPage: View {
         switch section {
         case .general: general
         case .recording: recording
+        case .saving: saving
         case .words: GlossaryEditor(glossary: $settings.glossary, addRequest: addWord)
         case .model: model
         case .plugins: plugins
@@ -191,7 +194,30 @@ struct SettingsPage: View {
                             menuWidth: 140) { $0.title }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { keepRowWidth = $0 }
-        fileNameRow($settings.fileName)
+    }
+
+    /// For recordings without a meeting; each meeting has its own on the Meetings page.
+    @ViewBuilder private var saving: some View {
+        @Bindable var settings = settings
+        Text(tr("Recordings without a meeting", "회의를 고르지 않은 녹음"))
+            .textRole(.secondary, emphasized: true)
+            .padding(.top, 14)
+            .padding(.bottom, 2)
+        row(tr("Transcript", "회의록")) {
+            PlacePopUp(label: tr("Save transcripts to", "회의록 저장 위치"), folderID: settings.transcriptFolderID) {
+                settings.transcriptFolderID = $0.folderID
+            }
+        }
+        if settings.makesSummaries(in: library) {
+            row(tr("Summary", "요약")) {
+                PlacePopUp(label: tr("Save summaries to", "요약 저장 위치"), folderID: settings.summaryFolderID) {
+                    settings.summaryFolderID = $0.folderID
+                }
+            }
+        }
+        if library.folder(settings.transcriptFolderID) != nil || onlySummaries {
+            fileNameRow($settings.fileName)
+        }
     }
 
     /// The one switch for everything about plugins and summaries: the sidebar's Plugins page shows
@@ -227,21 +253,6 @@ struct SettingsPage: View {
                 PopUpValue(label: tr("Summary plugin", "요약 플러그인"), value: plugin.name, width: 220) {
                     ForEach(ready) { other in
                         choice(other.name, on: other.id == plugin.id) { settings.summaryPluginID = other.id }
-                    }
-                }
-            }
-            // Not `library.folder`, which answers with the first folder when it finds none.
-            let folder = library.folders.first { $0.id == settings.summaryFolderID }
-            let beside = tr("Same folder as the transcript", "회의록과 같은 폴더")
-            row(tr("Save summaries in", "요약 저장 위치"),
-                note: tr("A summary is a Markdown file of its own.", "요약은 회의록과 다른 Markdown 파일로 저장해요.")) {
-                PopUpValue(label: tr("Save summaries in", "요약 저장 위치"), value: folder?.name ?? beside, width: 240) {
-                    choice(beside, on: folder == nil) { settings.summaryFolderID = nil }
-                    if !library.folders.isEmpty {
-                        MenuDivider()
-                    }
-                    ForEach(library.folders) { other in
-                        choice(other.name, on: other.id == folder?.id) { settings.summaryFolderID = other.id }
                     }
                 }
             }
@@ -404,13 +415,18 @@ struct SettingsPage: View {
         .overlay(alignment: .bottom) { Hairline().opacity(divided ? 1 : 0) }
     }
 
-    /// For recordings made without a meeting; each meeting has its own on the Meetings page.
+    /// Summaries are saved as files and transcripts aren't: the file name shown is a summary's.
+    private var onlySummaries: Bool {
+        library.folder(settings.transcriptFolderID) == nil && settings.makesSummaries(in: library)
+            && library.folder(settings.summaryFolderID) != nil
+    }
+
     private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
         let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
         let example = FileNameRow.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
                                           language: Languages.supported[0], attendees: [])
         return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.supported[0]),
-                           note: tr("For recordings without a meeting. A meeting can have its own.", "회의 없이 녹음할 때 써요. 회의마다 따로 정할 수 있어요."))
+                           ofSummary: onlySummaries)
             .overlay(alignment: .bottom) { Hairline() }
     }
 }

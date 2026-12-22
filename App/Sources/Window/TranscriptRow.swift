@@ -18,6 +18,8 @@ struct TranscriptRow: View {
     @Environment(\.rowsShowDate) private var dated
     /// Where a search was found in it: how often, and a line that says it.
     var match: TextMatch?
+    /// At the end instead of its length: which of its files the row is.
+    var trailing: String?
     let pick: () -> Void
 
     /// Two lines with room around them: a long list is read by its titles.
@@ -52,7 +54,7 @@ struct TranscriptRow: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if status == nil, recording.end != nil {
-                        Text(AppLanguage.current.length(recording.duration))
+                        Text(trailing ?? AppLanguage.current.length(recording.duration))
                             .textRole(.secondary)
                             .monospacedDigit()
                             .foregroundStyle(Palette.secondary)

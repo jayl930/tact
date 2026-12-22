@@ -305,6 +305,10 @@ struct InlineConfirm: View {
     let question: String
     /// "Remove" where nothing is deleted, like a folder taken off the list.
     var confirmTitle = tr("Delete", "삭제")
+    var cancelTitle = tr("Cancel", "취소")
+    var confirmKind = ButtonKind.destructive
+    /// Nil for a question that can wait: Esc is for the menu over it then.
+    var cancelKey: KeyboardShortcut? = .cancelAction
     let cancel: () -> Void
     let confirm: () -> Void
 
@@ -316,9 +320,9 @@ struct InlineConfirm: View {
             Spacer(minLength: 0)
             // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
             // takes a click.
-            ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
-                .keyboardShortcut(.cancelAction)
-            ActionButton(confirmTitle, kind: .destructive, action: confirm)
+            ActionButton(cancelTitle, kind: .quiet, action: cancel)
+                .keyboardShortcut(cancelKey)
+            ActionButton(confirmTitle, kind: confirmKind, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
@@ -400,16 +404,7 @@ struct AddMenu<Content: View>: View {
     var body: some View {
         ActionButton(iconOnly ? label ?? title : title, systemImage: "plus", iconOnly: iconOnly) { open.toggle() }
             .accessibilityLabel(label ?? title)
-            .tactMenu(isPresented: $open) { height in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        content()
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: min(320, height))
-                .fixedSize(horizontal: false, vertical: true)
-            }
+            .tactMenu(isPresented: $open) { height in ScrollingMenu(height: height, content: content) }
     }
 }
 
@@ -512,6 +507,8 @@ struct PopUpValue<Choices: View>: View {
     var trailing = true
     /// Without the tile behind it, for a row inside a box that is already one.
     var plain = false
+    /// For choices there can be more of than fit.
+    var scrolls = false
     @ViewBuilder let choices: () -> Choices
     @State private var open = false
 
@@ -533,7 +530,13 @@ struct PopUpValue<Choices: View>: View {
         // Its own width wherever there is room; in a row too narrow for it the value is cut short with
         // "…" instead of pushing the page wider than the window.
         .fixedSize(horizontal: false, vertical: true)
-        .tactMenu(isPresented: $open, width: width, trailing: trailing) { _ in choices() }
+        .tactMenu(isPresented: $open, width: width, trailing: trailing) { height in
+            if scrolls {
+                ScrollingMenu(height: height, content: choices)
+            } else {
+                choices()
+            }
+        }
         .accessibilityLabel(label)
         .accessibilityValue(value)
     }

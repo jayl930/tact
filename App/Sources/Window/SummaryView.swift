@@ -186,13 +186,12 @@ struct SummaryView: View {
 
     private func done(_ summary: MeetingSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Narrow, the file goes to a second line rather than cut the plugin's name and the file's.
+            // Narrow, what went wrong with the file goes to a second line rather than cut the plugin's name.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.small) {
                     PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
                     Text(made(summary)).fixedSize()
-                    Text("·").foregroundStyle(Palette.off)
-                    file.fixedSize()
+                    fileError.fixedSize()
                     Spacer(minLength: Space.small)
                     buttons(summary)
                 }
@@ -202,7 +201,7 @@ struct SummaryView: View {
                             PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
                             Text(made(summary)).lineLimit(1)
                         }
-                        file
+                        fileError
                     }
                     Spacer(minLength: Space.small)
                     buttons(summary)
@@ -237,24 +236,14 @@ struct SummaryView: View {
         }
     }
 
-    /// Where the summary's file is, or that it has none.
-    @ViewBuilder private var file: some View {
+    /// Why the summary's file couldn't be written. Where it is saved is in the header.
+    @ViewBuilder private var fileError: some View {
         if let error = summarizer.fileErrors[recording.id] {
-            notSaved(ErrorText.show(error))
-        } else if let path = recording.summaryPath {
-            FolderLink(file: URL(fileURLWithPath: path), recording: recording.id) {
-                summarizer.saveAgain(recording.id, languageName: languageName)
-            }
-        } else {
-            notSaved(tr("Not saved as a file", "파일로 저장되지 않았어요"))
-        }
-    }
-
-    private func notSaved(_ why: String) -> some View {
-        HStack(spacing: Space.tight) {
-            Text(why).foregroundStyle(Palette.warning).lineLimit(1)
-            ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
-                summarizer.export(recording.id, languageName: languageName)
+            HStack(spacing: Space.tight) {
+                Text(ErrorText.show(error)).foregroundStyle(Palette.warning).lineLimit(1)
+                ActionButton(tr("Save again", "다시 저장"), kind: .quiet) {
+                    summarizer.export(recording.id, languageName: languageName)
+                }
             }
         }
     }

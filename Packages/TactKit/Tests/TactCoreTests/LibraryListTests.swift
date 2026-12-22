@@ -130,15 +130,9 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 1_700_000_000))
         // Written as that version would have, without the columns added later.
         try db.write { db in
-            var values = try recording.databaseDictionary
-            values["result"] = try stored(recording.result, as: "result")
-            values["summary"] = try stored(recording.summary, as: "summary")
-            for column in ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses"] {
-                values[column] = nil
-            }
-            let columns = values.keys.sorted()
-            try db.execute(sql: "INSERT INTO recording (\(columns.joined(separator: ", "))) VALUES (\(databaseQuestionMarks(count: columns.count)))",
-                           arguments: StatementArguments(columns.map { values[$0] }))
+            try recording.insert(db, without: ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses", "summaryFolderID"])
+            try db.execute(sql: "UPDATE recording SET result = ?, summary = ?",
+                           arguments: [try stored(recording.result, as: "result"), try stored(recording.summary, as: "summary")])
         }
         try AppDatabase.migrator.migrate(db)
         let library = Library(db: db)

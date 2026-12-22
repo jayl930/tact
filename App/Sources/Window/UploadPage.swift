@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 struct UploadPage: View {
     @Environment(Library.self) private var library
     @Environment(Uploader.self) private var uploader
-    @Environment(ProcessingQueue.self) private var queue
+    @Environment(AppSettings.self) private var settings
     @State private var choosingPeople = false
     @State private var dropTargeted = false
     @FocusState private var typingName: Bool
@@ -29,7 +29,7 @@ struct UploadPage: View {
                         options(file)
                             .opacity(uploader.isRunning ? 0.45 : 1)
                             .disabled(uploader.isRunning)
-                        TranscribeControl(ready: folder != nil) { start(file) }
+                        TranscribeControl { start(file) }
                             .padding(.top, 18)
                         problem
                     }
@@ -183,7 +183,12 @@ struct UploadPage: View {
     }
 
     private var folder: Folder? {
-        library.folder(uploader.choice.folderID ?? meeting?.folderID)
+        if uploader.choice.place == .tact {
+            return nil
+        }
+        // One picked here, unless it was taken off the list since.
+        return library.folder(uploader.choice.place?.folderID)
+            ?? library.folder(meeting == nil ? settings.transcriptFolderID : meeting?.folderID)
     }
 
     /// One box of rows, values at the end. A new meeting also gets a name and its people.
@@ -232,14 +237,7 @@ struct UploadPage: View {
                 }
             }
             setting(tr("Save to", "저장 위치")) {
-                PopUpValue(label: tr("Save to", "저장 위치"), value: folder?.name ?? tr("Add folder", "폴더 추가"), plain: true) {
-                    ForEach(library.folders) { choice in
-                        MenuRow(choice.name, trailing: choice.id == folder?.id ? "checkmark" : nil) { uploader.choice.folderID = choice.id }
-                    }
-                    if library.folders.isEmpty {
-                        MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
-                    }
-                }
+                PlacePopUp(label: tr("Save to", "저장 위치"), folderID: folder?.id, plain: true) { uploader.choice.place = $0 }
             }
         }
         .padding(.horizontal, 14)
@@ -303,7 +301,7 @@ struct UploadPage: View {
         uploader.choice.isNew = id == nil
         uploader.choice.meetingID = id
         uploader.choice.language = nil
-        uploader.choice.folderID = nil
+        uploader.choice.place = nil
     }
 
     private func start(_ file: AudioFile) {
@@ -354,7 +352,6 @@ private struct TranscribeControl: View {
     @Environment(Uploader.self) private var uploader
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Library.self) private var library
-    let ready: Bool
     let start: () -> Void
     @State private var hovering = false
 
@@ -374,7 +371,7 @@ private struct TranscribeControl: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(running || !ready)
+                .disabled(running)
                 .help(tr("Transcribe", "변환"))
                 .accessibilityLabel(tr("Transcribe", "변환"))
                 .onHover { hovering = $0 }
@@ -386,7 +383,6 @@ private struct TranscribeControl: View {
                 }
             }
             .frame(height: running ? 60 : 40)
-            .opacity(ready || running ? 1 : 0.4)
         }
         .frame(maxWidth: .infinity)
     }

@@ -36,8 +36,8 @@ extension ProcessingQueue {
     /// Moves a recording to another meeting, or to none. The title follows only when it was the old
     /// meeting's name. The attendees become the new meeting's, with everyone the user named in the
     /// transcript; voices nobody named are matched to them again, without transcribing again. The
-    /// recording goes to the meeting's folder, and its file with it, named the meeting's way, unless the
-    /// file was edited, renamed or moved outside Tact or the folder is away. Date, audio and text stay.
+    /// recording goes to the meeting's folder, if it has one, and its file with it, named the meeting's way,
+    /// unless the file was edited, renamed or moved outside Tact or the folder is away. Date, audio and text stay.
     /// Picking the old meeting again puts all of it back. Not while it is being recorded.
     public func changeMeeting(_ id: Recording.ID, to meetingID: Meeting.ID?, languageName: String) throws {
         guard let recording = library.recording(id), recording.meetingID != meetingID, recording.status != .recording else {
@@ -58,8 +58,9 @@ extension ProcessingQueue {
         for person in named where !moved.attendeeIDs.contains(person) {
             moved.attendeeIDs.append(person)
         }
-        if let folder = meeting?.folderID, library.folders.contains(where: { $0.id == folder }) {
-            moved.folderID = folder
+        // A file stays when the new meeting keeps its transcripts in Tact: nobody asked for it to go.
+        if let meeting, library.folder(meeting.folderID) != nil || recording.exportPath == nil {
+            moved.folderID = library.folder(meeting.folderID)?.id
         }
         if let result = recording.result {
             moved.result = SpeakerRematch.rematch(result, voiceprints: library.voiceprints, expected: library.expectedPeople(in: moved))
@@ -92,25 +93,27 @@ extension ProcessingQueue {
                                       expected: now.isEmpty ? [] : now + named.map(\.personID))
     }
 
-    /// The file Tact wrote goes to the recording's folder, under the name its meeting gives it.
+    /// The file Tact wrote goes to its new meeting's folder, or stays where it is when that has none, under
+    /// the name the meeting gives it.
     private func moveFile(of id: Recording.ID, languageName: String) {
         guard let recording = library.recording(id), let path = recording.exportPath,
               TranscriptExporter.owns(path, hash: recording.exportHash) else {
             return
         }
         let old = URL(fileURLWithPath: path)
-        let folder = library.folders.first { $0.id == recording.folderID }?.url ?? old.deletingLastPathComponent()
+        let meeting = library.meetings.first { $0.id == recording.meetingID }
+        let folder = library.folder(meeting?.folderID)?.url ?? old.deletingLastPathComponent()
         // A drive that is away: the file stays where it is, and is still Tact's.
-        guard FileManager.default.fileExists(atPath: folder.path),
-              let target = FileNaming.target(for: old, named: fileName(for: recording, languageName: languageName), in: folder,
-                                             taken: files(besides: id)) else {
+        guard FileManager.default.fileExists(atPath: folder.path) else {
             return
         }
         do {
-            try FileManager.default.moveItem(at: old, to: target)
-            try library.update(id) {
-                $0.exportPath = target.path
-                $0.exportBookmark = FileFinder.bookmark(for: target.path)
+            try FileNaming.move(old, named: fileName(for: recording, languageName: languageName), to: folder,
+                                taken: files(besides: id)) { file in
+                try library.update(id) {
+                    $0.exportPath = file.path
+                    $0.exportBookmark = FileFinder.bookmark(for: file.path)
+                }
             }
         } catch {
             Logger(subsystem: "Kryptic.Tact", category: "Queue")

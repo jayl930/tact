@@ -28,7 +28,7 @@ final class Uploader {
         var attendeeIDs: [UUID] = []
         /// Nil goes with the meeting.
         var language: String?
-        var folderID: UUID?
+        var place: SavePlace?
     }
 
     @ObservationIgnored private let library: Library

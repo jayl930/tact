@@ -194,7 +194,7 @@ struct MeetingsPage: View {
                 colorIndex: library.meetings.count % Person.colorCount,
                 mode: .inPerson,
                 language: Languages.supported[0],
-                folderID: library.folders.first?.id,
+                folderID: nil,
                 position: (library.meetings.map(\.position).max() ?? -1) + 1
             )
             try? library.save(meeting)
@@ -317,7 +317,6 @@ struct MeetingEditor: View {
     @Environment(Library.self) private var library
     @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
-    @Environment(ProcessingQueue.self) private var queue
     let meeting: Meeting
     @State private var renaming = false
     @State private var confirmingDelete = false
@@ -347,15 +346,20 @@ struct MeetingEditor: View {
                 .transition(Motion.reveal)
             }
             Hairline()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    people
-                    settings
-                    MeetingSummarySection(meeting: meeting)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        people
+                        settings
+                        MeetingSummarySection(meeting: meeting)
+                        MeetingPlaces(meeting: meeting) { id in
+                            withAnimation(Motion.row) { scroll.scrollTo(id) }
+                        }
+                    }
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.bottom, Space.large)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, Metrics.inset)
-                .padding(.bottom, Space.large)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .animation(Motion.row, value: confirmingDelete)
@@ -521,35 +525,12 @@ struct MeetingEditor: View {
                         }
                     }
                 }
-                setting(tr("Save to", "저장 위치")) {
-                    PopUpValue(label: tr("Save to", "저장 위치"), value: library.folder(meeting.folderID)?.name ?? tr("Add folder", "폴더 추가")) {
-                        ForEach(library.folders) { folder in
-                            MenuRow(folder.name, trailing: folder.id == meeting.folderID ? "checkmark" : nil) { change { $0.folderID = folder.id } }
-                        }
-                        if library.folders.isEmpty {
-                            MenuRow(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
-                        }
-                    }
-                }
-                fileName
             }
         }
     }
 
     private func setting(_ title: String, first: Bool = false, @ViewBuilder value: @escaping () -> some View) -> some View {
         SettingRow(title: title, first: first, value: value)
-    }
-
-    /// The file name is one more setting: a row like the others, its pieces under it only when made by hand.
-    private var fileName: some View {
-        let template = Binding(
-            get: { FileNameTemplate(stored: meeting.fileName) },
-            set: { new in change { $0.fileName = new == .standard ? nil : new.stored } }
-        )
-        let example = FileNameRow.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
-                                          attendees: meeting.attendeeIDs)
-        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)))
-            .overlay(alignment: .top) { Hairline() }
     }
 }
 

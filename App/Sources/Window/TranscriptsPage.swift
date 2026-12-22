@@ -6,7 +6,6 @@ import TactEngineKit
 struct TranscriptsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
-    @Environment(ProcessingQueue.self) private var queue
     /// Kept by Navigation, so the list is still searched when you come back to it.
     private var search: String {
         get { navigation.transcriptSearch }
@@ -266,28 +265,17 @@ struct TranscriptsPage: View {
         }
     }
 
-    /// First run (no folder yet) points to Folders; otherwise says where transcripts come from.
+    /// Says where transcripts come from.
     private var emptyState: some View {
-        let firstRun = library.folders.isEmpty
-        return VStack(spacing: 8) {
-            Text(firstRun ? tr("Add a folder to start", "폴더를 추가하고 시작하세요") : tr("No transcripts yet", "아직 회의록이 없어요"))
+        VStack(spacing: 8) {
+            Text(tr("No transcripts yet", "아직 회의록이 없어요"))
                 .textRole(.section)
-            Text(firstRun
-                 ? tr("Tact saves every transcript as a Markdown file in a folder you choose. Add one in Folders.",
-                      "회의록은 선택한 폴더에 Markdown 파일로 저장돼요.\n폴더 메뉴에서 추가해 주세요.")
-                 : tr("Record from the menu bar, or upload a file. Transcripts show up here.",
-                      "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 회의록이 표시돼요."))
+            Text(tr("Record from the menu bar, or upload a file. Transcripts show up here.",
+                    "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 회의록이 표시돼요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: firstRun ? 340 : 300)
-            if firstRun {
-                ActionButton(tr("Add folder", "폴더 추가"), kind: .primary) {
-                    navigation.page = .folders
-                    FolderChooser.choose(for: queue)
-                }
-                    .padding(.top, 8)
-            }
+                .frame(maxWidth: 300)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

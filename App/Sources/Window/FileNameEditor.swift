@@ -10,8 +10,8 @@ struct FileNameRow: View {
     /// A made-up recording of the meeting, to show what each piece reads.
     let example: Recording
     let languageName: String
-    /// Grey text under the row's name.
-    var note: String?
+    /// Only summaries are saved as files: the name shown is a summary's.
+    var ofSummary = false
     @State private var making = false
 
     /// The forms most people pick, the plain one first.
@@ -53,9 +53,6 @@ struct FileNameRow: View {
     private func label(showing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(tr("File name", "파일 이름")).textRole(.body)
-            if let note {
-                Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }
             if showing {
                 made(lines: 4).fixedSize(horizontal: false, vertical: true)
             }
@@ -92,7 +89,8 @@ struct FileNameRow: View {
     }
 
     private func fileName(_ form: FileNameTemplate) -> String {
-        form.fileName(for: example, languageName: languageName, language: .current)
+        let name = form.fileName(for: example, languageName: languageName, language: .current)
+        return ofSummary ? SummaryRenderer.fileName(forTranscript: name, language: .current) : name
     }
 
     /// A recording of the meeting from 11:05 to 11:40 today, for the preview.

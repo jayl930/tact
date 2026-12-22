@@ -18,7 +18,8 @@ public final class ProcessingQueue {
     @ObservationIgnored public var appLanguage: AppLanguage = .english
     /// How files of recordings without a meeting are named; a meeting's own pieces win.
     @ObservationIgnored public var defaultFileName = FileNameTemplate.standard
-    /// Called after a transcript's file was written, with the language's name: its summary's file follows.
+    /// Called after a transcript was saved, whatever became of its file, with the language's name: its
+    /// summary's file follows.
     @ObservationIgnored public var onExport: (@MainActor (Recording.ID, String) -> Void)?
     /// Called when a recording got its first transcript (true), and after its title or a speaker's
     /// name changed (false): its summary may have waited for that.
@@ -109,23 +110,17 @@ public final class ProcessingQueue {
             let old = URL(fileURLWithPath: path)
             var renamed = recording
             renamed.title = title
-            let name = fileName(for: renamed, languageName: languageName)
-            if name != old.lastPathComponent {
-                let folder = old.deletingLastPathComponent()
-                let taken = files(besides: id)
-                let target = name.lowercased() == old.lastPathComponent.lowercased()
-                    ? folder.appendingPathComponent(name)
-                    : FileNaming.unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path) }
-                do {
-                    try FileManager.default.moveItem(at: old, to: target)
-                } catch {
-                    note(error, on: id)
-                    return true
+            do {
+                try FileNaming.move(old, named: fileName(for: renamed, languageName: languageName),
+                                    to: old.deletingLastPathComponent(), taken: files(besides: id)) { file in
+                    try library.update(id) {
+                        $0.exportPath = file.path
+                        $0.exportBookmark = FileFinder.bookmark(for: file.path)
+                    }
                 }
-                try library.update(id) {
-                    $0.exportPath = target.path
-                    $0.exportBookmark = FileFinder.bookmark(for: target.path)
-                }
+            } catch {
+                note(error, on: id)
+                return true
             }
         }
         return export(id, languageName: languageName)
@@ -322,12 +317,14 @@ public final class ProcessingQueue {
 
     /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the file was edited,
     /// renamed or moved outside Tact: it is left as it is. One that is gone isn't made again. One that
-    /// can't be written is noted on the recording, and tried again by `saveMissingFiles`.
+    /// can't be written is noted on the recording, and tried again by `saveMissingFiles`. A transcript
+    /// without a folder is only in Tact, which is fine.
     @discardableResult
     public func export(_ id: Recording.ID, languageName: String) -> Bool {
         guard let recording = library.recording(id), let result = recording.result else {
             return true
         }
+        defer { onExport?(id, languageName) }
         let markdown = TranscriptRenderer.markdown(
             for: recording,
             result: result,
@@ -351,7 +348,6 @@ public final class ProcessingQueue {
                     $0.exportBookmark = FileFinder.bookmark(for: path)
                     $0.lastError = nil
                 }
-                onExport?(id, languageName)
             case .leftAlone(let path):
                 if path != recording.exportPath {
                     // Renamed or moved since: point to it there, and leave it.
@@ -364,6 +360,10 @@ public final class ProcessingQueue {
                 return false
             case .missing:
                 break
+            case .inTact:
+                if recording.lastError != nil {
+                    try library.update(id) { $0.lastError = nil }
+                }
             }
         } catch {
             note(error, on: id)
@@ -379,7 +379,7 @@ public final class ProcessingQueue {
     }
 
     /// The system's message has the meeting's title in it, so it stays private in the log.
-    private func note(_ error: any Error, on id: Recording.ID) {
+    func note(_ error: any Error, on id: Recording.ID) {
         logger.error("Could not write the transcript file: \(error.localizedDescription, privacy: .private)")
         try? library.update(id) { $0.lastError = Recording.fileErrorPrefix + error.localizedDescription }
     }
@@ -396,9 +396,11 @@ public final class ProcessingQueue {
         return export(id, languageName: languageName)
     }
 
-    /// Writes the files that couldn't be written before: the drive may be back, or a folder was added.
+    /// Writes the files that couldn't be written before: the drive may be back, or a folder that was
+    /// taken off the list.
     public func saveMissingFiles(languageName: (String) -> String) {
-        for recording in library.recordings where recording.fileNotSaved {
+        for recording in library.recordings where recording.fileNotSaved
+            || recording.status == .done && recording.transcribed && recording.folderID != nil && recording.exportPath == nil {
             export(recording.id, languageName: languageName(recording.language))
         }
     }
@@ -411,7 +413,7 @@ public final class ProcessingQueue {
         }.map(\.id)
         Task {
             for id in ids {
-                if let recording = library.recording(id), let path = recording.exportPath, FileManager.default.fileExists(atPath: path) {
+                if let recording = library.recording(id) {
                     export(id, languageName: languageName(recording.language))
                 }
                 await Task.yield()

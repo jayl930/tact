@@ -126,8 +126,9 @@ public enum TranscriptRenderer {
 
 public enum FileNaming {
     /// Where a file goes to be `name` in `folder`: nil when it is that already, the same place when only
-    /// the case of its letters changes, else the first free name there.
-    public static func target(for old: URL, named name: String, in folder: URL, taken: Set<String>) -> URL? {
+    /// the case of its letters changes, else the first free name there. `taken` is asked for only when the
+    /// name changes: it goes through the whole library.
+    public static func target(for old: URL, named name: String, in folder: URL, taken: @autoclosure () -> Set<String>) -> URL? {
         let here = folder.standardizedFileURL.path == old.deletingLastPathComponent().standardizedFileURL.path
         if here, name == old.lastPathComponent {
             return nil
@@ -135,7 +136,29 @@ public enum FileNaming {
         if here, name.lowercased() == old.lastPathComponent.lowercased() {
             return folder.appendingPathComponent(name)
         }
-        return unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path) }
+        // Its own name is free to it: "Weekly 2.md" keeps its number while there is a "Weekly.md".
+        let own = here ? old.lastPathComponent.lowercased() : nil
+        let taken = taken()
+        let place = unique(name, in: folder) {
+            $0.lastPathComponent.lowercased() != own && (FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path))
+        }
+        return here && place.lastPathComponent == old.lastPathComponent ? nil : place
+    }
+
+    /// Moves a file to be `name` in `folder`, or the first free name there. `record` notes where it is
+    /// then; when it can't, the file goes back, so Tact doesn't take it for one the user moved.
+    static func move(_ old: URL, named name: String, to folder: URL, taken: @autoclosure () -> Set<String>,
+                     record: (URL) throws -> Void) throws {
+        guard let target = target(for: old, named: name, in: folder, taken: taken()) else {
+            return
+        }
+        try FileManager.default.moveItem(at: old, to: target)
+        do {
+            try record(target)
+        } catch {
+            try? FileManager.default.moveItem(at: target, to: old)
+            throw error
+        }
     }
 
     /// Appends " 2", " 3" … until the name is free.

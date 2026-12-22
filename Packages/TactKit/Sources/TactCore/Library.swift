@@ -79,7 +79,7 @@ public final class Library {
         }
     }
 
-    /// First launch: "Me". There is no default folder; the user picks where transcripts go.
+    /// First launch: "Me". There is no folder: transcripts are kept in Tact until the user picks one.
     public func seedIfEmpty(language: AppLanguage = .english) throws {
         try db.write { db in
             if try Person.fetchCount(db) == 0 {
@@ -355,8 +355,9 @@ public final class Library {
         people.first { $0.id == id }
     }
 
+    /// Nil for one that was taken off the list, and for what is only in Tact.
     public func folder(_ id: Folder.ID?) -> Folder? {
-        folders.first { $0.id == id } ?? folders.first
+        folders.first { $0.id == id }
     }
 
     public var names: [UUID: String] {

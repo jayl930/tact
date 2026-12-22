@@ -53,11 +53,13 @@ final class Deletions {
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
+    @ObservationIgnored private let summarizer: Summarizer
     @ObservationIgnored private let navigation: Navigation
 
-    init(library: Library, queue: ProcessingQueue, navigation: Navigation) {
+    init(library: Library, queue: ProcessingQueue, summarizer: Summarizer, navigation: Navigation) {
         self.library = library
         self.queue = queue
+        self.summarizer = summarizer
         self.navigation = navigation
     }
 
@@ -104,7 +106,10 @@ final class Deletions {
     }
 
     func delete(_ folder: Folder) {
-        delete(folder, .folder) { [navigation] in
+        delete(folder, .folder) { [navigation, queue, summarizer] in
+            // What couldn't be written before it was removed goes there after all.
+            queue.saveMissingFiles { Languages.name($0) }
+            summarizer.saveMissingFiles()
             navigation.page = .folders
             navigation.folder = folder.id
         }

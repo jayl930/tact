@@ -72,7 +72,9 @@ private final class FakePlugin: @unchecked Sendable {
                                     context: { nil })
         queue.export(recording.id, languageName: "한국어")
         let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), now: { Date(timeIntervalSince1970: 100) },
-                                    send: fake.send)
+                                    removeFile: { try FileManager.default.removeItem(at: $0); return nil }, send: fake.send)
+        let first = library.folders.first?.id
+        summarizer.defaultRule = { SummaryRule(folderID: first) }
         queue.onExport = { [weak summarizer] id, languageName in
             summarizer?.follow(id, languageName: languageName)
         }
@@ -221,7 +223,7 @@ private final class FakePlugin: @unchecked Sendable {
         try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
         let sharedFolder = Folder(name: "Shared", path: shared.path, position: 1)
         try library.save(sharedFolder)
-        summarizer.defaultRule = { SummaryRule(place: .folder(sharedFolder.id)) }
+        summarizer.defaultRule = { SummaryRule(folderID: sharedFolder.id) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
         let path = try #require(library.recording(recording.id)?.summaryPath)
@@ -229,18 +231,16 @@ private final class FakePlugin: @unchecked Sendable {
         #expect(library.recording(recording.id)?.exportPath?.hasPrefix(folder.path) == true)
     }
 
-    @Test func aChosenFolderThatWasRemovedMeansBesideTheTranscript() async throws {
+    @Test func aChosenFolderThatWasRemovedMeansOnlyInTact() async throws {
         let world = try make()
-        let library = world.library, folder = world.folder, recording = world.recording, summarizer = world.summarizer
-        let other = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-        // First in the list, where a folder that isn't found would otherwise fall back to.
-        try library.save(Folder(name: "Other", path: other.path, position: -1))
-        summarizer.defaultRule = { SummaryRule(place: .folder(UUID())) }
+        let library = world.library, recording = world.recording, summarizer = world.summarizer
+        summarizer.defaultRule = { SummaryRule(folderID: UUID()) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        let path = try #require(library.recording(recording.id)?.summaryPath)
-        #expect(path.hasPrefix(folder.path))
+        let done = try #require(library.recording(recording.id))
+        #expect(done.summary != nil && done.summaryPath == nil && done.summaryFolderID == nil)
+        #expect(summarizer.fileErrors.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: world.folder.path).count == 1)
     }
 
     @Test func aFolderThatIsAwayKeepsTheSummaryInTact() async throws {
@@ -248,7 +248,7 @@ private final class FakePlugin: @unchecked Sendable {
         let library = world.library, recording = world.recording, summarizer = world.summarizer
         let away = Folder(name: "Away", path: "/nowhere/\(UUID().uuidString)", position: 1)
         try library.save(away)
-        summarizer.defaultRule = { SummaryRule(place: .folder(away.id)) }
+        summarizer.defaultRule = { SummaryRule(folderID: away.id) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
         #expect(library.recording(recording.id)?.summary != nil)

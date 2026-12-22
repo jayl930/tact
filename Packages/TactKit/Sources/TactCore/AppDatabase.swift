@@ -9,10 +9,11 @@ public enum AppDatabase {
         public var errorDescription: String? { "This library was used by a newer Tact. Download the latest version." }
     }
 
-    public static func open(at url: URL) throws -> DatabaseQueue {
+    /// `summaryFolder`: the folder Settings named for summaries before v17, which meetings could follow.
+    public static func open(at url: URL, summaryFolder: UUID? = nil) throws -> DatabaseQueue {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let queue = try DatabaseQueue(path: url.path)
-        let migrator = Self.migrator
+        let migrator = migrator(summaryFolder: summaryFolder)
         let (known, isNew, isCurrent) = try queue.read { db in
             try (!migrator.hasBeenSuperseded(db), migrator.appliedIdentifiers(db).isEmpty, migrator.hasCompletedMigrations(db))
         }
@@ -65,7 +66,18 @@ public enum AppDatabase {
         return queue
     }
 
-    static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator { migrator() }
+
+    static func migrator(summaryFolder: UUID? = nil) -> DatabaseMigrator {
+        var migrator = earlier
+        // No folder used to mean the first one; now it means only in Tact. Everything keeps the folder it
+        // was really saved in.
+        migrator.registerMigration("v17-save-places") { try settlePlaces($0, summaryFolder: summaryFolder) }
+        return migrator
+    }
+
+    /// v1 to v16. A new migration goes in `migrator(summaryFolder:)`.
+    private static var earlier: DatabaseMigrator {
         // v1 is the shipped schema: change it with a new migration, never by editing v1.
         var migrator = DatabaseMigrator()
         migrator.registerMigration("v1") { db in
@@ -319,5 +331,61 @@ public enum AppDatabase {
             CREATE INDEX recordingTextNotIndexed ON recordingText(id) WHERE indexed = 0;
             """)
         try SearchIndex.create(in: db)
+    }
+
+    private static func settlePlaces(_ db: Database, summaryFolder: UUID?) throws {
+        try db.alter(table: "recording") { table in
+            table.add(column: "summaryFolderID", .text).references("folder", onDelete: .setNull)
+        }
+        let folders = try Row.fetchAll(db, sql: "SELECT id, path FROM folder ORDER BY position")
+            .map { row in (id: row["id"] as UUID, path: row["path"] as String) }
+        guard let first = folders.first?.id else {
+            // They waited for a folder to be added. Without one is fine now.
+            try db.execute(
+                sql: "UPDATE recording SET lastError = NULL WHERE exportPath IS NULL AND status = 'done' AND lastError LIKE ?",
+                arguments: [Recording.fileErrorPrefix + "%"]
+            )
+            return
+        }
+        let settings = folders.first { $0.id == summaryFolder }?.id
+        let places = try settleMeetings(db, folders: folders.map(\.id), first: first, settings: settings)
+        let holding = { (path: String?) in
+            path.flatMap { path in folders.first { $0.path == (path as NSString).deletingLastPathComponent } }?.id
+        }
+        let rows = try Row.fetchAll(db, sql: "SELECT id, meetingID, folderID, exportPath, summaryPath, hasSummary FROM recording")
+        for row in rows {
+            let folder = row["folderID"] as UUID? ?? holding(row["exportPath"]) ?? first
+            let usual = (row["meetingID"] as UUID?).flatMap { places[$0] } ?? (transcripts: first, summaries: settings)
+            var summary: UUID?
+            if row["hasSummary"] as Bool {
+                summary = holding(row["summaryPath"]) ?? usual.summaries ?? folder
+            } else if usual.summaries == nil, folder != usual.transcripts {
+                // Its summary, if one is made, goes beside the transcript as it would have.
+                summary = folder
+            }
+            try db.execute(sql: "UPDATE recording SET folderID = ?, summaryFolderID = ? WHERE id = ?",
+                           arguments: [folder, summary, row["id"] as UUID])
+        }
+    }
+
+    /// A meeting's summaries went where Settings said, beside the transcript, or to a folder of its own.
+    /// Returns where each meeting's went: no folder for its summaries is beside the transcript.
+    private static func settleMeetings(_ db: Database, folders: [UUID], first: UUID,
+                                       settings: UUID?) throws -> [UUID: (transcripts: UUID, summaries: UUID?)] {
+        var places: [UUID: (transcripts: UUID, summaries: UUID?)] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, folderID, summaryRule FROM meeting") {
+            let id: UUID = row["id"]
+            let folder = row["folderID"] as UUID? ?? first
+            let stored = (row["summaryRule"] as String?).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            var rule = stored as? [String: Any] ?? [:]
+            let place = rule.removeValue(forKey: "place") as? String
+            let named = place == "beside" ? nil : place.flatMap(UUID.init(uuidString:)) ?? settings
+            let summaries = named.flatMap { folders.contains($0) ? $0 : nil }
+            places[id] = (folder, summaries)
+            rule["folderID"] = (summaries ?? folder).uuidString
+            let json = String(bytes: try JSONSerialization.data(withJSONObject: rule), encoding: .utf8)
+            try db.execute(sql: "UPDATE meeting SET folderID = ?, summaryRule = ? WHERE id = ?", arguments: [folder, json, id])
+        }
+        return places
     }
 }

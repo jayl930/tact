@@ -85,13 +85,14 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     public var colorIndex: Int
     public var mode: MeetingMode
     public var language: String
+    /// The folder its transcripts are saved in as files too; nil keeps them in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
     public var position: Int
     /// Its transcripts' file name, as `FileNameTemplate.stored`; nil for the standard one.
     public var fileName: String?
     /// How its recordings get their summaries; nil until that was changed: only when asked, with the
-    /// plugin and the folder from Settings.
+    /// plugin from Settings, kept in Tact.
     public var summaryRule: SummaryRule?
 
     public init(
@@ -179,6 +180,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var duration: Double
     public var mode: MeetingMode
     public var language: String
+    /// The folder its transcript is saved in as a file too; nil keeps it in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
     /// Directory under Application Support holding mic.aac and, for Online/Hybrid, system.aac
@@ -203,6 +205,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var exportBookmark: Data?
     /// What a plugin wrote about it, and where that was written as a file of its own.
     public var summary: MeetingSummary?
+    /// The folder its summary is saved in as a file too; nil keeps it in Tact. Its rule sets it when the
+    /// first summary is made.
+    public var summaryFolderID: UUID?
     public var summaryPath: String?
     public var summaryHash: String?
     public var summaryBookmark: Data?
@@ -258,8 +263,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     private enum CodingKeys: String, CodingKey {
         case id, title, meetingID, startedAt, endedAt, duration, mode, language, folderID, attendeeIDs,
             audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
-            nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryPath, summaryHash,
-            summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
+            nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryFolderID,
+            summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
     }
 
     /// The people named among its speakers, from the transcript when it is here.
@@ -279,6 +284,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         }
         return startedAt.addingTimeInterval(seconds)
     }
+
+    /// The folders its transcript and its summary are saved in.
+    public var folderIDs: Set<Folder.ID> { Set([folderID, summaryFolderID].compactMap(\.self)) }
 
     /// True once it has a transcript, here or not.
     public var transcribed: Bool { result != nil || hasTranscript }
