@@ -231,6 +231,31 @@ import TactEngineKit
         }
     }
 
+    /// Its folder is off the list, so an update gave it the first one: the file stays all the same.
+    @Test func aFileInAFolderOffTheListStays() throws {
+        let meeting = Meeting(name: "Weekly", colorIndex: 0, mode: .inPerson, language: "en", folderID: nil, position: 0)
+        let world = try make(meeting: meeting)
+        world.saveTranscript(in: world.clients)
+        try world.library.delete(world.clients)
+        try world.library.update(world.id) { $0.folderID = world.notes.id }
+        try world.queue.changeMeeting(world.id, to: nil, languageName: "English")
+        #expect(world.clients.holds(world.recording?.exportPath))
+        #expect(try world.files(in: world.notes).isEmpty)
+    }
+
+    @Test func aTranscriptPutElsewhereLetsGoOfItsSummarysOldPlace() throws {
+        let world = try make(summarized: false)
+        for place in [nil, world.notes] {
+            try world.library.update(world.id) { $0.summaryFolderID = world.clients.id }
+            world.saveTranscript(in: place)
+            #expect(world.recording?.summaryFolderID == nil)
+        }
+        let summarized = try make()
+        summarized.saveSummary(in: summarized.clients)
+        summarized.saveTranscript(in: summarized.notes)
+        #expect(summarized.recording?.summaryFolderID == summarized.clients.id)
+    }
+
     @Test func onlyTheCaseOfANumberedNameChanges() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

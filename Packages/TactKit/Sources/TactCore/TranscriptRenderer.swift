@@ -125,9 +125,10 @@ public enum TranscriptRenderer {
 }
 
 public enum FileNaming {
+    /// `taken` is asked for only when the name changes: it goes through the whole library.
     /// Where a file goes to be `name` in `folder`: nil when it is that already, the same place when only
     /// the case of its letters changes, else the first free name there.
-    public static func target(for old: URL, named name: String, in folder: URL, taken: Set<String>) -> URL? {
+    public static func target(for old: URL, named name: String, in folder: URL, taken: @autoclosure () -> Set<String>) -> URL? {
         let here = folder.standardizedFileURL.path == old.deletingLastPathComponent().standardizedFileURL.path
         if here, name == old.lastPathComponent {
             return nil
@@ -137,6 +138,7 @@ public enum FileNaming {
         }
         // Its own name is free to it: "Weekly 2.md" keeps its number while there is a "Weekly.md".
         let own = here ? old.lastPathComponent.lowercased() : nil
+        let taken = taken()
         let place = unique(name, in: folder) {
             $0.lastPathComponent.lowercased() != own && (FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path))
         }
@@ -145,8 +147,9 @@ public enum FileNaming {
 
     /// Moves a file to be `name` in `folder`, or the first free name there. `record` notes where it is
     /// then; when it can't, the file goes back, so Tact doesn't take it for one the user moved.
-    static func move(_ old: URL, named name: String, to folder: URL, taken: Set<String>, record: (URL) throws -> Void) throws {
-        guard let target = target(for: old, named: name, in: folder, taken: taken) else {
+    static func move(_ old: URL, named name: String, to folder: URL, taken: @autoclosure () -> Set<String>,
+                     record: (URL) throws -> Void) throws {
+        guard let target = target(for: old, named: name, in: folder, taken: taken()) else {
             return
         }
         try FileManager.default.moveItem(at: old, to: target)

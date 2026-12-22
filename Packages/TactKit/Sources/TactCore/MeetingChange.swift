@@ -93,14 +93,16 @@ extension ProcessingQueue {
                                       expected: now.isEmpty ? [] : now + named.map(\.personID))
     }
 
-    /// The file Tact wrote goes to the recording's folder, under the name its meeting gives it.
+    /// The file Tact wrote goes to its new meeting's folder, or stays where it is when that has none, under
+    /// the name the meeting gives it.
     private func moveFile(of id: Recording.ID, languageName: String) {
         guard let recording = library.recording(id), let path = recording.exportPath,
               TranscriptExporter.owns(path, hash: recording.exportHash) else {
             return
         }
         let old = URL(fileURLWithPath: path)
-        let folder = library.folder(recording.folderID)?.url ?? old.deletingLastPathComponent()
+        let meeting = library.meetings.first { $0.id == recording.meetingID }
+        let folder = library.folder(meeting?.folderID)?.url ?? old.deletingLastPathComponent()
         // A drive that is away: the file stays where it is, and is still Tact's.
         guard FileManager.default.fileExists(atPath: folder.path) else {
             return

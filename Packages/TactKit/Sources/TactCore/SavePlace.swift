@@ -26,6 +26,16 @@ extension Library {
     }
 }
 
+extension Recording {
+    /// A summary that isn't made yet goes where its rule says then, not where it would have gone before.
+    fileprivate mutating func keepTranscript(in folder: Folder.ID?) {
+        folderID = folder
+        if !hasSummary {
+            summaryFolderID = nil
+        }
+    }
+}
+
 extension ProcessingQueue {
     /// Saves the transcript in another folder, or only in Tact (nil). The file goes along, or to the Trash;
     /// one that was edited, renamed or moved outside Tact stays, and the folder gets a new one. Not while
@@ -49,7 +59,7 @@ extension ProcessingQueue {
     private func move(_ recording: Recording, to folder: Folder, languageName: String) throws {
         let point = { [library] (file: URL?) in
             try library.update(recording.id) {
-                $0.folderID = folder.id
+                $0.keepTranscript(in: folder.id)
                 $0.exportPath = file?.path
                 $0.exportBookmark = file.flatMap { FileFinder.bookmark(for: $0.path) }
                 if file == nil {
@@ -58,7 +68,7 @@ extension ProcessingQueue {
             }
         }
         if folder.holds(recording.exportPath) {
-            try library.update(recording.id) { $0.folderID = folder.id }
+            try library.update(recording.id) { $0.keepTranscript(in: folder.id) }
         } else if let path = recording.exportPath, TranscriptExporter.owns(path, hash: recording.exportHash) {
             guard FileManager.default.fileExists(atPath: folder.path) else {
                 throw TranscriptExporter.Failure.missingFolder(folder.name)
@@ -73,7 +83,7 @@ extension ProcessingQueue {
     private func keepInTact(_ recording: Recording) throws {
         let isOurs = TranscriptExporter.owns(recording.exportPath, hash: recording.exportHash)
         try library.update(recording.id) {
-            $0.folderID = nil
+            $0.keepTranscript(in: nil)
             $0.exportPath = nil
             $0.exportHash = nil
             $0.exportBookmark = nil
