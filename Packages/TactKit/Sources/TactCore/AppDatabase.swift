@@ -223,6 +223,55 @@ public enum AppDatabase {
                 table.add(column: "pauses", .jsonText)
             }
         }
+        // The transcript and the summary are most of a library's size. In a table of their own, the list
+        // is read without going past them, and a new title is saved without writing them again.
+        migrator.registerMigration("v15-recording-body", migrate: moveBodies)
+        // What each transcript's text is made of, so a search reads only the ones that can match.
+        migrator.registerMigration("v16-search-index", migrate: indexText)
         return migrator
+    }
+
+    /// One at a time: the pages one leaves are used by the next, so the file doesn't double in size.
+    private static func moveBodies(_ db: Database) throws {
+        try db.create(table: "recordingBody") { table in
+            table.primaryKey("recordingID", .blob).references("recording", onDelete: .cascade)
+            table.column("result", .jsonText)
+            table.column("summary", .jsonText)
+        }
+        let ids = try DatabaseValue.fetchAll(db, sql: "SELECT id FROM recording WHERE result IS NOT NULL OR summary IS NOT NULL")
+        for id in ids {
+            try db.execute(
+                sql: "INSERT INTO recordingBody (recordingID, result, summary) SELECT id, result, summary FROM recording WHERE id = ?",
+                arguments: [id]
+            )
+            try db.execute(sql: "UPDATE recording SET result = NULL, summary = NULL WHERE id = ?", arguments: [id])
+        }
+        try db.alter(table: "recording") { table in
+            table.drop(column: "result")
+            table.drop(column: "summary")
+        }
+    }
+
+    /// The index knows a text by a number, which stays the same only in a column of its own.
+    private static func indexText(_ db: Database) throws {
+        try db.rename(table: "recordingText", to: "oldRecordingText")
+        try db.create(table: "recordingText") { table in
+            table.primaryKey("id", .integer)
+            table.column("recordingID", .blob).notNull().unique().references("recording", onDelete: .cascade)
+            table.column("text", .text).notNull()
+        }
+        // Only the index is kept, not what it was made from: about a tenth of the text's size.
+        try db.execute(sql: """
+            CREATE VIRTUAL TABLE recordingPairs USING fts5(pairs, content='', contentless_delete=1, detail=none, tokenize='ascii');
+            CREATE TRIGGER recordingTextDeleted AFTER DELETE ON recordingText BEGIN
+                DELETE FROM recordingPairs WHERE rowid = old.id;
+            END;
+            """)
+        for id in try DatabaseValue.fetchAll(db, sql: "SELECT recordingID FROM oldRecordingText") {
+            if let text = try String.fetchOne(db, sql: "SELECT text FROM oldRecordingText WHERE recordingID = ?", arguments: [id]) {
+                try SearchIndex.store(text, of: id, in: db)
+            }
+        }
+        try db.drop(table: "oldRecordingText")
     }
 }

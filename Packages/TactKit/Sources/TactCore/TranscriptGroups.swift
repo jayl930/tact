@@ -51,13 +51,20 @@ public struct TranscriptGroup: Identifiable, Sendable, Hashable {
                               calendar: Calendar = .current) -> [TranscriptGroup] {
         let today = calendar.startOfDay(for: now)
         var groups: [TranscriptGroup] = []
+        // Asking the calendar about each of thousands is slow, so only the first of a group is asked about.
+        var start = Date.distantFuture
         for recording in recordings.sorted(by: { $0.startedAt > $1.startedAt }) {
+            if recording.startedAt >= start {
+                groups[groups.count - 1].recordings.append(recording)
+                continue
+            }
             let kind = byDay ? .day(calendar.startOfDay(for: recording.startedAt))
                 : kind(of: recording.startedAt, today: today, calendar: calendar)
-            if groups.last?.kind == kind {
-                groups[groups.count - 1].recordings.append(recording)
-            } else {
-                groups.append(TranscriptGroup(kind: kind, recordings: [recording]))
+            groups.append(TranscriptGroup(kind: kind, recordings: [recording]))
+            start = switch kind {
+            case .today: today
+            case .yesterday, .day: calendar.startOfDay(for: recording.startedAt)
+            case .thisMonth, .month: calendar.dateInterval(of: .month, for: recording.startedAt)?.start ?? recording.startedAt
             }
         }
         return groups

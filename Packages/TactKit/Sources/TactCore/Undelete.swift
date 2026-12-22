@@ -24,6 +24,9 @@ extension Deleted {
     /// Read before the delete, the record too: the list's recordings lack their transcripts.
     static func reading<Record: LibraryRecord>(_ record: Record, in db: Database) throws -> Deleted {
         var deleted = Deleted(record: try Record.fetchOne(db, key: record.id) ?? record)
+        if let whole = try (record as? Recording).flatMap({ try Recording.whole($0.id, in: db) }) {
+            deleted = Deleted(record: whole)
+        }
         switch record {
         case let folder as Folder:
             deleted.meetings = try ids(in: Meeting.databaseTableName, where: "folderID", are: folder.id, db)
@@ -76,6 +79,7 @@ extension Deleted {
             recording.folderID = try existing(Folder.self, recording.folderID, db)
             recording.meetingID = try existing(Meeting.self, recording.meetingID, db)
             try recording.save(db)
+            try recording.saveBody(in: db)
             try link(clipsLearnedFrom, in: VoiceClip.databaseTableName, "recordingID", to: recording.id, db)
         default:
             try record.save(db)

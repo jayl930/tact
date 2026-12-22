@@ -22,7 +22,6 @@ final class AppModel {
     let summarizer: Summarizer
     let presentation = PresentationMode()
     /// When the folders were last read for missing files.
-    @ObservationIgnored private var lastFileScan = Date.distantPast
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.
@@ -175,7 +174,6 @@ final class AppModel {
         models.resumeUnfinished()
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.checkWaiting()
-        findFiles()
         measureRecoveredAudio()
         deleteVoiceAudio()
         deleteUnusedAudio()
@@ -195,24 +193,6 @@ final class AppModel {
                 self?.deleteExpiredAudio()
             }
         }
-    }
-
-    /// Follows files that were renamed or moved, in Obsidian, Finder or by a git pull, at launch and each
-    /// time Tact comes to the front. Reading the folders for a missing file's hidden line waits ten
-    /// minutes between looks.
-    private func findFiles() {
-        lookForFiles()
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.lookForFiles() }
-        }
-    }
-
-    private func lookForFiles() {
-        let scan = Date().timeIntervalSince(lastFileScan) > 600
-        if scan {
-            lastFileScan = Date()
-        }
-        Task { [library] in await library.findFiles(scan: scan) }
     }
 
     /// Earlier versions kept the encoder with the GPU version and had a switch for it, on unless turned off.

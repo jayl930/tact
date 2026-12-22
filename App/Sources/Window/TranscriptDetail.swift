@@ -63,6 +63,7 @@ struct TranscriptDetail: View {
                 moreMenu
             }
             TranscriptHeading(recording: recording, saveAgain: saveAgain)
+                .findsFiles(of: recording.id)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
                 .padding(.bottom, Space.medium)

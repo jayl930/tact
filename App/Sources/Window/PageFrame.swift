@@ -275,12 +275,27 @@ struct FolderLink: View {
         .tactMenu(isPresented: $offering, width: 160) { _ in
             MenuRow(tr("Save again", "다시 저장")) { saveAgain?() }
         }
-        // Renamed or moved since Tact last looked: follow it before offering to save it again.
-        .task(id: file.path) {
-            if missing {
-                await library.findFiles(scan: false)
+    }
+}
+
+/// Follows the open transcript's files when they were renamed or moved, in Obsidian, Finder or by a git
+/// pull: as it opens, and when Tact comes back to the front with it open.
+private struct FindsFiles: ViewModifier {
+    let id: Recording.ID
+    @Environment(Library.self) private var library
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: id) { await library.findFiles(of: id) }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await library.findFiles(of: id) }
             }
-        }
+    }
+}
+
+extension View {
+    func findsFiles(of id: Recording.ID) -> some View {
+        modifier(FindsFiles(id: id))
     }
 }
 
