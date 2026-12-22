@@ -77,9 +77,9 @@ account, server, or audio uploads. [Privacy](#privacy)
    require enabling Tact under System Settings › Privacy & Security › Screen & System Audio
    Recording.
 
-Requires macOS 15 or later on Apple Silicon. The transcription model uses about 2.3 GB of disk space
-(0.5 GB for the smaller model), plus 1.8 GB for the Neural Engine encoder. Updates are delivered via
-[Sparkle](https://sparkle-project.org).
+Requires macOS 15 or later on Apple Silicon. The transcription model uses about 2.0 GB of disk space
+for the Neural Engine version, 2.3 GB for the GPU version, or 0.5 GB for the smaller Nano model.
+Updates are delivered via [Sparkle](https://sparkle-project.org).
 
 ## Privacy
 
@@ -129,7 +129,7 @@ recorder down. The SQLite library is the source of truth; Markdown files are ren
 
 ```sh
 brew install xcodegen cmake
-scripts/build-engine.sh   # transcribe2kr.cpp xcframework and Silero VAD model, pinned tag
+scripts/build-engine.sh   # transcribe2kr.cpp xcframework and Silero VAD model, pinned commit
 xcodegen generate
 open Tact.xcodeproj
 ```

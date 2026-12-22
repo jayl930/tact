@@ -16,4 +16,4 @@ The first release.
 - Transcribe audio or video files recorded elsewhere.
 - Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
 - In English and Korean.
-- Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.3 GB, and 1.8 GB more for the Neural Engine).
+- Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.0 GB for the Neural Engine, or 2.3 GB for the GPU).
