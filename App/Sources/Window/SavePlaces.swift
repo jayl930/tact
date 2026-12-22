@@ -259,7 +259,7 @@ struct MeetingPlaces: View {
     private func question(_ earlier: Earlier, _ text: String, close: @escaping () -> Void,
                           save: @escaping @MainActor (Recording.ID, Folder.ID, String) -> Void) -> some View {
         InlineConfirm(question: text, confirmTitle: tr("Save", "저장"), cancelTitle: tr("Skip", "건너뛰기"), confirmKind: .secondary,
-                      cancel: close) {
+                      cancelKey: nil, cancel: close) {
             close()
             // One by one, so the app stays smooth.
             Task { [library] in

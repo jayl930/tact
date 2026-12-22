@@ -307,6 +307,8 @@ struct InlineConfirm: View {
     var confirmTitle = tr("Delete", "삭제")
     var cancelTitle = tr("Cancel", "취소")
     var confirmKind = ButtonKind.destructive
+    /// Nil for a question that can wait: Esc is for the menu over it then.
+    var cancelKey: KeyboardShortcut? = .cancelAction
     let cancel: () -> Void
     let confirm: () -> Void
 
@@ -319,7 +321,7 @@ struct InlineConfirm: View {
             // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
             // takes a click.
             ActionButton(cancelTitle, kind: .quiet, action: cancel)
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(cancelKey)
             ActionButton(confirmTitle, kind: confirmKind, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
