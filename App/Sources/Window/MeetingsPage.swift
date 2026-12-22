@@ -346,16 +346,20 @@ struct MeetingEditor: View {
                 .transition(Motion.reveal)
             }
             Hairline()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    people
-                    settings
-                    MeetingSummarySection(meeting: meeting)
-                    MeetingPlaces(meeting: meeting)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        people
+                        settings
+                        MeetingSummarySection(meeting: meeting)
+                        MeetingPlaces(meeting: meeting) { id in
+                            withAnimation(Motion.row) { scroll.scrollTo(id) }
+                        }
+                    }
+                    .padding(.horizontal, Metrics.inset)
+                    .padding(.bottom, Space.large)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, Metrics.inset)
-                .padding(.bottom, Space.large)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .animation(Motion.row, value: confirmingDelete)

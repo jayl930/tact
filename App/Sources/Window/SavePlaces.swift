@@ -176,6 +176,8 @@ struct MeetingPlaces: View {
     @Environment(Summarizer.self) private var summarizer
     @Environment(AppSettings.self) private var settings
     let meeting: Meeting
+    /// Scrolls the page until the view with this id is in it.
+    let show: (String) -> Void
     /// Earlier ones that are only in Tact, after a folder was picked: the user says whether they go too.
     @State private var earlierTranscripts: Earlier?
     @State private var earlierSummaries: Earlier?
@@ -198,6 +200,16 @@ struct MeetingPlaces: View {
                         earlierTranscripts = earlier(.transcript, in: place)
                     }
                 }
+                // Right under its row, where the user is looking: further down could be out of view.
+                if let earlierTranscripts {
+                    let (count, folder) = (earlierTranscripts.ids.count, earlierTranscripts.folder.name)
+                    question(earlierTranscripts,
+                             tr("Save the \(AppLanguage.transcripts(count)) so far to \(folder) too?",
+                                "지금까지 만든 회의록 \(count)개도 \(folder) 폴더에 저장할까요?"),
+                             close: { self.earlierTranscripts = nil }, save: { [queue] in
+                                 queue.save($0, in: $1, languageName: Languages.name($2))
+                             })
+                }
                 if hasSummaries {
                     SettingRow(title: tr("Summary", "요약")) {
                         PlacePopUp(label: tr("Save summaries to", "요약 저장 위치"), folderID: summaries?.id) { place in
@@ -210,20 +222,6 @@ struct MeetingPlaces: View {
                         }
                     }
                 }
-                if transcripts != nil || summaries != nil {
-                    fileName(ofSummary: transcripts == nil)
-                        .overlay(alignment: .top) { Hairline() }
-                        .transition(Motion.reveal)
-                }
-                if let earlierTranscripts {
-                    let (count, folder) = (earlierTranscripts.ids.count, earlierTranscripts.folder.name)
-                    question(earlierTranscripts,
-                             tr("Save the \(AppLanguage.transcripts(count)) so far to \(folder) too?",
-                                "지금까지 만든 회의록 \(count)개도 \(folder) 폴더에 저장할까요?"),
-                             close: { self.earlierTranscripts = nil }, save: { [queue] in
-                                 queue.save($0, in: $1, languageName: Languages.name($2))
-                             })
-                }
                 if let earlierSummaries {
                     let (count, folder) = (earlierSummaries.ids.count, earlierSummaries.folder.name)
                     question(earlierSummaries,
@@ -232,6 +230,11 @@ struct MeetingPlaces: View {
                              close: { self.earlierSummaries = nil }, save: { [summarizer] in
                                  summarizer.save($0, in: $1, languageName: Languages.name($2))
                              })
+                }
+                if transcripts != nil || summaries != nil {
+                    fileName(ofSummary: transcripts == nil)
+                        .overlay(alignment: .top) { Hairline() }
+                        .transition(Motion.reveal)
                 }
             }
             .animation(Motion.row, value: earlierTranscripts)
@@ -268,7 +271,13 @@ struct MeetingPlaces: View {
                 }
             }
         }
-        .padding(.top, 6)
+        .padding(.vertical, 6)
+        .id(text)
+        // The section is the page's last: the question may open below what shows.
+        .task {
+            try? await Task.sleep(for: .milliseconds(50))
+            show(text)
+        }
         .transition(Motion.reveal)
     }
 

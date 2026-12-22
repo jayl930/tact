@@ -215,7 +215,9 @@ struct SettingsPage: View {
                 }
             }
         }
-        fileNameRow($settings.fileName)
+        if library.folder(settings.transcriptFolderID) != nil || onlySummaries {
+            fileNameRow($settings.fileName)
+        }
     }
 
     /// The one switch for everything about plugins and summaries: the sidebar's Plugins page shows
@@ -413,9 +415,13 @@ struct SettingsPage: View {
         .overlay(alignment: .bottom) { Hairline().opacity(divided ? 1 : 0) }
     }
 
-    private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
-        let onlySummaries = library.folder(settings.transcriptFolderID) == nil && settings.makesSummaries(in: library)
+    /// Summaries are saved as files and transcripts aren't: the file name shown is a summary's.
+    private var onlySummaries: Bool {
+        library.folder(settings.transcriptFolderID) == nil && settings.makesSummaries(in: library)
             && library.folder(settings.summaryFolderID) != nil
+    }
+
+    private func fileNameRow(_ template: Binding<FileNameTemplate>) -> some View {
         let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
         let example = FileNameRow.example(title: AppLanguage.current.untitledMeeting(start), mode: .inPerson,
                                           language: Languages.supported[0], attendees: [])

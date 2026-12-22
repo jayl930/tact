@@ -263,14 +263,20 @@ private struct FolderDetail: View {
         return shown.split(separator: "/", omittingEmptySubsequences: true).joined(separator: " › ")
     }
 
-    /// Files stay where they are. Meetings that save here go on in Tact.
+    /// Files stay where they are. What saves here goes on in Tact: meetings, and recordings without one.
     private var removeQuestion: String {
         let count = meetings.count
-        guard count > 0 else {
+        let isDefault = settings.transcriptFolderID == folder.id
+            || settings.summaryFolderID == folder.id && settings.makesSummaries(in: library)
+        let savers = [
+            count == 0 ? nil : tr(count == 1 ? "1 meeting" : "\(count) meetings", "회의 \(count)개"),
+            isDefault ? tr("recordings without a meeting", "회의를 고르지 않은 녹음") : nil,
+        ].compactMap(\.self)
+        guard !savers.isEmpty else {
             return tr("Remove \(folder.name) from Tact? Its files stay.", "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요.")
         }
-        return tr("Remove \(folder.name) from Tact? Its files stay, and \(count == 1 ? "1 meeting" : "\(count) meetings") will save in Tact.",
-                  "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남고, 회의 \(count)개는 앞으로 Tact에 저장돼요.")
+        return tr("Remove \(folder.name) from Tact? Its files stay, and \(savers.joined(separator: " and ")) will save in Tact.",
+                  "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요. \(savers.joined(separator: "와 "))\(isDefault ? "은" : "는") 앞으로 Tact에 저장돼요.")
     }
 
     /// A folder that was moved or renamed: point Tact at where it is now.
