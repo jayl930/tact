@@ -56,11 +56,9 @@ struct ParagraphView: View {
                 if let draft {
                     editor(draft)
                 } else {
-                    transcript
+                    SpokenText(text: transcript, cursor: cursor, isPlayed: cursor.line.map { paragraph.lines.contains($0) } ?? false)
                         .textRole(.transcript)
                         .lineSpacing(7)
-                        .textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word, found: Palette.found,
-                                                        current: Palette.foundCurrent))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .environment(\.openURL, OpenURLAction { url in
@@ -196,12 +194,13 @@ struct ParagraphView: View {
         return Text("\(text)\(piece(String(string[start...]), line: line, color: color))")
     }
 
-    /// In the sentence being played, every piece is marked, and the word being said as such.
+    /// In the sentence being played, every piece is marked, and each word with its place: the text stays the
+    /// same from word to word.
     private func mark(_ text: Text, word: Int?, in line: Int) -> Text {
         guard cursor.line == line else {
             return text
         }
-        return text.customAttribute(PlayHighlight(word: word == cursor.word))
+        return text.customAttribute(PlayHighlight(word: word))
     }
 
     /// Part of a sentence, linked to the sentence's time.
@@ -215,9 +214,23 @@ struct ParagraphView: View {
     }
 }
 
-/// Marks the sentence being played, and in it the word.
+/// A paragraph's text with the word being said marked. A view of its own, so a new word only draws it again;
+/// making the text of a long paragraph and laying it out for each word was much of what playing cost.
+private struct SpokenText: View {
+    let text: Text
+    let cursor: TranscriptCursor
+    /// The sentence being played is in it.
+    let isPlayed: Bool
+
+    var body: some View {
+        text.textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word, found: Palette.found,
+                                            current: Palette.foundCurrent, playing: isPlayed ? cursor.word : nil))
+    }
+}
+
+/// Marks the sentence being played, and in it each word by its place.
 struct PlayHighlight: TextAttribute {
-    let word: Bool
+    let word: Int?
 }
 
 /// Marks a word Replace all would change.
@@ -234,6 +247,8 @@ struct HighlightRenderer: TextRenderer {
     /// Behind words a search found, and around the one being looked at.
     var found: Color = .clear
     var current: Color = .clear
+    /// The place in its sentence of the word being said.
+    var playing: Int?
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
@@ -255,7 +270,7 @@ struct HighlightRenderer: TextRenderer {
                 }
                 let bounds = run.typographicBounds.rect
                 marked = marked.map { $0.union(bounds) } ?? bounds
-                if mark.word {
+                if let word = mark.word, word == playing {
                     words.append(bounds)
                 }
             }
