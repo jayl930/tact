@@ -113,7 +113,7 @@ import Testing
         let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: { file in
             Issue.record("removed \(file.path)")
             return nil
-        })
+        }, context: { nil })
         let recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
                                   language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "", hasSystemTrack: false)
         try library.save(recording)
