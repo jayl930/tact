@@ -8,8 +8,16 @@ import Observation
 @Observable
 public final class TrackPlayer {
     public private(set) var isPlaying = false
-    /// Seconds from the start.
-    public private(set) var position: Double = 0
+    /// Seconds from the start, read 20 times a second while playing.
+    public private(set) var position: Double = 0 {
+        didSet {
+            if second != Int(position) {
+                second = Int(position)
+            }
+        }
+    }
+    /// The whole second `position` is in. A clock that asks for this is drawn again once a second.
+    public private(set) var second = 0
     /// Zero until `load` has opened a track.
     public private(set) var duration: Double = 0
     public private(set) var rate: Float = 1
@@ -41,6 +49,7 @@ public final class TrackPlayer {
         engine.attach(speed)
         engine.connect(mixer, to: speed, format: nil)
         engine.connect(speed, to: engine.mainMixerNode, format: nil)
+        speed.bypass = rate == 1
     }
 
     private struct Opened: @unchecked Sendable {
@@ -165,6 +174,8 @@ public final class TrackPlayer {
         }
         self.rate = rate
         speed.rate = rate
+        // Changing the speed without the pitch takes work even when there is nothing to change.
+        speed.bypass = rate == 1
     }
 
     private func halt() {

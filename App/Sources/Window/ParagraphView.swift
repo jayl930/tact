@@ -13,7 +13,7 @@ struct ParagraphView: View {
     let person: Person?
     let name: String
     let number: Int
-    let cursor: TranscriptCursor?
+    let cursor: TranscriptCursor
     let playing: Bool
     let canPlay: Bool
     let canEdit: Bool
@@ -151,11 +151,11 @@ struct ParagraphView: View {
         let gap = Transcript.separator(language: recording.language)
         var text = Text(verbatim: "")
         for line in paragraph.lines {
-            let upcoming = playing && line > (cursor?.line ?? -1)
+            let upcoming = playing && line > (cursor.line ?? -1)
             let color = upcoming ? Palette.upcoming : Palette.text
             var sentence: Text
             let marked = marks[line] ?? []
-            if cursor?.line == line || !marked.isEmpty {
+            if cursor.line == line || !marked.isEmpty {
                 sentence = Text(verbatim: "")
                 for (index, word) in Transcript.words(of: result.segments[line], language: recording.language).enumerated() {
                     if index > 0 {
@@ -198,7 +198,7 @@ struct ParagraphView: View {
 
     /// In the sentence being played, every piece is marked, and the word being said as such.
     private func mark(_ text: Text, word: Int?, in line: Int) -> Text {
-        guard let cursor, cursor.line == line else {
+        guard cursor.line == line else {
             return text
         }
         return text.customAttribute(PlayHighlight(word: word == cursor.word))

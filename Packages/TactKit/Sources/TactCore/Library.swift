@@ -270,6 +270,11 @@ public final class Library {
         whole[recording.id] = recording
     }
 
+    /// Lets go of the transcripts kept while they were looked at. The next look reads them again.
+    public func dropWhole() {
+        whole = [:]
+    }
+
     /// Order matters: it is the order in the popover.
     public func reorderMeetings(_ ids: [Meeting.ID]) throws {
         try db.write { db in

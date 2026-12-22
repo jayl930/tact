@@ -104,6 +104,21 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(TextMatch.ranges(of: "ab", in: "AB ab aB").count == 3)
     }
 
+    /// The bytes are compared for most searches and String looks for the rest: both count and cut the same.
+    @Test func everyPlaceIsCounted() throws {
+        let body = "Ábc 가나가\nABC 가가가 abc\r\n각 🎉"
+        #expect(TextMatch(finding: "가", in: body)?.count == 5)
+        #expect(TextMatch(finding: "가가", in: body)?.count == 1)
+        #expect(TextMatch(finding: "Abc", in: body)?.count == 2)
+        #expect(TextMatch(finding: "ábc", in: body)?.found == "Ábc")
+        let last = try #require(TextMatch(finding: "각", in: body))
+        #expect(last.before.isEmpty && last.found == "각" && last.after == " 🎉")
+        let middle = try #require(TextMatch(finding: "ABC", in: body))
+        #expect(middle.before.isEmpty && middle.found == "ABC" && middle.after == " 가가가 abc")
+        #expect(TextMatch(finding: "", in: body) == nil)
+        #expect(TextMatch(finding: "가", in: "") == nil)
+    }
+
     /// Updating from the version before: the list's fields and the text to search come from the
     /// transcripts already there.
     @Test func updateFillsTheListFieldsAndTheText() throws {

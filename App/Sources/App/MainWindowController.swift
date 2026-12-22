@@ -1,7 +1,9 @@
 import AppKit
+import Darwin
 import SwiftUI
 
-/// The floating main window: transcripts, meetings, people, settings.
+/// The floating main window: transcripts, meetings, people, settings. It takes most of Tact's memory, so
+/// it is let go once it has been closed a while and made again when it is next opened.
 @MainActor
 final class MainWindowController {
     static let id = NSUserInterfaceItemIdentifier("TactMainWindow")
@@ -15,6 +17,8 @@ final class MainWindowController {
     private var keys: Any?
     private let deletions: Deletions
     private let updates: Updates
+    /// Lets go of the closed window, unless it is opened again first.
+    private var letGo: Task<Void, Never>?
 
     init(model: AppModel, updates: Updates, actions: AppActions, navigation: Navigation) {
         self.model = model
@@ -22,6 +26,36 @@ final class MainWindowController {
         self.actions = actions
         self.navigation = navigation
         deletions = Deletions(library: model.library, queue: model.queue, navigation: navigation)
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] notification in
+            let closed = (notification.object as? NSWindow).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                if let self, let window = self.window, closed == ObjectIdentifier(window) {
+                    self.letGoSoon()
+                }
+            }
+        }
+    }
+
+    /// Not at once: a window closed by mistake, or opened again right away, is back as it was.
+    private func letGoSoon() {
+        letGo?.cancel()
+        letGo = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self, let window, !window.isVisible, !window.isMiniaturized else {
+                return
+            }
+            for monitor in [clicks, keys].compactMap(\.self) {
+                NSEvent.removeMonitor(monitor)
+            }
+            (clicks, keys) = (nil, nil)
+            // Its place stays saved under the name for the next one: without its content it shrinks.
+            window.setFrameAutosaveName("")
+            window.contentViewController = nil
+            self.window = nil
+            model.library.dropWhole()
+            // Once the views are gone. What was freed otherwise still counts as Tact's.
+            DispatchQueue.main.async { _ = malloc_zone_pressure_relief(nil, 0) }
+        }
     }
 
     func show(page: Page? = nil, meeting: UUID? = nil) {
@@ -32,6 +66,7 @@ final class MainWindowController {
             navigation.meeting = meeting
             navigation.page = .meetings
         }
+        letGo?.cancel()
         if window == nil {
             let root = MainWindow()
                 .environment(model)
@@ -66,7 +101,6 @@ final class MainWindowController {
             window.center()
             window.setFrameAutosaveName(Self.id.rawValue)
             self.window = window
-            // The window's own, so ⌘Z takes back typing and deletes in the order they were done.
             deletions.undoManager = window.undoManager
             watchClicks(in: window)
             watchKeys(in: window)
