@@ -152,6 +152,8 @@ public final class Summarizer {
         startedAt[id] = now()
         running[id] = Task { [send] in
             let answer = await send(plugin, keys, values)
+            // The transcript's file may have been moved while it wasn't open: the summary goes beside it.
+            await library.findFiles(of: id)
             if !Task.isCancelled {
                 finish(id, plugin: plugin, answer, languageName: languageName)
             }
@@ -323,7 +325,7 @@ public final class Summarizer {
 
     /// Its transcript file's name with " summary" after it.
     func fileName(for recording: Recording, languageName: String) -> String {
-        let transcript = recording.exportPath.map { ($0 as NSString).lastPathComponent }
+        let transcript = transcriptFile(of: recording)?.lastPathComponent
             ?? transcriptFileName?(recording, languageName)
             ?? "\(recording.title).md"
         return SummaryRenderer.fileName(forTranscript: transcript, language: appLanguage)
@@ -335,10 +337,17 @@ public final class Summarizer {
         if case .folder(let id) = rule(for: recording).place, let folder = library.folders.first(where: { $0.id == id }) {
             return folder.url
         }
-        if let path = recording.exportPath {
-            return URL(fileURLWithPath: path).deletingLastPathComponent()
+        if let file = transcriptFile(of: recording) {
+            return file.deletingLastPathComponent()
         }
         return library.folder(recording.folderID)?.url
+    }
+
+    /// Where the transcript's file is now, or was last: it may have been moved since it was open.
+    private func transcriptFile(of recording: Recording) -> URL? {
+        recording.exportPath.map { path in
+            FileFinder.follow(path: path, bookmark: recording.exportBookmark) ?? URL(fileURLWithPath: path)
+        }
     }
 
     // MARK: Rules

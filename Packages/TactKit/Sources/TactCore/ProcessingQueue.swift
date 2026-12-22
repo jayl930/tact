@@ -142,7 +142,7 @@ public final class ProcessingQueue {
         if uncount {
             recording.attempts = max(0, recording.attempts - 1)
         }
-        let finished = recording.result != nil
+        let finished = recording.transcribed
         recording.status = finished ? .done : .waiting
         recording.waitReason = finished ? nil : .manual
         recording.nextAttemptAt = nil
@@ -252,11 +252,11 @@ public final class ProcessingQueue {
             for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
                 meeting.speakers[index].named = true
             }
+            // Its file may have been moved while it wasn't open.
+            await library.findFiles(of: id)
             meeting = matchMoved(meeting, in: id, expected: expected, named: named)
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
-        } catch is CancellationError {
-            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
-        } catch EngineError.cancelled {
+        } catch is CancellationError, EngineError.cancelled {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch where Task.isCancelled {
             // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
@@ -422,14 +422,10 @@ public final class ProcessingQueue {
     /// Names an unknown speaker in one transcript and rewrites its file.
     @discardableResult
     public func relabel(_ id: Recording.ID, speaker index: Int, as person: Person.ID?, languageName: String) throws -> Bool {
-        try library.update(id) { recording in
-            guard var result = recording.result,
-                  let position = result.speakers.firstIndex(where: { $0.index == index }) else {
-                return
-            }
+        if var result = library.recording(id)?.result, let position = result.speakers.firstIndex(where: { $0.index == index }) {
             result.speakers[position].personID = person
             result.speakers[position].named = true
-            recording.result = result
+            try library.update(id) { $0.result = result }
         }
         defer { onChange?(id, false) }
         return export(id, languageName: languageName)

@@ -4,14 +4,17 @@ import GRDB
 /// Whole days, from the first to the last.
 public struct DayRange: Hashable, Sendable {
     /// The start of each day.
-    public var first: Date
-    public var last: Date
+    public let first: Date
+    public let last: Date
+    /// The start of the day after the last, worked out once: a filter asks about every transcript.
+    private let end: Date
 
     /// Days in either order; times in them are dropped.
     public init(_ one: Date, _ other: Date, calendar: Calendar = .current) {
         let (one, other) = (calendar.startOfDay(for: one), calendar.startOfDay(for: other))
         first = min(one, other)
         last = max(one, other)
+        end = calendar.date(byAdding: .day, value: 1, to: last).map(calendar.startOfDay) ?? last
     }
 
     /// The whole month `date` is in.
@@ -21,8 +24,8 @@ public struct DayRange: Hashable, Sendable {
         return DayRange(start, end, calendar: calendar)
     }
 
-    public func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
-        date >= first && date < (calendar.date(byAdding: .day, value: 1, to: last) ?? last)
+    public func contains(_ date: Date) -> Bool {
+        date >= first && date < end
     }
 
     /// True when it is the whole of one month.

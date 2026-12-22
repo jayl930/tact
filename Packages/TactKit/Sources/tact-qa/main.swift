@@ -150,7 +150,9 @@ func wait(home: String, timeout: Double) throws {
 
 func dump(home: String, out: String) throws {
     let db = try openDatabase(home)
-    let (people, recordings) = try db.read { try (Person.fetchAll($0), Recording.fetchAll($0)) }
+    let (people, recordings) = try db.read { db in
+        try (Person.fetchAll(db), Recording.fetchAll(db).compactMap { try Recording.whole($0.id, in: db) })
+    }
     let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
     let items = recordings.sorted { $0.startedAt < $1.startedAt }.map { recording in
         let result = recording.result

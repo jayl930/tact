@@ -26,7 +26,8 @@ import Testing
         func snapshot() throws -> [String: [String]] {
             try db.read { db in
                 var tables: [String: [String]] = [:]
-                for table in ["folder", "person", "personGroup", "meeting", "voiceClip", "favorite", "recording", "recordingText"] {
+                for table in ["folder", "person", "personGroup", "meeting", "voiceClip", "favorite", "recording", "recordingBody",
+                              "recordingText"] {
                     let order = table == "personGroup" ? "rowid" : "1"
                     tables[table] = try Row.fetchAll(db, sql: "SELECT * FROM \(table) ORDER BY \(order)").map(\.description)
                 }

@@ -20,8 +20,13 @@ public final class Library {
     public private(set) var plugins: [Plugin] = []
     /// Newest first, without transcripts and summaries.
     public private(set) var recordings: [Recording] = []
-    /// Files Tact wrote that it can't find any more, by the path they had: see `findFiles`.
+    /// False when they couldn't be read: then what isn't in `recordings` may still exist.
+    @ObservationIgnored public private(set) var hasReadRecordings = false
+    /// Files Tact wrote that it couldn't find when their transcript was last open, by the path they had:
+    /// see `findFiles`.
     public internal(set) var missingFiles: Set<String> = []
+    /// The last time the folders were read for hidden lines, for `findFiles`.
+    @ObservationIgnored var fileScan: FileScan?
 
     @ObservationIgnored private let db: DatabaseQueue
     /// Recordings read whole by `recording(_:)`, kept while they are looked at.
@@ -62,7 +67,9 @@ public final class Library {
                     plugins = try Plugin.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
                     whole = [:]
-                    recordings = try Recording.select(Recording.listedSelection).order(Column("startedAt").desc).fetchAll(db)
+                    hasReadRecordings = false
+                    recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
+                    hasReadRecordings = true
                 default:
                     break
                 }
@@ -128,6 +135,9 @@ public final class Library {
     public func delete<Record: LibraryRecord>(_ record: Record) throws -> Deleted {
         let deleted = try db.write { db in
             var deleted = try Deleted.reading(record, in: db)
+            if let recording = record as? Recording {
+                try SearchIndex.remove(recording.id, in: db)
+            }
             _ = try record.delete(db)
             let people = Set(try Person.fetchAll(db).map(\.id))
             for var favorite in try Favorite.fetchAll(db) where !(record is Favorite) {
@@ -174,24 +184,25 @@ public final class Library {
         }
         try db.write { db in
             try deleted.restore(in: db)
-            if let recording = deleted.record as? Recording {
-                try Self.storeText(of: recording, in: db)
-            }
         }
         reload()
     }
 
+    /// Changes a recording. `change` gets it without its transcript and summary, which take time to read;
+    /// it may set new ones.
     public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
         let changed = try db.write { db -> Recording? in
             guard var recording = try Recording.fetchOne(db, key: id) else {
                 return nil
             }
-            let before = recording.result
             change(&recording)
             recording.refreshListFields()
             try recording.update(db)
-            if recording.result != before {
-                try Self.storeText(of: recording, in: db)
+            if recording.result != nil || recording.summary != nil {
+                let stored = try RecordingBody.fetchOne(db, key: id)
+                recording.result = recording.result ?? stored?.result
+                recording.summary = recording.summary ?? stored?.summary
+                try recording.saveBody(in: db)
             }
             return recording
         }
@@ -206,7 +217,7 @@ public final class Library {
     private func write(_ recording: Recording, inserting: Bool) throws {
         let written = try db.write { db -> Recording? in
             var prepared = recording
-            if recording.isListed, let stored = try Recording.fetchOne(db, key: recording.id) {
+            if recording.isListed, let stored = try Recording.whole(recording.id, in: db) {
                 prepared.result = prepared.result ?? stored.result
                 prepared.summary = prepared.summary ?? stored.summary
             }
@@ -220,8 +231,8 @@ public final class Library {
                     return nil
                 }
             }
-            if recording.result != nil {
-                try Self.storeText(of: prepared, in: db)
+            if recording.result != nil || recording.summary != nil {
+                try prepared.saveBody(in: db)
             }
             return prepared
         }
@@ -230,26 +241,33 @@ public final class Library {
         }
     }
 
-    private static func storeText(of recording: Recording, in db: Database) throws {
-        guard let result = recording.result else {
-            return
-        }
-        try db.execute(
-            sql: "INSERT OR REPLACE INTO recordingText (recordingID, text) VALUES (?, ?)",
-            arguments: [recording.id, Recording.searchText(result)]
-        )
-    }
-
     /// Puts one saved recording in its place in the list, and keeps it whole for `recording(_:)`.
     private func show(_ recording: Recording) {
         let row = recording.listed
-        whole[recording.id] = row.isListed ? recording : nil
+        if row.isListed {
+            var recording = recording
+            if recording.isListed, let kept = whole[recording.id] {
+                recording.result = kept.result
+                recording.summary = kept.summary
+            }
+            if !recording.isListed {
+                keep(recording)
+            }
+        }
         if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
             recordings[index] = row
         } else {
             let index = recordings.firstIndex { $0.startedAt < recording.startedAt } ?? recordings.endIndex
             recordings.insert(row, at: index)
         }
+    }
+
+    /// A few only: a long meeting's transcript is large.
+    private func keep(_ recording: Recording) {
+        if whole[recording.id] == nil, whole.count >= 8 {
+            whole = [:]
+        }
+        whole[recording.id] = recording
     }
 
     /// Order matters: it is the order in the popover.
@@ -280,13 +298,10 @@ public final class Library {
             return kept
         }
         do {
-            guard let read = try db.read({ try Recording.fetchOne($0, key: id) }) else {
+            guard let read = try db.read({ try Recording.whole(id, in: $0) }) else {
                 return row
             }
-            if whole.count >= 32 {
-                whole = [:]
-            }
-            whole[id] = read
+            keep(read)
             return read
         } catch {
             logger.error("Reading a recording failed: \(error.localizedDescription, privacy: .public)")
@@ -296,22 +311,36 @@ public final class Library {
 
     // MARK: Search
 
-    /// The transcripts that say `text`, with how often and the first line that does. Reads only their
-    /// text, off the main actor.
-    public nonisolated func transcripts(saying text: String) async throws -> [Recording.ID: TextMatch] {
-        let escaped = text.precomposedStringWithCanonicalMapping.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let rows = try await db.read { db in
-            try Row.fetchAll(db, sql: "SELECT recordingID, text FROM recordingText WHERE text LIKE ? ESCAPE '\\'",
-                             arguments: ["%" + escaped + "%"])
-                .map { (id: $0["recordingID"] as UUID, text: $0["text"] as String) }
+    /// Indexes the transcripts that aren't yet, a few at a time so the app stays smooth: all of them
+    /// after the update that brought the index, none after that.
+    public nonisolated func indexTexts() async {
+        do {
+            while try await db.write({ try SearchIndex.indexSome(4, in: $0) }) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        } catch {
+            logger.error("Indexing stopped: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// The transcripts that say `text`, with how often and the first line that does. Reads only the
+    /// text of those that can, off the main actor.
+    public nonisolated func transcripts(saying text: String) async throws -> [Recording.ID: TextMatch] {
+        let candidates = try await db.read { try SearchIndex.candidates(for: text, in: $0) }
         var found: [Recording.ID: TextMatch] = [:]
-        for row in rows {
+        // Some at a time: a common word is in most of them, and the page reads the library meanwhile.
+        for start in stride(from: 0, to: candidates.count, by: 50) {
             try Task.checkCancellation()
-            if let match = TextMatch(finding: text, in: row.text) {
-                found[row.id] = match
+            let ids = candidates[start..<min(start + 50, candidates.count)]
+            let rows = try await db.read { db in
+                try Row.fetchAll(db, sql: "SELECT recordingID, text FROM recordingText WHERE id IN (\(databaseQuestionMarks(count: ids.count)))",
+                                 arguments: StatementArguments(ids))
+                    .map { (id: $0["recordingID"] as UUID, text: $0["text"] as String) }
+            }
+            for row in rows {
+                if let match = TextMatch(finding: text, in: row.text) {
+                    found[row.id] = match
+                }
             }
         }
         return found

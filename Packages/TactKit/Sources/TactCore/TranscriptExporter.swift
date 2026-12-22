@@ -27,17 +27,18 @@ public struct TranscriptExporter: Sendable {
 
     public init() {}
 
-    /// `taken`: files that belong to other transcripts, even ones moved away in Finder.
+    /// `taken`: files that belong to other transcripts, even ones moved away in Finder. Asked for only
+    /// when a new file needs a name: it goes through the whole library.
     /// `fileName` names a new file; an existing one keeps its name.
     public func export(
         markdown: String,
         recording: Recording,
         fileName: String,
         folder: URL?,
-        taken: Set<String> = []
+        taken: @autoclosure () -> Set<String> = []
     ) throws -> Outcome {
         try write(Self.marked(markdown, FileKind.transcript.mark(recording.id)), over: recording.exportPath, hash: recording.exportHash,
-                  bookmark: recording.exportBookmark, fileName: fileName, folder: folder, taken: taken)
+                  bookmark: recording.exportBookmark, fileName: fileName, folder: folder, taken: taken())
     }
 
     /// Writes over the file Tact wrote before, at `existing` with `hash`, or a new one named `fileName`
@@ -49,7 +50,7 @@ public struct TranscriptExporter: Sendable {
         bookmark: Data? = nil,
         fileName: String,
         folder: URL?,
-        taken: Set<String> = []
+        taken: @autoclosure () -> Set<String> = []
     ) throws -> Outcome {
         let fileManager = FileManager.default
         let url: URL
@@ -70,6 +71,7 @@ public struct TranscriptExporter: Sendable {
             guard fileManager.fileExists(atPath: folder.path) else {
                 throw Failure.missingFolder(folder.lastPathComponent)
             }
+            let taken = taken()
             url = FileNaming.unique(fileName, in: folder) { fileManager.fileExists(atPath: $0.path) || taken.contains($0.path) }
         }
         let data = Data(markdown.utf8)

@@ -61,11 +61,34 @@ private func recording(_ date: Date) -> Recording {
         #expect(groups.first?.title(.korean, now: day(12, 18), calendar: calendar) == "11월 13일 금요일")
     }
 
+    /// Only the first of a group is placed by the calendar: the ones at its edges still land right.
+    @Test func groupsAreCutAtTheirEdges() {
+        let dates = [day(12, 18, 0), day(12, 17, 23), day(12, 17, 0), day(12, 16, 23), day(12, 12, 0), day(12, 11, 23), day(12, 1, 0),
+                     day(11, 30, 23), day(11, 1, 0), day(10, 31, 23)]
+        let groups = TranscriptGroup.groups(dates.map(recording), byDay: false, now: day(12, 18, 15), calendar: calendar)
+        #expect(groups.map(\.kind) == [.today, .yesterday, .day(day(12, 16, 0)), .day(day(12, 12, 0)), .thisMonth,
+                                       .month(day(11, 1, 0)), .month(day(10, 1, 0))])
+        #expect(groups.map(\.recordings.count) == [1, 2, 1, 1, 2, 2, 1])
+    }
+
+    /// In Cairo the clocks went forward at midnight, so that day began at 1:00 and has 23 hours.
+    @Test func groupsAreOneEachWhenClocksChangeAtMidnight() throws {
+        var cairo = Calendar(identifier: .gregorian)
+        cairo.timeZone = try #require(TimeZone(identifier: "Africa/Cairo"))
+        let at = { (day: Int, hour: Int) in cairo.date(from: DateComponents(year: 2026, month: 4, day: day, hour: hour)) ?? .distantPast }
+        for today in 24...27 {
+            let dates = (20...today).reversed().flatMap { [at($0, 15), at($0, 9)] }
+            let groups = TranscriptGroup.groups(dates.map(recording), byDay: false, now: at(today, 18), calendar: cairo)
+            #expect(Set(groups.map(\.kind)).count == groups.count)
+            #expect(groups.flatMap(\.recordings).count == dates.count)
+        }
+    }
+
     @Test func daysTakeWholeDays() {
         let range = DayRange(day(11, 14, 18), day(11, 3, 9), calendar: calendar)
         #expect(range.first == day(11, 3, 0) && range.last == day(11, 14, 0))
-        #expect(range.contains(day(11, 14, 23), calendar: calendar))
-        #expect(!range.contains(day(11, 15, 0), calendar: calendar) && !range.contains(day(11, 2, 23), calendar: calendar))
+        #expect(range.contains(day(11, 14, 23)))
+        #expect(!range.contains(day(11, 15, 0)) && !range.contains(day(11, 2, 23)))
         #expect(AppLanguage.korean.days(range, now: day(12, 18), calendar: calendar) == "11월 3일 – 14일")
         #expect(AppLanguage.english.days(range, now: day(12, 18), calendar: calendar) == "3 Nov – 14 Nov")
         let month = DayRange.month(of: day(11, 20), calendar: calendar)

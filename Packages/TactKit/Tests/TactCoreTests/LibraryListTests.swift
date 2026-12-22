@@ -55,7 +55,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         row.title = "새 제목"
         try library.save(row)
         try library.update(row)
-        let stored = try #require(try db.read { try Recording.fetchOne($0, key: recording.id) })
+        let stored = try #require(try db.read { try Recording.whole(recording.id, in: $0) })
         #expect(stored.title == "새 제목" && stored.result == recording.result && stored.summary == recording.summary)
         #expect(library.recording(recording.id)?.result == recording.result)
         #expect(library.recordings.first?.result == nil)
@@ -116,6 +116,8 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         // Written as that version would have, without the columns added later.
         try db.write { db in
             var values = try recording.databaseDictionary
+            values["result"] = try stored(recording.result, as: "result")
+            values["summary"] = try stored(recording.summary, as: "summary")
             for column in ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses"] {
                 values[column] = nil
             }
@@ -129,6 +131,107 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(row.hasTranscript && row.hasSummary && row.namedSpeakers == [jisoo] && row.voiceCount == 1)
         let text = try db.read { try String.fetchOne($0, sql: "SELECT text FROM recordingText") }
         #expect(text == "예전 회의 견적서")
+        // The transcript and summary came along whole, and the text can be searched.
+        let whole = try #require(library.recording(recording.id))
+        #expect(whole.result == recording.result && whole.summary == recording.summary)
+        #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
+        #expect(try db.read { try $0.columns(in: "recording").map(\.name) }.contains("result") == false)
+        #expect(try db.read { try $0.tableExists("oldRecordingText") } == false)
+        // Found before it is indexed, and after.
+        #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 1)
+        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) })
+        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) } == false)
+        #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 0)
+        #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
+    }
+
+    private func stored(_ value: (some Encodable)?, as column: String) throws -> DatabaseValue {
+        String(bytes: try Recording.databaseJSONEncoder(for: column).encode(value), encoding: .utf8)?.databaseValue ?? .null
+    }
+
+    /// `Recording` writes its columns by hand: one left out would never be saved.
+    @Test func everyColumnIsSaved() throws {
+        let db = try AppDatabase.inMemory()
+        let columns = try db.read { try $0.columns(in: Recording.databaseTableName).map(\.name) }
+        #expect(Set(try makeRecording().databaseDictionary.keys) == Set(columns))
+    }
+
+    /// Two syllables, one, a phrase with a space, signs and an emoji: found by the index as by reading it all.
+    @Test func theIndexFindsWhatTheTextSays() async throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let lines = ["다음 분기 견적서를 보낼게요", "견적은 적서라고 안 해요", "Budget은 50% 줄이고 🎉 끝", "회", "e\u{301}clair"]
+        var recordings: [Recording] = []
+        for line in lines {
+            var recording = makeRecording(title: line)
+            recording.result = transcript([line, "네"])
+            try library.save(recording)
+            recordings.append(recording)
+        }
+        for text in ["견적", "견적서", "견", "회", "분기 견적", "budget", "50%", "% 줄", "🎉", "끝", "É", "네", "없는 말", "서를 보", " "] {
+            let expected = Set(recordings.filter { TextMatch(finding: text, in: Recording.searchText($0.result ?? transcript([]))) != nil }.map(\.id))
+            #expect(Set(try await library.transcripts(saying: text).keys) == expected, "\(text)")
+        }
+        #expect(try await library.transcripts(saying: "").isEmpty)
+    }
+
+    /// More than are read at a time, and a query longer than the pairs asked for.
+    @Test func findsManyAndLongTexts() async throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let long = (0..<200).map { "문장 \($0)번은 서로 달라요" }.joined(separator: " ")
+        for index in 0..<120 {
+            var recording = makeRecording(title: "\(index)")
+            recording.result = transcript(["견적서 \(index)", index == 7 ? long : "네"])
+            try library.save(recording)
+        }
+        #expect(try await library.transcripts(saying: "견적").count == 120)
+        #expect(try await library.transcripts(saying: long).count == 1)
+    }
+
+    /// Letters whose composed form exists only in lower case are kept apart, as the text has them.
+    @Test func marksOnCapitalsAreFound() async throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        var recording = makeRecording()
+        recording.result = transcript(["H\u{331}amza"])
+        try library.save(recording)
+        #expect(try await library.transcripts(saying: "H").count == 1)
+    }
+
+    /// A summary leaves the text and its number alone; new text keeps the number a running search holds.
+    @Test func theTextKeepsItsNumber() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        for text in ["하나", "둘"] {
+            var recording = makeRecording(title: text)
+            recording.result = transcript([text])
+            try library.save(recording)
+        }
+        let numbers = { try db.read { try Int64.fetchAll($0, sql: "SELECT id FROM recordingText ORDER BY id") } }
+        let id = try #require(library.recordings.first { $0.title == "하나" }?.id)
+        let summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 0))
+        try library.update(id) { $0.summary = summary }
+        try library.update(id) { $0.result = transcript(["셋"]) }
+        #expect(try numbers() == [1, 2])
+        let whole = try #require(library.recording(id))
+        #expect(whole.summary == summary && whole.result == transcript(["셋"]))
+        #expect(Library(db: db).recording(id) == whole)
+    }
+
+    /// The index lets go of old text: after a change, and after a delete.
+    @Test func theIndexFollowsChangesAndDeletes() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var recording = makeRecording()
+        recording.result = transcript(["견적서"])
+        try library.save(recording)
+        let candidates = { (text: String) in try db.read { try SearchIndex.candidates(for: text, in: $0).count } }
+        #expect(try candidates("견적") == 1)
+        try library.update(recording.id) { $0.result = transcript(["예산"]) }
+        #expect(try candidates("견적") == 0 && candidates("예산") == 1)
+        try library.update(recording.id) { $0.title = "새 제목" }
+        #expect(try candidates("예산") == 1)
+        try library.delete(try #require(library.recording(recording.id)))
+        #expect(try candidates("예산") == 0)
+        #expect(try db.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM recordingBody") } == 0)
     }
 }
 
@@ -161,8 +264,7 @@ struct LibraryBenchmark {
                 recording.status = .done
                 recording.refreshListFields()
                 try recording.insert(db)
-                try db.execute(sql: "INSERT INTO recordingText (recordingID, text) VALUES (?, ?)",
-                               arguments: [recording.id, Recording.searchText(result)])
+                try recording.saveBody(in: db)
             }
         }
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0) / 1_000_000
@@ -170,7 +272,7 @@ struct LibraryBenchmark {
 
         var all: [Recording] = []
         let before = try clock.measure {
-            all = try db.read { try Recording.order(Column("startedAt").desc).fetchAll($0) }
+            all = try db.read { db in try Recording.fetchAll(db).compactMap { try Recording.whole($0.id, in: db) } }
         }
         var library: Library?
         let after = clock.measure { library = Library(db: db) }

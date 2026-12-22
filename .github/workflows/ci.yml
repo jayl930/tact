@@ -21,6 +21,18 @@ jobs:
       - name: Lint
         run: swiftlint lint --strict --reporter github-actions-logging
 
+  # The oldest macOS Tact runs on, with its older SQLite. Runs beside the other job, so it adds no wait.
+  oldest:
+    name: Test on macOS 15
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the library
+        run: |
+          /usr/bin/sqlite3 --version
+          swift test --package-path Packages/TactKit --filter TactCoreTests
+
   # Tests and the app build share one macOS job. Most of CI's wall time is waiting for a hosted
   # macOS runner (often ~10 min, sometimes never), so asking for one runner instead of two halves
   # that wait. The work itself takes about 4 minutes.

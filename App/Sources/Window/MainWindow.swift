@@ -263,7 +263,7 @@ struct Sidebar: View {
                     ForEach(quiet ? [] : library.favorites) { favorite in
                         FavoriteRow(
                             favorite: favorite,
-                            count: library.recordings.filter(favorite.filter.matches).count,
+                            count: library.recordings.count(where: favorite.filter.matches),
                             selected: (lit ?? picked) == AnyHashable(favorite.id)
                         )
                     }

@@ -242,7 +242,7 @@ struct SummaryView: View {
         if let error = summarizer.fileErrors[recording.id] {
             notSaved(ErrorText.show(error))
         } else if let path = recording.summaryPath {
-            FolderLink(file: URL(fileURLWithPath: path)) {
+            FolderLink(file: URL(fileURLWithPath: path), recording: recording.id) {
                 summarizer.saveAgain(recording.id, languageName: languageName)
             }
         } else {

@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logger.fault("Could not open the library: \(error.localizedDescription, privacy: .public)")
             let alert = NSAlert(error: error)
             alert.messageText = tr("Tact couldn't open its library.", "Tact 데이터를 열지 못했어요.")
+            alert.informativeText = ErrorText.show(error)
             alert.runModal()
             NSApp.terminate(nil)
             return

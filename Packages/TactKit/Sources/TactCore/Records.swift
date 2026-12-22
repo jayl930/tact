@@ -253,6 +253,15 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.hasSummary = false
     }
 
+    /// The columns of its row: all but `result` and `summary`, which `RecordingBody` saves. A new
+    /// property goes here too.
+    private enum CodingKeys: String, CodingKey {
+        case id, title, meetingID, startedAt, endedAt, duration, mode, language, folderID, attendeeIDs,
+            audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
+            nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryPath, summaryHash,
+            summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
+    }
+
     /// The people named among its speakers, from the transcript when it is here.
     public var namedSpeakers: [UUID] {
         result.map { $0.speakers.compactMap(\.personID) } ?? speakerPersonIDs
@@ -278,11 +287,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var voiceCount: Int { result?.speakers.count ?? speakerCount }
 
     /// A row of `Library.recordings`: read without its transcript and summary, which
-    /// `Library.recording(_:)` reads when they are needed.
+    /// are in a table of their own (`RecordingBody`) and `Library.recording(_:)` reads when they are needed.
     public var isListed: Bool { result == nil && hasTranscript || summary == nil && hasSummary }
-
-    /// The columns `isListed` rows are read with.
-    static var listedSelection: [any SQLSelectable] { [.allColumns(excluding: ["result", "summary"])] }
 
     /// Brings the fields the list reads in line with `result` and `summary`.
     mutating func refreshListFields() {

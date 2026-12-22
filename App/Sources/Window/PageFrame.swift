@@ -244,15 +244,15 @@ func rowBeside<ID: Hashable>(_ picked: ID?, in ids: [ID], _ command: Navigation.
 /// Finder. A file that can't be found is drawn faint, and a click offers to save it again.
 struct FolderLink: View {
     let file: URL
+    let recording: Recording.ID
     var saveAgain: (() -> Void)?
     @Environment(Library.self) private var library
     @State private var hovering = false
     @State private var offering = false
 
-    /// Read again when Tact has looked for its files, so a file removed meanwhile turns dim.
+    /// Only once Tact has looked for it: it may just have been moved.
     private var missing: Bool {
-        _ = library.missingFiles
-        return !FileManager.default.fileExists(atPath: file.path)
+        library.missingFiles.contains(file.path) && !FileManager.default.fileExists(atPath: file.path)
     }
 
     var body: some View {
@@ -273,14 +273,38 @@ struct FolderLink: View {
         .help(missing ? "" : tr("Show in Finder", "Finder에서 보기"))
         .accessibilityHint(missing ? tr("Save again", "다시 저장") : tr("Show in Finder", "Finder에서 보기"))
         .tactMenu(isPresented: $offering, width: 160) { _ in
-            MenuRow(tr("Save again", "다시 저장")) { saveAgain?() }
-        }
-        // Renamed or moved since Tact last looked: follow it before offering to save it again.
-        .task(id: file.path) {
-            if missing {
-                await library.findFiles(scan: false)
+            MenuRow(tr("Save again", "다시 저장")) {
+                Task {
+                    // It may have turned up since: then there is nothing to save again.
+                    await library.findFiles(of: recording, fresh: true)
+                    // `missing` alone is from when the menu opened.
+                    if self.missing {
+                        saveAgain?()
+                    }
+                }
             }
         }
+    }
+}
+
+/// Follows the open transcript's files when they were renamed or moved, in Obsidian, Finder or by a git
+/// pull: as it opens, and when Tact comes back to the front with it open.
+private struct FindsFiles: ViewModifier {
+    let id: Recording.ID
+    @Environment(Library.self) private var library
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: id) { await library.findFiles(of: id) }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await library.findFiles(of: id) }
+            }
+    }
+}
+
+extension View {
+    func findsFiles(of id: Recording.ID) -> some View {
+        modifier(FindsFiles(id: id))
     }
 }
 

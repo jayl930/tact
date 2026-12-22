@@ -59,7 +59,8 @@ private struct DaysPicker: View {
     private var picked: DayRange? { navigation.filter.days }
 
     var body: some View {
-        let recorded = Set(library.recordings.map { calendar.startOfDay(for: $0.startedAt) })
+        let shown = DayRange.month(of: month)
+        let recorded = Set(library.recordings.lazy.filter { shown.contains($0.startedAt) }.map { calendar.startOfDay(for: $0.startedAt) })
         VStack(spacing: Space.tight) {
             HStack {
                 arrow("chevron.left", tr("Previous month", "이전 달"), by: -1)
@@ -201,9 +202,8 @@ private struct DaysPicker: View {
                     }
                 } else {
                     Text(AppLanguage.current.month(month)).textRole(.secondary, emphasized: true)
-                    Text("· " + AppLanguage.transcripts(library.recordings.count {
-                        calendar.isDate($0.startedAt, equalTo: month, toGranularity: .month)
-                    }))
+                    let shown = DayRange.month(of: month)
+                    Text("· " + AppLanguage.transcripts(library.recordings.count { shown.contains($0.startedAt) }))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     Spacer(minLength: 0)
