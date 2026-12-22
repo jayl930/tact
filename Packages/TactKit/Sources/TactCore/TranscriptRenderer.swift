@@ -135,7 +135,21 @@ public enum FileNaming {
         if here, name.lowercased() == old.lastPathComponent.lowercased() {
             return folder.appendingPathComponent(name)
         }
-        return unique(name, in: folder) { FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path) }
+        // Its own name is free to it: "Weekly 2.md" keeps its number while there is a "Weekly.md".
+        let own = here ? old.lastPathComponent : nil
+        let place = unique(name, in: folder) {
+            $0.lastPathComponent != own && (FileManager.default.fileExists(atPath: $0.path) || taken.contains($0.path))
+        }
+        return place.lastPathComponent == own ? nil : place
+    }
+
+    /// Moves a file to be `name` in `folder`, or the first free name there. Returns where it is now.
+    static func move(_ old: URL, named name: String, to folder: URL, taken: Set<String>) throws -> URL {
+        guard let target = target(for: old, named: name, in: folder, taken: taken) else {
+            return old
+        }
+        try FileManager.default.moveItem(at: old, to: target)
+        return target
     }
 
     /// Appends " 2", " 3" … until the name is free.

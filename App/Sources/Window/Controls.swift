@@ -305,6 +305,8 @@ struct InlineConfirm: View {
     let question: String
     /// "Remove" where nothing is deleted, like a folder taken off the list.
     var confirmTitle = tr("Delete", "삭제")
+    var cancelTitle = tr("Cancel", "취소")
+    var confirmKind = ButtonKind.destructive
     let cancel: () -> Void
     let confirm: () -> Void
 
@@ -316,9 +318,9 @@ struct InlineConfirm: View {
             Spacer(minLength: 0)
             // Esc answers no, as in every other question on the Mac. Return is not yes: deleting
             // takes a click.
-            ActionButton(tr("Cancel", "취소"), kind: .quiet, action: cancel)
+            ActionButton(cancelTitle, kind: .quiet, action: cancel)
                 .keyboardShortcut(.cancelAction)
-            ActionButton(confirmTitle, kind: .destructive, action: confirm)
+            ActionButton(confirmTitle, kind: confirmKind, action: confirm)
         }
         .padding(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 6))
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))

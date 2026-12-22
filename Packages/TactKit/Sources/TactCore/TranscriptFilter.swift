@@ -38,6 +38,7 @@ public struct DayRange: Hashable, Sendable {
 public struct TranscriptFilter: Hashable, Sendable {
     /// All of them were there.
     public var personIDs: [UUID]
+    /// Its transcript or its summary is saved there.
     public var folderID: UUID?
     public var meetingID: UUID?
     /// When it started. Not kept in favorites: a favorite is who and where, not when.
@@ -64,7 +65,7 @@ public struct TranscriptFilter: Hashable, Sendable {
         if let days, !days.contains(recording.startedAt) {
             return false
         }
-        if let folderID, recording.folderID != folderID {
+        if let folderID, !recording.folderIDs.contains(folderID) {
             return false
         }
         if let meetingID, recording.meetingID != meetingID {

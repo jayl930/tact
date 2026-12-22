@@ -3,12 +3,13 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Under a transcript's title: the meeting it was recorded for and the folder its file is in, two quiet
-/// chips alike. The date and the length are in the list already; the language can be read.
+/// Under a transcript's title: the meeting it was recorded for and where it is saved, two quiet chips alike.
+/// The date and the length are in the list already; the language can be read.
 struct TranscriptHeading: View {
     @Environment(ProcessingQueue.self) private var queue
     let recording: Recording
-    let saveAgain: () -> Void
+    /// The summary shows: the folder is the summary's then.
+    let showsSummary: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.tight) {
@@ -46,8 +47,12 @@ struct TranscriptHeading: View {
     }
 
     @ViewBuilder private var folder: some View {
-        if let path = recording.exportPath {
-            FolderLink(file: URL(fileURLWithPath: path), recording: recording.id, saveAgain: saveAgain)
+        if showsSummary {
+            if recording.summary != nil {
+                PlaceChip(recording: recording, kind: .summary).id(FileKind.summary)
+            }
+        } else if recording.status != .recording {
+            PlaceChip(recording: recording, kind: .transcript).id(FileKind.transcript)
         }
     }
 }
@@ -59,6 +64,8 @@ struct HeaderChip: View {
     let symbol: String
     let title: String
     var lit = false
+    /// Says that a click opens a menu.
+    var opens = false
 
     var body: some View {
         HStack(spacing: 5) {
@@ -66,6 +73,11 @@ struct HeaderChip: View {
             Text(title)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if opens {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2)

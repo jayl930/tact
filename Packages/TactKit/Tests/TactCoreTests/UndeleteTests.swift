@@ -81,6 +81,7 @@ import Testing
         let summary = path.replacingOccurrences(of: ".md", with: " summary.md")
         try "notes".write(toFile: summary, atomically: true, encoding: .utf8)
         try library.update(recording.id) {
+            $0.summaryFolderID = folder.id
             $0.summaryPath = summary
             $0.summaryHash = TranscriptExporter.hash(Data("notes".utf8))
         }

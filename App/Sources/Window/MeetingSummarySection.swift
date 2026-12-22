@@ -62,7 +62,6 @@ struct MeetingSummarySection: View {
                         .transition(Motion.reveal)
                     }
                     SettingRow(title: tr("Plugin", "플러그인")) { pluginMenu }
-                    SettingRow(title: tr("Save summaries in", "요약 저장 위치")) { folderMenu }
                 }
                 .animation(Motion.row, value: rule.auto)
             }
@@ -81,29 +80,6 @@ struct MeetingSummarySection: View {
             MenuDivider()
             ForEach(ready) { plugin in
                 choice(plugin.name, on: plugin.id == own?.id) { change { $0.pluginID = plugin.id } }
-            }
-        }
-    }
-
-    /// The value is the folder a summary will go to; the first choice leaves it to Settings.
-    private var folderMenu: some View {
-        let beside = tr("Same folder as the transcript", "회의록과 같은 폴더")
-        // Not `library.folder`, which answers with the first folder when it finds none.
-        let folder = { (place: SummaryPlace) -> Folder? in
-            if case .folder(let id) = place {
-                return library.folders.first { $0.id == id }
-            }
-            return nil
-        }
-        let shown = rule.place == .standard ? settings.summaryRule.place : rule.place
-        let name = folder(shown)?.name ?? beside
-        return PopUpValue(label: tr("Save summaries in", "요약 저장 위치"), value: rule.place == .standard ? Self.fromSettings(name) : name,
-                          width: 260) {
-            choice(tr("Same as Settings", "설정과 동일"), on: rule.place == .standard) { change { $0.place = .standard } }
-            MenuDivider()
-            choice(beside, on: rule.place == .besideTranscript) { change { $0.place = .besideTranscript } }
-            ForEach(library.folders) { other in
-                choice(other.name, on: rule.place == .folder(other.id)) { change { $0.place = .folder(other.id) } }
             }
         }
     }

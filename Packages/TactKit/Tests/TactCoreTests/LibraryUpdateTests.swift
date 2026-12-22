@@ -4,6 +4,16 @@ import Testing
 import TactEngineKit
 @testable import TactCore
 
+extension Recording {
+    /// As a version before those columns wrote it.
+    func insert(_ db: Database, without later: [String]) throws {
+        let values = try databaseDictionary.filter { !later.contains($0.key) }
+        let columns = values.keys.sorted()
+        try db.execute(sql: "INSERT INTO recording (\(columns.joined(separator: ", "))) VALUES (\(databaseQuestionMarks(count: columns.count)))",
+                       arguments: StatementArguments(columns.map { values[$0] }))
+    }
+}
+
 /// Opening a library file an earlier version made.
 @MainActor
 @Suite struct LibraryUpdateTests {
@@ -31,7 +41,7 @@ import TactEngineKit
                                           hasSystemTrack: false)
                 recording.hasTranscript = index < 2
                 recording.hasSummary = index == 0 || index == 2
-                try recording.insert(db)
+                try recording.insert(db, without: ["summaryFolderID"])
                 try db.execute(sql: "UPDATE recording SET result = ?, summary = ? WHERE id = ?",
                                arguments: [index < 2 ? resultText : nil, recording.hasSummary ? summaryText : nil, id])
                 if index < 2 {

@@ -130,12 +130,9 @@ struct LauncherView: View {
         recorder.active ?? (faded ? recorded : nil) ?? model.draft
     }
 
-    /// Under the Record button: why it didn't work, or what it needs first.
+    /// Under the Record button: why it didn't work.
     private var note: String? {
-        if let error = recorder.lastError {
-            return ErrorText.show(error)
-        }
-        return model.isSetUp && !model.hasFolder ? tr("Add a folder to save to first.", "저장할 폴더를 먼저 추가해 주세요.") : nil
+        recorder.lastError.map { ErrorText.show($0) }
     }
 
     private func follow(_ now: Bool) {
@@ -275,14 +272,9 @@ struct LauncherView: View {
                  position: model.modes.firstIndex(of: draft.mode) ?? 0, count: model.modes.count)
             Tile(kind: .language, label: tr("Language", "언어"), value: Languages.shown(draft.language),
                  position: model.languages.firstIndex(of: draft.language) ?? 0, count: model.languages.count)
-            if let folder = library.folder(draft.folderID) {
-                Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder.name,
-                     position: model.folders.firstIndex { $0.id == folder.id } ?? 0, count: model.folders.count)
-            } else {
-                TileFace(label: tr("Save to", "저장 위치"), value: tr("Add folder", "폴더 추가"), icon: PopoverModel.TileKind.folder.icon,
-                         position: 0, count: 0, muted: true,
-                         hint: tr("Choose a folder in Finder", "Finder에서 폴더 선택")) { actions.addFolder() }
-            }
+            let folder = library.folder(draft.folderID)
+            Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder?.name ?? SavePlace.tactName,
+                 position: model.places.firstIndex(of: SavePlace(folder)) ?? 0, count: model.places.count)
         }
     }
 
@@ -306,7 +298,7 @@ struct LauncherView: View {
             .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
             .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
-            .disabled(!model.hasFolder || recording)
+            .disabled(recording)
             // None while a card or a note sits right under the button: the tooltip would cover it.
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
@@ -319,7 +311,6 @@ struct LauncherView: View {
                 .allowsHitTesting(recording)
         }
         .frame(height: folded ? 60 : 40)
-        .opacity(model.hasFolder || recording || folded ? 1 : 0.4)
     }
 
     /// Open Tact on the left, when transcription starts in the middle (click for the next option),
@@ -431,6 +422,7 @@ struct HoverIconButton: View {
 /// A tile that steps to the next value in a short list on click, wrapping around.
 struct Tile: View {
     @Environment(PopoverModel.self) private var model
+    @Environment(\.appActions) private var actions
     let kind: PopoverModel.TileKind
     let label: String
     let value: String
@@ -443,12 +435,13 @@ struct Tile: View {
                  position: position, count: count, direction: model.direction, changed: changed,
                  hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
                                                   "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
-            guard count > 1 else {
-                return
+            if count > 1 {
+                model.step(kind)
+            } else if kind == .folder {
+                actions.addFolder()
             }
-            model.step(kind)
         }
-        .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : "")
+        .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : tr("Add folder", "폴더 추가"))
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)
         }
@@ -459,7 +452,8 @@ struct Tile: View {
         case .mode: tr("Click for the next mode", "눌러서 다음 방식으로 변경")
         case .language: tr("Click for the next language", "눌러서 다음 언어로 변경")
         // A long folder name is cut off in the tile.
-        case .folder: value + (count > 1 ? tr(" · Click for the next folder", " · 눌러서 다음 폴더로 변경") : "")
+        case .folder: value + (count > 1 ? tr(" · Click for the next folder", " · 눌러서 다음 폴더로 변경")
+                                   : tr(" · Click to add a folder", " · 눌러서 폴더 추가"))
         }
     }
 }
@@ -472,7 +466,6 @@ struct TileFace: View {
     var icon: String?
     let position: Int
     let count: Int
-    var muted = false
     /// Which way a new value slides in: +1 from the right, −1 from the left (after ← changed the meeting).
     var direction = 1
     /// Changed for this recording only, on a saved meeting: a small dot after the icon.
@@ -499,7 +492,7 @@ struct TileFace: View {
                 }
                 SlidingText(value, alignment: .center, direction: direction)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(muted ? Palette.secondary : Palette.text)
+                    .foregroundStyle(Palette.text)
                 PositionDots(position: position, count: count, direction: direction)
                     .padding(.top, 2)
             }

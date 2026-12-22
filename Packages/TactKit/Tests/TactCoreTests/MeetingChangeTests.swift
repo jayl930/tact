@@ -170,9 +170,13 @@ private struct NoEngine: Engine {
         #expect(try files(in: world.designFolder).isEmpty)
     }
 
-    @Test func theSummaryFileMovesWithTheTranscript() throws {
+    @Test func theSummaryFileGoesWhereTheNewMeetingKeepsThem() throws {
         let world = try make()
+        var design = world.design
+        design.summaryRule = SummaryRule(folderID: design.folderID)
+        try world.library.update(design)
         try world.library.update(world.id) {
+            $0.summaryFolderID = $0.folderID
             $0.summary = MeetingSummary(text: "## Decisions\n- Ship.", pluginID: nil, pluginName: "Alli",
                                         createdAt: Date(timeIntervalSince1970: 100))
         }
@@ -185,6 +189,24 @@ private struct NoEngine: Engine {
         #expect(URL(fileURLWithPath: summary).deletingLastPathComponent().path == world.designFolder.path)
         #expect(try files(in: world.designFolder).count == 2)
         #expect(try files(in: world.weeklyFolder).isEmpty)
+    }
+
+    @Test func aMeetingKeptInTactTakesNoFileAway() throws {
+        let world = try make()
+        var design = world.design
+        design.folderID = nil
+        try world.library.update(design)
+        let path = try #require(world.recording?.exportPath)
+        try world.queue.changeMeeting(world.id, to: design.id, languageName: "한국어")
+        #expect(world.recording?.folderID == world.weekly.folderID)
+        #expect(try files(in: world.weeklyFolder).count == 1)
+        #expect(!FileManager.default.fileExists(atPath: path))
+
+        // Only in Tact until now: the new meeting's folder gets it.
+        world.queue.save(world.id, in: nil, languageName: "한국어")
+        #expect(try files(in: world.weeklyFolder).isEmpty)
+        try world.queue.changeMeeting(world.id, to: world.weekly.id, languageName: "한국어")
+        #expect(try files(in: world.weeklyFolder).count == 1)
     }
 
     @Test func notWhileRecording() throws {

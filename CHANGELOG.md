@@ -8,6 +8,7 @@ The first release.
 
 - A menu bar recorder for in-person, online and hybrid meetings in Korean and English, with a window for your transcripts, meetings, people and folders.
 - Cohere Transcribe 2 turns speech into text on your Mac, partly on the Neural Engine: an hour-long meeting takes about 80 seconds. Nothing is uploaded.
+- Everything is kept in Tact. Transcripts and summaries can each be saved as Markdown files in a folder too, for a meeting or one at a time.
 - Saved meetings keep their attendees, language, folder and file name, so recording is one click.
 - Online and hybrid meetings record your microphone and what the Mac plays on separate tracks; hybrid removes the remote side's echo.
 - Teach Tact a voice once and it names that person in later transcripts.

@@ -1,0 +1,311 @@
+import AppKit
+import DesignSystem
+import SwiftUI
+import TactCore
+import UniformTypeIdentifiers
+
+/// Where a transcript or a summary is saved: only in Tact, or also as a file in a folder.
+enum SavePlace: Equatable {
+    case tact
+    case folder(Folder.ID)
+
+    init(_ folder: Folder?) {
+        self = folder.map { .folder($0.id) } ?? .tact
+    }
+
+    var folderID: Folder.ID? {
+        if case .folder(let id) = self {
+            return id
+        }
+        return nil
+    }
+
+    /// As it is called in both languages.
+    static let tactName = "Tact"
+}
+
+/// The rows of a menu that picks a place: Tact, each folder, and a new one, which is picked at once.
+struct PlaceRows: View {
+    @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
+    /// Nil ticks none: the file is somewhere else.
+    let current: SavePlace?
+    let pick: (SavePlace) -> Void
+
+    var body: some View {
+        row(SavePlace.tactName, .tact)
+        ForEach(library.folders) { folder in
+            row(folder.name, .folder(folder.id))
+                // On a drive that is away, say.
+                .disabled(!FileManager.default.fileExists(atPath: folder.path))
+        }
+        MenuDivider()
+        MenuRow(title: tr("Add folder", "폴더 추가"), muted: true) {
+            if let folder = FolderChooser.choose(for: queue) {
+                pick(.folder(folder.id))
+            }
+        } icon: {
+            Image(systemName: "plus").textRole(.small)
+        }
+    }
+
+    private func row(_ name: String, _ place: SavePlace) -> some View {
+        MenuRow(title: name, trailing: place == current ? "checkmark" : nil) {
+            pick(place)
+        } icon: {
+            Image(systemName: "folder").textRole(.small)
+        }
+    }
+}
+
+/// A place as the value of a setting.
+struct PlacePopUp: View {
+    @Environment(Library.self) private var library
+    let label: String
+    /// Nil, or a folder that was taken off the list, is Tact.
+    let folderID: Folder.ID?
+    var plain = false
+    let pick: (SavePlace) -> Void
+
+    var body: some View {
+        let folder = library.folder(folderID)
+        PopUpValue(label: label, value: folder?.name ?? SavePlace.tactName, plain: plain) {
+            PlaceRows(current: SavePlace(folder), pick: pick)
+        }
+    }
+}
+
+/// Under a transcript's title: where the transcript, or its summary while that shows, is saved. The menu
+/// saves it somewhere else. A file that can't be found is drawn faint, and can be saved again.
+struct PlaceChip: View {
+    @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
+    @Environment(Summarizer.self) private var summarizer
+    let recording: Recording
+    let kind: FileKind
+    @State private var open = false
+    @State private var hovering = false
+
+    private var path: String? { kind == .transcript ? recording.exportPath : recording.summaryPath }
+    private var folder: Folder? { library.folder(kind == .transcript ? recording.folderID : recording.summaryFolderID) }
+
+    /// Only once Tact has looked for it: it may just have been moved.
+    private var missing: Bool {
+        path.map { library.missingFiles.contains($0) && !FileManager.default.fileExists(atPath: $0) } ?? false
+    }
+
+    /// The folder on the list its file is in, or will be. Nil for Tact, and for a file somewhere else.
+    private var listed: Folder? {
+        guard let path else {
+            return folder
+        }
+        let parent = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL.path
+        return library.folders.first { $0.url.standardizedFileURL.path == parent }
+    }
+
+    private var title: String {
+        if let listed {
+            return listed.name
+        }
+        guard let path else {
+            return SavePlace.tactName
+        }
+        return URL(fileURLWithPath: path).deletingLastPathComponent().pathComponents.filter { $0 != "/" }.suffix(2).joined(separator: " › ")
+    }
+
+    var body: some View {
+        let missing = missing
+        Button { open.toggle() } label: {
+            HeaderChip(symbol: "folder", title: title, lit: hovering || open, opens: true)
+                .foregroundStyle(missing ? Palette.dim : Palette.secondary)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(tr("Change where it is saved", "저장 위치 바꾸기"))
+        .accessibilityLabel(tr("Save to: \(title)", "저장 위치: \(title)"))
+        .tactMenu(isPresented: $open, width: 200) { _ in
+            if let path {
+                if !missing {
+                    MenuRow(tr("Show in Finder", "Finder에서 보기")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                    }
+                    MenuDivider()
+                } else if folder != nil {
+                    MenuRow(tr("Save again", "다시 저장"), action: saveAgain)
+                    MenuDivider()
+                }
+            }
+            PlaceRows(current: path != nil && listed == nil ? nil : SavePlace(listed)) { place in
+                save(in: place)
+            }
+        }
+    }
+
+    private var languageName: String { Languages.name(recording.language) }
+
+    private func save(in place: SavePlace) {
+        switch kind {
+        case .transcript: queue.save(recording.id, in: place.folderID, languageName: languageName)
+        case .summary: summarizer.save(recording.id, in: place.folderID, languageName: languageName)
+        }
+    }
+
+    private func saveAgain() {
+        Task {
+            // It may have turned up since: then there is nothing to save again.
+            await library.findFiles(of: recording.id, fresh: true)
+            guard let path, library.missingFiles.contains(path), !FileManager.default.fileExists(atPath: path) else {
+                return
+            }
+            switch kind {
+            case .transcript: _ = try? queue.saveAgain(recording.id, languageName: languageName)
+            case .summary: summarizer.saveAgain(recording.id, languageName: languageName)
+            }
+        }
+    }
+}
+
+/// Where a meeting's transcripts and summaries are saved, and what their files are called.
+struct MeetingPlaces: View {
+    @Environment(Library.self) private var library
+    @Environment(ProcessingQueue.self) private var queue
+    @Environment(Summarizer.self) private var summarizer
+    @Environment(AppSettings.self) private var settings
+    let meeting: Meeting
+    /// Earlier ones that are only in Tact, after a folder was picked: the user says whether they go too.
+    @State private var earlierTranscripts: Earlier?
+    @State private var earlierSummaries: Earlier?
+
+    private struct Earlier: Equatable {
+        let folder: Folder
+        let ids: [Recording.ID]
+    }
+
+    private var hasSummaries: Bool { settings.pluginsEnabled && library.plugins.contains(where: \.isReady) }
+
+    var body: some View {
+        let transcripts = library.folder(meeting.folderID)
+        let summaries = hasSummaries ? library.folder(meeting.summaryRule?.folderID) : nil
+        DetailSection(title: tr("Save to", "저장 위치")) {
+            VStack(spacing: 0) {
+                SettingRow(title: tr("Transcript", "회의록"), first: true) {
+                    PlacePopUp(label: tr("Save transcripts to", "회의록 저장 위치"), folderID: transcripts?.id) { place in
+                        change { $0.folderID = place.folderID }
+                        earlierTranscripts = earlier(.transcript, in: place)
+                    }
+                }
+                if hasSummaries {
+                    SettingRow(title: tr("Summary", "요약")) {
+                        PlacePopUp(label: tr("Save summaries to", "요약 저장 위치"), folderID: summaries?.id) { place in
+                            change { meeting in
+                                var rule = meeting.summaryRule ?? SummaryRule()
+                                rule.folderID = place.folderID
+                                meeting.summaryRule = rule
+                            }
+                            earlierSummaries = earlier(.summary, in: place)
+                        }
+                    }
+                }
+                if transcripts != nil || summaries != nil {
+                    fileName(ofSummary: transcripts == nil)
+                        .overlay(alignment: .top) { Hairline() }
+                        .transition(Motion.reveal)
+                }
+                if let earlierTranscripts {
+                    let (count, folder) = (earlierTranscripts.ids.count, earlierTranscripts.folder.name)
+                    question(earlierTranscripts,
+                             tr("Save the \(AppLanguage.transcripts(count)) so far to \(folder) too?",
+                                "지금까지 만든 회의록 \(count)개도 \(folder) 폴더에 저장할까요?"),
+                             close: { self.earlierTranscripts = nil }, save: { [queue] in
+                                 queue.save($0, in: $1, languageName: Languages.name($2))
+                             })
+                }
+                if let earlierSummaries {
+                    let (count, folder) = (earlierSummaries.ids.count, earlierSummaries.folder.name)
+                    question(earlierSummaries,
+                             tr("Save the \(count == 1 ? "1 summary" : "\(count) summaries") so far to \(folder) too?",
+                                "지금까지 만든 요약 \(count)개도 \(folder) 폴더에 저장할까요?"),
+                             close: { self.earlierSummaries = nil }, save: { [summarizer] in
+                                 summarizer.save($0, in: $1, languageName: Languages.name($2))
+                             })
+                }
+            }
+            .animation(Motion.row, value: earlierTranscripts)
+            .animation(Motion.row, value: earlierSummaries)
+            .animation(Motion.row, value: transcripts == nil && summaries == nil)
+        }
+        // A folder that was taken off the list is no place to offer.
+        .onChange(of: library.folders) {
+            earlierTranscripts = earlierTranscripts.flatMap { library.folder($0.folder.id) == nil ? nil : $0 }
+            earlierSummaries = earlierSummaries.flatMap { library.folder($0.folder.id) == nil ? nil : $0 }
+        }
+    }
+
+    private func earlier(_ kind: FileKind, in place: SavePlace) -> Earlier? {
+        let ids = library.onlyInTact(kind, of: meeting.id)
+        guard let folder = library.folder(place.folderID), !ids.isEmpty else {
+            return nil
+        }
+        return Earlier(folder: folder, ids: ids)
+    }
+
+    private func question(_ earlier: Earlier, _ text: String, close: @escaping () -> Void,
+                          save: @escaping @MainActor (Recording.ID, Folder.ID, String) -> Void) -> some View {
+        InlineConfirm(question: text, confirmTitle: tr("Save", "저장"), cancelTitle: tr("Skip", "건너뛰기"), confirmKind: .secondary,
+                      cancel: close) {
+            close()
+            // One by one, so the app stays smooth.
+            Task { [library] in
+                for id in earlier.ids {
+                    if let recording = library.recordings.first(where: { $0.id == id }) {
+                        save(id, earlier.folder.id, recording.language)
+                    }
+                    await Task.yield()
+                }
+            }
+        }
+        .padding(.top, 6)
+        .transition(Motion.reveal)
+    }
+
+    private func change(_ edit: (inout Meeting) -> Void) {
+        // As it is now: choosing a folder in Finder takes a while.
+        guard var meeting = library.meetings.first(where: { $0.id == meeting.id }) else {
+            return
+        }
+        edit(&meeting)
+        try? library.update(meeting)
+    }
+
+    private func fileName(ofSummary: Bool) -> some View {
+        let template = Binding(
+            get: { FileNameTemplate(stored: meeting.fileName) },
+            set: { new in change { $0.fileName = new == .standard ? nil : new.stored } }
+        )
+        let example = FileNameRow.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
+                                          attendees: meeting.attendeeIDs)
+        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)),
+                           ofSummary: ofSummary)
+    }
+}
+
+/// Export in a transcript's menu: a copy as it is now, wherever the user wants it. Tact doesn't follow it,
+/// so it lacks the hidden line of the files Tact keeps up to date.
+@MainActor
+enum MarkdownExport {
+    static func save(_ markdown: String, as name: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [UTType(filenameExtension: "md")].compactMap(\.self)
+        panel.canCreateDirectories = true
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        do {
+            try Data(markdown.utf8).write(to: url, options: .atomic)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}

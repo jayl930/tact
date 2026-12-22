@@ -11,15 +11,15 @@ public struct TranscriptExporter: Sendable {
         case leftAlone(path: String)
         /// The file Tact wrote can't be found. Nothing is written until the user saves it again.
         case missing
+        /// It has no folder: it is kept in Tact only.
+        case inTact
     }
 
     public enum Failure: LocalizedError {
-        case noFolder
         case missingFolder(String)
 
         public var errorDescription: String? {
             switch self {
-            case .noFolder: "Add a folder first."
             case .missingFolder(let name): "Tact can't find the folder: \(name)"
             }
         }
@@ -42,7 +42,7 @@ public struct TranscriptExporter: Sendable {
     }
 
     /// Writes over the file Tact wrote before, at `existing` with `hash`, or a new one named `fileName`
-    /// when there was none.
+    /// when there was none and it has a folder.
     public func write(
         _ markdown: String,
         over existing: String?,
@@ -65,7 +65,7 @@ public struct TranscriptExporter: Sendable {
             url = found
         } else {
             guard let folder else {
-                throw Failure.noFolder
+                return .inTact
             }
             // Renamed or moved in Finder, or on a drive that is away. Making a new one would hide that.
             guard fileManager.fileExists(atPath: folder.path) else {

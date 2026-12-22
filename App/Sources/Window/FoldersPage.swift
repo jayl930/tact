@@ -3,8 +3,9 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Where transcripts are saved. These are exactly the choices under Save to; nothing else. A list of
-/// them, and beside it the picked one: where it is, the meetings that save to it, its latest transcripts.
+/// Folders transcripts and summaries can be saved in as files. These are the choices under Save to besides
+/// Tact itself. A list of them, and beside it the picked one: where it is, the meetings that save to it,
+/// its latest files.
 struct FoldersPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
@@ -34,8 +35,8 @@ struct FoldersPage: View {
                     addButton
                 }
                 EmptyState(title: tr("No folders yet", "아직 폴더가 없어요"),
-                           note: tr("Add a folder to start recording. Transcripts are saved there as Markdown files.",
-                                    "폴더를 추가하면 녹음을 시작할 수 있어요. 회의록은 폴더에 Markdown 파일로 저장돼요.")) {
+                           note: tr("Add a folder to also save transcripts or summaries as Markdown files.",
+                                    "폴더를 추가하면 회의록이나 요약을 Markdown 파일로도 저장할 수 있어요.")) {
                     ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
                 }
             }
@@ -80,8 +81,9 @@ struct FoldersPage: View {
             return tr("Can’t find this folder", "폴더를 찾을 수 없어요")
         }
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
-        let count = library.recordings.filter { $0.folderID == folder.id }.count
-        return tr("In \(parent)", "\(parent) 안") + " · " + (count == 0 ? tr("Empty", "비어 있음") : AppLanguage.transcripts(count))
+        let count = library.recordings.reduce(0) { $0 + $1.files(in: folder.id).count }
+        let files = tr(count == 1 ? "1 file" : "\(count) files", "파일 \(count)개")
+        return tr("In \(parent)", "\(parent) 안") + " · " + (count == 0 ? tr("Empty", "비어 있음") : files)
     }
 
     static func missing(_ folder: Folder) -> Bool {
@@ -89,22 +91,35 @@ struct FoldersPage: View {
     }
 }
 
-/// One folder: where it is, the meetings that save to it, and its latest transcripts, each a click away.
+/// One folder: where it is, the meetings that save to it, and its latest files, each a click away.
 private struct FolderDetail: View {
     @Environment(Library.self) private var library
     @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Summarizer.self) private var summarizer
     let folder: Folder
     @State private var confirming = false
 
     private var missing: Bool { FoldersPage.missing(folder) }
-    private var transcripts: [Recording] {
-        library.recordings.filter { $0.folderID == folder.id }.sorted { $0.startedAt > $1.startedAt }
+    /// What Tact saved here, the latest meeting first.
+    private var files: [SavedFile] {
+        library.recordings.flatMap { recording in
+            recording.files(in: folder.id).map { SavedFile(recording: recording, kind: $0) }
+        }
     }
-    private var meetings: [Meeting] { library.meetings.filter { $0.folderID == folder.id } }
+    private var meetings: [Meeting] {
+        library.meetings.filter { $0.folderID == folder.id || $0.summaryRule?.folderID == folder.id }
+    }
+
+    private struct SavedFile: Identifiable {
+        let recording: Recording
+        let kind: FileKind
+        var id: String { kind.mark(recording.id) }
+    }
 
     var body: some View {
+        let files = files
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand {
                 Image(systemName: "folder")
@@ -136,14 +151,14 @@ private struct FolderDetail: View {
                             info(tr("Path", "경로"), missing ? tr("Can’t find this folder. It may have been moved or renamed.",
                                                                 "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : path,
                                  warning: missing, first: true, help: missing ? nil : fullPath)
-                            info(tr("Transcripts", "회의록"), transcripts.isEmpty ? tr("Empty", "비어 있음") : AppLanguage.transcripts(transcripts.count))
+                            info(tr("Files", "파일"), Self.contents(files.map(\.kind)))
                         }
                     }
                     if !meetings.isEmpty {
                         DetailSection(title: tr("Meetings saved here", "여기에 저장하는 회의")) {
                             VStack(spacing: 2) {
                                 ForEach(meetings) { meeting in
-                                    LinkRow(title: meeting.name, value: meeting.mode.title(.current)) {
+                                    LinkRow(title: meeting.name, value: saved(by: meeting)) {
                                         navigation.meeting = meeting.id
                                         navigation.page = .meetings
                                     }
@@ -151,11 +166,14 @@ private struct FolderDetail: View {
                             }
                         }
                     }
-                    if !transcripts.isEmpty {
-                        DetailSection(title: tr("Latest transcripts", "최근 회의록")) {
+                    if !files.isEmpty {
+                        DetailSection(title: tr("Latest files", "최근 파일")) {
                             VStack(spacing: 2) {
-                                ForEach(transcripts.prefix(5)) { recording in
-                                    TranscriptRow(recording: recording, selected: false, fullDate: true) { navigation.open(transcript: recording.id) }
+                                ForEach(files.prefix(5)) { file in
+                                    TranscriptRow(recording: file.recording, selected: false, fullDate: true, trailing: file.kind.name) {
+                                        navigation.open(transcript: file.recording.id)
+                                        navigation.showsSummary = file.kind == .summary
+                                    }
                                 }
                             }
                             .padding(.horizontal, -8)
@@ -170,6 +188,25 @@ private struct FolderDetail: View {
         }
         .animation(Motion.row, value: confirming)
         .onRequest([.delete]) { _ in confirming = true }
+    }
+
+    /// "2 transcripts, 6 summaries"
+    private static func contents(_ kinds: [FileKind]) -> String {
+        let summaries = kinds.count { $0 == .summary }
+        let transcripts = kinds.count - summaries
+        let parts = [
+            transcripts == 0 ? nil : AppLanguage.transcripts(transcripts),
+            summaries == 0 ? nil : tr(summaries == 1 ? "1 summary" : "\(summaries) summaries", "요약 \(summaries)개"),
+        ].compactMap(\.self)
+        return parts.isEmpty ? tr("Empty", "비어 있음") : parts.joined(separator: ", ")
+    }
+
+    /// "Transcript, Summary": what a meeting saves here.
+    private func saved(by meeting: Meeting) -> String {
+        [
+            meeting.folderID == folder.id ? FileKind.transcript.name : nil,
+            meeting.summaryRule?.folderID == folder.id ? FileKind.summary.name : nil,
+        ].compactMap(\.self).joined(separator: ", ")
     }
 
     /// Show in Finder, or Locate… for a folder that moved, and Remove. `compact` keeps only icons.
@@ -221,23 +258,14 @@ private struct FolderDetail: View {
         return shown.split(separator: "/", omittingEmptySubsequences: true).joined(separator: " › ")
     }
 
-    /// Files stay where they are. Transcripts still on their way here go to another folder, or wait.
+    /// Files stay where they are. Meetings that save here go on in Tact.
     private var removeQuestion: String {
-        let count = unsaved
+        let count = meetings.count
         guard count > 0 else {
             return tr("Remove \(folder.name) from Tact? Its files stay.", "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요.")
         }
-        if let next = library.folders.first(where: { $0.id != folder.id }) {
-            return tr("Remove \(folder.name)? \(AppLanguage.transcripts(count)) not saved here yet will go to \(next.name).",
-                      "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 \(next.name) 폴더에 저장돼요.")
-        }
-        return tr("Remove \(folder.name)? \(AppLanguage.transcripts(count)) not saved here yet will wait until you add a folder.",
-                  "\(folder.name) 폴더를 제거할까요? 아직 저장하지 않은 회의록 \(count)개는 폴더를 추가하면 저장돼요.")
-    }
-
-    /// Recordings that would still save their transcript here.
-    private var unsaved: Int {
-        library.recordings.filter { $0.folderID == folder.id && $0.exportPath == nil }.count
+        return tr("Remove \(folder.name) from Tact? Its files stay, and \(count == 1 ? "1 meeting" : "\(count) meetings") will save in Tact.",
+                  "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남고, 회의 \(count)개는 앞으로 Tact에 저장돼요.")
     }
 
     /// A folder that was moved or renamed: point Tact at where it is now.
@@ -256,13 +284,16 @@ private struct FolderDetail: View {
         moved.name = url.lastPathComponent
         try? library.update(moved)
         queue.saveMissingFiles { Languages.name($0) }
+        summarizer.saveMissingFiles()
     }
 }
 
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
-    static func choose(for queue: ProcessingQueue) {
+    /// The folder that was added, or the one on the list already.
+    @discardableResult
+    static func choose(for queue: ProcessingQueue) -> Folder? {
         let library = queue.library
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -271,13 +302,33 @@ enum FolderChooser {
         panel.prompt = tr("Add Folder", "폴더 추가")
         NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else {
-            return
+            return nil
         }
-        guard !library.folders.contains(where: { $0.path == url.path }) else {
-            return
+        if let known = library.folders.first(where: { $0.path == url.path }) {
+            return known
         }
         let last = library.folders.map(\.position).max() ?? -1
-        try? library.save(Folder(name: url.lastPathComponent, path: url.path, position: last + 1))
-        queue.saveMissingFiles { Languages.name($0) }
+        let folder = Folder(name: url.lastPathComponent, path: url.path, position: last + 1)
+        try? library.save(folder)
+        return library.folder(folder.id)
+    }
+}
+
+extension FileKind {
+    @MainActor var name: String {
+        switch self {
+        case .transcript: tr("Transcript", "회의록")
+        case .summary: tr("Summary", "요약")
+        }
+    }
+}
+
+extension Recording {
+    /// Its files that belong in a folder.
+    func files(in folder: Folder.ID) -> [FileKind] {
+        [
+            summaryFolderID == folder && summaryPath != nil ? .summary : nil,
+            folderID == folder && exportPath != nil ? .transcript : nil,
+        ].compactMap(\.self)
     }
 }

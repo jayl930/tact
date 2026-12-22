@@ -17,6 +17,8 @@ public struct Deleted: Sendable {
     /// Records that pointed to it.
     var meetings: [UUID] = []
     var recordings: [UUID] = []
+    /// Recordings whose summary was saved in the folder.
+    var summaries: [UUID] = []
     var clipsLearnedFrom: [UUID] = []
 }
 
@@ -31,6 +33,7 @@ extension Deleted {
         case let folder as Folder:
             deleted.meetings = try ids(in: Meeting.databaseTableName, where: "folderID", are: folder.id, db)
             deleted.recordings = try ids(in: Recording.databaseTableName, where: "folderID", are: folder.id, db)
+            deleted.summaries = try ids(in: Recording.databaseTableName, where: "summaryFolderID", are: folder.id, db)
         case let meeting as Meeting:
             deleted.recordings = try ids(in: Recording.databaseTableName, where: "meetingID", are: meeting.id, db)
         case let person as Person:
@@ -63,6 +66,7 @@ extension Deleted {
             try folder.save(db)
             try link(meetings, in: Meeting.databaseTableName, "folderID", to: folder.id, db)
             try link(recordings, in: Recording.databaseTableName, "folderID", to: folder.id, db)
+            try link(summaries, in: Recording.databaseTableName, "summaryFolderID", to: folder.id, db)
         case var meeting as Meeting:
             meeting.folderID = try existing(Folder.self, meeting.folderID, db)
             try meeting.save(db)
@@ -77,6 +81,7 @@ extension Deleted {
             try clip.save(db)
         case var recording as Recording:
             recording.folderID = try existing(Folder.self, recording.folderID, db)
+            recording.summaryFolderID = try existing(Folder.self, recording.summaryFolderID, db)
             recording.meetingID = try existing(Meeting.self, recording.meetingID, db)
             try recording.save(db)
             try recording.saveBody(in: db)

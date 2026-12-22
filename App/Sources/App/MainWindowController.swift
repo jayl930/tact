@@ -25,7 +25,7 @@ final class MainWindowController {
         self.updates = updates
         self.actions = actions
         self.navigation = navigation
-        deletions = Deletions(library: model.library, queue: model.queue, navigation: navigation)
+        deletions = Deletions(library: model.library, queue: model.queue, summarizer: model.summarizer, navigation: navigation)
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] notification in
             let closed = (notification.object as? NSWindow).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {

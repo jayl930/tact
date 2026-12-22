@@ -77,7 +77,6 @@ enum ErrorText {
             "소리가 더 들어오지 않아 녹음을 멈췄어요. 그때까지 녹음한 내용은 저장했어요.",
         "This library was used by a newer Tact. Download the latest version.":
             "더 최신 버전의 Tact에서 사용한 데이터예요. 최신 버전을 다운로드해 주세요.",
-        "Add a folder first.": "저장할 폴더를 먼저 추가해 주세요.",
     ]
 
     private static let prefixes = [

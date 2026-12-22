@@ -38,51 +38,25 @@ public enum SummaryWait: String, Codable, Sendable, CaseIterable {
     var needsNames: Bool { self != .title }
 }
 
-/// Where a summary's file goes.
-public enum SummaryPlace: Codable, Sendable, Hashable {
-    /// Where Settings says.
-    case standard
-    /// The folder its transcript is in.
-    case besideTranscript
-    case folder(Folder.ID)
-
-    /// Kept as one word: "standard", "beside", or the folder's id.
-    public init(from decoder: any Decoder) throws {
-        let stored = try decoder.singleValueContainer().decode(String.self)
-        switch stored {
-        case "beside": self = .besideTranscript
-        default: self = UUID(uuidString: stored).map(SummaryPlace.folder) ?? .standard
-        }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .standard: try container.encode("standard")
-        case .besideTranscript: try container.encode("beside")
-        case .folder(let id): try container.encode(id.uuidString)
-        }
-    }
-}
-
 /// How summaries are made for one meeting's recordings, or for recordings without a meeting.
 public struct SummaryRule: Codable, Sendable, Hashable {
     public var auto: SummaryAuto
     public var wait: SummaryWait
     /// Nil is the plugin from Settings.
     public var pluginID: Plugin.ID?
-    public var place: SummaryPlace
+    /// The folder summaries are saved in as files too; nil, or one that is gone, keeps them in Tact.
+    public var folderID: Folder.ID?
 
     public init(auto: SummaryAuto = .manual, wait: SummaryWait = .titleAndNames, pluginID: Plugin.ID? = nil,
-                place: SummaryPlace = .standard) {
+                folderID: Folder.ID? = nil) {
         self.auto = auto
         self.wait = wait
         self.pluginID = pluginID
-        self.place = place
+        self.folderID = folderID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case auto, wait, pluginID, place
+        case auto, wait, pluginID, folderID
     }
 
     /// A rule saved by another version of Tact still reads: what it doesn't say is the standard.
@@ -91,7 +65,7 @@ public struct SummaryRule: Codable, Sendable, Hashable {
         auto = (try? container.decodeIfPresent(SummaryAuto.self, forKey: .auto)) ?? .manual
         wait = (try? container.decodeIfPresent(SummaryWait.self, forKey: .wait)) ?? .titleAndNames
         pluginID = try? container.decodeIfPresent(UUID.self, forKey: .pluginID)
-        place = (try? container.decodeIfPresent(SummaryPlace.self, forKey: .place)) ?? .standard
+        folderID = try? container.decodeIfPresent(UUID.self, forKey: .folderID)
     }
 }
 
