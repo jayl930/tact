@@ -75,8 +75,9 @@ final class MainWindowController {
             navigation.page = .meetings
         }
         letGo?.cancel()
-        let isNew = window == nil
-        if isNew {
+        // Not merely behind other windows, in the Dock or hidden with the app: then it goes on as it was.
+        let opens = window.map { !$0.isVisible && !$0.isMiniaturized && !NSApp.isHidden } ?? true
+        if window == nil {
             let root = MainWindow()
                 .environment(model)
                 .environment(model.settings)
@@ -116,8 +117,8 @@ final class MainWindowController {
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
-        if isNew {
-            // A new window puts the keyboard in its first field, where the page's keys did nothing.
+        if opens {
+            // A window that opens puts the keyboard in its first field, where the page's keys did nothing.
             window?.makeFirstResponder(nil)
         }
     }
