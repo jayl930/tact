@@ -41,21 +41,29 @@ final class MainWindowController {
         letGo?.cancel()
         letGo = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
-            guard !Task.isCancelled, let self, let window, !window.isVisible, !window.isMiniaturized else {
+            guard !Task.isCancelled, self?.dropWindow() == true else {
                 return
             }
-            for monitor in [clicks, keys].compactMap(\.self) {
-                NSEvent.removeMonitor(monitor)
-            }
-            (clicks, keys) = (nil, nil)
-            // Its place stays saved under the name for the next one: without its content it shrinks.
-            window.setFrameAutosaveName("")
-            window.contentViewController = nil
-            self.window = nil
-            model.library.dropWhole()
-            // Once the views are gone. What was freed otherwise still counts as Tact's.
-            DispatchQueue.main.async { _ = malloc_zone_pressure_relief(nil, 0) }
+            // Once the views are gone, which takes a few turns. What was freed otherwise still counts as Tact's.
+            try? await Task.sleep(for: .seconds(2))
+            _ = malloc_zone_pressure_relief(nil, 0)
         }
+    }
+
+    private func dropWindow() -> Bool {
+        guard let window, !window.isVisible, !window.isMiniaturized else {
+            return false
+        }
+        for monitor in [clicks, keys].compactMap(\.self) {
+            NSEvent.removeMonitor(monitor)
+        }
+        (clicks, keys) = (nil, nil)
+        // Its place stays saved under the name for the next one: without its content it shrinks.
+        window.setFrameAutosaveName("")
+        window.contentViewController = nil
+        self.window = nil
+        model.library.dropWhole()
+        return true
     }
 
     func show(page: Page? = nil, meeting: UUID? = nil) {
