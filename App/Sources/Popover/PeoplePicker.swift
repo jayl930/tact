@@ -11,7 +11,7 @@ struct PeoplePicker: View {
     }
 
     @Environment(Library.self) private var library
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
     @Binding var ids: [UUID]
     let done: () -> Void
     @State private var tab = Tab.people

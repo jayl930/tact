@@ -15,9 +15,9 @@ struct PopoverRoot: View {
     /// Opening and closing only fade, in place under the icon, like the system's own menus. It used to
     /// drop in from 6 pt up while growing from 96 %, and rise again on close: an up-and-down that
     /// read as the popover moving, not appearing.
-    static let opening = Motion.menuIn
+    static var opening: Animation { Motion.menuIn }
     /// Seconds the panel takes to fade out.
-    static let closing: TimeInterval = Motion.menuOutSeconds
+    static var closing: TimeInterval { Motion.menuOutSeconds }
 
     @Environment(PopoverModel.self) private var model
     /// Where the popover is in the panel, so a click beside it can close it.

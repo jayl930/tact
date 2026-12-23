@@ -29,7 +29,7 @@ struct TranscriptsPage: View {
     @State private var followed: UUID?
     @Namespace private var selectionSpace
     @State private var viewport = ListViewport()
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
 
     var body: some View {
         let shown = filtered

@@ -12,7 +12,7 @@ struct LauncherView: View {
     @Environment(PresentationMode.self) private var presentation
     @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows

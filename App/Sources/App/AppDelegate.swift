@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import os
 import SwiftUI
 
@@ -25,6 +26,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Info.plist starts Tact without a Dock icon, so one that is hidden never flashes by at launch.
         if AppSettings.showsInDock() {
             NSApp.setActivationPolicy(.regular)
+        }
+        // A QA run can start Tact slow, or as with Reduce Motion on. Taken before any view is drawn.
+        if Motion.Playback.takeLaunchValues(from: ProcessInfo.processInfo.environment) {
+            let speed = Motion.Playback.speed
+            let reduced = Motion.Playback.reducedOverride == true ? "on" : "as the system has it"
+            logger.notice("Motion in this run: speed \(speed, privacy: .public), Reduce Motion \(reduced, privacy: .public)")
         }
     }
 

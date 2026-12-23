@@ -358,7 +358,7 @@ private struct RemakeButton: View {
 
 /// The thin line while Tact waits for an answer it can't measure: a part of it goes from end to end.
 private struct WaitingBar: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @State private var atEnd = false
 
     var body: some View {

@@ -1,71 +1,75 @@
 import SwiftUI
 
-/// Every movement in the window, by what it is for. Short, 0.12 to 0.3 s, and the same
+/// Every movement in the window, by what it is for. Short, most of them 0.12 to 0.35 s, and the same
 /// kind of change always moves the same way. With Reduce Motion on, things only fade: nothing slides,
 /// grows or moves.
+///
+/// How long each one takes and its curve are in the timing table, `Motion.Timing`, and the times Tact
+/// waits are in `Motion.Wait`. Each is played at this run's speed, `Motion.Playback.speed`.
 public enum Motion {
     /// The pointer enters anything: quick.
-    public static let hover = Animation.easeOut(duration: 0.12)
+    public static var hover: Animation { Timing.hover.animation }
     /// The pointer leaves: a little softer, so a pointer sweeping a list leaves a calm trail.
-    public static let unhover = Animation.easeOut(duration: 0.2)
+    public static var unhover: Animation { Timing.unhover.animation }
     /// `hover` coming in, `unhover` going out.
     public static func hovering(_ on: Bool) -> Animation { on ? hover : unhover }
     /// Another page from the sidebar: the new one fades in and rises 4 pt.
-    public static let page = Animation.easeOut(duration: 0.18)
+    public static var page: Animation { Timing.page.animation }
     /// The window opening up after the setup guide: the sidebar lights and the first page fades in.
-    public static let unlock = Animation.easeInOut(duration: 0.4)
+    public static var unlock: Animation { Timing.unlock.animation }
     /// A picked row's background moving to the next one picked, in the sidebar and the lists. The
     /// detail beside a list changes at once: a fade there made a big detail draw again on every frame.
-    public static let selection = Animation.spring(duration: 0.25, bounce: 0)
+    public static var selection: Animation { Timing.selection.animation }
     /// A segmented control's thumb moving to the choice. Quicker than a list's highlight: the list's
     /// spring took 21 frames here, most of it a slow settle on a short way.
-    public static let segment = Animation.snappy(duration: 0.22)
+    public static var segment: Animation { Timing.segment.animation }
     /// A view that slides in over the page, like Teach voices, and the page coming back.
-    public static let push = Animation.spring(duration: 0.3, bounce: 0)
+    public static var push: Animation { Timing.push.animation }
     /// One part of a line swapping for another, like a name's buttons for its field, a status word for
     /// the next, or a fill or color that changes with a state.
-    public static let swap = Animation.easeOut(duration: 0.15)
+    public static var swap: Animation { Timing.swap.animation }
     /// Something opening or closing in place: a delete question, a row added or removed, a list
     /// narrowed by search or a filter. A curve, not a spring: a spring of the same length settled
     /// longer and dropped more frames while typing in search.
-    public static let row = Animation.easeOut(duration: 0.2)
+    public static var row: Animation { Timing.row.animation }
     /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
     /// the meeting shown in the popover, when transcription starts.
-    public static let cycle = Animation.smooth(duration: cycleSeconds)
-    /// How long `cycle` takes, for code that waits it out before taking the next step.
-    public static let cycleSeconds: TimeInterval = 0.35
+    public static var cycle: Animation { Timing.cycle.animation }
+    /// The time `cycle` is given, for code that keeps one turn apart from the next, like two swipes in
+    /// the popover.
+    public static var cycleSeconds: TimeInterval { Timing.cycle.playedSeconds }
     /// Scrolling to a place Tact picked: the line being played, a search match.
-    public static let scroll = Animation.easeInOut(duration: 0.25)
+    public static var scroll: Animation { Timing.scroll.animation }
     /// A whole state of a page or box swapped for another (Upload before and after a file), and a
     /// part dimmed while another is looked at.
-    public static let fade = Animation.easeInOut(duration: 0.25)
+    public static var fade: Animation { Timing.fade.animation }
     /// Pausing and resuming a recording: the bars settle, the timer dims.
-    public static let pause = Animation.easeInOut(duration: 0.3)
+    public static var pause: Animation { Timing.pause.animation }
     /// A press: the fill deepens and the control dips at once, then eases back.
-    public static func press(_ down: Bool) -> Animation { .easeOut(duration: down ? 0.06 : 0.16) }
+    public static func press(_ down: Bool) -> Animation { (down ? Timing.pressDown : Timing.pressUp).animation }
     /// A progress bar moving on. Never back: a new task starts it at 0 at once.
-    public static let progress = Animation.smooth(duration: 0.3)
+    public static var progress: Animation { Timing.progress.animation }
     /// A file held over the Upload page lifting the card.
-    public static let lift = Animation.spring(response: 0.3, dampingFraction: 0.75)
+    public static var lift: Animation { Timing.lift.animation }
     /// A menu opening, and closing a little slower, like the system's.
-    public static let menuIn = Animation.easeOut(duration: 0.12)
-    public static let menuOut = Animation.easeOut(duration: menuOutSeconds)
+    public static var menuIn: Animation { Timing.menuIn.animation }
+    public static var menuOut: Animation { Timing.menuOut.animation }
     /// How long `menuOut` takes, for a fade done outside SwiftUI, like the popover's panel.
-    public static let menuOutSeconds: TimeInterval = 0.15
+    public static var menuOutSeconds: TimeInterval { Timing.menuOut.playedSeconds }
     /// A filter chip coming in or going.
-    public static let chip = Animation.easeOut(duration: 0.2)
+    public static var chip: Animation { Timing.chip.animation }
     /// Anything opening or closing in the popover, and the popover's own height with it.
-    public static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: foldSeconds)
+    public static var fold: Animation { Timing.fold.animation }
     /// How long `fold` takes, for code that waits until the popover has its new height.
-    public static let foldSeconds: TimeInterval = 0.35
+    public static var foldSeconds: TimeInterval { Timing.fold.playedSeconds }
     /// People picked in the popover's grid moving to the front. The one movement that bounces.
-    public static let reorder = Animation.spring(duration: 0.42, bounce: 0.18)
-    /// How long work may take before a spinner shows.
-    public static let spinnerDelay = Duration.milliseconds(300)
+    public static var reorder: Animation { Timing.reorder.animation }
+    /// How long work may take before a spinner shows. Real time: a slow run does not stretch it.
+    public static var spinnerDelay: Duration { Wait.spinnerDelay.duration }
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
-    public static let waiting = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
+    public static var waiting: Animation { Timing.waiting.animation }
     /// How long "Saved" stays after a change is saved.
-    public static let savedFor = Duration.milliseconds(1200)
+    public static var savedFor: Duration { Wait.savedFor.duration }
 
     /// A new page: fades in in place; the old one goes at once, so the two never show together. It
     /// does not rise: every page's header sits in the same band, and a header that moves reads as a jump.
@@ -110,12 +114,14 @@ extension View {
 
 private struct SymbolSwap<Value: Equatable>: ViewModifier {
     let value: Value
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
 
     func body(content: Content) -> some View {
-        content
-            // The system's Replace takes about 0.45 s on its own; twice as fast is the 0.25 s of an icon swap.
-            .contentTransition(reduced ? .opacity : .symbolEffect(.replace, options: .speed(1.8)))
+        // The system's Replace takes about 0.45 s on its own; 1.8 times as fast is the 0.25 s of an icon
+        // swap. It has its own speed, so a slower run slows it here.
+        let speed = 1.8 * Motion.Playback.speed
+        return content
+            .contentTransition(reduced ? .opacity : .symbolEffect(.replace, options: .speed(speed)))
             .animation(Motion.swap, value: value)
     }
 }
@@ -131,7 +137,7 @@ public struct SelectionBackground: View {
     let radius: CGFloat
     let id: AnyHashable
     @Environment(\.selectionSpace) private var space
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
 
     public init(_ color: Color, radius: CGFloat, id: AnyHashable = "selection") {
         self.color = color

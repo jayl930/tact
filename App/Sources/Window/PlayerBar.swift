@@ -34,7 +34,7 @@ struct PlayerBar: View {
     /// Remembered in the defaults. Kept as state, not @AppStorage: a defaults change reaches the view
     /// outside the click's animation, so the transcript above jumped to its new height in one frame.
     @State private var showsLanes = UserDefaults.standard.bool(forKey: "playerLanes")
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
 
     private static let button: CGFloat = 30
     private static let avatar: CGFloat = 12

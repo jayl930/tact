@@ -138,7 +138,7 @@ struct ActionStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         @Environment(\.colorScheme) private var scheme
-        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.reducesMotion) private var reduced
         @State private var hovering = false
 
         var body: some View {
