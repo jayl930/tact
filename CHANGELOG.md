@@ -18,6 +18,7 @@ The first release.
 - Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
 - Allow the microphone and system audio while the models download, so the first online meeting just records.
 - A small ? explains the recording modes, where a meeting is saved and when it is transcribed. Hide them in Settings.
+- Tact is in the Dock too, and a click there opens the window. Hide it in Settings to keep only the menu bar icon.
 - Favorites: keep a meeting, a person or both in the sidebar, under a name of your own.
 - A short intro while the models download, and a guide on the website, from Settings and the Help menu.
 - In English and Korean.

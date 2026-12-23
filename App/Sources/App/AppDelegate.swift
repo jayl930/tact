@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The main window's page. The File menu names what ⌘N makes on it.
     let navigation = Navigation()
     private let updates = Updates()
+    /// Putting Tact in the Dock or taking it out, while it goes on.
+    private var dockChange: Task<Void, Never>?
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "App")
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -20,9 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // macOS adds "Start Dictation…" to Edit. In an app that turns speech into text it reads as one
         // of Tact's own features, which it is not.
         UserDefaults.standard.set(true, forKey: "NSDisabledDictationMenuItem")
+        // Info.plist starts Tact without a Dock icon, so one that is hidden never flashes by at launch.
+        if AppSettings.showsInDock() {
+            NSApp.setActivationPolicy(.regular)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let atLogin = Self.openedAtLogin
         let model: AppModel
         do {
             model = try AppModel()
@@ -66,13 +73,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.show()
             }
         }
+        model.settings.onShowsInDockChange = { [weak self] in self?.applyDock() }
+        NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyDock() }
+        }
         // Reopened from the setup, whose download may have finished in between.
         let reopened = model.access.takeReopened()
-        if reopened || !model.models.isReady(modelID: model.settings.modelID) {
+        // An app opened from the Dock shows its window. At login nobody asked for one.
+        let opened = model.settings.showsInDock && !atLogin
+        if reopened || opened || !model.models.isReady(modelID: model.settings.modelID) {
             showWindow()
+            if !atLogin {
+                comeForward()
+            }
         }
     }
 
+    /// Whether macOS opened Tact as a login item. Only known while the launch is being handled.
+    private static var openedAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == AEEventID(kAEOpenApplication)
+            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+    }
+
+    /// Puts Tact in the Dock or takes it out, one change at a time: macOS needs a moment for each, and
+    /// changes in quick succession left extra icons in the Dock. Ends as the switch was left.
+    /// In full screen, where the Dock is hidden, it waits for the end of that: macOS would pull the menu
+    /// bar down over the page and leave it there.
+    private func applyDock() {
+        guard dockChange == nil, wantedPolicy != NSApp.activationPolicy() else {
+            return
+        }
+        dockChange = Task { [weak self] in
+            self?.window?.holdOnTop(true)
+            while let self, let policy = self.wantedPolicy, policy != NSApp.activationPolicy(),
+                  self.window?.isFullScreen != true, NSApp.setActivationPolicy(policy) {
+                // macOS sends an app that leaves the Dock to the back twice, the second time about 0.2 s
+                // later. The window the switch is in stays on top meanwhile, instead of blinking behind.
+                for wait in [300, 200, 200, 300] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    // Coming forward opens the window, so not when it has been closed meanwhile.
+                    if !NSApp.isActive, self.window?.isShown == true {
+                        self.comeForward()
+                    }
+                }
+            }
+            self?.window?.holdOnTop(false)
+            self?.dockChange = nil
+        }
+    }
+
+    private var wantedPolicy: NSApplication.ActivationPolicy? {
+        model.map { $0.settings.showsInDock ? .regular : .accessory }
+    }
+
+    /// Brings the window in front of other apps when no click on Tact just asked for it. `NSApp.activate()`
+    /// is only a request then, and macOS turns it down. Opening Tact again is what a click in the Dock
+    /// does: it comes back as `applicationShouldHandleReopen`.
+    private func comeForward() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration, completionHandler: nil)
+    }
+
+    /// A click on the Dock icon, or opening Tact again: the window, never the popover.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
         return true
