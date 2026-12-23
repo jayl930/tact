@@ -10,6 +10,7 @@ struct LauncherView: View {
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
     @Environment(PresentationMode.self) private var presentation
+    @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var hoveringRecord = false
@@ -71,6 +72,11 @@ struct LauncherView: View {
                 MicrophoneAsk()
                     .padding(.top, -4)
                     .transition(.opacity)
+            } else if asksForSystemAudio, !folded {
+                SystemAudioAsk()
+                    .padding(.top, -4)
+                    .opacity(faded ? 0 : 1)
+                    .transition(.opacity)
             }
             // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
@@ -106,6 +112,7 @@ struct LauncherView: View {
             bottomRow
                 .zIndex(1)
         }
+        .explanationHost()
         .onAppear {
             saved = recorder.lastSaved
             silent = recorder.micSilent && recording
@@ -123,11 +130,17 @@ struct LauncherView: View {
             withAnimation(Self.fold) { silent = now }
         }
         .animation(Self.fold, value: model.asksForMicrophone)
+        .animation(Self.fold, value: asksForSystemAudio)
     }
 
     /// The meeting being recorded, or the one Record would start.
     private var shown: LaunchDraft {
         recorder.active ?? (faded ? recorded : nil) ?? model.draft
+    }
+
+    /// The meeting about to be recorded needs what the Mac plays, and macOS hasn't allowed that.
+    private var asksForSystemAudio: Bool {
+        shown.mode.capturesSystemAudio && access.systemAudio != .allowed
     }
 
     /// Under the Record button: why it didn't work.
@@ -339,6 +352,8 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
+            .overlay { TimingMark(title: settings.timing.title) }
+            .explained(.timing)
             // Nothing to transcribe with yet.
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
@@ -422,6 +437,7 @@ struct HoverIconButton: View {
 /// A tile that steps to the next value in a short list on click, wrapping around.
 struct Tile: View {
     @Environment(PopoverModel.self) private var model
+    @Environment(AppSettings.self) private var settings
     @Environment(\.appActions) private var actions
     let kind: PopoverModel.TileKind
     let label: String
@@ -441,6 +457,12 @@ struct Tile: View {
                 actions.addFolder()
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if let about = kind.explanation, settings.showsExplanations {
+                ExplanationMark(about: about) { model.explaining = about }
+            }
+        }
+        .explained(kind.explanation)
         .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : tr("Add folder", "폴더 추가"))
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)

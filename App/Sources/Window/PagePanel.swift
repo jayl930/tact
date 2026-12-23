@@ -6,6 +6,7 @@ import TactCore
 /// footer. Esc, × and a click beside it close it.
 struct PagePanel<Content: View, Footer: View>: View {
     let title: String
+    var width: CGFloat = 480
     let close: () -> Void
     @ViewBuilder let content: (CGFloat) -> Content
     @ViewBuilder let footer: () -> Footer
@@ -48,7 +49,7 @@ struct PagePanel<Content: View, Footer: View>: View {
             content(room)
             footer()
         }
-        .frame(maxWidth: 480)
+        .frame(maxWidth: width)
         .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.card))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))

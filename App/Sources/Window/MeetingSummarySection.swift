@@ -7,12 +7,20 @@ import TactCore
 struct SettingRow<Value: View>: View {
     let title: String
     var first = false
+    /// Puts a "?" after the title. `choice` is the one in use, of those it explains.
+    var explanation: Explanation?
+    var choice: Int?
     @ViewBuilder let value: () -> Value
 
     var body: some View {
         // The value goes under the name where the two don't fit side by side.
         RowFit {
-            Text(title).textRole(.body).lineLimit(1)
+            HStack(spacing: 2) {
+                Text(title).textRole(.body).lineLimit(1)
+                if let explanation {
+                    ExplanationButton(about: explanation, current: choice)
+                }
+            }
             // One view, whatever the value is made of: RowFit lays out exactly two, and a value of
             // several views (Codex's path, how it was found and its buttons) was drawn in one pile.
             HStack(spacing: Space.small) { value() }

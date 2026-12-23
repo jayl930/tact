@@ -3,29 +3,20 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Three cards to look at while the models download: recording from the menu bar, where a meeting is
-/// saved, and teaching a voice. Everything else is in the guide on the website.
+/// Four cards for while the models download: allowing the microphone and system audio, recording from
+/// the menu bar, where a meeting is saved, and teaching a voice. Everything else is in the guide on the website.
 struct SetupIntro<Status: View>: View {
     /// The height the cards have. In a low window the picture shrinks, so the download stays in view.
     let height: CGFloat
     let skip: () -> Void
     /// How far the download is; stays below the cards.
     @ViewBuilder let status: () -> Status
-    @State private var card = IntroCard.record
+    @State private var card = IntroCard.access
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                picture
-                    .frame(width: IntroStage.size.width, height: IntroStage.size.height, alignment: .topLeading)
-                    .background(Palette.sidebar)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
-                    .scaleEffect(scale)
-                    .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
-                    // A picture of the app, not the app: the text under it says what it shows.
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                stage
                 text.padding(.top, 20)
             }
             .id(card)
@@ -43,8 +34,27 @@ struct SetupIntro<Status: View>: View {
         return height > 0 ? min(1, max(0.5, (height - below) / IntroStage.size.height)) : 1
     }
 
+    @ViewBuilder private var stage: some View {
+        if card == .access {
+            // Its words and buttons are real, so in a small window they keep their size.
+            SetupAccess(height: IntroStage.size.height * scale)
+        } else {
+            picture
+                .frame(width: IntroStage.size.width, height: IntroStage.size.height, alignment: .topLeading)
+                .background(Palette.sidebar)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
+                // A picture of the app, not the app: the text under it says what it shows.
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .scaleEffect(scale)
+                .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
+        }
+    }
+
     @ViewBuilder private var picture: some View {
         switch card {
+        case .access: EmptyView()
         case .record: IntroRecordPicture()
         case .saving: IntroSavingPicture()
         case .voices: IntroVoicePicture()
@@ -109,13 +119,14 @@ struct SetupIntro<Status: View>: View {
 }
 
 enum IntroCard: Int, CaseIterable {
-    case record, saving, voices
+    case access, record, saving, voices
 
     var previous: Self? { Self(rawValue: rawValue - 1) }
     var next: Self? { Self(rawValue: rawValue + 1) }
 
     @MainActor var title: String {
         switch self {
+        case .access: tr("Turn on recording first", "녹음 권한부터 켜 주세요")
         case .record: tr("Record from the menu bar", "메뉴 막대에서 바로 녹음해요")
         case .saving: tr("Everything is saved in Tact", "회의록은 Tact에 저장돼요")
         case .voices: tr("Name a voice once", "목소리는 한 번만 알려 주세요")
@@ -124,6 +135,9 @@ enum IntroCard: Int, CaseIterable {
 
     @MainActor var note: String {
         switch self {
+        case .access:
+            tr("Do it now, and you won’t be opening settings and restarting Tact right before a call.",
+               "지금 켜 두면 회의 직전에 설정을 열고 Tact를 다시 켜지 않아도 돼요.")
         case .record:
             tr("Click the Tact icon and press Record, or press ⌥⇧R. The same shortcut stops it.",
                "Tact 아이콘을 눌러 녹음하거나 ⌥⇧R을 누르세요. 한 번 더 누르면 정지해요.")

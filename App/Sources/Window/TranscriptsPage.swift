@@ -22,7 +22,6 @@ struct TranscriptsPage: View {
         get { navigation.transcriptsSaying }
         nonmutating set { navigation.transcriptsSaying = newValue }
     }
-    @State private var savingFavorite = false
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
     /// The transcript the list opened by itself as the search narrowed it: not a pick, so it leaves the
@@ -41,13 +40,8 @@ struct TranscriptsPage: View {
         } detail: {
             detail(selected)
         }
-        .floatingMenu(width: navigation.choosingFilter ? Metrics.list - Metrics.listInset * 2 : 218, trailing: !navigation.choosingFilter,
-                      close: closeMenus) { height in
-            if navigation.choosingFilter {
-                FilterPanel(height: height)
-            } else {
-                SaveFavorite(close: closeMenus)
-            }
+        .floatingMenu(width: Metrics.list - Metrics.listInset * 2, close: closeFilter) { height in
+            FilterPanel(height: height)
         }
         .onDisappear { navigation.choosingFilter = false }
         // ↑ ↓ go through the list; ⌘N here means a file to transcribe.
@@ -119,7 +113,6 @@ struct TranscriptsPage: View {
                 }
                 if !library.recordings.isEmpty {
                     ActionButton(tr("Filter", "필터"), systemImage: "line.3.horizontal.decrease", kind: .quiet, iconOnly: true) {
-                        savingFavorite = false
                         navigation.choosingFilter.toggle()
                     }
                     .background(navigation.choosingFilter ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
@@ -185,14 +178,7 @@ struct TranscriptsPage: View {
             HeaderBand(inset: Metrics.listInset) {
                 PageTitle(Page.transcripts.title)
                 Spacer(minLength: Space.small)
-                if canSave {
-                    ActionButton(tr("Add to favorites", "즐겨찾기에 추가"), kind: .quiet) {
-                        navigation.choosingFilter = false
-                        savingFavorite = true
-                    }
-                }
             }
-            .menuAnchor(savingFavorite && canSave)
             searchAndFilter(shown)
             if shown.isEmpty, !library.recordings.isEmpty {
                 // Said where the list is, under the search that emptied it.
@@ -358,10 +344,8 @@ struct TranscriptsPage: View {
 
     // MARK: Filters
 
-    /// A favorite keeps who and where, not when.
-    private var canSave: Bool {
-        let kept = navigation.filter.withoutDays
-        return !kept.isEmpty && !library.favorites.contains { $0.filter == kept }
+    private func closeFilter() {
+        navigation.choosingFilter = false
     }
 
     private var filterChips: some View {
@@ -389,14 +373,9 @@ struct TranscriptsPage: View {
         // Only the new chip moves, by its own transition: the count and the list jump to their places, and
         // a chip still sliding up a line when another was removed sat on the count.
     }
-
-    private func closeMenus() {
-        navigation.choosingFilter = false
-        savingFavorite = false
-    }
 }
 
-private struct FilterChip: View {
+struct FilterChip: View {
     let kind: String
     let name: String
     let remove: () -> Void
@@ -427,82 +406,6 @@ private struct FilterChip: View {
     }
 }
 
-/// Names the current filter, picks its color and puts it in the sidebar.
-private struct SaveFavorite: View {
-    @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
-    let close: () -> Void
-    @State private var name = ""
-    @State private var color = 0
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField(hint: tr("Name", "이름"), text: $name)
-                .textFieldStyle(.plain)
-                .textRole(.body)
-                .takesKeyboard($focused)
-                .padding(.horizontal, 9)
-                .frame(height: 30)
-                .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.outline, lineWidth: 1.5))
-                .onSubmit(save)
-                .onExitCommand(perform: close)
-            HStack(spacing: 8) {
-                ForEach(Palette.favorites.indices, id: \.self) { i in
-                    Button { color = i } label: {
-                        Circle()
-                            .fill(Palette.favorite(i))
-                            .frame(width: 16, height: 16)
-                            .overlay(Circle().inset(by: -3.5).strokeBorder(color == i ? Palette.on : .clear, lineWidth: 1.5))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tr("Color \(i + 1)", "색상 \(i + 1)"))
-                    .accessibilityAddTraits(color == i ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 4)
-            Button(action: save) {
-                Text(tr("Add to favorites", "즐겨찾기에 추가"))
-                    .textRole(.secondary, emphasized: true)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .foregroundStyle(Palette.buttonForeground)
-                    .background(Palette.buttonBackground, in: Capsule())
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(10)
-        .onAppear {
-            name = suggestion
-            color = library.favorites.count % Palette.favorites.count
-        }
-    }
-
-    /// "지수 · Design"
-    private var suggestion: String {
-        let filter = navigation.filter.withoutDays
-        let parts = filter.personIDs.compactMap { library.person($0)?.name }
-            + [library.folders.first { $0.id == filter.folderID }?.name, library.meetings.first { $0.id == filter.meetingID }?.name]
-            .compactMap { $0 }
-        return parts.joined(separator: " · ")
-    }
-
-    private func save() {
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let last = library.favorites.map(\.position).max() ?? -1
-        try? library.save(Favorite(
-            name: typed.isEmpty ? suggestion : typed,
-            colorIndex: color,
-            filter: navigation.filter.withoutDays,
-            position: last + 1
-        ))
-        close()
-    }
-}
-
 private struct TranscriptRowKey: Hashable {
     let recording: Recording.ID
     let dated: Bool
@@ -517,7 +420,7 @@ extension Recording {
         case .recording: return paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중")
         case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
-            return waitReason == .onReturn ? tr("Transcribes when you return", "Mac을 깨우면 변환") : tr("Not transcribed", "변환 안 됨")
+            return waitReason == .onReturn ? tr("Transcribes when you return", "다시 열면 변환") : tr("Not transcribed", "변환 안 됨")
         case .processing:
             let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
             return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"

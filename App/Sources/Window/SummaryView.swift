@@ -67,6 +67,24 @@ struct SummaryView: View {
                 ActionButton(tr("Summarize", "요약 만들기"), systemImage: "sparkles", kind: .primary) { make(with: plugin) }
             }
             sendingNote(plugin)
+        } else {
+            noPlugin
+        }
+    }
+
+    /// Nothing to make one with: the way to a plugin, or to turning them all off.
+    @ViewBuilder private var noPlugin: some View {
+        let added = !library.plugins.isEmpty
+        Text(added ? tr("A plugin can make summaries once it passes its test and is on.", "테스트를 통과하고 켜 둔 플러그인이 있으면 요약을 만들 수 있어요.")
+            : tr("Add a plugin to make summaries of your transcripts.", "플러그인을 추가하면 회의록으로 요약을 만들 수 있어요."))
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+        VStack(spacing: Space.tight) {
+            ActionButton(added ? tr("Open plugins", "플러그인 열기") : tr("Add plugin", "플러그인 추가"), systemImage: added ? nil : "plus") {
+                navigation.page = .plugins
+            }
+            TurnOffPlugins()
         }
     }
 

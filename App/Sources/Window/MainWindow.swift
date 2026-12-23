@@ -4,7 +4,7 @@ import TactCore
 import TactEngineKit
 
 /// Sidebar order: Upload is the one action, so it sits on top, apart from the rest; Settings is pinned
-/// to the bottom. Plugins shows under Folders only once Settings turns plugins on.
+/// to the bottom. Plugins shows under Folders unless Settings turns plugins off.
 enum Page: CaseIterable, Identifiable {
     case upload, transcripts, meetings, people, folders, plugins, settings
 
@@ -49,6 +49,8 @@ final class Navigation {
     var filter = TranscriptFilter()
     /// The filter panel is open, and the tab it shows.
     var choosingFilter = false
+    /// The panel that adds a favorite is open, over any page.
+    var addingFavorite = false
     var filterTab = FilterTab.days
     /// The picked transcript.
     var transcript: UUID?
@@ -170,6 +172,15 @@ struct MainWindow: View {
                 }
             }
             .animation(Motion.page, value: navigation.page)
+            .overlay {
+                ZStack {
+                    if navigation.addingFavorite, !locked {
+                        FavoritePanel { navigation.addingFavorite = false }.transition(.opacity)
+                    }
+                }
+                .animation(Motion.menuIn, value: navigation.addingFavorite)
+            }
+            .onChange(of: navigation.page) { navigation.addingFavorite = false }
         }
         .onChange(of: ready) { wasReady, isReady in
             guard isReady, !wasReady else {
@@ -274,6 +285,17 @@ struct Sidebar: View {
             }
 
             favoritesHeader
+            if !quiet, library.favorites.isEmpty {
+                Text(tr("Click + to keep a meeting or person here and open its transcripts at once.",
+                        "+를 눌러 회의나 사람을 추가하면 회의록을 여기서 바로 볼 수 있어요."))
+                    .textRole(.small)
+                    .lineSpacing(2)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .transition(.identity)
+            }
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(quiet ? [] : library.favorites) { favorite in
@@ -319,7 +341,7 @@ struct Sidebar: View {
         return library.favorites.first { $0.filter == navigation.filter }?.id
     }
 
-    /// The + starts a new filter on the Transcripts page, where it can be saved.
+    /// The + opens the panel that adds one, over the page showing.
     private var favoritesHeader: some View {
         HStack {
             Text(tr("Favorites", "즐겨찾기"))
@@ -327,9 +349,8 @@ struct Sidebar: View {
                 .foregroundStyle(Palette.secondary)
             Spacer()
             ActionButton(tr("New favorite", "즐겨찾기 추가"), systemImage: "plus", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
-                navigation.filter = TranscriptFilter()
-                navigation.page = .transcripts
-                navigation.choosingFilter = true
+                navigation.choosingFilter = false
+                navigation.addingFavorite = true
             }
             .disabled(quiet)
             .opacity(quiet ? 0 : 1)
@@ -351,6 +372,7 @@ struct Sidebar: View {
             navigation.page = page
             navigation.filter = TranscriptFilter()
             navigation.choosingFilter = false
+            navigation.addingFavorite = false
         }
     }
 
@@ -436,6 +458,7 @@ private struct FavoriteRow: View {
         }
         navigation.filter = favorite.filter
         navigation.choosingFilter = false
+        navigation.addingFavorite = false
         navigation.page = .transcripts
     }
 

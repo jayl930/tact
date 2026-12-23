@@ -13,9 +13,12 @@ The first release.
 - Online and hybrid meetings record your microphone and what the Mac plays on separate tracks; hybrid removes the remote side's echo.
 - Teach Tact a voice once and it names that person in later transcripts.
 - Listen along with a transcript, correct the text, and search every transcript. A corrected word can be replaced across the transcript and kept in the Glossary for later recordings.
-- Summaries with Codex, Alli or your own API, by hand or after each meeting. Off until you turn plugins on.
+- Summaries with Codex, Alli or your own API, by hand or after each meeting. Nothing is sent until you add a plugin.
 - Transcribe audio or video files recorded elsewhere.
 - Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
+- Allow the microphone and system audio while the models download, so the first online meeting just records.
+- A small ? explains the recording modes, where a meeting is saved and when it is transcribed. Hide them in Settings.
+- Favorites: keep a meeting, a person or both in the sidebar, under a name of your own.
 - A short intro while the models download, and a guide on the website, from Settings and the Help menu.
 - In English and Korean.
 - Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.0 GB for the Neural Engine, or 2.3 GB for the GPU).

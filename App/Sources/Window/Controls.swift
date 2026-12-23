@@ -470,6 +470,9 @@ struct DetailSection<Content: View, Accessory: View>: View {
     var detail: String?
     /// The line above it; off for the first section, which the line under the header already separates.
     var rule = true
+    var explanation: Explanation?
+    /// The choice in use, of those `explanation` explains.
+    var choice: Int?
     @ViewBuilder let content: () -> Content
     /// A button at the far end of the title's line, such as "+ Add".
     @ViewBuilder let accessory: () -> Accessory
@@ -477,7 +480,13 @@ struct DetailSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).textRole(.secondary, emphasized: true)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(title).textRole(.secondary, emphasized: true)
+                    if let explanation {
+                        // As tall as the title: the "?" doesn't push the section apart.
+                        ExplanationButton(about: explanation, current: choice).padding(.vertical, -4)
+                    }
+                }
                 Spacer()
                 if let detail {
                     Text(detail).textRole(.small).foregroundStyle(Palette.secondary)
@@ -496,8 +505,10 @@ struct DetailSection<Content: View, Accessory: View>: View {
 }
 
 extension DetailSection where Accessory == EmptyView {
-    init(title: String, detail: String? = nil, rule: Bool = true, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, detail: detail, rule: rule, content: content, accessory: { EmptyView() })
+    init(title: String, detail: String? = nil, rule: Bool = true, explanation: Explanation? = nil, choice: Int? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, detail: detail, rule: rule, explanation: explanation, choice: choice,
+                  content: content, accessory: { EmptyView() })
     }
 }
 

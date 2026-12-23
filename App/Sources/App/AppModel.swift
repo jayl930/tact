@@ -21,6 +21,7 @@ final class AppModel {
     let plugins: PluginRunner
     let summarizer: Summarizer
     let presentation = PresentationMode()
+    let access = RecordingAccess()
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.

@@ -90,7 +90,7 @@ struct SavedRow: View {
         case .queued:
             Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
         case .waiting where recording.waitReason == .onReturn:
-            Text(tr("Transcribes when you return", "Mac을 깨우면 변환")).foregroundStyle(Palette.secondary)
+            Text(tr("Transcribes when you return", "다시 열면 변환")).foregroundStyle(Palette.secondary)
         case .waiting:
             Button { queue.transcribeNow(recording.id) } label: {
                 Text(tr("Transcribe", "변환"))
@@ -117,17 +117,46 @@ struct MicrophoneAsk: View {
     @Environment(PopoverModel.self) private var model
 
     var body: some View {
+        AccessRow(icon: "mic", text: tr("Tact needs the mic to record.", "녹음하려면 마이크 권한이 필요해요."),
+                  button: tr("Allow…", "허용…")) { model.allowMicrophone() }
+    }
+}
+
+/// Under Record while an online or hybrid meeting is up and Tact may not hear the Mac yet: said before
+/// the call, not when Record fails.
+struct SystemAudioAsk: View {
+    @Environment(RecordingAccess.self) private var access
+
+    var body: some View {
+        if access.systemAudio == .needsReopening {
+            AccessRow(icon: "waveform", text: tr("Turned it on? It works once Tact reopens.", "권한을 켰다면 Tact를 다시 열어 주세요."),
+                      button: tr("Reopen", "다시 열기")) { access.reopenTact() }
+        } else {
+            AccessRow(icon: "waveform", text: tr("Allow system audio to record the other side.", "상대방 소리를 녹음하려면 권한이 필요해요."),
+                      button: tr("Allow…", "허용…")) { access.allowSystemAudio() }
+        }
+    }
+}
+
+private struct AccessRow: View {
+    let icon: String
+    let text: String
+    let button: String
+    let action: () -> Void
+
+    var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "mic").font(.system(size: 11, weight: .medium))
-            Text(tr("Tact needs the mic to record.", "녹음하려면 마이크 권한이 필요해요."))
+            Image(systemName: icon).font(.system(size: 11, weight: .medium))
+            Text(text)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            ActionButton(tr("Allow…", "허용…"), size: Metrics.smallControl) { model.allowMicrophone() }
+            ActionButton(button, size: Metrics.smallControl, action: action)
         }
         .font(.system(size: 12))
         .padding(.leading, 10)
         .padding(.trailing, 4)
+        .padding(.vertical, 4)
         .frame(minHeight: 32)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
     }

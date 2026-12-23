@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import Combine
-import CoreGraphics
 import DesignSystem
 import ServiceManagement
 import SwiftUI
@@ -45,15 +44,14 @@ struct SettingsPage: View {
     @Environment(\.appActions) private var actions
     @Environment(Navigation.self) private var navigation
     @Environment(Updates.self) private var updates
+    @Environment(RecordingAccess.self) private var access
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var autoRowWidth: CGFloat = 1_000
     @State private var keepRowWidth: CGFloat = 1_000
     @State private var microphones: [Microphone] = []
     @State private var systemMicrophone: Microphone?
-    @State private var systemAudioAllowed = CGPreflightScreenCaptureAccess()
     /// The model whose delete is being asked about.
     @State private var deletingModel: String?
-    @AppStorage("askedForSystemAudio") private var askedForSystemAudio = false
     /// Pressed + Add in the glossary's header.
     @State private var addWord = 0
 
@@ -99,10 +97,6 @@ struct SettingsPage: View {
             navigation.settingsSection = rowBeside(picked, in: SettingsSection.allCases, command) ?? picked
         }
         .onAppear(perform: findMicrophones)
-        // Allowed in System Settings, then back here.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            systemAudioAllowed = CGPreflightScreenCaptureAccess()
-        }
         // Microphones come and go while the page is open.
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasConnectedNotification)) { _ in findMicrophones() }
         .onReceive(Self.deviceChanges(AVCaptureDevice.wasDisconnectedNotification)) { _ in findMicrophones() }
@@ -169,6 +163,11 @@ struct SettingsPage: View {
                     openAtLogin = SMAppService.mainApp.status == .enabled
                 }
         }
+        row(tr("Show ? buttons", "? 버튼 표시"),
+            note: tr("Explains the choices in the popover and Meetings.", "녹음 창과 회의에서 각 항목을 설명해요.")) {
+            Toggle(tr("Show ? buttons", "? 버튼 표시"), isOn: $settings.showsExplanations)
+                .toggleStyle(PlainSwitch())
+        }
     }
 
     @ViewBuilder private var recording: some View {
@@ -183,12 +182,20 @@ struct SettingsPage: View {
                 .toggleStyle(PlainSwitch())
         }
         row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
-            if systemAudioAllowed {
+            switch access.systemAudio {
+            case .allowed:
                 // Where to turn it off again.
-                ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { openScreenCaptureSettings() }
+                ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { access.openSystemAudioSettings() }
                     .help(tr("Open System Settings", "시스템 설정 열기"))
-            } else {
-                ActionButton(tr("Allow…", "허용…"), action: allowSystemAudio)
+            case .needsReopening:
+                HStack(spacing: Space.tight) {
+                    ActionButton(tr("Open System Settings", "시스템 설정 열기"), systemImage: "gearshape", kind: .quiet, iconOnly: true) {
+                        access.openSystemAudioSettings()
+                    }
+                    ActionButton(tr("Reopen Tact", "Tact 다시 열기")) { access.reopenTact() }
+                }
+            case .notAllowed:
+                ActionButton(tr("Allow…", "허용…")) { access.allowSystemAudio() }
             }
         }
         row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
@@ -232,6 +239,19 @@ struct SettingsPage: View {
             Toggle(tr("Use plugins", "플러그인 사용"), isOn: $settings.pluginsEnabled)
                 .toggleStyle(PlainSwitch())
         }
+        if settings.pluginsEnabled {
+            ForEach(library.plugins) { plugin in
+                addedPlugin(plugin)
+            }
+            ActionButton(tr("Add plugin", "플러그인 추가"), systemImage: "plus") {
+                // Without one yet, the page itself is the list of kinds to add.
+                navigation.page = .plugins
+                if !library.plugins.isEmpty {
+                    navigation.send(.new)
+                }
+            }
+            .padding(.vertical, Space.medium)
+        }
         // Nothing about summaries until a plugin passed its test and is on.
         let ready = library.plugins.filter(\.isReady)
         if settings.pluginsEnabled, let first = ready.first {
@@ -262,6 +282,25 @@ struct SettingsPage: View {
         }
     }
 
+    /// A plugin added so far, and the way to it: turning plugins on shows something right here.
+    private func addedPlugin(_ plugin: Plugin) -> some View {
+        HStack(spacing: 10) {
+            PluginMark(name: plugin.name, kind: plugin.kind)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plugin.name).textRole(.body).lineLimit(1)
+                Text(plugin.state).textRole(.small).foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: Space.small)
+            ActionButton(tr("Open", "열기"), kind: .quiet) {
+                navigation.plugin = plugin.id
+                navigation.page = .plugins
+            }
+            .accessibilityLabel(tr("Open \(plugin.name)", "\(plugin.name) 열기"))
+        }
+        .frame(minHeight: 52)
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+
     private var model: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(ModelCatalog.all) { model in
@@ -288,22 +327,6 @@ struct SettingsPage: View {
 
     private static func deviceChanges(_ name: Notification.Name) -> some Publisher<Notification, Never> {
         NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main)
-    }
-
-    /// macOS asks only once. After that the switch is in System Settings.
-    private func allowSystemAudio() {
-        if askedForSystemAudio {
-            openScreenCaptureSettings()
-        } else {
-            askedForSystemAudio = true
-            systemAudioAllowed = CGRequestScreenCaptureAccess()
-        }
-    }
-
-    private func openScreenCaptureSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     // MARK: Microphone
