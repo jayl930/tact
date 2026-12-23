@@ -77,13 +77,13 @@ struct MenuDemo: View {
     @State private var open = false
 
     var body: some View {
-        Stage(title: tr("Open and close", "열고 닫기"), part: "MenuMotion · Motion.menuIn · Motion.menuOut") {
+        Stage(title: tr("Open and close", "열고 닫기"), part: "Motion.menu · Motion.menuIn · Motion.menuOut") {
             VStack(alignment: .leading, spacing: 6) {
                 Button { open.toggle() } label: { Face(title: tr("Sort", "정렬")) }
                     .buttonStyle(.pressable)
                 ZStack(alignment: .topLeading) {
                     if open {
-                        menu.transition(MenuMotion.transition(anchor: .top))
+                        menu.transition(Motion.menu(anchor: .top))
                     }
                 }
                 .frame(width: 180, height: 112, alignment: .topLeading)
@@ -110,12 +110,13 @@ struct MenuDemo: View {
     }
 }
 
-/// Things that fade in as they appear: a button, a page, a filter chip.
+/// Things that come in place of something else or beside it: a button, a page, a filter chip, a list
+/// under a field.
 struct AppearingDemo: View {
     @State private var round = 0
     @State private var page = 0
     @State private var chips = 1
-    @Environment(\.reducesMotion) private var reduced
+    @State private var dropped = false
     private let pages = [tr("Transcripts", "회의록"), tr("Meetings", "회의"), tr("People", "사람")]
 
     var body: some View {
@@ -128,7 +129,8 @@ struct AppearingDemo: View {
                         .id(round)
                 }
             }
-            Stage(title: tr("Another page", "다른 페이지"), part: "Motion.page") {
+            Stage(title: tr("Another page: the old one is gone at once", "다른 페이지: 이전 것은 바로 사라져요"),
+                  part: "Motion.arrival · Motion.page") {
                 HStack(spacing: Space.medium) {
                     PlayButton { page += 1 }
                     ZStack {
@@ -136,25 +138,80 @@ struct AppearingDemo: View {
                             .textRole(.title)
                             .foregroundStyle(Palette.text)
                             .id(page)
-                            .transition(Motion.page(reduced: reduced))
+                            .transition(Motion.arrival)
                     }
                     .animation(Motion.page, value: page)
                 }
             }
-            Stage(title: tr("Filter chips", "필터 칩"), part: "Motion.chip") {
+            chipsStage
+            dropdownStage
+        }
+    }
+
+    /// As on Transcripts: the first chip comes with its line, which opens above the count; the next
+    /// ones join the line; the last one takes the line with it at once.
+    private var chipsStage: some View {
+        Stage(title: tr("Filter chips: the first opens the line, the rest join it", "필터 칩: 첫 칩은 줄을 열고, 다음 칩은 그 줄에 들어와요"),
+              part: "Motion.revealIn · Motion.chipArrival") {
+            VStack(alignment: .leading, spacing: Space.small) {
                 HStack(spacing: Space.small) {
                     PlayButton(label: tr("Add a chip", "칩 추가"), symbol: "plus") { chips = min(chips + 1, 5) }
                     PlayButton(label: tr("Remove a chip", "칩 빼기"), symbol: "minus") { chips = max(chips - 1, 0) }
-                    ForEach(0..<chips, id: \.self) { index in
-                        Text(tr("Person \(index + 1)", "사람 \(index + 1)"))
-                            .textRole(.small)
+                }
+                if chips > 0 {
+                    HStack(spacing: 5) {
+                        ForEach(0..<chips, id: \.self) { index in
+                            Text(tr("Person \(index + 1)", "사람 \(index + 1)"))
+                                .textRole(.small)
+                                .foregroundStyle(Palette.text)
+                                .padding(.horizontal, 8)
+                                .frame(height: 22)
+                                .background(Palette.control, in: Capsule())
+                                .transition(Motion.chipArrival)
+                        }
+                    }
+                    .transition(Motion.revealIn)
+                }
+                Text(tr("12 transcripts", "회의록 12개"))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+            }
+            .animation(Motion.row, value: chips == 0)
+        }
+    }
+
+    /// As the search suggestions: over the rows of the list, with the app's shadow, which is why it
+    /// opens at full strength and goes at once.
+    private var dropdownStage: some View {
+        Stage(title: tr("A list under a field: the rows never show through", "입력란 아래 목록: 뒤의 행이 비쳐 보이지 않아요"),
+              part: "Motion.dropdown · Motion.menuIn") {
+            VStack(alignment: .leading, spacing: 6) {
+                PlayButton(label: dropped ? tr("Close", "닫기") : tr("Open", "열기"), symbol: dropped ? "chevron.up" : "chevron.down") {
+                    dropped.toggle()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(pages + [tr("Folders", "폴더")], id: \.self) { title in
+                        Text(title)
+                            .textRole(.body)
                             .foregroundStyle(Palette.text)
-                            .padding(.horizontal, 8)
-                            .frame(height: 22)
-                            .background(Palette.control, in: Capsule())
-                            .transition(Motion.chip(reduced: reduced))
+                            .frame(height: Metrics.row)
                     }
                 }
+                .frame(width: 260, alignment: .leading)
+                .overlay(alignment: .topLeading) {
+                    if dropped {
+                        Text(tr("Search suggestions", "검색 추천"))
+                            .textRole(.body)
+                            .foregroundStyle(Palette.text)
+                            .padding(Space.medium)
+                            .frame(width: 220, height: 72, alignment: .topLeading)
+                            .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
+                            .overlay { RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline) }
+                            .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+                            .transition(Motion.dropdown)
+                    }
+                }
+                .animation(Motion.menuIn, value: dropped)
             }
         }
     }
@@ -203,7 +260,6 @@ struct PageSlideDemo: View {
 struct TilesDemo: View {
     @State private var position = 0
     @State private var direction = 1
-    @Environment(\.reducesMotion) private var reduced
     private let values = [tr("In person", "대면"), tr("Online", "온라인"), tr("Hybrid", "하이브리드")]
 
     var body: some View {
@@ -231,7 +287,7 @@ struct TilesDemo: View {
                         .foregroundStyle(Palette.text)
                         .frame(width: 200, alignment: .leading)
                         .id(position)
-                        .modifier(MeetingSlideMotion(direction: direction, reduced: reduced))
+                        .modifier(MeetingSlideMotion(direction: direction))
                 }
             }
         }

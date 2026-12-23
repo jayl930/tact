@@ -43,11 +43,10 @@ public struct SlidingText: View {
 /// It used to push the whole width inside a hard edge: both names showed at once, cut in half.
 public struct MeetingSlideMotion: ViewModifier {
     let direction: Int
-    let reduced: Bool
+    @Environment(\.reducesMotion) private var reduced
 
-    public init(direction: Int, reduced: Bool) {
+    public init(direction: Int) {
         self.direction = direction
-        self.reduced = reduced
     }
 
     public func body(content: Content) -> some View {
