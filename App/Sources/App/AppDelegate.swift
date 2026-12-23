@@ -100,12 +100,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         dockChange = Task { [weak self] in
+            self?.window?.holdOnTop(true)
             while let self, let policy = self.wantedPolicy, policy != NSApp.activationPolicy(),
                   NSApp.setActivationPolicy(policy) {
-                // An app that leaves the Dock loses the front, and with it the window the switch is in.
-                self.comeForward()
-                try? await Task.sleep(for: .seconds(1))
+                // macOS sends an app that leaves the Dock to the back twice, the second time about 0.2 s
+                // later. The window the switch is in stays on top meanwhile, instead of blinking behind.
+                for wait in [300, 200, 200, 300] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    if !NSApp.isActive {
+                        self.comeForward()
+                    }
+                }
             }
+            self?.window?.holdOnTop(false)
             self?.dockChange = nil
         }
     }

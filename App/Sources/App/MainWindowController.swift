@@ -131,6 +131,11 @@ final class MainWindowController {
         }
     }
 
+    /// Above other apps' windows even while Tact is not in front. A full-screen window has its own space.
+    func holdOnTop(_ on: Bool) {
+        window?.level = on && window?.styleMask.contains(.fullScreen) == false ? .floating : .normal
+    }
+
     /// Where the window was left, read from what AppKit saved: "x y width height", then the display's own.
     /// Nil when its title bar would be on no display there is now: AppKit then finds it a place.
     private static var savedFrame: NSRect? {
