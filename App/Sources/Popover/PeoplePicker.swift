@@ -6,9 +6,6 @@ import TactCore
 /// searched for, so nothing below it moves. Whoever is picked glides to the front, in the order
 /// they were picked, so they are easy to find again to unpick.
 struct PeoplePicker: View {
-    /// Picked people move to the front with this.
-    static let reorder = Animation.spring(duration: 0.42, bounce: 0.18)
-
     private enum Tab: CaseIterable {
         case people, groups
     }
@@ -219,7 +216,7 @@ struct PeoplePicker: View {
         let kept = ids.filter { known.contains($0) && (on || !members.contains($0)) }
         let added = on ? members.filter { !kept.contains($0) } : []
         // With Reduce Motion they take their places at once.
-        withAnimation(reduced ? nil : Self.reorder) {
+        withAnimation(reduced ? nil : Motion.reorder) {
             ids = kept + added
         }
     }
