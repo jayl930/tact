@@ -192,9 +192,6 @@ private struct DaysPicker: View {
             HStack(spacing: Space.tight) {
                 if let picked {
                     Text(AppLanguage.current.days(picked)).textRole(.secondary, emphasized: true)
-                    Text("· " + AppLanguage.transcripts(library.recordings.count { picked.contains($0.startedAt) }))
-                        .textRole(.secondary)
-                        .foregroundStyle(Palette.secondary)
                     Spacer(minLength: 0)
                     ActionButton(tr("Clear", "지우기"), kind: .quiet, size: Metrics.smallControl) {
                         navigation.filter.days = nil
@@ -202,10 +199,6 @@ private struct DaysPicker: View {
                     }
                 } else {
                     Text(AppLanguage.current.month(month)).textRole(.secondary, emphasized: true)
-                    let shown = DayRange.month(of: month)
-                    Text("· " + AppLanguage.transcripts(library.recordings.count { shown.contains($0.startedAt) }))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
                     Spacer(minLength: 0)
                 }
             }

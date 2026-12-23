@@ -17,8 +17,6 @@ struct SetupIntro<Status: View>: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 stage
-                    .scaleEffect(scale)
-                    .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
                 text.padding(.top, 20)
             }
             .id(card)
@@ -38,8 +36,9 @@ struct SetupIntro<Status: View>: View {
 
     @ViewBuilder private var stage: some View {
         if card == .access {
+            // Its words and buttons are real, so in a small window they keep their size.
             SetupAccess()
-                .frame(width: IntroStage.size.width, height: IntroStage.size.height)
+                .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
         } else {
             picture
                 .frame(width: IntroStage.size.width, height: IntroStage.size.height, alignment: .topLeading)
@@ -49,6 +48,8 @@ struct SetupIntro<Status: View>: View {
                 // A picture of the app, not the app: the text under it says what it shows.
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+                .scaleEffect(scale)
+                .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
         }
     }
 

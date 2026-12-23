@@ -10,7 +10,7 @@ import Observation
 final class RecordingAccess {
     enum State {
         case notAllowed
-        /// Sent to System Settings since Tact opened. macOS applies the switch to the next launch, so
+        /// Been to System Settings for it since Tact opened. macOS applies the switch to the next launch, so
         /// Tact can't tell whether it was turned on.
         case needsReopening
         case allowed
@@ -18,7 +18,11 @@ final class RecordingAccess {
 
     private(set) var microphone = RecordingAccess.microphoneState
     private(set) var systemAudio = RecordingAccess.State.notAllowed
-    @ObservationIgnored private var sentToSettings = false
+    @ObservationIgnored private var asked = false
+    /// Back from System Settings after asking: not before, or "Reopen" would show with nothing turned on.
+    @ObservationIgnored private var beenToSettings = false
+    /// Waits for Tact to quit, to open it again.
+    @ObservationIgnored private var reopening: Process?
     @ObservationIgnored private let defaults: UserDefaults
 
     private static let askedKey = "askedForSystemAudio"
@@ -31,11 +35,24 @@ final class RecordingAccess {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didDeactivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == "com.apple.systempreferences" else {
+                return
+            }
+            MainActor.assumeIsolated { self?.leftSettings() }
+        }
+    }
+
+    private func leftSettings() {
+        beenToSettings = asked
+        refresh()
     }
 
     func refresh() {
         microphone = Self.microphoneState
-        systemAudio = CGPreflightScreenCaptureAccess() ? .allowed : sentToSettings ? .needsReopening : .notAllowed
+        systemAudio = CGPreflightScreenCaptureAccess() ? .allowed : beenToSettings ? .needsReopening : .notAllowed
     }
 
     private static var microphoneState: State {
@@ -56,7 +73,7 @@ final class RecordingAccess {
 
     /// macOS asks once, in a window that leads to System Settings. After that Tact opens them itself.
     func allowSystemAudio() {
-        sentToSettings = true
+        asked = true
         if defaults.bool(forKey: Self.askedKey) {
             openSystemAudioSettings()
         } else {
@@ -77,13 +94,12 @@ final class RecordingAccess {
     }
 
     /// Quits, and opens again once this Tact is gone: two at a time would share one library. A download
-    /// picks up where it left off.
+    /// picks up where it left off. Waits as long as quitting takes: a recording is saved first.
     func reopenTact() {
+        cancelReopening()
         let script = """
-        for i in $(/usr/bin/seq 100); do
-          /bin/kill -0 "$0" 2>/dev/null || { /usr/bin/open "$1"; exit; }
-          /bin/sleep 0.1
-        done
+        while /bin/kill -0 "$0" 2>/dev/null; do /bin/sleep 0.1; done
+        /usr/bin/open "$1"
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -91,8 +107,16 @@ final class RecordingAccess {
         guard (try? process.run()) != nil else {
             return
         }
+        reopening = process
         defaults.set(true, forKey: Self.reopenedKey)
         NSApp.terminate(nil)
+    }
+
+    /// The user chose not to quit after all: a later quit must not open Tact again.
+    func cancelReopening() {
+        reopening?.terminate()
+        reopening = nil
+        defaults.removeObject(forKey: Self.reopenedKey)
     }
 
     /// Whether this launch is `reopenTact`'s: the window comes back with it. True once.

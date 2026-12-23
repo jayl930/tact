@@ -192,7 +192,9 @@ struct MeetingPlaces: View {
     var body: some View {
         let transcripts = library.folder(meeting.folderID)
         let summaries = hasSummaries ? library.folder(meeting.summaryRule?.folderID) : nil
-        DetailSection(title: tr("Save to", "저장 위치"), explanation: .place) {
+        // Transcripts and summaries each have a place: with both, no one choice is the current one.
+        DetailSection(title: tr("Save to", "저장 위치"), explanation: .place,
+                      choice: hasSummaries ? nil : transcripts == nil ? 0 : 1) {
             VStack(spacing: 0) {
                 SettingRow(title: tr("Transcript", "회의록"), first: true) {
                     PlacePopUp(label: tr("Save transcripts to", "회의록 저장 위치"), folderID: transcripts?.id) { place in

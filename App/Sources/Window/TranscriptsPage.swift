@@ -420,7 +420,7 @@ extension Recording {
         case .recording: return paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중")
         case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
-            return waitReason == .onReturn ? tr("Transcribes when you return", "Mac을 깨우면 변환") : tr("Not transcribed", "변환 안 됨")
+            return waitReason == .onReturn ? tr("Transcribes when you return", "다시 열면 변환") : tr("Not transcribed", "변환 안 됨")
         case .processing:
             let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
             return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"

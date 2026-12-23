@@ -85,7 +85,7 @@ struct SetupAccess: View {
         VStack(alignment: .leading, spacing: 0) {
             picture()
                 .frame(maxWidth: .infinity)
-                .frame(height: 164)
+                .frame(minHeight: 92, maxHeight: 164)
                 .accessibilityHidden(true)
             Text(title).font(.system(size: 15, weight: .semibold))
             Text(note)
@@ -94,10 +94,10 @@ struct SetupAccess: View {
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 5)
-            Spacer(minLength: 0)
+            Spacer(minLength: 10)
             control()
         }
-        .padding(EdgeInsets(top: 16, leading: 20, bottom: 20, trailing: 20))
+        .padding(EdgeInsets(top: 12, leading: 20, bottom: 16, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))

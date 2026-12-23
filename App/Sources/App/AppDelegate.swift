@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: tr("Stop and Quit", "정지하고 종료"))
         alert.addButton(withTitle: tr("Cancel", "취소"))
         guard alert.runModal() == .alertFirstButtonReturn else {
+            model.access.cancelReopening()
             return .terminateCancel
         }
         model.recorder.stop()

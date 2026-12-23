@@ -39,7 +39,8 @@ enum Explanation: Hashable {
     @MainActor private static func when(_ timing: TranscriptionTiming) -> String {
         switch timing {
         case .immediately: tr("When you stop recording", "정지하면 바로 변환해요")
-        case .onReturn: tr("When you reopen your Mac", "Mac을 다시 열면 변환해요")
+        // The whole trip, on two lines: "when you open your Mac" alone didn't say what it is for.
+        case .onReturn: tr("Close your Mac and go.\nIt starts when you open it again", "노트북 닫고 이동하세요.\n다시 열면 변환해요")
         case .manual: tr("When you press Transcribe", "직접 누를 때만 변환해요")
         }
     }
@@ -80,12 +81,14 @@ struct ExplanationLines: View {
                 ForEach(Array(about.lines.enumerated()), id: \.offset) { index, line in
                     GridRow {
                         Text(line.name).fontWeight(.medium)
-                        Text(line.does).foregroundStyle(Palette.secondary)
+                        Text(line.does)
+                            .lineSpacing(2)
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .opacity(current == nil || current == index ? 1 : 0.75)
                 }
             }
-            .lineLimit(1)
             Hairline().padding(.top, 7).padding(.bottom, 2)
             Button {
                 close()
