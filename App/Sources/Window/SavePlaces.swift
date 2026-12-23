@@ -237,9 +237,9 @@ struct MeetingPlaces: View {
                         .transition(Motion.reveal)
                 }
             }
-            .animation(Motion.row, value: earlierTranscripts)
-            .animation(Motion.row, value: earlierSummaries)
-            .animation(Motion.row, value: transcripts == nil && summaries == nil)
+            .animation(Motion.expand, value: earlierTranscripts)
+            .animation(Motion.expand, value: earlierSummaries)
+            .animation(Motion.expand, value: transcripts == nil && summaries == nil)
         }
         // A folder that was taken off the list is no place to offer.
         .onChange(of: library.folders) {

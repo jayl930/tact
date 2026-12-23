@@ -136,7 +136,7 @@ struct MeetingsPage: View {
                     row(meeting, movable: true, lit: lit)
                         .offset(y: offset(of: index))
                         .zIndex(drag?.from == index ? 1 : meeting.id == lit ? -1 : 0)
-                        .animation(drag == nil || drag?.from == index ? nil : Motion.swap, value: drag?.to)
+                        .animation(drag == nil || drag?.from == index ? nil : Motion.drag, value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
@@ -241,7 +241,7 @@ struct MeetingsPage: View {
                 drag = RowDrag(from: index, distance: rows * Self.rowHeight, to: index + Int(rows.rounded()))
             }
             .onEnded { _ in
-                withAnimation(Motion.swap) {
+                withAnimation(Motion.drag) {
                     if let drag {
                         move(drag.from, to: drag.to)
                     }
@@ -291,8 +291,7 @@ private struct MeetingRow: View {
         .padding(.leading, 2)
         .padding(.trailing, 8)
         .frame(height: Metrics.twoLineRow)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }
 
@@ -353,7 +352,7 @@ struct MeetingEditor: View {
                         settings
                         MeetingSummarySection(meeting: meeting)
                         MeetingPlaces(meeting: meeting) { id in
-                            withAnimation(Motion.row) { scroll.scrollTo(id) }
+                            withAnimation(Motion.expand) { scroll.scrollTo(id) }
                         }
                     }
                     .padding(.horizontal, Metrics.inset)
@@ -362,8 +361,8 @@ struct MeetingEditor: View {
                 }
             }
         }
-        .animation(Motion.row, value: confirmingDelete)
-        .animation(Motion.row, value: nameTaken)
+        .animation(Motion.expand, value: confirmingDelete)
+        .animation(Motion.expand, value: nameTaken)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true
@@ -463,7 +462,7 @@ struct MeetingEditor: View {
                     }
                 }
                 .animation(Motion.row, value: ids)
-                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                .transition(Motion.arrival)
             }
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
@@ -473,7 +472,7 @@ struct MeetingEditor: View {
                     // Esc closes it when its search field doesn't have the focus too.
                     .onEscape(adding) { showPicker(false) }
                     // Gone at once on Done: fading out, it would sit over the rows moving up under it.
-                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
+                    .transition(Motion.revealIn)
             }
             if let limit = AttendeeHint.limit(ids.count), !adding {
                 Text(limit)
@@ -489,7 +488,7 @@ struct MeetingEditor: View {
                     .accessibilityLabel(tr("Add attendees", "참석자 추가"))
             }
         }
-        .animation(Motion.row, value: adding)
+        .animation(Motion.expand, value: adding)
     }
 
     private func set(_ ids: [UUID]) {
@@ -499,7 +498,7 @@ struct MeetingEditor: View {
     /// In one animation for the whole page, so the sections below move with the picker's height instead
     /// of jumping to their new place.
     private func showPicker(_ shown: Bool) {
-        withAnimation(Motion.row) { adding = shown }
+        withAnimation(Motion.expand) { adding = shown }
     }
 
     // MARK: Recording settings
@@ -561,7 +560,6 @@ private struct AttendeeCell: View {
             Text(person.name).textRole(.small).lineLimit(1).truncationMode(.tail)
         }
         .frame(width: 64)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }

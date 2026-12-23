@@ -138,7 +138,6 @@ struct ActionStyle: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         @Environment(\.colorScheme) private var scheme
-        @Environment(\.accessibilityReduceMotion) private var reduced
         @State private var hovering = false
 
         var body: some View {
@@ -159,11 +158,8 @@ struct ActionStyle: ButtonStyle {
                 }
                 .contentShape(shape)
                 .opacity(enabled ? 1 : 0.4)
-                .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
-                .scaleEffect(down && !reduced ? (square ? 0.95 : 0.96) : 1)
-                .animation(Motion.press(down), value: down)
-                .animation(Motion.hovering(hovering), value: hovering)
-                .onHover { hovering = $0 }
+                .pressed(down, scale: square ? 0.95 : 0.96)
+                .tracksHover($hovering)
         }
 
         private var hot: Bool { hovering && enabled }
@@ -385,8 +381,7 @@ struct RemoveButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressableIcon)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -489,11 +484,14 @@ struct PlainSwitch: ToggleStyle {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
                 .fill(configuration.isOn ? Palette.on : Palette.control)
+                // The color fades and the thumb crosses in the same time. With Reduce Motion only the
+                // color fades: the thumb is on its side at once.
+                .animation(Motion.swap, value: configuration.isOn)
                 .frame(width: 34, height: 20)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(Palette.background).frame(width: 16, height: 16).padding(2)
                 }
-                .animation(Motion.swap, value: configuration.isOn)
+                .animation(Motion.toggle, value: configuration.isOn)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

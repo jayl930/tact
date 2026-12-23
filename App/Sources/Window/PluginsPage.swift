@@ -24,10 +24,10 @@ struct PluginsPage: View {
                 ZStack {
                     if adding {
                         AddPluginPanel(add: add) { adding = false }
-                            .transition(.opacity)
+                            .transition(Motion.dissolve)
                     } else if let plugin = library.plugins.first(where: { $0.id == result }) {
                         PluginTestResult(plugin: plugin) { result = nil }
-                            .transition(.opacity)
+                            .transition(Motion.dissolve)
                     }
                 }
                 .animation(Motion.menuIn, value: adding)

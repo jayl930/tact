@@ -61,7 +61,7 @@ struct GroupDetail: View {
                             }
                         }
                         .padding(.top, members.isEmpty ? 0 : 8)
-                        .animation(Motion.row, value: adding)
+                        .animation(Motion.expand, value: adding)
                     }
                 }
                 .padding(.horizontal, Metrics.inset)
@@ -70,7 +70,7 @@ struct GroupDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .animation(Motion.row, value: confirmingDelete)
+        .animation(Motion.expand, value: confirmingDelete)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true

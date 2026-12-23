@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import SwiftUI
 
 /// The menu bar icon and its panel. The icon is the Tact mark in every state: recording stays discreet.
@@ -112,7 +113,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         // On the next turn, so the closed state is drawn first and the opening has a start.
         DispatchQueue.main.async { [weak self, popoverModel] in
             self?.fit()
-            withAnimation(PopoverRoot.opening) { popoverModel.isOpen = true }
+            withAnimation(Motion.menuIn) { popoverModel.isOpen = true }
         }
         startMonitors()
     }
@@ -126,11 +127,22 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         model.recorder.clearError()
         fadingOut = true
         panel.ignoresMouseEvents = true
+        // On the next turn. Once the people picker has been open, AppKit times a fade started in this
+        // turn from when the popover last came to rest, so a second later it was over before it showed
+        // and the panel was simply gone. Why only the picker does this is not known.
+        DispatchQueue.main.async { [weak self] in self?.fadeOut() }
+    }
+
+    private func fadeOut() {
+        // Shown again in between.
+        guard fadingOut else {
+            return
+        }
         // Only the panel fades. Fading the popover inside it as well made the two multiply, so it was
         // nearly gone halfway through.
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = PopoverRoot.closing
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.duration = Motion.menuOutSeconds
+            context.timingFunction = Motion.menuOutCurve
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
@@ -189,7 +201,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.setHeight(height) }
             }
             shrink = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+            // The fold, and a little more.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldSeconds + 0.1, execute: work)
         }
     }
 
@@ -230,7 +243,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
                     if self.popoverModel.pickerShown {
-                        withAnimation(LauncherView.fold) { self.popoverModel.pickerShown = false }
+                        withAnimation(Motion.fold) { self.popoverModel.pickerShown = false }
                     } else {
                         self.closePopover()
                     }

@@ -156,7 +156,6 @@ struct ListMemory {
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.
 struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(ModelStore.self) private var models
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
@@ -176,11 +175,11 @@ struct MainWindow: View {
             .accessibilityHidden(locked)) {
             ZStack {
                 if locked {
-                    SetupPage(finish: open).transition(.asymmetric(insertion: .identity, removal: .identity))
+                    SetupPage(finish: open).transition(.identity)
                 } else {
-                    page
+                    PageContent(page: navigation.page)
                         .id(navigation.page)
-                        .transition(Motion.page(reduced: reduced))
+                        .transition(Motion.arrival)
                         .accessibilityHidden(navigation.showsIntro)
                 }
             }
@@ -188,10 +187,10 @@ struct MainWindow: View {
             .overlay {
                 ZStack {
                     if navigation.showsIntro, !locked {
-                        IntroAgain { navigation.showsIntro = false }.transition(Motion.page(reduced: reduced))
+                        IntroAgain { navigation.showsIntro = false }.transition(Motion.arrival)
                     }
                     if navigation.addingFavorite, !locked {
-                        FavoritePanel { navigation.addingFavorite = false }.transition(.opacity)
+                        FavoritePanel { navigation.addingFavorite = false }.transition(Motion.dissolve)
                     }
                 }
                 .animation(Motion.menuIn, value: navigation.addingFavorite)
@@ -234,19 +233,6 @@ struct MainWindow: View {
         }
     }
 
-    @ViewBuilder
-    private var page: some View {
-        switch navigation.page {
-        case .transcripts: TranscriptsPage()
-        case .meetings: MeetingsPage()
-        case .people: PeoplePage()
-        case .upload: UploadPage()
-        case .folders: FoldersPage()
-        case .plugins: PluginsPage()
-        case .settings: SettingsPage()
-        }
-    }
-
     private func frame(sidebar: some View, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: 0) {
             sidebar
@@ -273,11 +259,13 @@ struct Sidebar: View {
     /// Next to the setup guide nothing is picked yet.
     var settingUp = false
     @Namespace private var selection
-    /// What the highlight is on. It follows `picked` and always slides there, near or far, like the
-    /// highlight in a page's list: jumping on far picks made the sidebar seem to skip its motion.
-    @State private var lit: AnyHashable?
     /// The pointer is on the ?, not on the Settings row under it.
     @State private var onIntro = false
+
+    /// What the sidebar shows as picked: a page, a favorite, or the ? while the intro is open.
+    private enum Pick: Hashable {
+        case page(Page), favorite(UUID), intro
+    }
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
@@ -286,6 +274,17 @@ struct Sidebar: View {
     private var pages: [Page] { Page.sidebar(plugins: settings.pluginsEnabled) }
 
     var body: some View {
+        // The highlight always slides to the pick, near or far: jumping on far picks read as skipping.
+        Highlight(picked) { lit in
+            rows(lit: lit)
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .selectionHost(selection)
+        .animation(Motion.row, value: pages)
+    }
+
+    private func rows(lit: Pick?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Image("AppMark")
@@ -300,7 +299,7 @@ struct Sidebar: View {
             .padding(.bottom, 14)
 
             ForEach(pages) { page in
-                row(page)
+                row(page, lit: lit)
                     .padding(.bottom, page == .upload ? 12 : 0)
                     .transition(Motion.reveal)
             }
@@ -323,7 +322,7 @@ struct Sidebar: View {
                         FavoriteRow(
                             favorite: favorite,
                             count: library.recordings.count(where: favorite.filter.matches),
-                            selected: (lit ?? picked) == AnyHashable(favorite.id)
+                            selected: lit == .favorite(favorite.id)
                         )
                     }
                 }
@@ -338,26 +337,14 @@ struct Sidebar: View {
             }
             // As wide as the other rows, with the ? where they have their count. The setup shows the
             // same cards by itself.
-            row(.settings).overlay(alignment: .trailing) {
-                IntroButton(selected: !settingUp && (lit ?? picked) == AnyHashable(IntroButton.id), hovering: $onIntro)
-                    .opacity(settingUp ? 0 : 1)
+            row(.settings, lit: lit).overlay(alignment: .trailing) {
+                IntroButton(selected: !settingUp && lit == .intro, hovering: $onIntro).opacity(settingUp ? 0 : 1)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 10)
-        .selectionHost(selection)
-        // Set from the start: while it is empty the highlight follows `picked` straight away, so the
-        // first pick after the window opened jumped instead of sliding.
-        .onAppear { lit = picked }
-        .onChange(of: picked) { _, new in
-            withAnimation(Motion.selection) { lit = new }
-        }
-        .animation(Motion.row, value: pages)
     }
 
-    /// What the sidebar shows as picked: a page, a favorite, or the ? while the intro is open.
-    private var picked: AnyHashable {
-        navigation.showsIntro ? AnyHashable(IntroButton.id) : selectedFavorite.map { AnyHashable($0) } ?? AnyHashable(navigation.page)
+    private var picked: Pick {
+        navigation.showsIntro ? .intro : selectedFavorite.map(Pick.favorite) ?? .page(navigation.page)
     }
 
     private var selectedFavorite: UUID? {
@@ -389,12 +376,12 @@ struct Sidebar: View {
         .padding(.bottom, 2)
     }
 
-    private func row(_ page: Page) -> some View {
+    private func row(_ page: Page, lit: Pick?) -> some View {
         SidebarRow(
             icon: page.icon,
             title: page.title,
             count: count(page),
-            selected: !settingUp && (lit ?? picked) == AnyHashable(page),
+            selected: !settingUp && lit == .page(page),
             update: page == .settings,
             covered: page == .settings && onIntro
         ) {
@@ -467,8 +454,7 @@ private struct FavoriteRow: View {
         .frame(height: 28)
         .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .onTapGesture(perform: open)
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
@@ -550,7 +536,7 @@ struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: 7))
-        .onHover { inside = $0 }
+        .tracksHover($inside)
         .animation(Motion.hovering(hovering), value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .zIndex(selected ? -1 : 0)

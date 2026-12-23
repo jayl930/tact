@@ -321,7 +321,7 @@ struct SettingsPage: View {
                 .overlay(alignment: .bottom) { Hairline() }
             }
         }
-        .animation(Motion.row, value: deletingModel)
+        .animation(Motion.expand, value: deletingModel)
     }
 
     private static func deviceChanges(_ name: Notification.Name) -> some Publisher<Notification, Never> {

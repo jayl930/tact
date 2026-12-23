@@ -70,3 +70,8 @@ jobs:
           xcodegen generate
           xcodebuild -scheme Tact -configuration Debug -derivedDataPath build/DD \
             CODE_SIGNING_ALLOWED=NO build
+      # The motion gallery is not released, so nothing else would notice it no longer builds.
+      - name: Build motion gallery
+        run: |
+          xcodebuild -scheme MotionGallery -configuration Debug -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO build

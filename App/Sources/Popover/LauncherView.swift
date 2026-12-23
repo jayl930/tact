@@ -12,7 +12,6 @@ struct LauncherView: View {
     @Environment(PresentationMode.self) private var presentation
     @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
-    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
@@ -28,12 +27,6 @@ struct LauncherView: View {
     @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
-
-    /// Fades in as the tiles slide down off it, and out as they slide back up over it: nothing
-    /// leaves a gap for a moment.
-    static var pickerTransition: AnyTransition { .opacity }
-    /// Anything opening or closing in the popover, and the popover's own height with it.
-    static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
         // Until the models are installed there is nothing to record with: the popover only says so.
@@ -54,16 +47,18 @@ struct LauncherView: View {
                 .allowsHitTesting(!recording)
             if model.pickerShown && !folded {
                 @Bindable var model = model
-                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Self.fold) { model.pickerShown = false } }
+                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Motion.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(Self.pickerTransition)
+                    // Fades in as the tiles slide down off it, and out as they slide back up over it:
+                    // nothing leaves a gap for a moment.
+                    .transition(Motion.reveal)
             }
             // Above the people picker, so when it closes they slide up over it as it fades.
             if !folded {
                 tiles
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
                     .zIndex(1)
             }
             control
@@ -71,12 +66,12 @@ struct LauncherView: View {
             if model.asksForMicrophone, !folded {
                 MicrophoneAsk()
                     .padding(.top, -4)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             } else if asksForSystemAudio, !folded {
                 SystemAudioAsk()
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
@@ -85,7 +80,7 @@ struct LauncherView: View {
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
                     .zIndex(1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
@@ -97,7 +92,7 @@ struct LauncherView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.top, -6)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             if let note, !folded {
                 Text(note)
@@ -107,7 +102,7 @@ struct LauncherView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.top, -6)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             bottomRow
                 .zIndex(1)
@@ -122,14 +117,14 @@ struct LauncherView: View {
         .onChange(of: recording) { _, now in follow(now) }
         .onChange(of: recorder.lastSaved) { _, id in
             if let id {
-                withAnimation(Self.fold) { saved = id }
+                withAnimation(Motion.fold) { saved = id }
             }
         }
         .onChange(of: recorder.micSilent && recording) { _, now in
-            withAnimation(Self.fold) { silent = now }
+            withAnimation(Motion.fold) { silent = now }
         }
-        .animation(Self.fold, value: model.asksForMicrophone)
-        .animation(Self.fold, value: asksForSystemAudio)
+        .animation(Motion.fold, value: model.asksForMicrophone)
+        .animation(Motion.fold, value: asksForSystemAudio)
     }
 
     /// The meeting being recorded, or the one Record would start.
@@ -156,13 +151,13 @@ struct LauncherView: View {
                 guard recorder.isRecording else {
                     return
                 }
-                withAnimation(Self.fold) {
+                withAnimation(Motion.fold) {
                     folded = true
                     saved = nil
                 }
             }
         } else {
-            withAnimation(Self.fold) {
+            withAnimation(Motion.fold) {
                 folded = false
                 silent = false
             } completion: {
@@ -237,7 +232,7 @@ struct LauncherView: View {
                     .frame(height: 24)
             }
             // The same small button for a saved meeting: people join and leave recurring meetings.
-            Button { withAnimation(Self.fold) { model.pickerShown.toggle() } } label: {
+            Button { withAnimation(Motion.fold) { model.pickerShown.toggle() } } label: {
                 peopleRow(shown.attendeeIDs, empty: tr("Add people", "사람 추가"))
             }
             .buttonStyle(.plain)
@@ -247,7 +242,7 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
-        .modifier(MeetingSlideMotion(direction: model.direction, reduced: reduced))
+        .modifier(MeetingSlideMotion(direction: model.direction))
     }
 
     /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line
@@ -314,8 +309,7 @@ struct LauncherView: View {
             // None while a card or a note sits right under the button: the tooltip would cover it.
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
-            .onHover { hoveringRecord = $0 }
-            .animation(Motion.hovering(hoveringRecord), value: hoveringRecord)
+            .tracksHover($hoveringRecord)
             .opacity(faded ? 0 : 1)
             RecorderRow()
                 .padding(.horizontal, 14)
@@ -372,6 +366,7 @@ struct PresentationToggle: View {
     let isOn: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.reducesMotion) private var reduced
 
     var body: some View {
         // Named while on, and under the pointer: the icon alone didn't say what it does.
@@ -384,7 +379,7 @@ struct PresentationToggle: View {
                     Text(tr("Presentation", "발표 모드"))
                         .font(.system(size: 11, weight: .medium))
                         .fixedSize()
-                        .transition(.opacity)
+                        .transition(Motion.reveal)
                 }
             }
             .foregroundStyle(isOn ? Palette.background : Palette.text)
@@ -392,12 +387,18 @@ struct PresentationToggle: View {
             .frame(minWidth: 24, minHeight: 24)
             .background(isOn ? Palette.on : (hovering ? Palette.rowHover : .clear), in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
+            // With Reduce Motion the button does not widen: it has room for its name at once, and
+            // the name fades in on its own.
+            .transaction(value: named) { transaction in
+                if reduced {
+                    transaction.animation = nil
+                }
+            }
         }
         .buttonStyle(.pressableIcon)
         .opacity(named ? 1 : 0.75)
         .animation(Motion.swap, value: isOn)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .help(isOn
             ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
                  "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
@@ -424,8 +425,7 @@ struct HoverIconButton: View {
         }
         .buttonStyle(.plain)
         .opacity(hovering ? 1 : 0.75)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .help(label)
         .accessibilityLabel(label)
     }

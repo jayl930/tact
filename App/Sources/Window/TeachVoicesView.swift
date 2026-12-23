@@ -286,8 +286,8 @@ private struct TeachVoices: View {
                 }
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.large)
-                .animation(Motion.row, value: open)
-                .animation(Motion.row, value: picking)
+                .animation(Motion.expand, value: open)
+                .animation(Motion.expand, value: picking)
             }
             .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { compact = $0 }
         }
@@ -357,7 +357,7 @@ private struct VoiceRow: View {
                     .frame(maxWidth: 360, alignment: .leading)
                     .padding(.leading, 40)
                     .padding(.bottom, Space.medium)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             if open == voice.id {
                 parts
@@ -553,7 +553,7 @@ private struct PartRow: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .help(part.text ?? "")
             }
-            .animation(Motion.row, value: isPlaying)
+            .animation(Motion.expand, value: isPlaying)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }

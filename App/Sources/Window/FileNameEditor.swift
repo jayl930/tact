@@ -71,7 +71,7 @@ struct FileNameRow: View {
         PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
             ForEach(Self.forms, id: \.stored) { form in
                 MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
-                    withAnimation(Motion.row) {
+                    withAnimation(Motion.expand) {
                         making = false
                         template = form
                     }
@@ -79,7 +79,7 @@ struct FileNameRow: View {
             }
             MenuDivider()
             MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
-                withAnimation(Motion.row) { making = true }
+                withAnimation(Motion.expand) { making = true }
             }
         }
     }
@@ -120,7 +120,7 @@ private struct FileNamePieces: View {
             FlowLayout(spacing: 6) {
                 ForEach(Array(template.pieces.enumerated()), id: \.offset) { index, piece in
                     PickedPiece(title: piece.title(.current), typed: isTyped(piece)) {
-                        withAnimation(Motion.chip) { _ = template.pieces.remove(at: index) }
+                        withAnimation(Motion.row) { _ = template.pieces.remove(at: index) }
                     }
                 }
                 TextField(hint: tr("Type", "직접 입력"), text: $typing)
@@ -146,7 +146,7 @@ private struct FileNamePieces: View {
                 ForEach(FileNameTemplate.Piece.offered, id: \.self) { piece in
                     let picked = template.pieces.contains(piece)
                     MenuRow(piece.title(.current), detail: value(piece), trailing: picked ? "checkmark" : nil, stays: true) {
-                        withAnimation(Motion.chip) {
+                        withAnimation(Motion.row) {
                             if picked {
                                 template.pieces.removeAll { $0 == piece }
                             } else {
@@ -183,7 +183,7 @@ private struct FileNamePieces: View {
         guard !words.isEmpty else {
             return
         }
-        withAnimation(Motion.chip) {
+        withAnimation(Motion.row) {
             template.pieces += words.split(separator: " ").map { .text(String($0)) }
         }
     }
@@ -230,7 +230,6 @@ private struct PickedPiece: View {
                 RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Palette.outline, lineWidth: 1)
             }
         }
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }

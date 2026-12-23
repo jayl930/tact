@@ -23,7 +23,7 @@ struct SetupIntro<Status: View>: View {
             ZStack {
                 IntroScroll { page.frame(width: IntroMetrics.width, alignment: .topLeading) }
                     .id(card)
-                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                    .transition(Motion.arrival)
             }
             .frame(maxHeight: IntroMetrics.height)
             controls.padding(.top, 18)

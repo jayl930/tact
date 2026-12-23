@@ -61,7 +61,7 @@ struct UpdateDot: View {
                     .transition(Motion.reveal)
             }
         }
-        .animation(Motion.row, value: updates.isAvailable)
+        .animation(Motion.expand, value: updates.isAvailable)
         .allowsHitTesting(false)
     }
 }

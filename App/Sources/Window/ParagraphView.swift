@@ -80,8 +80,7 @@ struct ParagraphView: View {
             }
         }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .accessibilityElement(children: .contain)
     }
 

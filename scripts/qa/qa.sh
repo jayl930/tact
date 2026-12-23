@@ -5,6 +5,8 @@
 #   scripts/qa/qa.sh app <dir>                 build Tact and make <dir>/TactQA.app
 #   scripts/qa/qa.sh home <dir> [models-dir]   make <dir>/home; link models from models-dir if given
 #   scripts/qa/qa.sh start <dir>               launch TactQA with HOME=<dir>/home (logs to <dir>/app.log)
+#                                              With TACT_MOTION_SPEED=0.25 set, motion plays at a quarter
+#                                              of its speed; with TACT_REDUCE_MOTION=1, as with Reduce Motion on
 #   scripts/qa/qa.sh stop <dir>                quit that copy
 #   scripts/qa/qa.sh run <dir> <manifest> <out.json> [timeout]
 #                                              queue the manifest, transcribe it, dump the results

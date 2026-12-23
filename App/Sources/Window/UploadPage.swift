@@ -39,9 +39,9 @@ struct UploadPage: View {
                     .padding(.bottom, Space.xlarge)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .transition(.opacity)
+                .transition(Motion.dissolve)
             } else {
-                empty.transition(.opacity)
+                empty.transition(Motion.dissolve)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -139,7 +139,7 @@ struct UploadPage: View {
                 .buttonStyle(.pressable)
                 .help(tr("Remove", "빼기"))
                 .accessibilityLabel(tr("Remove file", "파일 빼기"))
-                .transition(.opacity)
+                .transition(Motion.dissolve)
             }
         }
         .padding(.bottom, Space.standard)
@@ -243,7 +243,7 @@ struct UploadPage: View {
         .padding(.horizontal, 14)
         .background(Palette.faint, in: RoundedRectangle(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .animation(Motion.row, value: meeting?.id)
+        .animation(Motion.expand, value: meeting?.id)
     }
 
     /// A row with a line above it, except the first.
@@ -374,12 +374,11 @@ private struct TranscribeControl: View {
                 .disabled(running)
                 .help(tr("Transcribe", "변환"))
                 .accessibilityLabel(tr("Transcribe", "변환"))
-                .onHover { hovering = $0 }
-                .animation(Motion.hovering(hovering), value: hovering)
+                .tracksHover($hovering)
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {
-                    progress.transition(.opacity)
+                    progress.transition(Motion.dissolve)
                 }
             }
             .frame(height: running ? 60 : 40)

@@ -28,7 +28,7 @@ extension View {
                             content(space.size.height - frame.maxY - 20)
                         }
                         .offset(x: max(8, min(trailing ? frame.maxX - width : frame.minX, space.size.width - width - 8)), y: frame.maxY + 6)
-                        .transition(MenuMotion.transition(anchor: .top))
+                        .transition(Motion.menu(anchor: .top))
                     }
                 }
                 .animation(Motion.menuIn, value: anchor != nil)
@@ -101,8 +101,8 @@ extension View {
                         .frame(width: space.size.width, height: max(0, upward ? frame.minY - 6 : space.size.height - frame.maxY - 6),
                                alignment: upward ? .bottomLeading : .topLeading)
                         .offset(y: upward ? 0 : frame.maxY + 6)
-                        .transition(MenuMotion.transition(anchor: UnitPoint(x: space.size.width > 0 ? frame.midX / space.size.width : 0.5,
-                                                                  y: upward ? 1 : 0)))
+                        .transition(Motion.menu(anchor: UnitPoint(x: space.size.width > 0 ? frame.midX / space.size.width : 0.5,
+                                                        y: upward ? 1 : 0)))
                     }
                 }
                 .animation(Motion.menuIn, value: menu != nil)

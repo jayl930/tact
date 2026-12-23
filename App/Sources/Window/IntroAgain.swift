@@ -25,9 +25,6 @@ struct IntroAgain: View {
 /// The ? at the end of the Settings row in the sidebar: drawn like the tabs' icons and highlighted like a
 /// tab. A second click closes the cards again.
 struct IntroButton: View {
-    /// What the sidebar's highlight is on while the cards are open.
-    static let id = "intro"
-
     @Environment(Navigation.self) private var navigation
     let selected: Bool
     @Binding var hovering: Bool
@@ -50,8 +47,7 @@ struct IntroButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: 7))
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .help(tr("Show the intro again", "소개 다시 보기"))
         .accessibilityLabel(tr("Show the intro again", "소개 다시 보기"))
         .accessibilityAddTraits(selected ? .isSelected : [])

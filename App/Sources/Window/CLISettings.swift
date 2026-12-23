@@ -31,7 +31,7 @@ struct CLISettings: View {
             modelSection
         }
         .onAppear { info.refresh(preferred: connection.executable) }
-        .animation(Motion.row, value: typedModel != nil)
+        .animation(Motion.expand, value: typedModel != nil)
     }
 
     // MARK: Program

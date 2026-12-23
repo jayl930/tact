@@ -191,7 +191,7 @@ private struct FolderDetail: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .animation(Motion.row, value: confirming)
+        .animation(Motion.expand, value: confirming)
         .onRequest([.delete]) { _ in confirming = true }
     }
 

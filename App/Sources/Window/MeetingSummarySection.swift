@@ -63,7 +63,7 @@ struct MeetingSummarySection: View {
                     }
                     SettingRow(title: tr("Plugin", "플러그인")) { pluginMenu }
                 }
-                .animation(Motion.row, value: rule.auto)
+                .animation(Motion.expand, value: rule.auto)
             }
         }
     }
