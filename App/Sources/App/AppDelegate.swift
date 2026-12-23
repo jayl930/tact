@@ -74,6 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         model.settings.onShowsInDockChange = { [weak self] in self?.applyDock() }
+        NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyDock() }
+        }
         // Reopened from the setup, whose download may have finished in between.
         let reopened = model.access.takeReopened()
         // An app opened from the Dock shows its window. At login nobody asked for one.
@@ -95,19 +98,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Puts Tact in the Dock or takes it out, one change at a time: macOS needs a moment for each, and
     /// changes in quick succession left extra icons in the Dock. Ends as the switch was left.
+    /// In full screen, where the Dock is hidden, it waits for the end of that: macOS would pull the menu
+    /// bar down over the page and leave it there.
     private func applyDock() {
-        guard dockChange == nil else {
+        guard dockChange == nil, wantedPolicy != NSApp.activationPolicy() else {
             return
         }
         dockChange = Task { [weak self] in
             self?.window?.holdOnTop(true)
             while let self, let policy = self.wantedPolicy, policy != NSApp.activationPolicy(),
-                  NSApp.setActivationPolicy(policy) {
+                  self.window?.isFullScreen != true, NSApp.setActivationPolicy(policy) {
                 // macOS sends an app that leaves the Dock to the back twice, the second time about 0.2 s
                 // later. The window the switch is in stays on top meanwhile, instead of blinking behind.
                 for wait in [300, 200, 200, 300] {
                     try? await Task.sleep(for: .milliseconds(wait))
-                    if !NSApp.isActive {
+                    // Coming forward opens the window, so not when it has been closed meanwhile.
+                    if !NSApp.isActive, self.window?.isShown == true {
                         self.comeForward()
                     }
                 }

@@ -131,9 +131,12 @@ final class MainWindowController {
         }
     }
 
+    var isShown: Bool { window?.isVisible == true }
+    var isFullScreen: Bool { window?.styleMask.contains(.fullScreen) == true }
+
     /// Above other apps' windows even while Tact is not in front. A full-screen window has its own space.
     func holdOnTop(_ on: Bool) {
-        window?.level = on && window?.styleMask.contains(.fullScreen) == false ? .floating : .normal
+        window?.level = on && !isFullScreen ? .floating : .normal
     }
 
     /// Where the window was left, read from what AppKit saved: "x y width height", then the display's own.
