@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -36,6 +37,8 @@ struct IntroButton: View {
             navigation.choosingFilter = false
             navigation.addingFavorite = false
             navigation.showsIntro.toggle()
+            // Pressed without a click, a field on the page would keep the keyboard, and its Esc, under the cards.
+            NSApp.keyWindow?.makeFirstResponder(nil)
         } label: {
             Image(systemName: "questionmark.circle")
                 .frame(width: 16)
