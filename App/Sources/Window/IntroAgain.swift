@@ -23,14 +23,15 @@ struct IntroAgain: View {
     }
 }
 
-/// The ? beside Settings in the sidebar. A second click closes the cards again.
+/// The ? at the end of the Settings row in the sidebar: drawn like the tabs' icons and highlighted like a
+/// tab. A second click closes the cards again.
 struct IntroButton: View {
     /// What the sidebar's highlight is on while the cards are open.
     static let id = "intro"
 
     @Environment(Navigation.self) private var navigation
     let selected: Bool
-    @State private var hovering = false
+    @Binding var hovering: Bool
 
     var body: some View {
         Button {
@@ -39,9 +40,11 @@ struct IntroButton: View {
             navigation.showsIntro.toggle()
         } label: {
             Image(systemName: "questionmark.circle")
+                .frame(width: 16)
                 .textRole(.body)
-                .foregroundStyle(selected || hovering ? Palette.text : Palette.secondary)
-                .frame(width: 30, height: 30)
+                .foregroundStyle(selected ? Palette.text : Palette.secondary)
+                .padding(.horizontal, 8)
+                .frame(height: 30)
                 .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
                 .contentShape(Rectangle())
         }
@@ -51,6 +54,5 @@ struct IntroButton: View {
         .help(tr("Show the intro again", "소개 다시 보기"))
         .accessibilityLabel(tr("Show the intro again", "소개 다시 보기"))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .zIndex(selected ? -1 : 0)
     }
 }

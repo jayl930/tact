@@ -276,6 +276,8 @@ struct Sidebar: View {
     /// What the highlight is on. It follows `picked` and always slides there, near or far, like the
     /// highlight in a page's list: jumping on far picks made the sidebar seem to skip its motion.
     @State private var lit: AnyHashable?
+    /// The pointer is on the ?, not on the Settings row under it.
+    @State private var onIntro = false
 
     /// Nothing recorded yet: no favorites, counts or progress to show.
     private var quiet: Bool { settingUp || library.recordings.isEmpty }
@@ -334,10 +336,10 @@ struct Sidebar: View {
                 ProcessingCard()
                     .padding(.bottom, 8)
             }
-            HStack(spacing: 2) {
-                row(.settings)
-                // The setup shows the same cards by itself.
-                IntroButton(selected: !settingUp && (lit ?? picked) == AnyHashable(IntroButton.id))
+            // As wide as the other rows, with the ? where they have their count. The setup shows the
+            // same cards by itself.
+            row(.settings).overlay(alignment: .trailing) {
+                IntroButton(selected: !settingUp && (lit ?? picked) == AnyHashable(IntroButton.id), hovering: $onIntro)
                     .opacity(settingUp ? 0 : 1)
             }
         }
@@ -391,7 +393,8 @@ struct Sidebar: View {
             title: page.title,
             count: count(page),
             selected: !settingUp && (lit ?? picked) == AnyHashable(page),
-            update: page == .settings
+            update: page == .settings,
+            covered: page == .settings && onIntro
         ) {
             navigation.page = page
             navigation.filter = TranscriptFilter()
@@ -516,8 +519,12 @@ struct SidebarRow: View {
     let selected: Bool
     /// Leads to an update that is out.
     var update = false
+    /// The pointer is on a button of its own at the row's end.
+    var covered = false
     let action: () -> Void
-    @State private var hovering = false
+    @State private var inside = false
+
+    private var hovering: Bool { inside && !covered }
 
     var body: some View {
         Button(action: action) {
@@ -541,7 +548,7 @@ struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: 7))
-        .onHover { hovering = $0 }
+        .onHover { inside = $0 }
         .animation(Motion.hovering(hovering), value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .zIndex(selected ? -1 : 0)
