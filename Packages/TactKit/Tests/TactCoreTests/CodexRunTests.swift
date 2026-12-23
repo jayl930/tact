@@ -37,43 +37,43 @@ import Testing
         esac
         """#
 
-    private func install(mode: String) throws -> CodexInstall {
+    private func install(mode: String) throws -> CLIInstall {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("TactFakeCodex-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let codex = folder.appendingPathComponent("codex")
         try Self.script.write(to: codex, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
-        return CodexInstall(executable: codex, version: "0.0.1", environment: ["PATH": "/usr/bin:/bin", "FAKE_MODE": mode])
+        return CLIInstall(executable: codex, version: "0.0.1", environment: ["PATH": "/usr/bin:/bin", "FAKE_MODE": mode])
     }
 
     @Test func givesTheAnswerItWrote() async throws {
-        let result = await CodexClient.run(try install(mode: "ok"), connection: CodexConnection(model: "gpt-6.2-sol"),
+        let result = await CodexClient.run(try install(mode: "ok"), connection: CLIConnection(model: "gpt-6.2-sol"),
                                            text: "회의록 글", timeout: 20)
         #expect(result == .success("요약: 회의록 글"))
     }
 
     @Test func sendsALongTextWhole() async throws {
         let text = String(repeating: "가나다라마바사 ", count: 40_000)
-        let result = await CodexClient.run(try install(mode: "ok"), connection: CodexConnection(), text: text, timeout: 20)
+        let result = await CodexClient.run(try install(mode: "ok"), connection: CLIConnection(), text: text, timeout: 20)
         #expect(result == .success("요약: " + text.trimmingCharacters(in: .whitespaces)))
     }
 
     @Test func saysWhyItFailed() async throws {
-        let result = await CodexClient.run(try install(mode: "fail"), connection: CodexConnection(), text: "글", timeout: 20)
-        #expect(result == .failure(.codexLimit))
+        let result = await CodexClient.run(try install(mode: "fail"), connection: CLIConnection(), text: "글", timeout: 20)
+        #expect(result == .failure(.cli(.codex, .limit)))
     }
 
     @Test func stopsWhenItTakesTooLong() async throws {
         let started = Date()
-        let result = await CodexClient.run(try install(mode: "slow"), connection: CodexConnection(), text: "글", timeout: 1)
-        #expect(result == .failure(.codexTimedOut(1)))
+        let result = await CodexClient.run(try install(mode: "slow"), connection: CLIConnection(), text: "글", timeout: 1)
+        #expect(result == .failure(.cli(.codex, .timedOut(1))))
         #expect(Date().timeIntervalSince(started) < 10)
     }
 
     @Test func stopsWhenCancelled() async throws {
         let install = try install(mode: "slow")
         let started = Date()
-        let task = Task { await CodexClient.run(install, connection: CodexConnection(), text: "글", timeout: 60) }
+        let task = Task { await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: 60) }
         try await Task.sleep(for: .milliseconds(500))
         task.cancel()
         _ = await task.value
@@ -90,7 +90,7 @@ import Testing
     }
 
     @Test func summariesTakeTurns() async throws {
-        let turns = CodexTurns()
+        let turns = CLITurns()
         await turns.take()
         let second = Task {
             await turns.take()
@@ -108,8 +108,8 @@ import Testing
     }
 
     @Test func aCodexThatIsNotThereIsMissing() async {
-        let install = CodexInstall(executable: URL(fileURLWithPath: "/nonexistent/codex"), version: nil, environment: [:])
-        let result = await CodexClient.run(install, connection: CodexConnection(), text: "글", timeout: 5)
-        #expect(result == .failure(.codexMissing))
+        let install = CLIInstall(executable: URL(fileURLWithPath: "/nonexistent/codex"), version: nil, environment: [:])
+        let result = await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: 5)
+        #expect(result == .failure(.cli(.codex, .missing)))
     }
 }
