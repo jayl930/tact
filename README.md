@@ -88,7 +88,7 @@ Updates are delivered via [Sparkle](https://sparkle-project.org).
 - Network access is only used to download models from
   [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF) and check
   for updates.
-- No summary plugin is set up by default. One you add sends transcript text (never audio) to
+- Summary plugins are disabled by default. When enabled, they send transcript text (never audio) to
   the configured provider (Codex, Alli, or your own API).
 - Voice recognition stores a voice print, not the original audio.
 
