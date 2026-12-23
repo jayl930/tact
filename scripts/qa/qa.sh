@@ -25,7 +25,7 @@ app)
     cp -R "$dir/DD/Build/Products/Release/Tact.app" "$app"
     # As in scripts/release.sh, so what is checked is what is released.
     strip -S -x "$app/Contents/MacOS/Tact" "$app/Contents/XPCServices/TactEngine.xpc/Contents/MacOS/TactEngine"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier Kryptic.Tact.QA" -c "Set :LSUIElement false" "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier Kryptic.Tact.QA" "$app/Contents/Info.plist"
     codesign --force --deep -s - "$app"
     echo "$app"
     ;;
