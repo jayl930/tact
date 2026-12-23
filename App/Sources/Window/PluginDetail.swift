@@ -456,7 +456,7 @@ struct PluginTestBar: View {
             .textRole(.body, emphasized: true)
             .foregroundStyle(warning ? Palette.warning : Palette.text)
             // Why it failed is never cut short in a narrow window.
-            .lineLimit(warning ? 2 : 1)
+            .lineLimit(warning ? 3 : 1)
         if let note {
             Text(note)
                 .textRole(.secondary)

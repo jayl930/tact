@@ -176,7 +176,7 @@ extension CLIFailure {
         case .signedOut: tr("\(name) isn't signed in", "\(name)에 로그인되어 있지 않아요")
         case .limit: tr("\(name)'s usage limit is reached for now", "\(name) 사용량 한도에 닿았어요")
         case .tooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
-        case .settings: tr("\(name) didn't take this model or effort", "\(name)가 이 모델이나 노력을 받지 않았어요")
+        case .settings: tr("Can't use this model or effort", "이 모델이나 노력은 쓸 수 없어요")
         case .outdated: tr("Update \(name)", "\(name)를 업데이트해 주세요")
         case .timedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
         case .failed: tr("\(name) stopped with an error", "\(name)가 오류로 멈췄어요")
