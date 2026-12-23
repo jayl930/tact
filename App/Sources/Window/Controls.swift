@@ -103,59 +103,6 @@ struct EditableTitle: View {
     }
 }
 
-/// How a control looks while the pointer is down on it: it dips a little and its fill deepens at once,
-/// then eases back, so even a quick click shows. A control that is off shows no press.
-struct PressStyle: ButtonStyle {
-    var scale: CGFloat = 0.96
-
-    func makeBody(configuration: Configuration) -> some View {
-        Pressed(label: configuration.label, pressed: configuration.isPressed, scale: scale)
-    }
-
-    private struct Pressed: View {
-        let label: ButtonStyleConfiguration.Label
-        let pressed: Bool
-        let scale: CGFloat
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var reduced
-
-        var body: some View {
-            let down = pressed && enabled
-            label
-                .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
-                // With Reduce Motion only the fill deepens.
-                .scaleEffect(down && !reduced ? scale : 1)
-                .animation(Motion.press(down), value: down)
-        }
-    }
-}
-
-/// A row in a page's list while the pointer is down on it: a shade comes in behind it, and the text
-/// stays as it is. Dipping or brightening the whole row made its words flicker on every click.
-struct RowPressStyle: ButtonStyle {
-    let radius: CGFloat
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background {
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(Palette.rowHover)
-                    .opacity(configuration.isPressed ? 1 : 0)
-                    .animation(Motion.press(configuration.isPressed), value: configuration.isPressed)
-            }
-    }
-}
-
-extension ButtonStyle where Self == PressStyle {
-    /// Buttons and tiles.
-    static var pressable: PressStyle { PressStyle() }
-    /// A whole row: a smaller dip.
-    static var pressableRow: PressStyle { PressStyle(scale: 0.985) }
-    /// A bare icon: a bigger dip, but no deeper than 95 %: more read as a jolt on a small button.
-    static var pressableIcon: PressStyle { PressStyle(scale: 0.95) }
-}
-
 /// The kinds of button in the window. Each comes in one shape, `Metrics.control` tall, and
 /// shows hover, press, off and keyboard focus the same way.
 enum ButtonKind {
@@ -334,25 +281,7 @@ struct InlineConfirm: View {
     }
 }
 
-/// Fades in when it appears, like the buttons that take another's place in a header.
-private struct FadeIn: ViewModifier {
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown ? 1 : 0)
-            .onAppear {
-                withAnimation(Motion.swap) { shown = true }
-            }
-    }
-}
-
 extension View {
-    /// Fades in over `Motion.swap` when it appears.
-    func fadesIn() -> some View {
-        modifier(FadeIn())
-    }
-
     /// For a field that appears to be typed in.
     func takesKeyboard(_ focused: FocusState<Bool>.Binding) -> some View {
         self.focused(focused)
@@ -569,21 +498,5 @@ struct PlainSwitch: ToggleStyle {
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
-    }
-}
-
-/// The small spinner for work that may be quick: it holds its place at once but shows only once the
-/// work has taken `Motion.spinnerDelay`, so a check that answers at once doesn't flash it.
-struct Spinner: View {
-    @State private var shown = false
-
-    var body: some View {
-        ProgressView()
-            .controlSize(.small)
-            .opacity(shown ? 1 : 0)
-            .task {
-                try? await Task.sleep(for: Motion.spinnerDelay)
-                withAnimation(Motion.swap) { shown = true }
-            }
     }
 }
