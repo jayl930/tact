@@ -10,8 +10,19 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         case api
         /// The user's own Codex on this Mac, signed in with their own account.
         case codex
+        /// The user's own Claude Code on this Mac, signed in with their own account.
+        case claude
         /// An app in the user's Alli, run with Alli's Run App API.
         case alli
+
+        /// The command line tool this kind runs, if it runs one.
+        public var tool: CLITool? {
+            switch self {
+            case .codex: .codex
+            case .claude: .claude
+            case .api, .alli: nil
+            }
+        }
     }
 
     public var id: UUID
@@ -22,7 +33,9 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     /// How to reach it, for an API connection. Its secrets are in the Keychain, under its id.
     public var connection: APIConnection
     /// How to run it, for Codex.
-    public var codex: CodexConnection
+    public var codex: CLIConnection
+    /// How to run it, for Claude Code.
+    public var claude: CLIConnection
     /// Which Alli app to run and what it gets, for Alli. Its key is in the Keychain, under its id.
     public var alli: AlliConnection
     /// The user's own switch. It only counts once the connection passed its test.
@@ -32,22 +45,44 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     public var testedAt: Date?
 
     public init(id: UUID = UUID(), name: String, kind: Kind, position: Int, connection: APIConnection = APIConnection(),
-                codex: CodexConnection = CodexConnection(), alli: AlliConnection = AlliConnection()) {
+                codex: CLIConnection = CLIConnection(), claude: CLIConnection = CLIConnection(),
+                alli: AlliConnection = AlliConnection()) {
         self.id = id
         self.name = name
         self.kind = kind
         self.position = position
         self.connection = connection
         self.codex = codex
+        self.claude = claude
         self.alli = alli
         self.isOn = false
+    }
+
+    /// How to run `tool`, for the kind that does.
+    public subscript(tool: CLITool) -> CLIConnection {
+        get {
+            switch tool {
+            case .codex: codex
+            case .claude: claude
+            }
+        }
+        set {
+            switch tool {
+            case .codex: codex = newValue
+            case .claude: claude = newValue
+            }
+        }
     }
 
     /// Whether a change from `old` means it has to pass its test again: it would send somewhere else,
     /// in another way, or to another model.
     public func needsTest(after old: Plugin) -> Bool {
-        connection.needsTest(after: old.connection) || codex.needsTest(after: old.codex) || alli.needsTest(after: old.alli)
+        connection.needsTest(after: old.connection) || codex.needsTest(after: old.codex)
+            || claude.needsTest(after: old.claude) || alli.needsTest(after: old.alli)
     }
+
+    /// The command line tool it runs; nil for a kind that sends a request itself.
+    public var tool: CLITool? { kind.tool }
 
     /// The text it sends, with `{{title}}` for values.
     public var text: String {
@@ -55,6 +90,7 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
             switch kind {
             case .api: connection.text
             case .codex: codex.text
+            case .claude: claude.text
             case .alli: alli.text
             }
         }
@@ -62,6 +98,7 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
             switch kind {
             case .api: connection.text = newValue
             case .codex: codex.text = newValue
+            case .claude: claude.text = newValue
             case .alli: alli.text = newValue
             }
         }
@@ -71,11 +108,12 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     /// nowhere but on the Plugins page.
     public var isReady: Bool { isOn && testedAt != nil }
 
-    /// Where a summary goes to be written, for the user: the server's name, or OpenAI for Codex.
+    /// Where a summary goes to be written, for the user: the server's name, or the company behind Codex or Claude Code.
     public var destination: String? {
         switch kind {
         case .api: connection.host
-        case .codex: "OpenAI"
+        case .codex: CLITool.codex.company
+        case .claude: CLITool.claude.company
         case .alli: alli.host
         }
     }
@@ -89,14 +127,14 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
             return alli.sentValues
         }
         var values: [PluginValue] = []
-        for value in PluginTemplate.tokens(in: codex.text).compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
+        for value in PluginTemplate.tokens(in: text).compactMap(PluginValue.init(rawValue:)) where !values.contains(value) {
             values.append(value)
         }
         return values
     }
 
     /// Asks it for a summary of these values, the way its kind works. A test, with the made-up meeting,
-    /// gets less time and doesn't wait for another Codex summary to end.
+    /// gets less time and doesn't wait for another summary of the same tool to end.
     public func summarize(secrets: [String: String], values: [PluginValue: String], test: Bool = false) async
         -> Result<String, PluginFailure> {
         switch kind {
@@ -104,12 +142,19 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
             await PluginClient.summarize(connection, secrets: secrets, values: values,
                                          timeout: test ? PluginClient.testTimeout : PluginClient.summaryTimeout)
         case .codex:
-            await CodexClient.summarize(codex, values: values, timeout: test ? CodexClient.testTimeout : CodexClient.summaryTimeout,
-                                        oneAtATime: !test)
+            await summarize(with: .codex, codex, values: values, test: test)
+        case .claude:
+            await summarize(with: .claude, claude, values: values, test: test)
         case .alli:
             await AlliClient.summarize(alli, key: secrets[AlliConnection.keyHeader] ?? "", values: values,
                                        timeout: test ? PluginClient.testTimeout : PluginClient.summaryTimeout)
         }
+    }
+
+    private func summarize(with tool: CLITool, _ connection: CLIConnection, values: [PluginValue: String], test: Bool) async
+        -> Result<String, PluginFailure> {
+        await CLIClient.summarize(tool, connection, values: values, timeout: test ? CLIClient.testTimeout : CLIClient.summaryTimeout,
+                                  oneAtATime: !test)
     }
 
     /// A name for a new plugin that no other has: "API connection", then "API connection 2".

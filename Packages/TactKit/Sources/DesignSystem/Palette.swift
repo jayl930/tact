@@ -50,6 +50,9 @@ public enum Palette {
     public static let control = dynamic(light: 0xE2E2E6, dark: 0x3A3A40)
     public static let dim = dynamic(light: 0xA1A1A8, dark: 0x77777E)
 
+    /// Claude Code's logo.
+    public static let claude = Color(hex: 0xD97757)
+
     /// Avatar colors, picked by `Person.colorIndex`. Index 7 is "Me".
     public static let people: [Color] = [0x3B5B94, 0xB8612C, 0x3F7A5A, 0x6A4C93, 0x4A7F95, 0x9A5A6E, 0x6B7A3C, 0x55555C]
         .map { Color(hex: $0) }

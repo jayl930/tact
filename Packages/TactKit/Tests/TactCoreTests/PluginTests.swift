@@ -190,7 +190,7 @@ import Testing
     @Test func keepsACodexPluginsModelEffortAndText() throws {
         let db = try AppDatabase.inMemory()
         let library = Library(db: db)
-        var plugin = Plugin(name: "Codex", kind: .codex, position: 0, codex: CodexConnection(model: "gpt-6.2-sol", effort: "low"))
+        var plugin = Plugin(name: "Codex", kind: .codex, position: 0, codex: CLIConnection(model: "gpt-6.2-sol", effort: "low"))
         plugin.text = "요약해 주세요 {{transcript}}"
         try library.save(plugin)
         #expect(Library(db: db).plugins == [plugin])
@@ -199,7 +199,7 @@ import Testing
     }
 
     @Test func aCodexChangeNeedsATestButItsTextDoesNot() {
-        let old = Plugin(name: "Codex", kind: .codex, position: 0, codex: CodexConnection(model: "gpt-6.2-sol", text: "a"))
+        let old = Plugin(name: "Codex", kind: .codex, position: 0, codex: CLIConnection(model: "gpt-6.2-sol", text: "a"))
         var new = old
         new.text = "b"
         #expect(!new.needsTest(after: old))
@@ -212,6 +212,22 @@ import Testing
         plugin.text = "{{title}} {{transcript}} {{title}}"
         #expect(plugin.destination == "OpenAI")
         #expect(plugin.sentValues == [.title, .transcript])
+    }
+
+    @Test func keepsAClaudeCodePluginApartFromCodex() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Claude Code", kind: .claude, position: 0, claude: CLIConnection(model: "sonnet", effort: "high"))
+        plugin.text = "{{transcript}}"
+        try library.save(plugin)
+        let read = Library(db: db).plugins[0]
+        #expect(read == plugin)
+        #expect(read[.claude] == CLIConnection(model: "sonnet", effort: "high", text: "{{transcript}}"))
+        #expect(read[.codex] == CLIConnection())
+        #expect(read.destination == "Anthropic")
+        #expect(read.sentValues == [.transcript])
+        plugin[.claude].model = "opus"
+        #expect(plugin.needsTest(after: read))
     }
 
     @Test func secretsAreKeptApartFromThePlugin() {

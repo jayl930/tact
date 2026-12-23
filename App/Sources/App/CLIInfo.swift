@@ -2,19 +2,20 @@ import Foundation
 import Observation
 import TactCore
 
-/// What Tact knows about the user's own Codex: where it is, its version, whether it is signed in and
-/// the models it offers. The models are kept between launches, so the menus fill at once; they are
-/// read again once a launch, and when the user asks.
+/// What Tact knows about the user's own Codex or Claude Code: where it is, its version, whether it is
+/// signed in and the models it offers. The models are kept between launches, so the menus fill at once;
+/// they are read again once a launch, and when the user asks.
 @MainActor
 @Observable
-final class CodexInfo {
-    private(set) var install: CodexInstall?
-    /// Looking for Codex now.
+final class CLIInfo {
+    let tool: CLITool
+    private(set) var install: CLIInstall?
+    /// Looking for it now.
     private(set) var finding = false
     /// A search has ended, found or not.
     private(set) var searched = false
-    private(set) var catalog: CodexCatalog?
-    /// Asking Codex for its models now.
+    private(set) var catalog: CLICatalog?
+    /// Asking it for its models now.
     private(set) var reading = false
     /// Why the models couldn't be read the last time.
     private(set) var readFailure: PluginFailure?
@@ -23,16 +24,18 @@ final class CodexInfo {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var work: Task<Void, Never>?
 
-    private static let catalogKey = "codexCatalog"
+    /// "codexCatalog".
+    private var catalogKey: String { "\(tool.rawValue)Catalog" }
 
-    init(defaults: UserDefaults = .standard) {
+    init(_ tool: CLITool, defaults: UserDefaults = .standard) {
+        self.tool = tool
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.catalogKey) {
-            catalog = try? JSONDecoder().decode(CodexCatalog.self, from: data)
+        if let data = defaults.data(forKey: catalogKey) {
+            catalog = try? JSONDecoder().decode(CLICatalog.self, from: data)
         }
     }
 
-    /// Finds Codex and reads its models: once a launch for the same file, or again when `force`.
+    /// Finds it and reads its models: once a launch for the same file, or again when `force`.
     func refresh(preferred: String?, force: Bool = false) {
         guard force || !searched || searchedFor != preferred else {
             return
@@ -40,7 +43,7 @@ final class CodexInfo {
         work?.cancel()
         finding = true
         work = Task {
-            let found = await CodexLocator.find(preferred: preferred)
+            let found = await CLILocator.find(tool, preferred: preferred)
             guard !Task.isCancelled else {
                 return
             }
@@ -52,7 +55,7 @@ final class CodexInfo {
                 return
             }
             reading = true
-            let result = await CodexCatalogReader.read(found)
+            let result = await tool.readCatalog(found)
             guard !Task.isCancelled else {
                 return
             }
@@ -62,7 +65,7 @@ final class CodexInfo {
                 catalog = read
                 readFailure = nil
                 if let data = try? JSONEncoder().encode(read) {
-                    defaults.set(data, forKey: Self.catalogKey)
+                    defaults.set(data, forKey: catalogKey)
                 }
             case .failure(let failure):
                 readFailure = failure

@@ -1,11 +1,11 @@
 import Foundation
 
-/// The user's own Codex, as Tact found it: where it is and what it needs to run.
-public struct CodexInstall: Sendable, Equatable {
+/// The user's own Codex or Claude Code, as Tact found it: where it is and what it needs to run.
+public struct CLIInstall: Sendable, Equatable {
     public var executable: URL
-    /// "0.152.0", from `codex --version`, if it said.
+    /// "0.152.0", from `--version`, if it said.
     public var version: String?
-    /// What it runs with: Tact's own environment, with the PATH of the user's shell, so a Codex
+    /// What it runs with: Tact's own environment, with the PATH of the user's shell, so one
     /// installed with npm finds its node.
     public var environment: [String: String]
 
@@ -16,10 +16,10 @@ public struct CodexInstall: Sendable, Equatable {
     }
 }
 
-/// Finds Codex. An app opened from the Finder doesn't get the PATH a terminal has, so Tact asks the
+/// Finds a command line tool. An app opened from the Finder doesn't get the PATH a terminal has, so Tact asks the
 /// user's login shell, then looks in the places installers put it.
-public enum CodexLocator {
-    /// Where Homebrew, npm, nvm, bun, volta and Codex's own installer put it, beyond the shell's PATH.
+public enum CLILocator {
+    /// Where Homebrew, npm, nvm, bun, volta and the tools' own installers put it, beyond the shell's PATH.
     static func usualFolders(home: String) -> [String] {
         nvmFolders(home: home) + [
             "/opt/homebrew/bin",
@@ -29,6 +29,7 @@ public enum CodexLocator {
             "\(home)/.bun/bin",
             "\(home)/.volta/bin",
             "\(home)/.codex/bin",
+            "\(home)/.claude/local",
             "/Applications/Codex.app/Contents/Resources",
         ]
     }
@@ -40,9 +41,9 @@ public enum CodexLocator {
         return names.sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(versions)/\($0)/bin" }
     }
 
-    /// Finds Codex: at `preferred` if the user chose a file, else on the shell's PATH or in a usual
+    /// Finds `tool`: at `preferred` if the user chose a file, else on the shell's PATH or in a usual
     /// place. Nil when there is none that runs.
-    public static func find(preferred: String? = nil) async -> CodexInstall? {
+    public static func find(_ tool: CLITool, preferred: String? = nil) async -> CLIInstall? {
         let shell = await shellPath()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var base = ProcessInfo.processInfo.environment
@@ -52,19 +53,19 @@ public enum CodexLocator {
         if let preferred = preferred?.trimmingCharacters(in: .whitespaces), !preferred.isEmpty {
             candidates = [(preferred as NSString).expandingTildeInPath]
         } else {
-            candidates = path.map { ($0 as NSString).appendingPathComponent("codex") }
+            candidates = path.map { ($0 as NSString).appendingPathComponent(tool.command) }
         }
         let fileManager = FileManager.default
         guard let found = candidates.first(where: { fileManager.isExecutableFile(atPath: $0) }) else {
             return nil
         }
         let executable = URL(fileURLWithPath: found)
-        // A Codex from npm is a node script: node is beside it, so its folder goes first.
+        // One from npm can be a node script: node is beside it, so its folder goes first.
         let folder = executable.resolvingSymlinksInPath().deletingLastPathComponent().path
         let ownFolder = executable.deletingLastPathComponent().path
         base["PATH"] = ([ownFolder, folder] + path).uniqued().joined(separator: ":")
         let version = await version(of: executable, environment: base)
-        return CodexInstall(executable: executable, version: version, environment: base)
+        return CLIInstall(executable: executable, version: version, environment: base)
     }
 
     /// The shell's PATH first, then what Tact was given, then the usual places, each once.
@@ -90,7 +91,7 @@ public enum CodexLocator {
         return parts.count >= 3 ? parts[1] : nil
     }
 
-    /// "codex-cli 0.152.0" gives "0.152.0".
+    /// "codex-cli 0.152.0" gives "0.152.0", and "2.1.357 (Claude Code)" gives "2.1.357".
     static func parseVersion(_ output: String) -> String? {
         output.split(whereSeparator: \.isWhitespace).last { $0.first?.isNumber == true }.map(String.init)
     }

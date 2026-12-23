@@ -291,6 +291,12 @@ public enum AppDatabase {
         migrator.registerMigration("v15-recording-body", migrate: moveBodies)
         // What each transcript's text is made of, so a search reads only the ones that can match.
         migrator.registerMigration("v16-search-index", migrate: numberTexts)
+        // How a Claude Code plugin runs, the same parts as a Codex plugin's.
+        migrator.registerMigration("v17-plugin-claude") { db in
+            try db.alter(table: "plugin") { table in
+                table.add(column: "claude", .jsonText).notNull().defaults(to: "{}")
+            }
+        }
         return migrator
     }
 

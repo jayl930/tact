@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import os
 
-/// A program Tact starts and talks to through pipes, such as the user's own Codex. It runs in a process
+/// A program Tact starts and talks to through pipes, such as the user's own Codex or Claude Code. It runs in a process
 /// group of its own, so stopping it also stops what it started.
 public final class ChildProcess: @unchecked Sendable {
     /// How it ended.

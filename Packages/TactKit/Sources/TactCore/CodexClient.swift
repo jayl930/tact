@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// One line of `codex exec --json`, as far as a summary needs it.
 public enum CodexEvent: Equatable, Sendable {
@@ -44,17 +43,8 @@ public enum CodexEvent: Equatable, Sendable {
 /// no session of it, reads none of the user's Codex settings, may not change any file, and starts in
 /// an empty folder of its own.
 public enum CodexClient {
-    public static let testTimeout: TimeInterval = 180
-    public static let summaryTimeout: TimeInterval = 600
-
-    /// Said to Codex before the user's text: it is asked for writing, not for work on a computer.
-    static let instructions = """
-        You write meeting summaries for a notes app. Answer with the summary only, in Markdown. \
-        Do not run commands, read or write files, browse, or use any tool: everything you need is in the message.
-        """
-
     /// What Codex is started with. Settings that are left out are Codex's own defaults.
-    public static func arguments(_ connection: CodexConnection, folder: URL, answer: URL) -> [String] {
+    public static func arguments(_ connection: CLIConnection, folder: URL, answer: URL) -> [String] {
         var arguments = [
             "exec", "--json", "--ephemeral", "--skip-git-repo-check",
             // The user's config.toml can name MCP servers, hooks, a faster tier that uses more of the plan:
@@ -64,7 +54,7 @@ public enum CodexClient {
             "-C", folder.path,
             "-c", "approval_policy=\"never\"",
             "-c", "web_search=\"disabled\"",
-            "-c", "developer_instructions=\(toml(instructions))",
+            "-c", "developer_instructions=\(toml(CLIClient.instructions))",
             "-o", answer.path,
         ]
         if let model = connection.model?.trimmingCharacters(in: .whitespaces), !model.isEmpty {
@@ -91,25 +81,25 @@ public enum CodexClient {
         let lower = message.lowercased()
         func has(_ words: String...) -> Bool { words.contains { lower.contains($0) } }
         if has("usage limit", "rate limit", "quota", "usagelimitexceeded") {
-            return .codexLimit
+            return .cli(.codex, .limit)
         }
         if has("context window", "context_length", "contextwindowexceeded", "maximum context", "too many tokens") {
-            return .codexTooLong
+            return .cli(.codex, .tooLong)
         }
         if has("reasoning.effort", "reasoning effort", "model_reasoning_effort")
             || (lower.contains("model") && has("not supported", "not found", "does not exist", "unknown model")) {
-            return .codexSettings(message)
+            return .cli(.codex, .settings(message))
         }
         if has("unexpected argument", "unknown configuration field", "unrecognized", "unknown variant") {
-            return .codexOutdated(message)
+            return .cli(.codex, .outdated(message))
         }
         if has("env: node", "no such file or directory", "bad cpu type", "exec format error") {
-            return .codexMissing
+            return .cli(.codex, .missing)
         }
         if has("unauthorized", "not logged in", "codex login", "sign in", "log in", "401") {
-            return .codexSignedOut
+            return .cli(.codex, .signedOut)
         }
-        return .codexFailed(message)
+        return .cli(.codex, .failed(message))
     }
 
     /// Codex sometimes passes on the server's whole JSON answer as its message: its own message is in it.
@@ -124,34 +114,8 @@ public enum CodexClient {
         return String(trimmed.prefix(2000))
     }
 
-    /// Finds Codex, fills in the text and asks for the summary. With `oneAtATime`, it first waits for
-    /// another such summary to end: recordings that end together don't use the plan all at once. The
-    /// time limit starts when it runs.
-    public static func summarize(_ connection: CodexConnection, values: [PluginValue: String],
-                                 timeout: TimeInterval = summaryTimeout, oneAtATime: Bool = true) async -> Result<String, PluginFailure> {
-        guard oneAtATime else {
-            return await summarizeNow(connection, values: values, timeout: timeout)
-        }
-        await CodexTurns.shared.take()
-        var result = Result<String, PluginFailure>.failure(.codexFailed(""))
-        // Stopped while it waited: nothing is sent.
-        if !Task.isCancelled {
-            result = await summarizeNow(connection, values: values, timeout: timeout)
-        }
-        await CodexTurns.shared.give()
-        return result
-    }
-
-    private static func summarizeNow(_ connection: CodexConnection, values: [PluginValue: String],
-                                     timeout: TimeInterval) async -> Result<String, PluginFailure> {
-        guard let install = await CodexLocator.find(preferred: connection.executable) else {
-            return .failure(.codexMissing)
-        }
-        return await run(install, connection: connection, text: PluginTemplate.fill(connection.text, with: values), timeout: timeout)
-    }
-
     /// Runs Codex once on `text`. A cancelled task stops it; what it got can't be taken back.
-    public static func run(_ install: CodexInstall, connection: CodexConnection, text: String,
+    public static func run(_ install: CLIInstall, connection: CLIConnection, text: String,
                            timeout: TimeInterval) async -> Result<String, PluginFailure> {
         let fileManager = FileManager.default
         let scratch = fileManager.temporaryDirectory.appendingPathComponent("Tact-Codex-\(UUID().uuidString)", isDirectory: true)
@@ -159,42 +123,19 @@ public enum CodexClient {
         let folder = scratch.appendingPathComponent("work", isDirectory: true)
         let answer = scratch.appendingPathComponent("answer.md")
         defer { try? fileManager.removeItem(at: scratch) }
-        let process: ChildProcess
+        let ran: CLIRun
         do {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-            process = try ChildProcess(install.executable, arguments: arguments(connection, folder: folder, answer: answer),
-                                       environment: install.environment, directory: folder)
+            ran = try await CLIRun.run(install, arguments: arguments(connection, folder: folder, answer: answer), folder: folder,
+                                       text: text, timeout: timeout)
         } catch {
-            return .failure(.codexMissing)
+            return .failure(.cli(.codex, .missing))
         }
-        process.send(Data(text.utf8))
-        let timedOut = OSAllocatedUnfairLock(initialState: false)
-        let timer = Task {
-            try? await Task.sleep(for: .seconds(timeout))
-            if !Task.isCancelled {
-                timedOut.withLock { $0 = true }
-                process.stop()
-            }
-        }
-        defer { timer.cancel() }
-        let events = await withTaskCancellationHandler {
-            var events: [CodexEvent] = []
-            for await line in process.lines {
-                let event = CodexEvent(line: line)
-                if event != .other {
-                    events.append(event)
-                }
-            }
-            return events
-        } onCancel: {
-            process.stop()
-        }
-        let exit = await process.exit()
-        if timedOut.withLock({ $0 }) {
-            return .failure(.codexTimedOut(Int((timeout / 60).rounded(.up))))
+        if ran.timedOut {
+            return .failure(.cli(.codex, .timedOut(Int((timeout / 60).rounded(.up)))))
         }
         let written = (try? String(contentsOf: answer, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return outcome(events: events, written: written, exit: exit, errorText: process.errorText)
+        return outcome(events: ran.lines.map(CodexEvent.init(line:)), written: written, exit: ran.exit, errorText: ran.errorText)
     }
 
     /// The summary, or why there is none, from what a finished run left.
@@ -220,32 +161,8 @@ public enum CodexClient {
         // A setting Codex doesn't know stops it before any JSON: then only standard error says why.
         let reason = failed ?? error ?? errorText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reason.isEmpty else {
-            return .failure(.codexFailed("\(exit)"))
+            return .failure(.cli(.codex, .failed("\(exit)")))
         }
         return .failure(failure(reason))
-    }
-}
-
-/// Whose turn it is to run Codex for a summary: one at a time, in the order they asked.
-actor CodexTurns {
-    static let shared = CodexTurns()
-    private var busy = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    func take() async {
-        guard busy else {
-            busy = true
-            return
-        }
-        await withCheckedContinuation { waiting.append($0) }
-    }
-
-    /// The next one in line gets the turn as it is, still busy.
-    func give() {
-        if waiting.isEmpty {
-            busy = false
-        } else {
-            waiting.removeFirst().resume()
-        }
     }
 }
