@@ -11,27 +11,23 @@ struct SetupPage: View {
     @Environment(NeuralEngineStore.self) private var neuralEngine
     /// Opens the rest of the window, from the intro.
     let finish: () -> Void
-    @State private var height: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            if showsIntro {
-                SetupIntro(height: height - 68, skip: skip) { introStatus }
-                    .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
-                    .frame(maxWidth: .infinity)
-            } else {
-                setup
-            }
+        if showsIntro {
+            SetupIntro(ready: models.isReady(modelID: chosen.id), skip: skip, finish: finish) { introStatus }
+                .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView { setup }.scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 
     private var setup: some View {
         @Bindable var settings = settings
         return VStack(alignment: .leading, spacing: 0) {
             Text(tr("Set up Tact", "시작하기"))
-                .font(.system(size: 22, weight: .semibold))
+                .textRole(.title)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 6)
             Text(tr("Tact transcribes on this Mac. Download two models once. After that it works offline, and your meetings never leave the Mac.",
                     "Tact는 Mac 안에서 음성을 텍스트로 변환해요. 처음 한 번만 모델을 내려받으면 인터넷 없이도 쓸 수 있고, 회의 내용은 외부로 전송되지 않아요."))
@@ -39,46 +35,53 @@ struct SetupPage: View {
                 .lineSpacing(3)
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
+                .padding(.bottom, 22)
+            Hairline()
             // Picked from the Mac's language at first launch; this is the first place to change it.
-            line {
-                Text(tr("Language", "언어")).textRole(.section)
-            } trailing: {
+            line(tr("Language", "언어"),
+                 note: tr("For Tact’s menus. Each meeting has its own.", "Tact 화면에 쓰는 언어예요. 회의 언어는 회의마다 골라요.")) {
                 Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
-                    .frame(width: 180)
+                    .frame(width: 160)
             }
-            .padding(.top, 28)
-
-            line {
-                Text(tr("Speaker models", "참석자 구분 모델")).textRole(.section)
-            } trailing: {
-                speakerState.textRole(.secondary).foregroundStyle(Palette.secondary)
-            }
-            .padding(.top, 10)
-
+            Hairline()
             Text(tr("Transcription model", "변환 모델"))
-                .textRole(.section)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 8)
-                .overlay(alignment: .bottom) { Hairline() }
-                .padding(.top, 22)
-            Text(ModelCatalog.gpu.name)
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+            tiles
+            Text(about(chosen))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            HStack(spacing: 10) {
-                ForEach(ModelCatalog.all) { model in
-                    tile(model)
-                }
+                .padding(.bottom, Space.standard)
+            Hairline()
+            line(tr("Speaker model", "참석자 구분 모델"),
+                 note: tr("Tells voices apart. Comes with every choice above.", "누가 말했는지 목소리로 나눠요. 어떤 모델을 골라도 같이 받아요.")) {
+                speakerState.textRole(.secondary).foregroundStyle(Palette.secondary)
             }
-            .padding(.top, 8)
-
-            action.padding(.top, 22)
+            Hairline()
+            action.padding(.top, 18)
         }
         // One centered column, as wide as the board's, at any window width.
-        .frame(maxWidth: 524, alignment: .leading)
-        .padding(EdgeInsets(top: 64, leading: 28, bottom: 28, trailing: 28))
+        .frame(maxWidth: IntroMetrics.width, alignment: .leading)
+        .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
         .frame(maxWidth: .infinity)
+    }
+
+    private func line(_ title: String, note: String, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: Space.large) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(note)
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing()
+        }
+        .padding(.vertical, 14)
     }
 
     // MARK: Intro
@@ -101,12 +104,10 @@ struct SetupPage: View {
     /// The download as below, except that the end waits for a click: a card may still be being read.
     @ViewBuilder private var introStatus: some View {
         if models.isReady(modelID: chosen.id) {
-            HStack {
-                Text(tr("Tact is ready", "이제 Tact를 쓸 수 있어요")).textRole(.body).foregroundStyle(Palette.secondary)
-                Spacer()
+            message(tr("Tact is ready", "이제 Tact를 쓸 수 있어요"),
+                    note: tr("You can start now, or finish reading.", "바로 시작해도 되고, 끝까지 읽어도 돼요.")) {
                 ActionButton(tr("Get started", "시작하기"), kind: .primary, action: finish)
             }
-            .frame(minHeight: 36)
         } else {
             action
         }
@@ -132,6 +133,33 @@ struct SetupPage: View {
 
     // MARK: Model
 
+    /// The recommended one is wider: it is the one to pick.
+    private var tiles: some View {
+        GeometryReader { space in
+            let gap: CGFloat = 10
+            let unit = (space.size.width - gap * CGFloat(ModelCatalog.all.count - 1)) / (CGFloat(ModelCatalog.all.count - 1) + Self.wide)
+            HStack(spacing: gap) {
+                ForEach(ModelCatalog.all) { model in
+                    tile(model).frame(width: max(0, unit * (model.isRecommended ? Self.wide : 1)))
+                }
+            }
+        }
+        .frame(height: 84)
+    }
+
+    private static let wide: CGFloat = 1.75
+
+    private func about(_ model: ModelInfo) -> String {
+        switch model.id {
+        case ModelCatalog.neuralEngine.id:
+            tr("The fastest. An hour takes about 80 seconds on a MacBook Air M4.", "가장 빨라요. MacBook Air M4에서 1시간 회의를 80초 정도에 변환해요.")
+        case ModelCatalog.gpu.id:
+            tr("Just as accurate, a little slower, and the Mac gets warmer.", "정확도는 같지만 조금 더 오래 걸리고 Mac이 더 따뜻해져요.")
+        default:
+            tr("A smaller, less accurate model for when disk space is short.", "저장 공간이 부족할 때 쓰는 작은 모델이에요. 정확도는 떨어져요.")
+        }
+    }
+
     private func tile(_ model: ModelInfo) -> some View {
         let picked = model.id == chosen.id
         return Button {
@@ -145,8 +173,8 @@ struct SetupPage: View {
                 Text(model.shortName).font(.system(size: 13.5, weight: .semibold))
                 Text(model.size).textRole(.secondary).foregroundStyle(Palette.secondary).padding(.top, 3)
             }
-            .padding(EdgeInsets(top: 13, leading: 14, bottom: 13, trailing: 14))
-            .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96, alignment: .leading)
+            .padding(EdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 14))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(picked ? Palette.faint : .clear, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
@@ -178,20 +206,34 @@ struct SetupPage: View {
                 .foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, minHeight: 36)
         } else if neuralEngine.failed, models.isInstalled(chosen.id) {
-            retry(tr("Couldn’t prepare it", "준비하지 못했어요")) { neuralEngine.prepare() }
+            message(tr("Couldn’t prepare it", "준비하지 못했어요"),
+                    note: tr("The model is downloaded. Only this last step runs again.", "모델은 다 받았어요. 마지막 준비만 다시 하면 돼요.")) {
+                ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
+            }
         } else if neuralEngine.isPreparing || (models.isInstalled(chosen.id) && models.speakerModelsInstalled) {
-            progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("About a minute", "1분 정도"),
-                     fraction: neuralEngine.progress ?? 0)
+            VStack(alignment: .leading, spacing: 8) {
+                progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("About a minute", "1분 정도"),
+                         fraction: neuralEngine.progress ?? 0)
+                Text(settings.introSeen
+                    ? tr("Only this once.", "처음 한 번만 해요.")
+                    : tr("Only this once. You can keep reading.", "처음 한 번만 해요. 계속 읽고 있어도 돼요."))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+            }
         } else if let download = models.downloading[chosen.id] {
             progress(tr("Downloading · \(amount(download))", "다운로드 중 · \(amount(download))"), timeLeft(download),
                      fraction: download.fraction)
         } else if models.speakerProgress != nil {
             progress(tr("Downloading", "다운로드 중"), nil, fraction: 0)
         } else if stopped {
-            retry(models.outOfSpace ? tr("Not enough free space", "저장 공간이 부족해요") : tr("Download stopped", "다운로드가 중단됐어요")) {
-                start()
-            }
+            stoppedMessage
         } else {
+            downloadButton
+        }
+    }
+
+    private var downloadButton: some View {
+        VStack(spacing: 10) {
             Button(action: start) {
                 Text(tr("Download · \(chosen.size)", "다운로드 · \(chosen.size)"))
                     .font(.system(size: 13, weight: .semibold))
@@ -201,10 +243,38 @@ struct SetupPage: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.pressable)
+            if !settings.introSeen {
+                Text(tr("Takes a few minutes. Meanwhile, turn on recording and see how Tact works.",
+                        "몇 분 걸려요. 그동안 녹음 권한을 켜고 사용법을 볼 수 있어요."))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+            }
+        }
+    }
+
+    private var stoppedMessage: some View {
+        let title: String
+        let note: String
+        if models.outOfSpace {
+            title = tr("Not enough free space", "저장 공간이 부족해요")
+            let small = ModelCatalog.smallest
+            note = chosen.id == small.id
+                ? tr("This model needs \(chosen.size). Free up some space.", "이 모델은 \(chosen.size)가 필요해요. 공간을 비워 주세요.")
+                : tr("This model needs \(chosen.size). Free up space, or pick \(small.shortName) (\(small.size)).",
+                     "이 모델은 \(chosen.size)가 필요해요. 공간을 비우거나 \(small.shortName)(\(small.size))를 골라 주세요.")
+        } else {
+            let stopped = tr("Download stopped", "다운로드가 중단됐어요")
+            // Nothing to count when only the small speaker model is missing, or it never began.
+            title = models.stopped[chosen.id].flatMap { $0.total > 0 ? "\(stopped) · \(amount($0))" : nil } ?? stopped
+            note = tr("Check the internet connection. It goes on from where it was.", "인터넷 연결을 확인해 주세요. 받은 곳부터 이어서 받아요.")
+        }
+        return message(title, note: note) {
+            ActionButton(tr("Retry", "다시 시도"), action: start)
         }
     }
 
     private func start() {
+        models.dropUnfinished(except: chosen.id)
         if !models.speakerModelsInstalled {
             models.installSpeakerModels()
         }
@@ -230,13 +300,21 @@ struct SetupPage: View {
         .frame(minHeight: 36)
     }
 
-    private func retry(_ text: String, action: @escaping () -> Void) -> some View {
-        HStack {
-            Text(text).textRole(.secondary).foregroundStyle(Palette.secondary)
-            Spacer()
-            ActionButton(tr("Retry", "다시 시도"), action: action)
+    /// What happened, what to do about it, and the button for it.
+    private func message(_ title: String, note: String, @ViewBuilder button: () -> some View) -> some View {
+        HStack(spacing: Space.large) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).textRole(.section).monospacedDigit()
+                Text(note)
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            button()
         }
         .frame(minHeight: 36)
+        .accessibilityElement(children: .contain)
     }
 
     /// "0.8 / 2.0 GB"
@@ -255,15 +333,5 @@ struct SetupPage: View {
         }
         let minutes = Int((seconds / 60).rounded())
         return tr("About \(minutes) min left", "약 \(minutes)분 남음")
-    }
-
-    private func line(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack {
-            leading()
-            Spacer()
-            trailing()
-        }
-        .frame(height: 40)
-        .overlay(alignment: .bottom) { Hairline() }
     }
 }

@@ -18,7 +18,10 @@ final class RecordingAccess {
 
     private(set) var microphone = RecordingAccess.microphoneState
     private(set) var systemAudio = RecordingAccess.State.notAllowed
-    @ObservationIgnored private var asked = false
+    /// Asked for system audio since Tact opened.
+    private(set) var asked = false
+    /// Asked for it in an earlier launch: macOS shows its window only the first time.
+    @ObservationIgnored let askedBefore: Bool
     /// Back from System Settings after asking: not before, or "Reopen" would show with nothing turned on.
     @ObservationIgnored private var beenToSettings = false
     /// Waits for Tact to quit, to open it again.
@@ -30,6 +33,7 @@ final class RecordingAccess {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        askedBefore = defaults.bool(forKey: Self.askedKey)
         refresh()
         // Allowed in System Settings, then back here.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in

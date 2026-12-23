@@ -4,8 +4,43 @@ import TactCore
 
 /// The pictures on the first run's cards: small, still copies of the app, in its language and colors.
 /// The people and meetings in them are made up.
-enum IntroStage {
-    static let size = CGSize(width: 524, height: 340)
+struct IntroStage<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .topLeading) { content() }
+            .frame(width: IntroMetrics.width, height: height, alignment: .topLeading)
+            .background(Palette.sidebar)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
+            // A picture of the app, not the app.
+            .allowsHitTesting(false)
+    }
+}
+
+/// A thin line from a part of a picture to what it is. `y` is the line's.
+private struct IntroLabel: View {
+    let y: CGFloat
+    let title: String
+    let note: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Rectangle().fill(Palette.outline).frame(width: 20, height: 1).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).textRole(.section)
+                Text(note)
+                    .textRole(.secondary)
+                    .lineSpacing(1)
+                    .foregroundStyle(Palette.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 160, alignment: .leading)
+        }
+        .offset(x: 326, y: y - 8)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// Someone in the pictures.
@@ -24,6 +59,9 @@ private struct Someone {
             Someone(name: tr("Sora", "서연"), color: 3),
         ]
     }
+
+    @MainActor static var me: Someone { Someone(name: tr("Me", "나"), color: 7) }
+    @MainActor static var colleague: Someone { Someone(name: tr("Priya", "하윤"), color: 4) }
 }
 
 @MainActor private var weekly: String { tr("Weekly sync", "주간 회의") }
@@ -51,44 +89,44 @@ private extension View {
 
 // MARK: Recording
 
-/// The menu bar with the popover open, and the shortcut's keys.
-struct IntroRecordPicture: View {
+/// The popover, part by part.
+struct IntroControls: View {
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            menuBar
-            popover.padding(.top, 32).padding(.trailing, 28)
-            VStack(spacing: 10) {
-                HStack(spacing: 5) {
-                    key("⌥")
-                    key("⇧")
-                    key("R")
-                }
-                Text(tr("Works in any app", "어느 앱에서나"))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
+        IntroPage(title: tr("Record from the menu bar", "메뉴 막대에서 바로 녹음해요"),
+                  note: tr("Click the Tact icon at the top of the screen to open this panel, in any app.",
+                           "어느 앱에서나 화면 위쪽의 Tact 아이콘을 누르면 이 창이 열려요.")) {
+            IntroStage(height: 362) {
+                popover.offset(x: 20, y: Self.top).accessibilityHidden(true)
+                presentationMode
+                label(27, tr("Meeting", "회의"), tr("‹ › to pick, + to add.", "‹ ›로 고르고, +로 추가해요."))
+                label(90, tr("People", "참석자"), tr("Pick people or a group.", "사람이나 그룹을 골라요."))
+                label(146, tr("Mode, language, save to", "방식, 언어, 저장 위치"), Self.cycles)
+                label(209, tr("Record", "녹음"), tr("⌥⇧R works too.", "⌥⇧R을 눌러도 돼요."))
+                label(256, tr("When to transcribe", "변환 시점"), Self.cycles)
             }
-            .frame(width: IntroStage.size.width - 300 - 28)
-            .padding(.top, 152)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var menuBar: some View {
-        HStack(spacing: 14) {
-            Spacer()
-            Image("MenuBarIcon")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 14, height: 14)
-                .frame(width: 28, height: 20)
-                .background(Palette.control, in: RoundedRectangle(cornerRadius: 5))
-            Image(systemName: "magnifyingglass").textRole(.secondary).foregroundStyle(Palette.secondary)
-            Text(tr("Tue 22 Dec  10:00", "12월 22일 (화) 10:00")).font(.system(size: 12, weight: .medium))
+    /// Where the popover begins, under the line about its first button.
+    private static let top: CGFloat = 54
+    private static var cycles: String { tr("Each click changes it.", "누를 때마다 바뀌어요.") }
+
+    /// `y` is in the popover.
+    private func label(_ y: CGFloat, _ title: String, _ note: String) -> some View {
+        IntroLabel(y: Self.top + y, title: title, note: note)
+    }
+
+    /// Its button is at the popover's left, so its line comes from above.
+    @ViewBuilder private var presentationMode: some View {
+        Rectangle().fill(Palette.outline).frame(width: 1, height: 32).offset(x: 48, y: 36)
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
+            Text(tr("Presentation Mode", "발표 모드")).textRole(.section)
+            Text(tr("Hides the menu bar while you record.", "녹음하는 동안 메뉴 막대를 숨겨요."))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 26)
-        .background(Palette.tile)
+        .offset(x: 40, y: 14)
+        .accessibilityElement(children: .combine)
     }
 
     private var popover: some View {
@@ -156,177 +194,154 @@ struct IntroRecordPicture: View {
         .frame(maxWidth: .infinity)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
     }
+}
 
-    private func key(_ symbol: String) -> some View {
-        Text(symbol)
-            .font(.system(size: 14, weight: .medium))
-            .frame(width: 30, height: 30)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.popoverEdge))
+/// The two choices that need a thought: how the meeting is held, and when it is transcribed.
+struct IntroChoices: View {
+    var body: some View {
+        IntroPage(title: tr("Pick what fits the meeting", "회의에 맞게 골라요"),
+                  note: tr("Only these two need a thought. Change them before any recording.",
+                           "녹음 창에서 이 두 가지만 알면 돼요. 녹음하기 전에 언제든 바꿀 수 있어요.")) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(MeetingMode.allCases, id: \.self) { mode in
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 9) { picture(of: mode) }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 104)
+                            .background(Palette.sidebar, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
+                            .accessibilityHidden(true)
+                        Text(mode.title(.current)).font(.system(size: 14, weight: .semibold)).padding(.top, 11)
+                        Text(what(mode))
+                            .textRole(.secondary)
+                            .lineSpacing(3)
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 3)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            Hairline().padding(.top, 20).padding(.bottom, 14)
+            Text(tr("When to transcribe", "변환 시점")).font(.system(size: 14, weight: .semibold)).padding(.bottom, 8)
+            ForEach(TranscriptionTiming.allCases, id: \.self) { timing in
+                HStack(spacing: 0) {
+                    Text(timing.title).fontWeight(.medium).frame(width: 96, alignment: .leading)
+                    Text(when(timing)).foregroundStyle(Palette.secondary)
+                }
+                .textRole(.secondary)
+                .frame(height: 24)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private func picture(of mode: MeetingMode) -> some View {
+        let team = Someone.team
+        switch mode {
+        case .inPerson:
+            people(team[0], team[1])
+            Laptop(width: 54, height: 38) { MiniWave(scale: 1.2) }
+            people(team[2], team[3])
+        case .online:
+            people(Someone.me)
+            Laptop(width: 84, height: 54) { ForEach(team.dropFirst(), id: \.color) { avatar($0, 20) } }
+        case .hybrid:
+            people(Someone.me, Someone.colleague)
+            Laptop(width: 72, height: 54) { ForEach([team[1], team[3]], id: \.color) { avatar($0, 20) } }
+        }
+    }
+
+    private func people(_ people: Someone...) -> some View {
+        VStack(spacing: 5) {
+            ForEach(people, id: \.color) { avatar($0, 24) }
+        }
+    }
+
+    private func avatar(_ person: Someone, _ size: CGFloat) -> some View {
+        Avatar(initial: person.avatar.initial, color: Palette.person(person.color), size: size, ring: .clear)
+    }
+
+    private func what(_ mode: MeetingMode) -> String {
+        switch mode {
+        case .inPerson: tr("Everyone in one room. Records on your Mac only.", "한자리에 모였을 때.\n내 컴퓨터로만 녹음해요.")
+        case .online: tr("On Zoom or Meet. Records the other side too.", "Zoom, Meet 회의일 때.\n상대방 소리도 녹음해요.")
+        case .hybrid: tr("Some in the room, some online. Records both.", "일부만 온라인일 때.\n양쪽 소리를 다 녹음해요.")
+        }
+    }
+
+    private func when(_ timing: TranscriptionTiming) -> String {
+        switch timing {
+        case .immediately: tr("As soon as you stop.", "정지하면 바로 변환해요.")
+        case .onReturn: tr("Close your Mac and go. Starts when you reopen it.", "노트북 닫고 이동하세요. 다시 열면 변환해요.")
+        case .manual: tr("Only when you press Transcribe.", "직접 누를 때만 변환해요.")
+        }
     }
 }
 
-// MARK: Saving
+private struct Laptop<Content: View>: View {
+    let width: CGFloat
+    let height: CGFloat
+    @ViewBuilder let screen: () -> Content
 
-/// A transcript in Tact, and the Markdown files a folder can have as well.
-struct IntroSavingPicture: View {
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            column(tr("Always in Tact", "Tact에는 항상")) {
-                VStack(alignment: .leading, spacing: Space.standard) {
-                    Text(weekly).textRole(.title)
-                    IntroLine.first
-                    IntroLine.second
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, Space.standard)
-                // The window goes on below the picture; the text ends inside it, in both languages.
-                .frame(width: 262, height: 330, alignment: .topLeading)
-                .raised(Palette.background, radius: 12)
-            }
-            column(tr("In a folder, if you want", "폴더에는 원할 때만")) { finder }
-        }
-        .padding(.top, 24)
-        .padding(.horizontal, 20)
-    }
-
-    private func column(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(caption)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .padding(.leading, 2)
-                .frame(height: 30, alignment: .top)
-            content()
-        }
-    }
-
-    private var finder: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 7, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 7)
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                light(1, 0.37, 0.34)
-                light(1, 0.74, 0.18)
-                light(0.16, 0.78, 0.25)
-                Text(tr("Meetings", "회의록")).textRole(.secondary, emphasized: true).padding(.leading, 8)
-                Spacer()
-            }
-            .padding(.horizontal, Space.medium)
-            .frame(height: 34)
-            Hairline()
-            VStack(spacing: 1) {
-                file("261222_\(weekly).md", picked: true)
-                file(tr("261222_Design review.md", "261222_디자인 리뷰.md"))
-                file(tr("261221_Customer call.md", "261221_고객 미팅.md"))
-                file(tr("261218_Hiring sync.md", "261218_채용 회의.md"))
-            }
-            .padding(6)
+            HStack(spacing: 4) { screen() }
+                .frame(width: width, height: height)
+                .background(Palette.tile, in: shape)
+                .overlay(shape.strokeBorder(Palette.outline, lineWidth: 1.5))
+            UnevenRoundedRectangle(bottomLeadingRadius: 4, bottomTrailingRadius: 4)
+                .fill(Palette.outline)
+                .frame(width: width + 16, height: 4)
         }
-        .frame(width: 210)
-        .raised(Palette.menu, radius: 10)
-    }
-
-    private func light(_ red: Double, _ green: Double, _ blue: Double) -> some View {
-        Circle().fill(Color(red: red, green: green, blue: blue)).frame(width: 10, height: 10)
-    }
-
-    private func file(_ name: String, picked: Bool = false) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "doc.text").foregroundStyle(Palette.secondary)
-            Text(name).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .textRole(.secondary)
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(picked ? Palette.control : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
 // MARK: Voices
 
 /// A transcript with a speaker's menu open on Learn voice.
-struct IntroVoicePicture: View {
-    /// Drawn at the window's own size, then made to fit.
-    private static let scale = 0.847
-
+struct IntroVoices: View {
     var body: some View {
-        transcript
-            .frame(width: 562, height: 345, alignment: .top)
-            .raised(Palette.background, radius: 12)
-            .scaleEffect(Self.scale, anchor: .topLeading)
-            .padding(.top, 24)
-            .padding(.leading, 24)
+        IntroPage(title: tr("Name a voice once", "목소리는 한 번만 알려 주세요"),
+                  note: tr("Tact tells people apart by itself. You only say who they are, the first time.",
+                           "누가 말했는지는 Tact가 나눠요. 그 사람이 누구인지만 처음에 알려 주세요.")) {
+            IntroStage(height: 270) {
+                transcript.offset(x: 20, y: 20).accessibilityHidden(true)
+                IntroLabel(y: 84, title: tr("Speaker", "참석자"), note: tr("Click it and pick who it is.", "눌러서 누구인지 고르세요."))
+                IntroLabel(y: 149, title: tr("Learn voice", "목소리 학습"),
+                           note: tr("Click the name again and press this.", "이름을 다시 눌러\n이걸 누르세요."))
+                IntroLabel(y: 222, title: tr("From the next meeting", "다음 회의부터"),
+                           note: tr("The name is there by itself.", "이름이 자동으로 붙어요."))
+            }
+            .padding(.bottom, Space.standard)
+            IntroNote(icon: "person.2", text: tr("Several people at once? Use People › Teach voices.",
+                                                 "여러 명이라면 사람 › 목소리 학습에서 한 번에 할 수 있어요."))
+            IntroNote(icon: "waveform", text: tr("Tact keeps what the voice is like, not a recording of it.",
+                                                 "목소리 녹음이 아니라 목소리의 특징만 저장해요."))
+        }
     }
 
     private var transcript: some View {
         let team = Someone.team
-        return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.medium) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(weekly).textRole(.title)
-                        Spacer()
-                        Image(systemName: "ellipsis").textRole(.small).foregroundStyle(Palette.secondary)
-                    }
-                    HStack(spacing: Space.standard) {
-                        HeaderChip(symbol: "calendar", title: weekly)
-                        HeaderChip(symbol: "folder", title: SavePlace.tactName, opens: true)
-                    }
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                }
-                HStack(spacing: 6) {
-                    chip(team[0])
-                    chip(team[1], open: true)
-                        .overlay(alignment: .topLeading) { menu.offset(y: 31) }
-                        .zIndex(1)
-                    chip(team[3])
-                    Spacer()
-                    tabs
-                }
-                .zIndex(1)
+        return IntroPanel {
+            HStack(spacing: 6) {
+                chip(team[0])
+                chip(team[1], open: true)
+                    .overlay(alignment: .topLeading) { menu.offset(y: 31) }
+                SpeakerChip(person: nil, name: tr("Speaker 3", "참석자 3"), number: 3, open: false, action: {})
             }
-            .padding(EdgeInsets(top: 14, leading: 24, bottom: 12, trailing: 24))
             // The open menu hangs over what follows.
             .zIndex(1)
-            Hairline()
-            VStack(alignment: .leading, spacing: 18) {
-                IntroLine.first
-                IntroLine.second
-                IntroLine.third
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 84)
+            IntroLine.first
         }
     }
 
     private func chip(_ person: Someone, open: Bool = false) -> some View {
-        HStack(spacing: 6) {
-            Avatar(initial: person.avatar.initial, color: Palette.person(person.color), size: 16, ring: .clear)
-            Text(person.name).textRole(.secondary)
-            Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).foregroundStyle(Palette.secondary)
-        }
-        .padding(.leading, 4)
-        .padding(.trailing, 8)
-        .frame(height: 24)
-        .background(Palette.tile, in: Capsule())
-        .overlay(Capsule().inset(by: -1.5).strokeBorder(open ? Palette.outline : .clear, lineWidth: 1.5))
-    }
-
-    private var tabs: some View {
-        HStack(spacing: 2) {
-            Text(tr("Transcript", "대화"))
-                .fontWeight(.semibold)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
-            Text(tr("Summary", "요약"))
-                .foregroundStyle(Palette.secondary)
-                .padding(.horizontal, 10)
-        }
-        .font(.system(size: 12))
-        .padding(2)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+        SpeakerChip(person: Person(name: person.name, colorIndex: person.color), name: person.name, number: 0, open: open, action: {})
     }
 
     private var menu: some View {
@@ -351,6 +366,117 @@ struct IntroVoicePicture: View {
         .padding(.horizontal, 8)
         .frame(height: 28)
         .background(hot ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// A transcript's page. It goes on below the picture.
+private struct IntroPanel<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(weekly).textRole(.title)
+            content()
+        }
+        .padding([.top, .horizontal], Space.standard)
+        .frame(width: 300, height: 320, alignment: .topLeading)
+        .raised(Palette.background, radius: 12)
+    }
+}
+
+// MARK: Plugins
+
+/// The services that can write a summary, and that each meeting can have its own.
+struct IntroPlugins: View {
+    /// The one that needs the most setting up comes last.
+    private var kinds: [Plugin.Kind] { Plugin.Kind.allCases.filter { $0 != .api } + [.api] }
+
+    var body: some View {
+        IntroPage(title: tr("Get a summary too", "요약도 받아 보세요"),
+                  note: tr("Tact hands the transcript to a service you pick. Nothing is sent until you add one.",
+                           "고른 서비스에 회의록을 보내 요약을 받아요. 추가하기 전에는 아무것도 보내지 않아요.")) {
+            Hairline()
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(kinds, id: \.self) { kind in
+                    HStack(spacing: Space.medium) {
+                        PluginMark(name: kind.title, kind: kind)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(kind.title).textRole(.section)
+                            Text(kind.note).textRole(.secondary).foregroundStyle(Palette.secondary)
+                        }
+                        .lineLimit(1)
+                    }
+                    .frame(height: 42)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.vertical, Space.small)
+            Hairline()
+            Text(tr("Different for each meeting", "회의마다 다르게"))
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.top, 14)
+                .padding(.bottom, Space.tight)
+            example(weekly, "Codex", .whenReady, tr("Once the title and names are set.", "제목과 이름이 정해지면 요약해요."))
+            example(tr("Customer call", "고객 미팅"), "Alli", .immediately, tr("As soon as it is transcribed.", "변환이 끝나면 바로 요약해요."))
+            example(tr("Hiring sync", "채용 회의"), "Codex", .manual, tr("Only when you press Summarize.", "직접 누를 때만 요약해요."))
+            Text(tr("Add them under Plugins in the sidebar, after setup.", "시작한 뒤 사이드바 › 플러그인에서 추가해요."))
+                .textRole(.secondary)
+                .foregroundStyle(Palette.secondary)
+                .padding(.top, 10)
+        }
+    }
+
+    private func example(_ meeting: String, _ plugin: String, _ auto: SummaryAuto, _ meaning: String) -> some View {
+        HStack(spacing: 0) {
+            Text(meeting).font(.system(size: 13, weight: .medium)).frame(width: 128, alignment: .leading)
+            Text(plugin).foregroundStyle(Palette.secondary).frame(width: 80, alignment: .leading)
+            Text(auto.title(.current)).fontWeight(.medium).frame(width: 84, alignment: .leading)
+            Text(meaning).foregroundStyle(Palette.secondary)
+        }
+        .textRole(.secondary)
+        .lineLimit(1)
+        .frame(height: 28)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: Ready
+
+/// Where Tact's icon is.
+struct IntroMenuBarPicture: View {
+    var body: some View {
+        IntroStage(height: 120) {
+            HStack(spacing: 14) {
+                Spacer()
+                Image("MenuBarIcon")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+                    .frame(width: 28, height: 20)
+                    .background(Palette.control, in: RoundedRectangle(cornerRadius: 5))
+                    // Down to the words under the menu bar.
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Palette.outline).frame(width: 1, height: 24).offset(y: 33)
+                    }
+                Image(systemName: "magnifyingglass").textRole(.secondary).foregroundStyle(Palette.secondary)
+                Text(verbatim: "10:00").font(.system(size: 12, weight: .medium))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 26)
+            .background(Palette.tile)
+            .accessibilityHidden(true)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(tr("Tact is always up here", "Tact는 항상 여기 있어요")).textRole(.section)
+                Text(tr("Closing this window doesn’t quit it.", "이 창을 닫아도 꺼지지 않아요."))
+                    .textRole(.secondary)
+                    .foregroundStyle(Palette.secondary)
+            }
+            .padding(.trailing, Space.large)
+            .frame(width: IntroMetrics.width, alignment: .trailing)
+            .offset(y: 62)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -381,17 +507,5 @@ private struct IntroLine: View {
         IntroLine(speaker: Someone.team[0], time: "0:03",
                   text: tr("Good morning. Let’s start with the launch plan. Alex, where are we with onboarding?",
                            "좋은 아침입니다. 이번 주 출시 일정부터 볼게요. 민준 님, 온보딩은 어디까지 됐나요?"))
-    }
-
-    static var second: IntroLine {
-        IntroLine(speaker: Someone.team[1], time: "0:12",
-                  text: tr("Onboarding is done. We cut it from five screens to three, and testing went well.",
-                           "온보딩은 끝났습니다. 화면을 다섯 개에서 세 개로 줄였고, 첫 테스트 그룹이 1분 안에 마쳤어요."))
-    }
-
-    static var third: IntroLine {
-        IntroLine(speaker: Someone.team[3], time: "0:24",
-                  text: tr("I heard the same in the interviews.",
-                           "인터뷰에서도 비슷한 이야기를 들었어요."))
     }
 }

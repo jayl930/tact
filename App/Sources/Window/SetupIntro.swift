@@ -1,85 +1,58 @@
-import AppKit
 import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Four cards for while the models download: allowing the microphone and system audio, recording from
-/// the menu bar, where a meeting is saved, and teaching a voice. Everything else is in the guide on the website.
+/// The cards for while the models download: allowing the microphone and system audio, recording from the
+/// menu bar, where a meeting is saved, teaching a voice, summaries, and where Tact is once it is ready.
+/// Everything else is in the guide on the website.
 struct SetupIntro<Status: View>: View {
-    /// The height the cards have. In a low window the picture shrinks, so the download stays in view.
-    let height: CGFloat
+    @Environment(RecordingAccess.self) private var access
+    /// Everything is installed, so the last card can open the window.
+    let ready: Bool
     let skip: () -> Void
+    let finish: () -> Void
     /// How far the download is; stays below the cards.
     @ViewBuilder let status: () -> Status
     @State private var card = IntroCard.access
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                stage
-                text.padding(.top, 20)
+            // In a low window the card scrolls, so its buttons and the download stay in view.
+            ZStack {
+                ScrollView {
+                    page.frame(width: IntroMetrics.width, alignment: .topLeading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicatorsFlash(onAppear: true)
+                .id(card)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
-            .id(card)
-            .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            .frame(maxHeight: IntroMetrics.height)
             controls.padding(.top, 18)
-            Hairline().padding(.top, 18).padding(.bottom, Space.standard)
-            status()
+            // The last card has its own button for this. The line keeps its room, so nothing above moves.
+            VStack(spacing: 0) {
+                Hairline().padding(.top, 18).padding(.bottom, Space.standard)
+                status()
+            }
+            .opacity(finishes ? 0 : 1)
+            .allowsHitTesting(!finishes)
+            .accessibilityHidden(finishes)
         }
-        .frame(width: IntroStage.size.width)
+        .frame(width: IntroMetrics.width)
     }
 
-    private var scale: CGFloat {
-        // What the text, the buttons and the progress take under the picture.
-        let below: CGFloat = 207
-        return height > 0 ? min(1, max(0.5, (height - below) / IntroStage.size.height)) : 1
-    }
+    private var finishes: Bool { ready && card.next == nil }
 
-    @ViewBuilder private var stage: some View {
-        if card == .access {
-            // Its words and buttons are real, so in a small window they keep their size.
-            SetupAccess(height: IntroStage.size.height * scale)
-        } else {
-            picture
-                .frame(width: IntroStage.size.width, height: IntroStage.size.height, alignment: .topLeading)
-                .background(Palette.sidebar)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.hairline))
-                // A picture of the app, not the app: the text under it says what it shows.
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .scaleEffect(scale)
-                .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
-        }
-    }
-
-    @ViewBuilder private var picture: some View {
+    @ViewBuilder private var page: some View {
         switch card {
-        case .access: EmptyView()
-        case .record: IntroRecordPicture()
-        case .saving: IntroSavingPicture()
-        case .voices: IntroVoicePicture()
+        case .access: SetupAccess()
+        case .controls: IntroControls()
+        case .choices: IntroChoices()
+        case .saving: IntroSaving()
+        case .voices: IntroVoices()
+        case .plugins: IntroPlugins()
+        case .ready: IntroReady(ready: ready)
         }
-    }
-
-    private var text: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(card.title)
-                    .textRole(.title)
-                    .accessibilityAddTraits(.isHeader)
-                Text(card.note)
-                    .textRole(.body)
-                    .lineSpacing(3)
-                    .foregroundStyle(Palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if card == .saving {
-                IntroFolder()
-            }
-        }
-        // The same for every card, so the buttons under it stay where they are.
-        .frame(minHeight: 70, alignment: .top)
     }
 
     private var controls: some View {
@@ -102,10 +75,9 @@ struct SetupIntro<Status: View>: View {
                 }
                 Spacer()
                 if let next = card.next {
-                    ActionButton(tr("Next", "다음")) { show(next) }
-                } else {
-                    ActionButton(tr("Open the guide", "가이드 보기"), systemImage: "arrow.up.right", kind: .quiet, action: Guide.open)
-                        .padding(.trailing, -Space.medium)
+                    ActionButton(tr("Next", "다음"), kind: card == .access && allowed ? .primary : .secondary) { show(next) }
+                } else if ready {
+                    ActionButton(tr("Get started", "시작하기"), kind: .primary, action: finish)
                 }
             }
         }
@@ -113,45 +85,153 @@ struct SetupIntro<Status: View>: View {
         .transaction { $0.animation = nil }
     }
 
+    /// Nothing is left to do on the first card.
+    private var allowed: Bool { access.microphone == .allowed && access.systemAudio == .allowed }
+
     private func show(_ next: IntroCard) {
         withAnimation(Motion.page) { card = next }
     }
 }
 
 enum IntroCard: Int, CaseIterable {
-    case access, record, saving, voices
+    case access, controls, choices, saving, voices, plugins, ready
 
     var previous: Self? { Self(rawValue: rawValue - 1) }
     var next: Self? { Self(rawValue: rawValue + 1) }
+}
 
-    @MainActor var title: String {
-        switch self {
-        case .access: tr("Turn on recording first", "녹음 권한부터 켜 주세요")
-        case .record: tr("Record from the menu bar", "메뉴 막대에서 바로 녹음해요")
-        case .saving: tr("Everything is saved in Tact", "회의록은 Tact에 저장돼요")
-        case .voices: tr("Name a voice once", "목소리는 한 번만 알려 주세요")
-        }
-    }
+enum IntroMetrics {
+    static let width: CGFloat = 524
+    /// Every card has this much room, so the buttons under it stay where they are.
+    static let height: CGFloat = 430
+}
 
-    @MainActor var note: String {
-        switch self {
-        case .access:
-            tr("Do it now, and you won’t be opening settings and restarting Tact right before a call.",
-               "지금 켜 두면 회의 직전에 설정을 열고 Tact를 다시 켜지 않아도 돼요.")
-        case .record:
-            tr("Click the Tact icon and press Record, or press ⌥⇧R. The same shortcut stops it.",
-               "Tact 아이콘을 눌러 녹음하거나 ⌥⇧R을 누르세요. 한 번 더 누르면 정지해요.")
-        case .saving:
-            tr("Add a folder, now or later, to also save transcripts or summaries as Markdown for your AI tools.",
-               "폴더를 추가하면 회의록이나 요약을 AI가 읽기 좋은 Markdown 파일로도 저장할 수 있어요. 나중에 해도 돼요.")
-        case .voices:
-            tr("Click a speaker, pick who it is, then Learn voice. Tact names them in later meetings.",
-               "참석자를 눌러 누구인지 고르고 목소리 학습을 누르세요. 다음 회의부터는 이름이 자동으로 붙어요.")
+// MARK: Parts of a card
+
+/// A card: what it is about, and the rest below.
+struct IntroPage<Content: View>: View {
+    let title: String
+    let note: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .textRole(.title)
+                .accessibilityAddTraits(.isHeader)
+            Text(note)
+                .textRole(.body)
+                .lineSpacing(3)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .padding(.bottom, 18)
+            content()
         }
     }
 }
 
-/// Beside the saving card's title: adds a folder, then says which one.
+/// One thing in a card's list: what it is, what it is for, and its button at the far end.
+struct IntroRow<Control: View, More: View>: View {
+    let icon: String
+    let title: String
+    let note: String
+    var padding: CGFloat = 20
+    @ViewBuilder let control: () -> Control
+    /// Under the note, as wide as the row.
+    @ViewBuilder let more: () -> More
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 14))
+                .frame(width: 20, height: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: Space.large) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.system(size: 14, weight: .semibold))
+                        Text(note)
+                            .textRole(.secondary)
+                            .lineSpacing(3)
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    control()
+                }
+                more()
+            }
+        }
+        .padding(.vertical, padding)
+    }
+}
+
+extension IntroRow where More == EmptyView {
+    init(icon: String, title: String, note: String, padding: CGFloat = 20, @ViewBuilder control: @escaping () -> Control) {
+        self.init(icon: icon, title: title, note: note, padding: padding, control: control, more: { EmptyView() })
+    }
+}
+
+/// A line under a picture, for what it doesn't show.
+struct IntroNote: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon).font(.system(size: 11)).frame(width: 16).accessibilityHidden(true)
+            Text(text).lineLimit(1)
+        }
+        .textRole(.secondary)
+        .foregroundStyle(Palette.secondary)
+        .frame(height: 24)
+    }
+}
+
+// MARK: Saving
+
+/// Where a meeting is kept, and for how long its audio is.
+private struct IntroSaving: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        IntroPage(title: tr("Everything is saved in Tact", "회의록은 Tact에 저장돼요"),
+                  note: tr("You don’t have to set anything up. Add a folder if you also want files.",
+                           "따로 정할 건 없어요. 파일로도 받고 싶을 때만 폴더를 추가하세요.")) {
+            Hairline()
+            IntroRow(icon: "doc.text", title: SavePlace.tactName,
+                     note: tr("Transcripts and summaries are always here.\nRead them, search them, and play them back.",
+                              "회의록과 요약은 항상 여기에 있어요.\n읽고, 검색하고, 다시 들을 수 있어요.")) {
+                Text(tr("Always", "항상"))
+                    .textRole(.body)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(height: Metrics.control)
+            }
+            Hairline()
+            IntroRow(icon: "folder", title: tr("Folder", "폴더"),
+                     note: tr("Also saved as Markdown files, to hand to AI tools\nor open in other apps. Each meeting can have its own.",
+                              "Markdown 파일로도 저장해요.\nAI에 넘기거나 다른 앱에서 볼 때 좋아요.")) {
+                IntroFolder()
+            }
+            Hairline()
+            IntroRow(icon: "waveform", title: tr("Keep audio", "오디오 보관"),
+                     note: tr("Deleted after this long. Transcripts always stay.",
+                              "이 기간이 지나면 녹음만 지워요.\n회의록은 계속 남아요.")) {
+                PopUpValue(label: tr("Keep audio", "오디오 보관"), value: settings.keepRecordings.title, width: 140) {
+                    ForEach(AppSettings.KeepRecordings.allCases, id: \.self) { time in
+                        MenuRow(time.title, trailing: time == settings.keepRecordings ? "checkmark" : nil) {
+                            settings.keepRecordings = time
+                        }
+                    }
+                }
+            }
+            Hairline()
+        }
+    }
+}
+
+/// Adds a folder, then says which one.
 private struct IntroFolder: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
@@ -159,7 +239,6 @@ private struct IntroFolder: View {
     var body: some View {
         if let folder = library.folders.last {
             HStack(spacing: 6) {
-                Image(systemName: "folder").foregroundStyle(Palette.secondary)
                 Text(place(of: folder))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -174,7 +253,7 @@ private struct IntroFolder: View {
             .frame(height: Metrics.control)
             .help(folder.path)
         } else {
-            ActionButton(tr("Add folder", "폴더 추가"), systemImage: "folder") { FolderChooser.choose(for: queue) }
+            ActionButton(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
         }
     }
 
@@ -182,5 +261,41 @@ private struct IntroFolder: View {
     private func place(of folder: Folder) -> String {
         let parent = folder.url.deletingLastPathComponent().path
         return FileManager.default.displayName(atPath: parent) + " › " + folder.name
+    }
+}
+
+// MARK: Ready
+
+/// The last card: where Tact is from now on, the shortcut, and the guide.
+private struct IntroReady: View {
+    let ready: Bool
+
+    private var title: String {
+        ready ? tr("Tact is ready", "이제 Tact를 쓸 수 있어요") : tr("Only the setup is left", "이제 준비만 끝나면 돼요")
+    }
+
+    private var note: String {
+        ready ? tr("Try a short recording first to see how it works.", "먼저 짧게 녹음해 보면 어떻게 되는지 바로 알 수 있어요.")
+            : tr("You can start as soon as it’s done.", "끝나는 대로 바로 시작할 수 있어요.")
+    }
+
+    var body: some View {
+        IntroPage(title: title, note: note) {
+            IntroMenuBarPicture().padding(.bottom, 6)
+            IntroRow(icon: "mic", title: tr("Start and stop recording", "녹음 시작과 정지"),
+                     note: tr("Works in any app, without opening Tact.", "어느 앱에서나 Tact를 열지 않고 쓸 수 있어요."),
+                     padding: Space.standard) {
+                Text(verbatim: "⌥⇧R")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(height: Metrics.control)
+            }
+            Hairline()
+            IntroRow(icon: "doc.text", title: tr("Guide", "가이드"),
+                     note: tr("Everything you just read, and more, on the website.", "방금 본 내용과 더 자세한 사용법이 웹사이트에 있어요."),
+                     padding: Space.standard) {
+                ActionButton(tr("Open the guide", "가이드 보기"), action: Guide.open)
+            }
+        }
     }
 }

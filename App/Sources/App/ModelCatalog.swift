@@ -76,6 +76,9 @@ enum ModelCatalog {
 
     static let recommended = neuralEngine
 
+    /// The one to suggest when the disk is nearly full.
+    static var smallest: ModelInfo { all.min { $0.file.bytes + ($0.encoder?.bytes ?? 0) < $1.file.bytes + ($1.encoder?.bytes ?? 0) } ?? recommended }
+
     static func info(_ id: String) -> ModelInfo {
         all.first { $0.id == id } ?? recommended
     }
@@ -162,6 +165,17 @@ final class ModelStore {
                 installSpeakerModels()
             }
             download(model)
+        }
+    }
+
+    /// Another model was picked instead: what arrived of the others makes room for it, and is not gone on
+    /// with at the next launch.
+    func dropUnfinished(except id: String) {
+        for model in ModelCatalog.all where model.id != id && downloading[model.id] == nil {
+            stopped[model.id] = nil
+            for file in [model.file] + (model.encoder.map { [$0] } ?? []) {
+                try? FileManager.default.removeItem(at: partial(file))
+            }
         }
     }
 
