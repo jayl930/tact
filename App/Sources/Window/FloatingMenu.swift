@@ -73,6 +73,13 @@ extension View {
         }
     }
 
+    /// Esc does `action`, unless a menu of something in this view is open: Esc closes that one first.
+    func onEscapeUnderMenus(perform action: @escaping () -> Void) -> some View {
+        backgroundPreferenceValue(MenuPresentationKey.self) { menu in
+            Color.clear.onEscape(menu == nil, perform: action)
+        }
+    }
+
     /// Draws the menu that is open somewhere below. Goes once, at the root of the window.
     func menuHost() -> some View {
         overlayPreferenceValue(MenuPresentationKey.self, alignment: .topLeading) { menu in

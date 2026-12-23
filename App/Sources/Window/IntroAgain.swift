@@ -16,9 +16,7 @@ struct IntroAgain: View {
             .overlay(alignment: .topTrailing) {
                 ActionButton(tr("Close", "닫기"), systemImage: "xmark", kind: .quiet, iconOnly: true, action: close).padding(14)
             }
-            .background {
-                Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
-            }
+            .onEscapeUnderMenus(perform: close)
             .accessibilityElement(children: .contain)
     }
 }

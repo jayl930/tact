@@ -376,6 +376,8 @@ struct Sidebar: View {
             Spacer()
             ActionButton(tr("New favorite", "즐겨찾기 추가"), systemImage: "plus", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
                 navigation.choosingFilter = false
+                // One thing over the page at a time, as when the ? closes the panel.
+                navigation.showsIntro = false
                 navigation.addingFavorite = true
             }
             .disabled(quiet)
