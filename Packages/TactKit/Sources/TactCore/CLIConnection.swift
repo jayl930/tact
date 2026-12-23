@@ -1,13 +1,13 @@
 import Foundation
 
-/// How Tact runs the user's own Codex for a summary. Codex keeps its own sign-in, so nothing here is a
-/// secret and nothing of it goes to the Keychain.
-public struct CodexConnection: Codable, Sendable, Hashable {
-    /// The Codex file the user chose; nil to find it by itself.
+/// How Tact runs the user's own Codex or Claude Code for a summary. The tool keeps its own sign-in, so
+/// nothing here is a secret and nothing of it goes to the Keychain.
+public struct CLIConnection: Codable, Sendable, Hashable {
+    /// The program's file the user chose; nil to find it by itself.
     public var executable: String?
-    /// The model, as Codex names it; nil for the one Codex's own settings name.
+    /// The model, as the tool names it; nil for the tool's own default.
     public var model: String?
-    /// How hard it works on the answer ("low", "medium", "high"), as Codex names it; nil for the
+    /// How hard it works on the answer ("low", "medium", "high"), as the tool names it; nil for the
     /// model's own default.
     public var effort: String?
     /// The text to send, with `{{title}}` for values. See `PluginTemplate`.
@@ -29,16 +29,16 @@ public struct CodexConnection: Codable, Sendable, Hashable {
         text = try values.decodeIfPresent(String.self, forKey: .text) ?? ""
     }
 
-    /// Whether a change from `old` means it has to pass its test again: another Codex, model or effort
+    /// Whether a change from `old` means it has to pass its test again: another program, model or effort
     /// may not answer. The text can change freely.
-    public func needsTest(after old: CodexConnection) -> Bool {
+    public func needsTest(after old: CLIConnection) -> Bool {
         var same = old
         same.text = text
         return same != self
     }
 
-    /// What a new Codex plugin sends: the standard request for minutes, then the meeting. It asks for
-    /// an answer and nothing else, since Codex can also run commands.
+    /// What a new Codex or Claude Code plugin sends: the standard request for minutes, then the
+    /// meeting. It asks for an answer and nothing else, since these can also run commands.
     public static func standardText(_ language: AppLanguage) -> String {
         [
             SummaryPrompt.instructions,

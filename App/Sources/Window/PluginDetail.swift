@@ -39,7 +39,10 @@ struct PluginDetail: View {
                         text
                         shape
                     case .codex:
-                        CodexSettings(plugin: plugin)
+                        CLISettings(tool: .codex, plugin: plugin)
+                        text
+                    case .claude:
+                        CLISettings(tool: .claude, plugin: plugin)
                         text
                     case .alli:
                         AlliSettings(plugin: plugin)
@@ -373,7 +376,7 @@ struct PluginTestBar: View {
                 ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
             }
             if test == .running {
-                // A test may wait up to thirty seconds, or three minutes for Codex: it can be stopped, also with Esc.
+                // A test may wait up to thirty seconds, or three minutes for Codex and Claude Code: it can be stopped, also with Esc.
                 ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
                     .keyboardShortcut(.cancelAction)
             } else {
@@ -410,7 +413,7 @@ struct PluginTestBar: View {
         case .running:
             Spinner()
             line(tr("Testing…", "테스트 중…"), note: tr("Sending a sample meeting", "샘플 회의를 보내고 있어요"))
-            // Codex can think for a minute or more: the time so far says it is still going.
+            // They can think for a minute or more: the time so far says it is still going.
             if let start = runner.testStarted[plugin.id] {
                 TimelineView(.periodic(from: start, by: 1)) { context in
                     Text(Self.seconds(context.date.timeIntervalSince(start)))
@@ -452,7 +455,8 @@ struct PluginTestBar: View {
         Text(title)
             .textRole(.body, emphasized: true)
             .foregroundStyle(warning ? Palette.warning : Palette.text)
-            .lineLimit(1)
+            // Why it failed is never cut short in a narrow window.
+            .lineLimit(warning ? 3 : 1)
         if let note {
             Text(note)
                 .textRole(.secondary)

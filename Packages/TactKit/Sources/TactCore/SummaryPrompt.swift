@@ -1,6 +1,6 @@
 import Foundation
 
-/// The standard request for meeting minutes that a new Codex or Alli plugin sends before the meeting.
+/// The standard request for meeting minutes that a new Codex, Claude Code or Alli plugin sends before the meeting.
 /// It is in English whatever the app's language, since English takes fewer tokens; the minutes come in
 /// the meeting's language, `{{language}}`, with the Korean style rules named where they apply. It is
 /// written for strong cloud models, in one pass, and is not about any one meeting: short meetings stay

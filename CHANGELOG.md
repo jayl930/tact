@@ -13,7 +13,7 @@ The first release.
 - Online and hybrid meetings record your microphone and what the Mac plays on separate tracks; hybrid removes the remote side's echo.
 - Teach Tact a voice once and it names that person in later transcripts.
 - Listen along with a transcript, correct the text, and search every transcript. A corrected word can be replaced across the transcript and kept in the Glossary for later recordings.
-- Summaries with Codex, Alli or your own API, by hand or after each meeting. Nothing is sent until you add a plugin.
+- Summaries with Codex, Claude Code, Alli or your own API, by hand or after each meeting. Nothing is sent until you add a plugin.
 - Transcribe audio or video files recorded elsewhere.
 - Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
 - Allow the microphone and system audio while the models download, so the first online meeting just records.
