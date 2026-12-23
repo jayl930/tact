@@ -120,7 +120,7 @@ private struct FileNamePieces: View {
             FlowLayout(spacing: 6) {
                 ForEach(Array(template.pieces.enumerated()), id: \.offset) { index, piece in
                     PickedPiece(title: piece.title(.current), typed: isTyped(piece)) {
-                        withAnimation(Motion.chip) { _ = template.pieces.remove(at: index) }
+                        withAnimation(Motion.row) { _ = template.pieces.remove(at: index) }
                     }
                 }
                 TextField(hint: tr("Type", "직접 입력"), text: $typing)
@@ -146,7 +146,7 @@ private struct FileNamePieces: View {
                 ForEach(FileNameTemplate.Piece.offered, id: \.self) { piece in
                     let picked = template.pieces.contains(piece)
                     MenuRow(piece.title(.current), detail: value(piece), trailing: picked ? "checkmark" : nil, stays: true) {
-                        withAnimation(Motion.chip) {
+                        withAnimation(Motion.row) {
                             if picked {
                                 template.pieces.removeAll { $0 == piece }
                             } else {
@@ -183,7 +183,7 @@ private struct FileNamePieces: View {
         guard !words.isEmpty else {
             return
         }
-        withAnimation(Motion.chip) {
+        withAnimation(Motion.row) {
             template.pieces += words.split(separator: " ").map { .text(String($0)) }
         }
     }

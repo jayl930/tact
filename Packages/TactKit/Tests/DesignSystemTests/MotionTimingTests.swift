@@ -27,8 +27,10 @@ import Testing
         #expect(Motion.segment == Animation.snappy(duration: 0.22))
         #expect(Motion.push == Animation.spring(duration: 0.3, bounce: 0))
         #expect(Motion.swap == Animation.easeOut(duration: 0.15))
+        #expect(Motion.toggle == Animation.easeOut(duration: 0.15))
         #expect(Motion.row == Animation.easeOut(duration: 0.2))
         #expect(Motion.expand == Animation.easeOut(duration: 0.2))
+        #expect(Motion.drag == Animation.easeOut(duration: 0.15))
         #expect(Motion.cycle == Animation.smooth(duration: 0.35))
         #expect(Motion.scroll == Animation.easeInOut(duration: 0.25))
         #expect(Motion.fade == Animation.easeInOut(duration: 0.25))
@@ -165,22 +167,25 @@ import Testing
         #expect(Motion.Playback.speed == 1)
     }
 
-    /// With Reduce Motion nothing slides: a list's rows and what opens in place are not animated at
-    /// all, and what opened fades in by its own transition.
+    /// With Reduce Motion nothing slides, grows or moves: what would is not animated at all, and what
+    /// opened fades in by its own transition.
     @MainActor @Test func reduceMotionTakesEveryMovement() {
         Motion.Playback.reducedOverride = true
         defer { Motion.Playback.reducedOverride = nil }
-        #expect(Motion.row == nil)
-        #expect(Motion.expand == nil)
+        let movements = [Motion.toggle, Motion.row, Motion.expand, Motion.drag, Motion.scroll, Motion.lift, Motion.fold, Motion.reorder]
+        #expect(movements.allSatisfy { $0 == nil })
         // The table knows which rows these are.
-        #expect(Motion.Timing.allCases.filter(\.moves) == [.row, .expand])
+        #expect(Motion.Timing.allCases.filter(\.moves) == [.toggle, .row, .expand, .drag, .scroll, .lift, .fold, .reorder])
         #expect(Motion.Timing.allCases.filter(\.moves).allSatisfy { $0.movement == nil })
         // The rest still plays: a fade or a color is not a movement.
         #expect(Motion.swap == Animation.easeOut(duration: 0.15))
         #expect(Motion.page == Animation.easeOut(duration: 0.18))
+        #expect(Motion.fade == Animation.easeInOut(duration: 0.25))
+        // A wait keeps its length, so what follows a movement still comes when it did.
+        #expect(Motion.foldSeconds == 0.35)
         Motion.Playback.reducedOverride = false
         #expect(Motion.row == Animation.easeOut(duration: 0.2))
-        #expect(Motion.expand == Animation.easeOut(duration: 0.2))
+        #expect(Motion.fold == Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35))
     }
 
     @MainActor @Test func overrideAnswersInPlaceOfTheSystem() {

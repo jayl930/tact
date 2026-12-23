@@ -28,10 +28,6 @@ struct LauncherView: View {
 
     private var recording: Bool { recorder.isRecording }
 
-    /// Fades in as the tiles slide down off it, and out as they slide back up over it: nothing
-    /// leaves a gap for a moment.
-    static var pickerTransition: AnyTransition { .opacity }
-
     var body: some View {
         // Until the models are installed there is nothing to record with: the popover only says so.
         if !model.isSetUp && !recording && !folded {
@@ -54,13 +50,15 @@ struct LauncherView: View {
                 PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Motion.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(Self.pickerTransition)
+                    // Fades in as the tiles slide down off it, and out as they slide back up over it:
+                    // nothing leaves a gap for a moment.
+                    .transition(Motion.reveal)
             }
             // Above the people picker, so when it closes they slide up over it as it fades.
             if !folded {
                 tiles
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
                     .zIndex(1)
             }
             control
@@ -68,12 +66,12 @@ struct LauncherView: View {
             if model.asksForMicrophone, !folded {
                 MicrophoneAsk()
                     .padding(.top, -4)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             } else if asksForSystemAudio, !folded {
                 SystemAudioAsk()
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
@@ -82,7 +80,7 @@ struct LauncherView: View {
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
                     .zIndex(1)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
@@ -94,7 +92,7 @@ struct LauncherView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.top, -6)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             if let note, !folded {
                 Text(note)
@@ -104,7 +102,7 @@ struct LauncherView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
                     .padding(.top, -6)
-                    .transition(.opacity)
+                    .transition(Motion.reveal)
             }
             bottomRow
                 .zIndex(1)
@@ -372,6 +370,7 @@ struct PresentationToggle: View {
     let isOn: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.reducesMotion) private var reduced
 
     var body: some View {
         // Named while on, and under the pointer: the icon alone didn't say what it does.
@@ -384,7 +383,7 @@ struct PresentationToggle: View {
                     Text(tr("Presentation", "발표 모드"))
                         .font(.system(size: 11, weight: .medium))
                         .fixedSize()
-                        .transition(.opacity)
+                        .transition(Motion.reveal)
                 }
             }
             .foregroundStyle(isOn ? Palette.background : Palette.text)
@@ -392,6 +391,13 @@ struct PresentationToggle: View {
             .frame(minWidth: 24, minHeight: 24)
             .background(isOn ? Palette.on : (hovering ? Palette.rowHover : .clear), in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
+            // With Reduce Motion the button does not widen: it has room for its name at once, and
+            // the name fades in on its own.
+            .transaction(value: named) { transaction in
+                if reduced {
+                    transaction.animation = nil
+                }
+            }
         }
         .buttonStyle(.pressableIcon)
         .opacity(named ? 1 : 0.75)

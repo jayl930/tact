@@ -136,7 +136,7 @@ struct MeetingsPage: View {
                     row(meeting, movable: true, lit: lit)
                         .offset(y: offset(of: index))
                         .zIndex(drag?.from == index ? 1 : meeting.id == lit ? -1 : 0)
-                        .animation(drag == nil || drag?.from == index ? nil : Motion.swap, value: drag?.to)
+                        .animation(drag == nil || drag?.from == index ? nil : Motion.drag, value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
@@ -241,7 +241,7 @@ struct MeetingsPage: View {
                 drag = RowDrag(from: index, distance: rows * Self.rowHeight, to: index + Int(rows.rounded()))
             }
             .onEnded { _ in
-                withAnimation(Motion.swap) {
+                withAnimation(Motion.drag) {
                     if let drag {
                         move(drag.from, to: drag.to)
                     }

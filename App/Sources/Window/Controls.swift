@@ -500,11 +500,14 @@ struct PlainSwitch: ToggleStyle {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
                 .fill(configuration.isOn ? Palette.on : Palette.control)
+                // The color fades and the thumb crosses in the same time. With Reduce Motion only the
+                // color fades: the thumb is on its side at once.
+                .animation(Motion.swap, value: configuration.isOn)
                 .frame(width: 34, height: 20)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(Palette.background).frame(width: 16, height: 16).padding(2)
                 }
-                .animation(Motion.swap, value: configuration.isOn)
+                .animation(Motion.toggle, value: configuration.isOn)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
