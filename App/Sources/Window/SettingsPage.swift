@@ -163,6 +163,10 @@ struct SettingsPage: View {
                     openAtLogin = SMAppService.mainApp.status == .enabled
                 }
         }
+        row(tr("Show in Dock", "Dock에 표시")) {
+            Toggle(tr("Show in Dock", "Dock에 표시"), isOn: $settings.showsInDock)
+                .toggleStyle(PlainSwitch())
+        }
         row(tr("Show ? buttons", "? 버튼 표시"),
             note: tr("Explains the choices in the popover and Meetings.", "녹음 창과 회의에서 각 항목을 설명해요.")) {
             Toggle(tr("Show ? buttons", "? 버튼 표시"), isOn: $settings.showsExplanations)

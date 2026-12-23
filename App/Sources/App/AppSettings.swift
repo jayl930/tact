@@ -85,6 +85,15 @@ final class AppSettings {
     var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
     /// The small "?" beside the choices a new user can't tell apart.
     var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
+    /// On at first, so Tact is where people look for an app. Off, it lives in the menu bar alone.
+    var showsInDock: Bool {
+        didSet {
+            defaults.set(showsInDock, forKey: Self.showsInDockKey)
+            onShowsInDockChange?()
+        }
+    }
+    @ObservationIgnored var onShowsInDockChange: (() -> Void)?
+    private static let showsInDockKey = "showsInDock"
     /// Lets recordings that waited for a model start once one is picked.
     @ObservationIgnored var onModelChange: (() -> Void)?
     /// Words to spell the user's way, mostly remembered from corrections in transcripts.
@@ -168,6 +177,7 @@ final class AppSettings {
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
         showsExplanations = defaults.object(forKey: "showsExplanations") as? Bool ?? true
+        showsInDock = Self.showsInDock(defaults)
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))
         summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))
@@ -183,6 +193,11 @@ final class AppSettings {
         Localization.shared.language = appLanguage
         MenuLanguage.shared.apply(appLanguage)
         onLanguageChange?(appLanguage)
+    }
+
+    /// Readable before there are settings: the Dock icon is decided while Tact is still launching.
+    static func showsInDock(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: showsInDockKey) as? Bool ?? true
     }
 
     /// Set app-wide so every window and the menu bar panel switch at once; nil follows the system.
