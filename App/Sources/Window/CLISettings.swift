@@ -190,25 +190,18 @@ struct CLISettings: View {
 
     private var modelMenu: some View {
         let chosen = connection.model
-        return PopUpValue(label: tr("Model", "모델"), value: modelTitle, width: 280) {
+        return PopUpValue(label: tr("Model", "모델"), value: modelTitle, width: 280, scrolls: true) {
             MenuRow(defaultTitle, detail: info.catalog?.defaultModel?.name,
                     trailing: chosen == nil ? "checkmark" : nil) { setModel(nil) }
             MenuDivider()
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(models) { model in
-                        MenuRow(model.name, detail: model.isDefault ? tr("Default", "기본") : nil,
-                                trailing: model.id == chosen ? "checkmark" : nil) { setModel(model.id) }
-                    }
-                    // Typed by hand, or a model no longer listed.
-                    if let chosen, !models.contains(where: { $0.id == chosen }) {
-                        MenuRow(chosen, detail: tr("Typed", "직접 입력"), trailing: "checkmark") {}
-                    }
-                }
+            ForEach(models) { model in
+                MenuRow(model.name, detail: model.isDefault ? tr("Default", "기본") : nil,
+                        trailing: model.id == chosen ? "checkmark" : nil) { setModel(model.id) }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 252)
-            .fixedSize(horizontal: false, vertical: true)
+            // Typed by hand, or a model no longer listed.
+            if let chosen, !models.contains(where: { $0.id == chosen }) {
+                MenuRow(chosen, detail: tr("Typed", "직접 입력"), trailing: "checkmark") {}
+            }
             MenuDivider()
             MenuRow(tr("Type a model…", "직접 입력…")) { typedModel = chosen ?? "" }
         }
@@ -260,7 +253,7 @@ struct CLISettings: View {
     private var effortMenu: some View {
         let chosen = connection.effort
         let efforts = self.efforts
-        return PopUpValue(label: tr("Effort", "노력"), value: effortTitle, width: 260) {
+        return PopUpValue(label: tr("Effort", "노력"), value: effortTitle, width: 260, scrolls: true) {
             MenuRow(tr("Model default", "모델 기본값"), detail: model?.defaultEffort.map { CLIEffort.name($0, .current) },
                     trailing: chosen == nil ? "checkmark" : nil) { setEffort(nil) }
             MenuDivider()
