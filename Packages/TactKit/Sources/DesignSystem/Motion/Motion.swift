@@ -5,7 +5,9 @@ import SwiftUI
 /// grows or moves.
 ///
 /// How long each one takes and its curve are in the timing table, `Motion.Timing`, and the times Tact
-/// waits are in `Motion.Wait`. Each is played at this run's speed, `Motion.Playback.speed`.
+/// waits are in `Motion.Wait`. Each is played at this run's speed, `Motion.Playback.speed`. A name that
+/// gives `Animation?` is a movement: with Reduce Motion it gives none, and what would have moved is in
+/// its new place at once.
 public enum Motion {
     /// The pointer enters anything: quick.
     public static var hover: Animation { Timing.hover.animation }
@@ -30,10 +32,15 @@ public enum Motion {
     /// One part of a line swapping for another, like a name's buttons for its field, a status word for
     /// the next, or a fill or color that changes with a state.
     public static var swap: Animation { Timing.swap.animation }
-    /// Something opening or closing in place: a delete question, a row added or removed, a list
-    /// narrowed by search or a filter. A curve, not a spring: a spring of the same length settled
-    /// longer and dropped more frames while typing in search.
-    public static var row: Animation { Timing.row.animation }
+    /// A list's rows: one joins or leaves, the list is narrowed by search or a filter, a name field
+    /// opens as a new row, and the list scrolls to a row in the same movement. A curve, not a spring:
+    /// a spring of the same length settled longer and dropped more frames while typing in search.
+    /// With Reduce Motion there is none: the rows are in their new places at once.
+    @MainActor public static var row: Animation? { Timing.row.movement }
+    /// A part of a page opening or closing in place, like a delete question, a picker or the rest of
+    /// a text: what is under it makes room. With Reduce Motion there is none: everything is in its new
+    /// place at once, and what opened fades in on its own (`reveal`).
+    @MainActor public static var expand: Animation? { Timing.expand.movement }
     /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
     /// the meeting shown in the popover, when transcription starts.
     public static var cycle: Animation { Timing.cycle.animation }
@@ -79,7 +86,8 @@ public enum Motion {
 ///
 /// `arrival`, `rowArrival`, `reveal`, `revealIn` and `dropdown` have no timing of their own: the change
 /// around them plays them (`animation(_:value:)` or `withAnimation`), and in a change that is not
-/// animated they are simply there. `menu` and `chipArrival` bring their own and play in any change.
+/// animated they are simply there. `menu` and `chipArrival` bring their own and play in any change,
+/// and so do `reveal` and `revealIn` with Reduce Motion, when nothing around them is animated.
 ///
 /// Something that fades or slides in when its view appears, with nothing changing around it, is not
 /// one of these: `fadesIn()` and `PageArrival` play it themselves.
@@ -104,8 +112,17 @@ extension Motion {
         .asymmetric(insertion: .opacity, removal: .identity)
     }
 
-    /// Something opening in place: it fades in while the space for it opens, and out as it closes.
-    public static var reveal: AnyTransition { .opacity }
+    /// Something opening in place: it fades in while the space for it opens (`expand`, or `row` for a
+    /// row of a list), and out as it closes. With Reduce Motion nothing around it is animated, so it
+    /// fades in on its own, and it is gone at once: still fading, it would lie over what moved into
+    /// its place.
+    public static var reveal: AnyTransition {
+        guard Playback.isReduced else {
+            return .opacity
+        }
+        let fadeIn = AnyTransition.opacity.animation(Timing.expand.animation)
+        return .asymmetric(insertion: fadeIn, removal: .identity)
+    }
 
     /// `reveal` on the way in, for something that has to be gone at once when it closes: what is
     /// under it moves up in that frame, and still fading it would lie over that.

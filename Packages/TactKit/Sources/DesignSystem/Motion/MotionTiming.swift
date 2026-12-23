@@ -7,7 +7,7 @@ extension Motion {
     /// A new timing is a case here and its line in `spec`, which the compiler then asks for, and a
     /// name in `Motion`, where what it is for is written.
     public enum Timing: String, CaseIterable, Sendable {
-        case hover, unhover, page, unlock, selection, segment, push, swap, row, cycle, scroll, fade, pause
+        case hover, unhover, page, unlock, selection, segment, push, swap, row, expand, cycle, scroll, fade, pause
         case pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, reorder, waiting
 
         private var spec: TimingSpec {
@@ -20,7 +20,8 @@ extension Motion {
             case .segment: TimingSpec(0.22, .snappy)
             case .push: TimingSpec(0.3, .spring(bounce: 0))
             case .swap: TimingSpec(0.15, .easeOut)
-            case .row: TimingSpec(0.2, .easeOut)
+            case .row: TimingSpec(0.2, .easeOut, moves: true)
+            case .expand: TimingSpec(0.2, .easeOut, moves: true)
             case .cycle: TimingSpec(0.35, .smooth)
             case .scroll: TimingSpec(0.25, .easeInOut)
             case .fade: TimingSpec(0.25, .easeInOut)
@@ -46,9 +47,18 @@ extension Motion {
         public var curve: Curve { spec.curve }
         /// Whether it runs there and back, again and again.
         public var repeats: Bool { spec.repeats }
+        /// Whether it slides, grows or moves something, which Reduce Motion stops. A row that only
+        /// fades or changes a color does not.
+        public var moves: Bool { spec.moves }
 
         /// The animation that plays it, at this run's speed.
         public var animation: Animation { made(at: Playback.speed) }
+        /// The same for a row that moves. With Reduce Motion there is none, so what would have moved is
+        /// in its new place at once.
+        @MainActor public var movement: Animation? {
+            assert(moves, "\(name) does not move: ask for its animation")
+            return Playback.isReduced ? nil : animation
+        }
         /// How long it takes at this run's speed, for code that waits for it outside SwiftUI.
         var playedSeconds: TimeInterval { length(at: Playback.speed) }
 
@@ -145,11 +155,13 @@ extension Motion {
 private struct TimingSpec {
     let seconds: Double
     let curve: Motion.Curve
+    let moves: Bool
     let repeats: Bool
 
-    init(_ seconds: Double, _ curve: Motion.Curve, repeats: Bool = false) {
+    init(_ seconds: Double, _ curve: Motion.Curve, moves: Bool = false, repeats: Bool = false) {
         self.seconds = seconds
         self.curve = curve
+        self.moves = moves
         self.repeats = repeats
     }
 }

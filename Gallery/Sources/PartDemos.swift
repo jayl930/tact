@@ -176,7 +176,7 @@ struct AppearingDemo: View {
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
             }
-            .animation(Motion.row, value: chips == 0)
+            .animation(Motion.expand, value: chips == 0)
         }
     }
 

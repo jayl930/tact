@@ -1,0 +1,77 @@
+import DesignSystem
+import SwiftUI
+
+/// A list whose rows come and go, and a part of a page that opens in place: what is under them makes
+/// room. With Reduce Motion nothing slides: the rows are in their places at once, and what opened only
+/// fades in.
+struct RowsDemo: View {
+    @State private var meetings = [tr("Weekly sync", "주간 회의"), tr("Design review", "디자인 리뷰"), tr("Planning", "기획 회의")]
+    @State private var made = 0
+    @State private var asking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("A row joins or leaves a list", "목록에 행이 들어오고 나가기"), part: "Motion.row · Motion.rowArrival") {
+                VStack(alignment: .leading, spacing: Space.small) {
+                    HStack(spacing: Space.small) {
+                        PlayButton(label: tr("Add a row", "행 추가"), symbol: "plus") { add() }
+                        PlayButton(label: tr("Remove a row", "행 빼기"), symbol: "minus") { remove() }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(meetings, id: \.self) { name in
+                            line(name)
+                                // As in the window's lists: a new row fades in, a deleted one is gone at once.
+                                .transition(Motion.rowArrival)
+                        }
+                    }
+                    .animation(Motion.row, value: meetings)
+                }
+            }
+            Stage(title: tr("A question opens in place", "제자리에서 열리는 질문"), part: "Motion.expand · Motion.reveal") {
+                VStack(alignment: .leading, spacing: Space.small) {
+                    PlayButton(label: asking ? tr("Close", "닫기") : tr("Open", "열기"), symbol: asking ? "chevron.up" : "chevron.down") {
+                        asking.toggle()
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        line(tr("Weekly sync", "주간 회의"))
+                        if asking {
+                            Text(tr("Delete this meeting? Its transcripts stay.", "이 회의를 삭제할까요? 회의록은 그대로 남아요."))
+                                .textRole(.secondary)
+                                .foregroundStyle(Palette.warning)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, Space.small)
+                                .transition(Motion.reveal)
+                        }
+                        line(tr("Design review", "디자인 리뷰"))
+                        line(tr("Planning", "기획 회의"))
+                    }
+                    .animation(Motion.expand, value: asking)
+                }
+            }
+        }
+    }
+
+    private func line(_ name: String) -> some View {
+        Text(name)
+            .textRole(.body)
+            .foregroundStyle(Palette.text)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: 280, alignment: .leading)
+            .frame(height: Metrics.row)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row))
+    }
+
+    /// A new row goes in second: the first stays where it is and the ones under it make room.
+    private func add() {
+        made += 1
+        let name = tr("New meeting \(made)", "새 회의 \(made)")
+        meetings.insert(name, at: min(1, meetings.count))
+    }
+
+    private func remove() {
+        if !meetings.isEmpty {
+            meetings.remove(at: min(1, meetings.count - 1))
+        }
+    }
+}
