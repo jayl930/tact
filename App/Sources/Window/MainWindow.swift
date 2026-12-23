@@ -166,7 +166,7 @@ struct MainWindow: View {
                 if locked {
                     SetupPage(finish: open).transition(.asymmetric(insertion: .identity, removal: .identity))
                 } else {
-                    page
+                    PageContent(page: navigation.page)
                         .id(navigation.page)
                         .transition(Motion.page(reduced: reduced))
                 }
@@ -214,19 +214,6 @@ struct MainWindow: View {
         withAnimation(Motion.unlock) {
             settings.introSeen = true
             finishing = false
-        }
-    }
-
-    @ViewBuilder
-    private var page: some View {
-        switch navigation.page {
-        case .transcripts: TranscriptsPage()
-        case .meetings: MeetingsPage()
-        case .people: PeoplePage()
-        case .upload: UploadPage()
-        case .folders: FoldersPage()
-        case .plugins: PluginsPage()
-        case .settings: SettingsPage()
         }
     }
 
