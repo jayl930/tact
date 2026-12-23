@@ -12,7 +12,6 @@ struct LauncherView: View {
     @Environment(PresentationMode.self) private var presentation
     @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
-    @Environment(\.reducesMotion) private var reduced
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
@@ -246,7 +245,7 @@ struct LauncherView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(model.meeting?.id)
-        .modifier(MeetingSlideMotion(direction: model.direction, reduced: reduced))
+        .modifier(MeetingSlideMotion(direction: model.direction))
     }
 
     /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line

@@ -463,7 +463,7 @@ struct MeetingEditor: View {
                     }
                 }
                 .animation(Motion.row, value: ids)
-                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                .transition(Motion.arrival)
             }
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
@@ -473,7 +473,7 @@ struct MeetingEditor: View {
                     // Esc closes it when its search field doesn't have the focus too.
                     .onEscape(adding) { showPicker(false) }
                     // Gone at once on Done: fading out, it would sit over the rows moving up under it.
-                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
+                    .transition(Motion.revealIn)
             }
             if let limit = AttendeeHint.limit(ids.count), !adding {
                 Text(limit)

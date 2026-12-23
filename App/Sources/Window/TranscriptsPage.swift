@@ -29,7 +29,6 @@ struct TranscriptsPage: View {
     @State private var followed: UUID?
     @Namespace private var selectionSpace
     @State private var viewport = ListViewport()
-    @Environment(\.reducesMotion) private var reduced
 
     var body: some View {
         let shown = filtered
@@ -128,7 +127,7 @@ struct TranscriptsPage: View {
                     .offset(y: Metrics.control + 6)
                     // Never half see-through: the day headings and rows under it showed through its text
                     // while it faded. It opens from 98 % at full strength and goes at once.
-                    .transition(.asymmetric(insertion: .scale(scale: 0.98, anchor: .top), removal: .identity))
+                    .transition(Motion.dropdown)
                 }
             }
             .animation(Motion.menuIn, value: suggesting)
@@ -138,14 +137,14 @@ struct TranscriptsPage: View {
             // up in that same frame, and while they faded its heading and first row slid under them.
             if !navigation.filter.isEmpty {
                 filterChips
-                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
+                    .transition(Motion.revealIn)
             }
             if !typed.isEmpty || !navigation.filter.isEmpty {
                 Text(count(shown, searching: !query.isEmpty))
                     .textRole(.small)
                     .monospacedDigit()
                     .foregroundStyle(Palette.secondary)
-                    .transition(.asymmetric(insertion: Motion.reveal, removal: .identity))
+                    .transition(Motion.revealIn)
             }
         }
         .animation(Motion.row, value: navigation.filter.isEmpty)
@@ -307,7 +306,7 @@ struct TranscriptsPage: View {
                         }
                         // Rows that leave go at once and new ones fade in, so old and new
                         // never sit on top of each other while the list changes.
-                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        .transition(Motion.rowArrival)
                         // The list keeps a row as it was when it moves under a day's heading, date
                         // and all, unless it is told it is another row.
                         .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
@@ -352,21 +351,21 @@ struct TranscriptsPage: View {
         FlowLayout(spacing: 5) {
             if let days = navigation.filter.days {
                 FilterChip(kind: tr("Date", "기간"), name: AppLanguage.current.days(days)) { navigation.filter.days = nil }
-                .transition(Motion.chip(reduced: reduced))
+                .transition(Motion.chipArrival)
             }
             ForEach(navigation.filter.personIDs.compactMap(library.person)) { person in
                 FilterChip(kind: tr("Person", "사람"), name: person.name) {
                     navigation.filter.personIDs.removeAll { $0 == person.id }
                 }
-                .transition(Motion.chip(reduced: reduced))
+                .transition(Motion.chipArrival)
             }
             if let folder = library.folders.first(where: { $0.id == navigation.filter.folderID }) {
                 FilterChip(kind: tr("Folder", "폴더"), name: folder.name) { navigation.filter.folderID = nil }
-                .transition(Motion.chip(reduced: reduced))
+                .transition(Motion.chipArrival)
             }
             if let meeting = library.meetings.first(where: { $0.id == navigation.filter.meetingID }) {
                 FilterChip(kind: tr("Meeting", "회의"), name: meeting.name) { navigation.filter.meetingID = nil }
-                .transition(Motion.chip(reduced: reduced))
+                .transition(Motion.chipArrival)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

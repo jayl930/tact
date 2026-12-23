@@ -144,7 +144,6 @@ struct ListMemory {
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.
 struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
-    @Environment(\.reducesMotion) private var reduced
     @Environment(ModelStore.self) private var models
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library
@@ -168,7 +167,7 @@ struct MainWindow: View {
                 } else {
                     PageContent(page: navigation.page)
                         .id(navigation.page)
-                        .transition(Motion.page(reduced: reduced))
+                        .transition(Motion.arrival)
                 }
             }
             .animation(Motion.page, value: navigation.page)

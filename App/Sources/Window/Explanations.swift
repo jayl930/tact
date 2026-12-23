@@ -170,7 +170,7 @@ private struct ExplanationHost: ViewModifier {
                         .fixedSize(horizontal: false, vertical: true)
                         // Never over the control it is about. It may reach into the popover's own padding.
                         .frame(height: max(0, space[place].minY - 6), alignment: .bottom)
-                        .transition(MenuMotion.transition(anchor: .bottom))
+                        .transition(Motion.menu(anchor: .bottom))
                     }
                 }
                 .animation(Motion.menuIn, value: model.explaining)

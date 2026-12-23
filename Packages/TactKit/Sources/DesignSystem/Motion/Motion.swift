@@ -13,7 +13,9 @@ public enum Motion {
     public static var unhover: Animation { Timing.unhover.animation }
     /// `hover` coming in, `unhover` going out.
     public static func hovering(_ on: Bool) -> Animation { on ? hover : unhover }
-    /// Another page from the sidebar: the new one fades in and rises 4 pt.
+    /// Another page from the sidebar, or the next card of the setup guide: the new one arrives
+    /// (`arrival`). It does not rise: every page's header sits in the same band, and a header that moves
+    /// reads as a jump.
     public static var page: Animation { Timing.page.animation }
     /// The window opening up after the setup guide: the sidebar lights and the first page fades in.
     public static var unlock: Animation { Timing.unlock.animation }
@@ -56,7 +58,7 @@ public enum Motion {
     public static var menuOut: Animation { Timing.menuOut.animation }
     /// How long `menuOut` takes, for a fade done outside SwiftUI, like the popover's panel.
     public static var menuOutSeconds: TimeInterval { Timing.menuOut.playedSeconds }
-    /// A filter chip coming in or going.
+    /// A filter chip coming in, and a piece of the file name's pattern coming or going.
     public static var chip: Animation { Timing.chip.animation }
     /// Anything opening or closing in the popover, and the popover's own height with it.
     public static var fold: Animation { Timing.fold.animation }
@@ -70,26 +72,64 @@ public enum Motion {
     public static var waiting: Animation { Timing.waiting.animation }
     /// How long "Saved" stays after a change is saved.
     public static var savedFor: Duration { Wait.savedFor.duration }
+}
 
-    /// A new page: fades in in place; the old one goes at once, so the two never show together. It
-    /// does not rise: every page's header sits in the same band, and a header that moves reads as a jump.
-    public static func page(reduced _: Bool) -> AnyTransition {
+/// How something comes and goes, by what it is. Asked for on the main actor, where views are drawn,
+/// because most of them ask whether motion is reduced.
+///
+/// `arrival`, `rowArrival`, `reveal`, `revealIn` and `dropdown` have no timing of their own: the change
+/// around them plays them (`animation(_:value:)` or `withAnimation`), and in a change that is not
+/// animated they are simply there. `menu` and `chipArrival` bring their own and play in any change.
+///
+/// Something that fades or slides in when its view appears, with nothing changing around it, is not
+/// one of these: `fadesIn()` and `PageArrival` play it themselves.
+@MainActor
+extension Motion {
+    /// Something new in place of something else: it fades in where it is, and what it replaces is gone
+    /// at once, so the two never show together. A page, a card of the setup guide, a block that takes
+    /// another's place. Played by the change around it, like `page`.
+    ///
+    /// What leaves is gone at once only if nothing in it animates in that same update. If something
+    /// does, all of it stays on screen until that has ended, over the new one. A view that can change
+    /// as it leaves is told to hold still from then on (`stillOnceReplaced`), as the window's pages are.
+    public static var arrival: AnyTransition {
         .asymmetric(insertion: .opacity, removal: .identity)
     }
 
-    /// Something opening in place: it fades while the space for it opens.
+    /// A row joining a list: it fades in where it is, and a row that leaves is gone at once, so old
+    /// and new rows never lie on each other. Played by `row`. It must never get a timing of its own:
+    /// a list swapped for another, by a new search or filter, takes the animation off that change so
+    /// the rows are simply there, and a transition with its own timing would play all the same.
+    public static var rowArrival: AnyTransition {
+        .asymmetric(insertion: .opacity, removal: .identity)
+    }
+
+    /// Something opening in place: it fades in while the space for it opens, and out as it closes.
     public static var reveal: AnyTransition { .opacity }
 
-    /// A menu: fades in from 98 %, fades out.
-    public static func menu(anchor: UnitPoint, reduced: Bool) -> AnyTransition {
-        let appear: AnyTransition = reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: anchor))
+    /// `reveal` on the way in, for something that has to be gone at once when it closes: what is
+    /// under it moves up in that frame, and still fading it would lie over that.
+    public static var revealIn: AnyTransition {
+        .asymmetric(insertion: reveal, removal: .identity)
+    }
+
+    /// A list that drops from a field, like the search suggestions: it opens from 98 % at full strength,
+    /// never see-through over the rows behind it, and goes at once. Played by `menuIn`.
+    public static var dropdown: AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.98, anchor: .top), removal: .identity)
+    }
+
+    /// A menu: fades in from 98 % (`menuIn`), fades out (`menuOut`). With Reduce Motion it only fades.
+    public static func menu(anchor: UnitPoint) -> AnyTransition {
+        let appear: AnyTransition = Playback.isReduced ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: anchor))
         return .asymmetric(insertion: appear.animation(menuIn), removal: AnyTransition.opacity.animation(menuOut))
     }
 
-    /// A filter chip: fades in from 90 %, and goes at once, like a list's rows: the list it narrowed
-    /// changes in that frame, and a chip still fading sat over the rows moving up under it.
-    public static func chip(reduced: Bool) -> AnyTransition {
-        let appear = reduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
+    /// A filter chip joining the ones already there: fades in from 90 % (`chip`), and goes at once,
+    /// like a list's rows: the list it narrowed changes in that frame, and a chip still fading sat over
+    /// the rows moving up under it. With Reduce Motion it only fades in.
+    public static var chipArrival: AnyTransition {
+        let appear = Playback.isReduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
         return .asymmetric(insertion: appear.animation(chip), removal: .identity)
     }
 }
