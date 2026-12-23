@@ -38,7 +38,7 @@ struct IntroButton: View {
             navigation.addingFavorite = false
             navigation.showsIntro.toggle()
             // Pressed without a click, a field on the page would keep the keyboard, and its Esc, under the cards.
-            NSApp.keyWindow?.makeFirstResponder(nil)
+            NSApp.windows.first { $0.identifier == MainWindowController.id }?.makeFirstResponder(nil)
         } label: {
             Image(systemName: "questionmark.circle")
                 .frame(width: 16)
