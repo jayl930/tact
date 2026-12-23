@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import SwiftUI
 
 /// The menu bar icon and its panel. The icon is the Tact mark in every state: recording stays discreet.
@@ -189,7 +190,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.setHeight(height) }
             }
             shrink = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+            // The fold, and a little more.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldSeconds + 0.1, execute: work)
         }
     }
 
@@ -232,7 +234,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                     if self.popoverModel.explaining != nil {
                         self.popoverModel.explaining = nil
                     } else if self.popoverModel.pickerShown {
-                        withAnimation(LauncherView.fold) { self.popoverModel.pickerShown = false }
+                        withAnimation(Motion.fold) { self.popoverModel.pickerShown = false }
                     } else {
                         self.closePopover()
                     }

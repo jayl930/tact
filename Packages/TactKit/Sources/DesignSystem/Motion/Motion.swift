@@ -31,7 +31,9 @@ public enum Motion {
     public static let row = Animation.easeOut(duration: 0.2)
     /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
     /// the meeting shown in the popover, when transcription starts.
-    public static let cycle = Animation.smooth(duration: 0.35)
+    public static let cycle = Animation.smooth(duration: cycleSeconds)
+    /// How long `cycle` takes, for code that waits it out before taking the next step.
+    public static let cycleSeconds: TimeInterval = 0.35
     /// Scrolling to a place Tact picked: the line being played, a search match.
     public static let scroll = Animation.easeInOut(duration: 0.25)
     /// A whole state of a page or box swapped for another (Upload before and after a file), and a
@@ -47,9 +49,17 @@ public enum Motion {
     public static let lift = Animation.spring(response: 0.3, dampingFraction: 0.75)
     /// A menu opening, and closing a little slower, like the system's.
     public static let menuIn = Animation.easeOut(duration: 0.12)
-    public static let menuOut = Animation.easeOut(duration: 0.15)
+    public static let menuOut = Animation.easeOut(duration: menuOutSeconds)
+    /// How long `menuOut` takes, for a fade done outside SwiftUI, like the popover's panel.
+    public static let menuOutSeconds: TimeInterval = 0.15
     /// A filter chip coming in or going.
     public static let chip = Animation.easeOut(duration: 0.2)
+    /// Anything opening or closing in the popover, and the popover's own height with it.
+    public static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: foldSeconds)
+    /// How long `fold` takes, for code that waits until the popover has its new height.
+    public static let foldSeconds: TimeInterval = 0.35
+    /// People picked in the popover's grid moving to the front. The one movement that bounces.
+    public static let reorder = Animation.spring(duration: 0.42, bounce: 0.18)
     /// How long work may take before a spinner shows.
     public static let spinnerDelay = Duration.milliseconds(300)
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.

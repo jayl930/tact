@@ -17,7 +17,7 @@ struct PopoverRoot: View {
     /// read as the popover moving, not appearing.
     static let opening = Motion.menuIn
     /// Seconds the panel takes to fade out.
-    static let closing: TimeInterval = 0.15
+    static let closing: TimeInterval = Motion.menuOutSeconds
 
     @Environment(PopoverModel.self) private var model
     /// Where the popover is in the panel, so a click beside it can close it.

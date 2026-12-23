@@ -239,7 +239,7 @@ final class PopoverModel {
         // macOS asks only once, in a window of its own that closes the popover. Say why first.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             // In the popover's own animation, so its bottom edge moves with the card instead of first.
-            withAnimation(LauncherView.fold) { asksForMicrophone = true }
+            withAnimation(Motion.fold) { asksForMicrophone = true }
             return false
         }
         asksForMicrophone = false
@@ -287,7 +287,7 @@ final class PopoverModel {
         case .scrollWheel:
             let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? -event.scrollingDeltaX : 0
             // One swipe is one meeting, however far it glides on.
-            guard abs(delta) > 8, event.momentumPhase.isEmpty, Date().timeIntervalSince(lastSwipe) > 0.35 else {
+            guard abs(delta) > 8, event.momentumPhase.isEmpty, Date().timeIntervalSince(lastSwipe) > Motion.cycleSeconds else {
                 return delta != 0
             }
             lastSwipe = Date()

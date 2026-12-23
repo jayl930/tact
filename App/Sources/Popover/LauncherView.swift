@@ -32,8 +32,6 @@ struct LauncherView: View {
     /// Fades in as the tiles slide down off it, and out as they slide back up over it: nothing
     /// leaves a gap for a moment.
     static var pickerTransition: AnyTransition { .opacity }
-    /// Anything opening or closing in the popover, and the popover's own height with it.
-    static let fold = Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35)
 
     var body: some View {
         // Until the models are installed there is nothing to record with: the popover only says so.
@@ -54,7 +52,7 @@ struct LauncherView: View {
                 .allowsHitTesting(!recording)
             if model.pickerShown && !folded {
                 @Bindable var model = model
-                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Self.fold) { model.pickerShown = false } }
+                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Motion.fold) { model.pickerShown = false } }
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
                     .transition(Self.pickerTransition)
@@ -123,14 +121,14 @@ struct LauncherView: View {
         .onChange(of: recording) { _, now in follow(now) }
         .onChange(of: recorder.lastSaved) { _, id in
             if let id {
-                withAnimation(Self.fold) { saved = id }
+                withAnimation(Motion.fold) { saved = id }
             }
         }
         .onChange(of: recorder.micSilent && recording) { _, now in
-            withAnimation(Self.fold) { silent = now }
+            withAnimation(Motion.fold) { silent = now }
         }
-        .animation(Self.fold, value: model.asksForMicrophone)
-        .animation(Self.fold, value: asksForSystemAudio)
+        .animation(Motion.fold, value: model.asksForMicrophone)
+        .animation(Motion.fold, value: asksForSystemAudio)
     }
 
     /// The meeting being recorded, or the one Record would start.
@@ -157,13 +155,13 @@ struct LauncherView: View {
                 guard recorder.isRecording else {
                     return
                 }
-                withAnimation(Self.fold) {
+                withAnimation(Motion.fold) {
                     folded = true
                     saved = nil
                 }
             }
         } else {
-            withAnimation(Self.fold) {
+            withAnimation(Motion.fold) {
                 folded = false
                 silent = false
             } completion: {
@@ -238,7 +236,7 @@ struct LauncherView: View {
                     .frame(height: 24)
             }
             // The same small button for a saved meeting: people join and leave recurring meetings.
-            Button { withAnimation(Self.fold) { model.pickerShown.toggle() } } label: {
+            Button { withAnimation(Motion.fold) { model.pickerShown.toggle() } } label: {
                 peopleRow(shown.attendeeIDs, empty: tr("Add people", "사람 추가"))
             }
             .buttonStyle(.plain)
