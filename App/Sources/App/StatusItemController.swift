@@ -127,6 +127,17 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         model.recorder.clearError()
         fadingOut = true
         panel.ignoresMouseEvents = true
+        // On the next turn. Once the people picker has been open, AppKit times a fade started in this
+        // turn from when the popover last came to rest, so a second later it was over before it showed
+        // and the panel was simply gone. Why only the picker does this is not known.
+        DispatchQueue.main.async { [weak self] in self?.fadeOut() }
+    }
+
+    private func fadeOut() {
+        // Shown again in between.
+        guard fadingOut else {
+            return
+        }
         // Only the panel fades. Fading the popover inside it as well made the two multiply, so it was
         // nearly gone halfway through.
         NSAnimationContext.runAnimationGroup { context in
