@@ -150,8 +150,7 @@ struct GalleryRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: Radius.row))
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         // Under the other rows, so the highlight doesn't cover the names it slides past.
         .zIndex(selected ? -1 : 0)
     }

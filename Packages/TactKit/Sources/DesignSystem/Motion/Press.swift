@@ -17,18 +17,36 @@ public struct PressStyle: ButtonStyle {
         let label: ButtonStyleConfiguration.Label
         let pressed: Bool
         let scale: CGFloat
-        @Environment(\.colorScheme) private var scheme
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.reducesMotion) private var reduced
 
         var body: some View {
-            let down = pressed && enabled
-            label
-                .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
-                // With Reduce Motion only the fill deepens.
-                .scaleEffect(down && !reduced ? scale : 1)
-                .animation(Motion.press(down), value: down)
+            label.pressed(pressed && enabled, scale: scale)
         }
+    }
+}
+
+/// What a press does to a control, for every button style that shows one: the fill deepens and the
+/// control dips at once, then both ease back (`Motion.press`).
+struct PressEffect: ViewModifier {
+    let down: Bool
+    let scale: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.reducesMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(down ? (scheme == .dark ? 0.1 : -0.07) : 0)
+            // With Reduce Motion only the fill deepens.
+            .scaleEffect(down && !reduced ? scale : 1)
+            .animation(Motion.press(down), value: down)
+    }
+}
+
+extension View {
+    /// Shows this view pressed while `down`. A button style passes its `isPressed`, and false for a
+    /// control that is off.
+    public func pressed(_ down: Bool, scale: CGFloat = 0.96) -> some View {
+        modifier(PressEffect(down: down, scale: scale))
     }
 }
 
