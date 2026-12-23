@@ -83,9 +83,10 @@ final class AppSettings {
     }
     /// The cards shown while the models download the first time were skipped or seen.
     var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
-    /// The cards came up. Until they were skipped or seen they come back with the window, even once all is
-    /// installed: allowing system audio reopens Tact in the middle of them.
     var introStarted: Bool { didSet { defaults.set(introStarted, forKey: "introStarted") } }
+    /// The cards came up and were left halfway. They come back with the window, even once all is installed:
+    /// allowing system audio reopens Tact in the middle of them.
+    var introOpen: Bool { introStarted && !introSeen }
     /// The small "?" beside the choices a new user can't tell apart.
     var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
     /// Lets recordings that waited for a model start once one is picked.
