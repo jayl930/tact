@@ -83,6 +83,8 @@ final class AppSettings {
     }
     /// The cards shown while the models download the first time were skipped or seen.
     var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
+    /// The small "?" beside the choices a new user can't tell apart.
+    var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
     /// Lets recordings that waited for a model start once one is picked.
     @ObservationIgnored var onModelChange: (() -> Void)?
     /// Words to spell the user's way, mostly remembered from corrections in transcripts.
@@ -95,7 +97,8 @@ final class AppSettings {
         }
     }
     @ObservationIgnored var onFileNameChange: ((FileNameTemplate) -> Void)?
-    /// Off at first. Until it is on, Tact shows nothing about plugins or summaries.
+    /// On at first, so the page is there to be found; nothing is sent until a plugin is added. Off, Tact
+    /// shows nothing about plugins or summaries.
     var pluginsEnabled: Bool {
         didSet {
             defaults.set(pluginsEnabled, forKey: "pluginsEnabled")
@@ -163,7 +166,8 @@ final class AppSettings {
         glossary = defaults.string(forKey: "glossary").map { Glossary(stored: $0) }
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
-        pluginsEnabled = defaults.bool(forKey: "pluginsEnabled")
+        pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
+        showsExplanations = defaults.object(forKey: "showsExplanations") as? Bool ?? true
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))
         summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))

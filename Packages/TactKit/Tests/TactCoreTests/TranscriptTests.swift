@@ -162,6 +162,25 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(TranscriptFilter(personIDs: [ana, ben]).matches(recording))
     }
 
+    /// Added from the sidebar: named as typed, or after its first pick alone, and never the same one twice.
+    @Test func addingAFavoriteNamesIt() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let person = Person(name: "지수", colorIndex: 0)
+        let meeting = Meeting(name: "Daily", colorIndex: 0, mode: .online, language: "ko", folderID: nil, position: 0)
+        try library.save(person)
+        try library.save(meeting)
+        let both = TranscriptFilter(personIDs: [person.id], meetingID: meeting.id)
+        #expect(library.suggestedName(for: both) == "Daily")
+        #expect(library.suggestedName(for: TranscriptFilter()) == nil)
+        try library.addFavorite(named: " ", filter: both, colors: 6)
+        try library.addFavorite(named: "again", filter: both, colors: 6)
+        try library.addFavorite(named: "", filter: TranscriptFilter(), colors: 6)
+        try library.addFavorite(named: " 보고 ", filter: TranscriptFilter(personIDs: [person.id]), colors: 6)
+        #expect(library.favorites.map(\.name) == ["Daily", "보고"])
+        #expect(library.favorites.map(\.colorIndex) == [0, 1])
+        #expect(library.favorites.first?.filter == both)
+    }
+
     /// Deleting something a favorite filters by drops that part, then the favorite once nothing is left.
     @Test func deletingCleansUpFavorites() throws {
         let library = try Library(db: AppDatabase.inMemory())

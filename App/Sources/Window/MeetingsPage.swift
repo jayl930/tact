@@ -509,14 +509,15 @@ struct MeetingEditor: View {
     private var settings: some View {
         DetailSection(title: tr("Recording settings", "녹음 설정")) {
             VStack(spacing: 0) {
-                setting(tr("Mode", "방식"), first: true) {
+                SettingRow(title: tr("Mode", "방식"), first: true, explanation: .mode,
+                           choice: MeetingMode.allCases.firstIndex(of: meeting.mode)) {
                     PopUpValue(label: tr("Mode", "방식"), value: meeting.mode.title(.current)) {
                         ForEach(MeetingMode.allCases, id: \.self) { mode in
                             MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }
                         }
                     }
                 }
-                setting(tr("Language", "언어")) {
+                SettingRow(title: tr("Language", "언어")) {
                     PopUpValue(label: tr("Language", "언어"), value: Languages.shown(Languages.offered(meeting.language))) {
                         ForEach(Languages.supported, id: \.self) { code in
                             MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
@@ -527,10 +528,6 @@ struct MeetingEditor: View {
                 }
             }
         }
-    }
-
-    private func setting(_ title: String, first: Bool = false, @ViewBuilder value: @escaping () -> some View) -> some View {
-        SettingRow(title: title, first: first, value: value)
     }
 }
 

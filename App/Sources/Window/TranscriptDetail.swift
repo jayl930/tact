@@ -183,11 +183,10 @@ struct TranscriptDetail: View {
     /// Not while it is transcribed again: the text and the speakers are about to change.
     private var canEdit: Bool { recording.status != .queued && recording.status != .processing }
 
-    /// Summaries show only with plugins on, and then for a transcript that has one or can get one:
-    /// a plugin that passed its test and is on. Without that, a transcript looks as it always did.
+    /// Summaries show while plugins are on. Without a plugin to make one, the Summary side leads to
+    /// adding one. With plugins off, a transcript has no such side.
     private var canSummarize: Bool {
         settings.pluginsEnabled && recording.result != nil
-            && (recording.summary != nil || library.plugins.contains(where: \.isReady))
     }
 
     private var summaryShown: Bool { navigation.showsSummary && canSummarize }

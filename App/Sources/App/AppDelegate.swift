@@ -66,7 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.show()
             }
         }
-        if !model.models.isReady(modelID: model.settings.modelID) {
+        // Reopened from the setup, whose download may have finished in between.
+        let reopened = model.access.takeReopened()
+        if reopened || !model.models.isReady(modelID: model.settings.modelID) {
             showWindow()
         }
     }

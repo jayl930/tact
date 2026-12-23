@@ -33,9 +33,9 @@ struct FilterPanel: View {
                       thumb: Palette.control, fills: true) { $0.title }
             switch navigation.filterTab {
             case .days: DaysPicker()
-            case .people: PeoplePick()
-            case .meetings: MeetingPick()
-            case .folders: FolderPick()
+            case .people: PeoplePick(filter: $navigation.filter)
+            case .meetings: MeetingPick(filter: $navigation.filter)
+            case .folders: FolderPick(filter: $navigation.filter)
             }
         }
         .padding(Space.small)
@@ -218,7 +218,7 @@ private struct DaysPicker: View {
 
 // MARK: People, meetings, folders
 
-/// One thing to narrow the list by, with how many transcripts it has.
+/// One thing to narrow the list by. How many transcripts it has only puts it in order.
 private struct PickItem: Identifiable {
     let id: UUID
     let name: String
@@ -226,9 +226,10 @@ private struct PickItem: Identifiable {
     var person: Person?
 }
 
-private struct PeoplePick: View {
+struct PeoplePick: View {
     @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
+    @Binding var filter: TranscriptFilter
+    var roomy = false
 
     var body: some View {
         var counts: [UUID: Int] = [:]
@@ -239,40 +240,42 @@ private struct PeoplePick: View {
         }
         // You are in every meeting, so you are nothing to filter by.
         let items = library.people.filter { !$0.isMe }.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0, person: $0) }
-        return PickList(items: items, prompt: tr("Search names", "이름 검색"), picked: Set(navigation.filter.personIDs)) { id in
-            if navigation.filter.personIDs.contains(id) {
-                navigation.filter.personIDs.removeAll { $0 == id }
+        return PickList(items: items, prompt: tr("Search names", "이름 검색"), picked: Set(filter.personIDs), roomy: roomy) { id in
+            if filter.personIDs.contains(id) {
+                filter.personIDs.removeAll { $0 == id }
             } else {
-                navigation.filter.personIDs.append(id)
+                filter.personIDs.append(id)
             }
         }
     }
 }
 
-private struct MeetingPick: View {
+struct MeetingPick: View {
     @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
+    @Binding var filter: TranscriptFilter
+    var roomy = false
 
     var body: some View {
         let counts = Dictionary(grouping: library.recordings.compactMap(\.meetingID)) { $0 }.mapValues(\.count)
         let items = library.meetings.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0) }
-        let picked = navigation.filter.meetingID
-        return PickList(items: items, prompt: tr("Search meetings", "회의 검색"), picked: Set([picked].compactMap { $0 })) { id in
-            navigation.filter.meetingID = picked == id ? nil : id
+        let picked = filter.meetingID
+        return PickList(items: items, prompt: tr("Search meetings", "회의 검색"), picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
+            filter.meetingID = picked == id ? nil : id
         }
     }
 }
 
-private struct FolderPick: View {
+struct FolderPick: View {
     @Environment(Library.self) private var library
-    @Environment(Navigation.self) private var navigation
+    @Binding var filter: TranscriptFilter
+    var roomy = false
 
     var body: some View {
         let counts = Dictionary(grouping: library.recordings.flatMap(\.folderIDs)) { $0 }.mapValues(\.count)
         let items = library.folders.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0) }
-        let picked = navigation.filter.folderID
-        return PickList(items: items, prompt: tr("Search folders", "폴더 검색"), picked: Set([picked].compactMap { $0 })) { id in
-            navigation.filter.folderID = picked == id ? nil : id
+        let picked = filter.folderID
+        return PickList(items: items, prompt: tr("Search folders", "폴더 검색"), picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
+            filter.folderID = picked == id ? nil : id
         }
     }
 }
@@ -283,6 +286,8 @@ private struct PickList: View {
     let items: [PickItem]
     let prompt: String
     let picked: Set<UUID>
+    /// Taller rows, for a panel with the room.
+    let roomy: Bool
     let toggle: (UUID) -> Void
     @State private var query = ""
     @FocusState private var focused: Bool
@@ -302,15 +307,6 @@ private struct PickList: View {
             .frame(height: 26)
             .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.small))
             .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(focused ? Palette.outline : Palette.hairline))
-            HStack {
-                Text(typed.isEmpty ? tr("Most often first", "자주 함께한 순") : tr("Matching “\(typed)”", "“\(typed)” 들어간 것"))
-                Spacer()
-                Text("\(shown.count)").monospacedDigit()
-            }
-            .textRole(.small)
-            .foregroundStyle(Palette.secondary)
-            .padding(.horizontal, 6)
-            .padding(.top, 2)
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { item in
@@ -332,18 +328,17 @@ private struct PickList: View {
         return HoverRow(radius: Radius.small, selected: false) { toggle(item.id) } content: {
             HStack(spacing: Space.small) {
                 if let person = item.person {
-                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 18, ring: .clear)
+                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: roomy ? Metrics.rowAvatar : 18, ring: .clear)
                 }
                 Text(Self.marked(item.name, typed)).textRole(.body).lineLimit(1)
                 Spacer(minLength: Space.tight)
-                Text("\(item.count)").textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(on ? Palette.text : .clear)
                     .frame(width: 12)
             }
-            .padding(.horizontal, 6)
-            .frame(height: Metrics.control)
+            .padding(.horizontal, roomy ? 10 : 6)
+            .frame(height: roomy ? Metrics.row : Metrics.control)
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }

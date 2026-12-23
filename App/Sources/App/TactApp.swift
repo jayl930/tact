@@ -4,7 +4,7 @@ import SwiftUI
 struct TactApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     /// The same key AppSettings keeps it under: the View menu lists Plugins only while it shows in the sidebar.
-    @AppStorage("pluginsEnabled") private var pluginsEnabled = false
+    @AppStorage("pluginsEnabled") private var pluginsEnabled = true
 
     var body: some Scene {
         // Everything lives in the menu bar popover and the main window, both owned by AppDelegate.

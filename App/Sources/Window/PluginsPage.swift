@@ -2,8 +2,8 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// Connections to services that write summaries. The page is in the sidebar only while Settings has
-/// plugins on, and it is empty until the user adds one: Tact names no service of its own.
+/// Connections to services that write summaries. The page is in the sidebar unless Settings has plugins
+/// off, and offers the kinds there are until the user adds one: Tact picks no service of its own.
 struct PluginsPage: View {
     @Environment(Library.self) private var library
     @Environment(Navigation.self) private var navigation
@@ -33,11 +33,13 @@ struct PluginsPage: View {
                 .animation(Motion.menuIn, value: adding)
                 .animation(Motion.menuIn, value: result)
             }
-            .onRequest([.new, .previous, .next]) { command in
-                if command == .new {
-                    result = nil
-                    adding = true
-                } else if !adding {
+            // Also one sent just before the page came up, by Settings.
+            .onRequest([.new], initial: true) { _ in
+                result = nil
+                adding = true
+            }
+            .onRequest([.previous, .next]) { command in
+                if !adding {
                     navigation.plugin = rowBeside(selected?.id, in: library.plugins.map(\.id), command)
                 }
             }
@@ -45,17 +47,7 @@ struct PluginsPage: View {
 
     @ViewBuilder private var content: some View {
         if library.plugins.isEmpty {
-            VStack(spacing: 0) {
-                HeaderBand(inset: Metrics.listInset) {
-                    PageTitle(Page.plugins.title)
-                    Spacer(minLength: Space.small)
-                    addButton
-                }
-                EmptyState(title: tr("No plugins yet", "아직 플러그인이 없어요"),
-                           note: tr("Add a plugin to make summaries of your transcripts.", "플러그인을 추가하면 회의록으로 요약을 만들 수 있어요.")) {
-                    ActionButton(tr("Add plugin", "플러그인 추가"), systemImage: "plus") { adding = true }
-                }
-            }
+            FirstPlugin(add: add)
             // Gone at once when the first plugin is added, so it never shows through the list.
             .transition(.identity)
         } else {
@@ -226,21 +218,82 @@ struct PluginMark: View {
     }
 }
 
+/// The page before there is a plugin: what they are for and the kinds there are, each one press away,
+/// and the way to turn all of this off.
+private struct FirstPlugin: View {
+    let add: (Plugin.Kind) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HeaderBand { PageTitle(Page.plugins.title) }
+            Hairline()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(tr("Get a summary of your transcripts", "회의록을 요약으로 받아 보세요"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(tr("Add a service and it writes the summary. Nothing is sent until you add one.",
+                            "연결할 서비스를 추가하면 요약을 만들어요. 추가하기 전에는 아무것도 보내지 않아요."))
+                        .textRole(.secondary)
+                        .lineSpacing(2)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                        .padding(.bottom, 14)
+                    Hairline()
+                    PluginKinds(divided: true, add: add)
+                    TurnOffPlugins().padding(.top, 10).padding(.leading, -Space.medium)
+                }
+                .frame(maxWidth: 524, alignment: .leading)
+                .padding(EdgeInsets(top: 56, leading: Metrics.inset, bottom: Space.xlarge, trailing: Metrics.inset))
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+/// For whoever wants no plugins: to the switch in Settings, which hides them everywhere.
+struct TurnOffPlugins: View {
+    @Environment(Navigation.self) private var navigation
+
+    var body: some View {
+        ActionButton(tr("Turn off plugins", "플러그인 끄기"), kind: .quiet) {
+            navigation.settingsSection = .plugins
+            navigation.page = .settings
+        }
+    }
+}
+
 /// The kinds of plugin Tact can connect, over the dimmed page. Esc, × and a click beside it close it.
 private struct AddPluginPanel: View {
     let add: (Plugin.Kind) -> Void
     let close: () -> Void
-    @Environment(PluginRunner.self) private var runner
 
     var body: some View {
         PagePanel(title: tr("Add plugin", "플러그인 추가"), close: close) { _ in
-            VStack(spacing: 0) {
-                ForEach(Plugin.Kind.allCases, id: \.self) { kind in
-                    kindRow(kind)
+            PluginKinds(add: add)
+                .padding(.horizontal, Space.standard)
+                .padding(.vertical, Space.small)
+        }
+    }
+}
+
+/// Every kind of plugin with what it does, where it sends and its Add button.
+private struct PluginKinds: View {
+    var divided = false
+    let add: (Plugin.Kind) -> Void
+    @Environment(PluginRunner.self) private var runner
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Plugin.Kind.allCases, id: \.self) { kind in
+                kindRow(kind)
+                    .padding(.vertical, divided ? Space.tight : 0)
+                if divided {
+                    Hairline()
                 }
             }
-            .padding(.horizontal, Space.standard)
-            .padding(.vertical, Space.small)
         }
         // Whether Codex is on this Mac shows before it is added.
         .onAppear { runner.codex.refresh(preferred: nil) }

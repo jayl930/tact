@@ -83,6 +83,7 @@ final class MainWindowController {
                 .environment(model.settings)
                 .environment(model.library)
                 .environment(model.recorder)
+                .environment(model.access)
                 .environment(model.queue)
                 .environment(model.models)
                 .environment(model.neuralEngine)
