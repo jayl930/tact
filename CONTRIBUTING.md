@@ -45,9 +45,10 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   same, gone at once when it closes), `dissolve` (fades in and out where it is), `dropdown`, `menu` and
   `chipArrival`. `.identity` is the only transition written out in screen code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
-  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `PositionDots`, `Spinner`, `symbolSwap` and
-  `numberRoll`. One part stops movement: a view that is swapped for another and can change as it goes
-  is marked `stillOnceReplaced`, or it stays over the new one until its own animation has ended.
+  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `PositionDots`, `GrowingBox`, `Spinner`,
+  `symbolSwap` and `numberRoll`. One part stops movement: a view that is swapped for another and can
+  change as it goes is marked `stillOnceReplaced`, or it stays over the new one until its own animation
+  has ended.
 - Code that waits for a movement outside SwiftUI takes the length from `Motion` as well (`foldSeconds`,
   `cycleSeconds`, `menuOutSeconds`), never a number of its own.
 

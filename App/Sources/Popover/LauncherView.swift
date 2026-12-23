@@ -2,6 +2,18 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
+/// How far the popover is from waiting to recording. Record goes one step at a time towards
+/// `recording` and Stop the same way back, each step when the one before has ended, so a fade and a
+/// fold never overlap.
+enum RecordPhase: Comparable {
+    /// The tiles, the arrows and the Record button.
+    case ready
+    /// The tiles and arrows have faded. The box is still the button's size.
+    case cleared
+    /// The box has grown into the recorder.
+    case recording
+}
+
 /// The popover: one meeting at a time, three centred tiles and the Record button.
 /// On Record the tiles fold away and the same box grows into the recorder.
 struct LauncherView: View {
@@ -14,10 +26,7 @@ struct LauncherView: View {
     @Environment(\.appActions) private var actions
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
-    /// Record runs in two steps: first the tiles and arrows fade (`faded`), then the box grows
-    /// into the recorder (`folded`). Stop runs them in reverse, so the two never overlap.
-    @State private var faded = false
-    @State private var folded = false
+    @State private var phase = RecordPhase.ready
     /// What was recorded, kept while the recorder folds away after Stop.
     @State private var recorded: LaunchDraft?
     /// The recording just saved, shown under Record. Kept when the next recording starts (which
@@ -27,6 +36,10 @@ struct LauncherView: View {
     @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
+    /// The tiles and arrows are out of sight.
+    private var faded: Bool { phase != .ready }
+    /// The box is the recorder.
+    private var folded: Bool { phase == .recording }
 
     var body: some View {
         // Until the models are installed there is nothing to record with: the popover only says so.
@@ -112,8 +125,7 @@ struct LauncherView: View {
             saved = recorder.lastSaved
             silent = recorder.micSilent && recording
             recorded = recorder.active
-            faded = recording
-            folded = recording
+            phase = recording ? .recording : .ready
         }
         .onChange(of: recording) { _, now in follow(now) }
         .onChange(of: recorder.lastSaved) { _, id in
@@ -148,25 +160,27 @@ struct LauncherView: View {
             recorded = recorder.active
             // The button turns into the recorder under a still pointer, which reports no exit.
             hoveringRecord = false
-            withAnimation(Motion.swap) { faded = true } completion: {
-                guard recorder.isRecording else {
+            withAnimation(Motion.swap) { phase = max(phase, .cleared) } completion: {
+                // Stopped since, and perhaps started again: the change that came after takes each step.
+                guard recorder.isRecording, phase != .ready else {
                     return
                 }
                 withAnimation(Motion.fold) {
-                    folded = true
+                    phase = .recording
                     saved = nil
                 }
             }
         } else {
             withAnimation(Motion.fold) {
-                folded = false
+                phase = min(phase, .cleared)
                 silent = false
             } completion: {
-                guard !recorder.isRecording else {
+                // Started since, and perhaps stopped again: the same.
+                guard !recorder.isRecording, phase != .recording else {
                     return
                 }
                 // Coming in, so it starts quick and settles, like every other entrance.
-                withAnimation(Motion.swap) { faded = false }
+                withAnimation(Motion.swap) { phase = .ready }
             }
         }
     }
@@ -191,7 +205,7 @@ struct LauncherView: View {
             }
             .font(.system(size: 11))
             // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
-            .opacity(faded != folded || (alone && !folded) ? 0 : 1)
+            .opacity(phase == .cleared || (alone && !folded) ? 0 : 1)
             Spacer()
             HStack(spacing: 4) {
                 IconButton(systemImage: "chevron.left", label: tr("Previous meeting", "이전 회의")) { model.move(by: -1) }
@@ -288,15 +302,7 @@ struct LauncherView: View {
 
     /// The Record button that becomes the recorder: the same box, filled and taller.
     private var control: some View {
-        let shape = RoundedRectangle(cornerRadius: folded ? 12 : 20, style: .circular)
-        return ZStack {
-            shape
-                .fill(Palette.background)
-            shape
-                .fill(folded ? Palette.tile : Palette.faint)
-                .overlay {
-                    shape.strokeBorder(folded ? Color.clear : (hoveringRecord ? Palette.outlineHover : Palette.outline), lineWidth: 1.5)
-                }
+        GrowingBox(grown: folded, hovering: hoveringRecord, backing: Palette.background) {
             Button { model.toggleRecording() } label: {
                 // The wave alone: the tooltip and the recorder it turns into say what it does.
                 MiniWave(scale: 1.25)
@@ -317,7 +323,6 @@ struct LauncherView: View {
                 .opacity(folded ? 1 : 0)
                 .allowsHitTesting(recording)
         }
-        .frame(height: folded ? 60 : 40)
     }
 
     /// Open Tact on the left, when transcription starts in the middle (click for the next option),
