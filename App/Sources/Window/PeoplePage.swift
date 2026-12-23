@@ -383,8 +383,8 @@ private struct PersonDetail: View {
             }
             .padding(.horizontal, Metrics.inset)
             .padding(.bottom, nameTaken || confirmingDelete ? Space.medium : 0)
-            .animation(Motion.row, value: confirmingDelete)
-            .animation(Motion.row, value: nameTaken)
+            .animation(Motion.expand, value: confirmingDelete)
+            .animation(Motion.expand, value: nameTaken)
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

@@ -103,7 +103,7 @@ struct TranscriptsPage: View {
                 // it moves down with it instead of in one frame.
                 SearchField(text: Binding { search } set: { typed in
                     if typed.isEmpty != search.isEmpty {
-                        withAnimation(Motion.row) { search = typed }
+                        withAnimation(Motion.expand) { search = typed }
                     } else {
                         search = typed
                     }
@@ -147,7 +147,7 @@ struct TranscriptsPage: View {
                     .transition(Motion.revealIn)
             }
         }
-        .animation(Motion.row, value: navigation.filter.isEmpty)
+        .animation(Motion.expand, value: navigation.filter.isEmpty)
         // Opening a transcript puts the suggestions away, as Return does.
         .onChange(of: navigation.transcript) { _, now in
             if now != followed {

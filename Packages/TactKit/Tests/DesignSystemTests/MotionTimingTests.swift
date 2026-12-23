@@ -13,7 +13,10 @@ import Testing
 
     /// Every timing as it was when each was written out by hand. A change here is a change to how
     /// Tact moves, so it is made here and in the table on purpose, never in one of them alone.
-    @Test func everyTimingPlaysAsItAlwaysDid() {
+    @MainActor @Test func everyTimingPlaysAsItAlwaysDid() {
+        // Whatever this Mac's own setting is: what moves is animated only without Reduce Motion.
+        Motion.Playback.reducedOverride = false
+        defer { Motion.Playback.reducedOverride = nil }
         #expect(Motion.hover == Animation.easeOut(duration: 0.12))
         #expect(Motion.unhover == Animation.easeOut(duration: 0.2))
         #expect(Motion.hovering(true) == Motion.hover)
@@ -25,6 +28,7 @@ import Testing
         #expect(Motion.push == Animation.spring(duration: 0.3, bounce: 0))
         #expect(Motion.swap == Animation.easeOut(duration: 0.15))
         #expect(Motion.row == Animation.easeOut(duration: 0.2))
+        #expect(Motion.expand == Animation.easeOut(duration: 0.2))
         #expect(Motion.cycle == Animation.smooth(duration: 0.35))
         #expect(Motion.scroll == Animation.easeInOut(duration: 0.25))
         #expect(Motion.fade == Animation.easeInOut(duration: 0.25))
@@ -130,11 +134,16 @@ import Testing
         }
     }
 
-    @Test func runSpeedReachesEveryTimingAndWait() {
+    @MainActor @Test func runSpeedReachesEveryTimingAndWait() {
         #expect(Motion.Playback.speed == 1)
         Motion.Playback.speed = 0.25
-        defer { Motion.Playback.speed = 1 }
+        Motion.Playback.reducedOverride = false
+        defer {
+            Motion.Playback.speed = 1
+            Motion.Playback.reducedOverride = nil
+        }
         #expect(Motion.row == Animation.easeOut(duration: 0.8))
+        #expect(Motion.expand == Animation.easeOut(duration: 0.8))
         #expect(Motion.press(true) == Animation.easeOut(duration: 0.24))
         #expect(Motion.foldSeconds == 1.4)
         #expect(Motion.cycleSeconds == 1.4)
@@ -154,6 +163,24 @@ import Testing
         #expect(Motion.Playback.speed == 0.05)
         Motion.Playback.speed = .nan
         #expect(Motion.Playback.speed == 1)
+    }
+
+    /// With Reduce Motion nothing slides: a list's rows and what opens in place are not animated at
+    /// all, and what opened fades in by its own transition.
+    @MainActor @Test func reduceMotionTakesEveryMovement() {
+        Motion.Playback.reducedOverride = true
+        defer { Motion.Playback.reducedOverride = nil }
+        #expect(Motion.row == nil)
+        #expect(Motion.expand == nil)
+        // The table knows which rows these are.
+        #expect(Motion.Timing.allCases.filter(\.moves) == [.row, .expand])
+        #expect(Motion.Timing.allCases.filter(\.moves).allSatisfy { $0.movement == nil })
+        // The rest still plays: a fade or a color is not a movement.
+        #expect(Motion.swap == Animation.easeOut(duration: 0.15))
+        #expect(Motion.page == Animation.easeOut(duration: 0.18))
+        Motion.Playback.reducedOverride = false
+        #expect(Motion.row == Animation.easeOut(duration: 0.2))
+        #expect(Motion.expand == Animation.easeOut(duration: 0.2))
     }
 
     @MainActor @Test func overrideAnswersInPlaceOfTheSystem() {

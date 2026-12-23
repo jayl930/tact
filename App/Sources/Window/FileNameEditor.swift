@@ -71,7 +71,7 @@ struct FileNameRow: View {
         PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
             ForEach(Self.forms, id: \.stored) { form in
                 MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
-                    withAnimation(Motion.row) {
+                    withAnimation(Motion.expand) {
                         making = false
                         template = form
                     }
@@ -79,7 +79,7 @@ struct FileNameRow: View {
             }
             MenuDivider()
             MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
-                withAnimation(Motion.row) { making = true }
+                withAnimation(Motion.expand) { making = true }
             }
         }
     }

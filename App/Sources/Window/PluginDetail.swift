@@ -57,8 +57,8 @@ struct PluginDetail: View {
             Hairline()
             PluginTestBar(plugin: plugin, result: $result)
         }
-        .animation(Motion.row, value: confirmingDelete)
-        .animation(Motion.row, value: previewing)
+        .animation(Motion.expand, value: confirmingDelete)
+        .animation(Motion.expand, value: previewing)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true

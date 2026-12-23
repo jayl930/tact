@@ -243,7 +243,7 @@ struct UploadPage: View {
         .padding(.horizontal, 14)
         .background(Palette.faint, in: RoundedRectangle(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .animation(Motion.row, value: meeting?.id)
+        .animation(Motion.expand, value: meeting?.id)
     }
 
     /// A row with a line above it, except the first.

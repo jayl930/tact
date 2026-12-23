@@ -167,7 +167,7 @@ struct TranscriptDetail: View {
                 following = true
             }
         }
-        .animation(Motion.row, value: confirmingDelete)
+        .animation(Motion.expand, value: confirmingDelete)
         .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
             Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }

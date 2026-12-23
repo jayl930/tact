@@ -353,7 +353,7 @@ struct MeetingEditor: View {
                         settings
                         MeetingSummarySection(meeting: meeting)
                         MeetingPlaces(meeting: meeting) { id in
-                            withAnimation(Motion.row) { scroll.scrollTo(id) }
+                            withAnimation(Motion.expand) { scroll.scrollTo(id) }
                         }
                     }
                     .padding(.horizontal, Metrics.inset)
@@ -362,8 +362,8 @@ struct MeetingEditor: View {
                 }
             }
         }
-        .animation(Motion.row, value: confirmingDelete)
-        .animation(Motion.row, value: nameTaken)
+        .animation(Motion.expand, value: confirmingDelete)
+        .animation(Motion.expand, value: nameTaken)
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true
@@ -489,7 +489,7 @@ struct MeetingEditor: View {
                     .accessibilityLabel(tr("Add attendees", "참석자 추가"))
             }
         }
-        .animation(Motion.row, value: adding)
+        .animation(Motion.expand, value: adding)
     }
 
     private func set(_ ids: [UUID]) {
@@ -499,7 +499,7 @@ struct MeetingEditor: View {
     /// In one animation for the whole page, so the sections below move with the picker's height instead
     /// of jumping to their new place.
     private func showPicker(_ shown: Bool) {
-        withAnimation(Motion.row) { adding = shown }
+        withAnimation(Motion.expand) { adding = shown }
     }
 
     // MARK: Recording settings

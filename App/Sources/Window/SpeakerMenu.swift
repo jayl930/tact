@@ -242,7 +242,7 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
             if count < items.count {
                 HStack(spacing: spacing) {
                     ForEach(items.prefix(count), id: \.self) { chip($0, false) }
-                    Button { withAnimation(Motion.row) { expanded = true } } label: {
+                    Button { withAnimation(Motion.expand) { expanded = true } } label: {
                         Text(verbatim: "+\(items.count - count)")
                             .textRole(.secondary)
                             .foregroundStyle(Palette.secondary)
@@ -262,7 +262,7 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Esc folds the chips shown in full back into the "+2".
-        .onEscape(expanded && fitting < items.count) { withAnimation(Motion.row) { expanded = false } }
+        .onEscape(expanded && fitting < items.count) { withAnimation(Motion.expand) { expanded = false } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
         .background(alignment: .topLeading) {
             HStack(spacing: spacing) {
