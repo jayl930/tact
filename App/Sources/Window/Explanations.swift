@@ -40,7 +40,7 @@ enum Explanation: Hashable {
         switch timing {
         case .immediately: tr("When you stop recording", "정지하면 바로 변환해요")
         // The whole trip, on two lines: "when you open your Mac" alone didn't say what it is for.
-        case .onReturn: tr("Close your Mac and go.\nIt starts when you open it again", "노트북 닫고 이동하세요.\n다시 열면 변환해요")
+        case .onReturn: tr("Close your Mac and go.\nStarts when you reopen it", "노트북 닫고 이동하세요.\n다시 열면 변환해요")
         case .manual: tr("When you press Transcribe", "직접 누를 때만 변환해요")
         }
     }
