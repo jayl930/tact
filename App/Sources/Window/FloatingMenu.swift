@@ -1,4 +1,3 @@
-import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -226,13 +225,5 @@ extension MenuRow where Icon == EmptyView {
         self.init(title: title, detail: detail, muted: muted, trailing: trailing, stays: stays, danger: danger, action: action) {
             EmptyView()
         }
-    }
-}
-
-/// How menus come and go: `Motion.menu`, which only fades with Reduce Motion on.
-@MainActor
-enum MenuMotion {
-    static func transition(anchor: UnitPoint) -> AnyTransition {
-        Motion.menu(anchor: anchor, reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 }
