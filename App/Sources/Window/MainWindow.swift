@@ -336,7 +336,9 @@ struct Sidebar: View {
             }
             HStack(spacing: 2) {
                 row(.settings)
+                // The setup shows the same cards by itself.
                 IntroButton(selected: !settingUp && (lit ?? picked) == AnyHashable(IntroButton.id))
+                    .opacity(settingUp ? 0 : 1)
             }
         }
         .padding(.horizontal, 10)
