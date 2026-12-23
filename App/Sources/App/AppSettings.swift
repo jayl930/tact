@@ -87,8 +87,6 @@ final class AppSettings {
     /// The cards came up and were left halfway. They come back with the window, even once all is installed:
     /// allowing system audio reopens Tact in the middle of them.
     var introOpen: Bool { introStarted && !introSeen }
-    /// The small "?" beside the choices a new user can't tell apart.
-    var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
     /// On at first, so Tact is where people look for an app. Off, it lives in the menu bar alone.
     var showsInDock: Bool {
         didSet {
@@ -181,7 +179,6 @@ final class AppSettings {
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
-        showsExplanations = defaults.object(forKey: "showsExplanations") as? Bool ?? true
         showsInDock = Self.showsInDock(defaults)
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))

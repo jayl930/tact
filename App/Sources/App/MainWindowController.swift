@@ -62,6 +62,7 @@ final class MainWindowController {
         window.setFrameAutosaveName("")
         window.contentViewController = nil
         self.window = nil
+        navigation.showsIntro = false
         model.library.dropWhole()
         return true
     }

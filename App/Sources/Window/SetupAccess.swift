@@ -1,14 +1,20 @@
 import DesignSystem
 import SwiftUI
 
-/// The first card of the setup: the microphone and system audio, allowed while the models download.
+/// The first card: the microphone and system audio, allowed while the models download.
 struct SetupAccess: View {
     @Environment(RecordingAccess.self) private var access
+    /// Opened again, after the setup.
+    let again: Bool
+
+    /// Opened again with nothing left to allow.
+    private var settled: Bool { again && access.microphone == .allowed && access.systemAudio == .allowed }
 
     var body: some View {
         IntroPage(
-            title: tr("Turn on recording first", "녹음 권한부터 켜 주세요"),
-            note: tr("macOS asks for these once. Allow them now and you won’t be restarting Tact right before a call.",
+            title: settled ? tr("Recording is allowed", "녹음 권한이 켜져 있어요") : tr("Turn on recording first", "녹음 권한부터 켜 주세요"),
+            note: settled ? tr("Tact can record any meeting right away.", "어떤 회의든 바로 녹음할 수 있어요.")
+                : tr("macOS asks for these once. Allow them now and you won’t be restarting Tact right before a call.",
                      "macOS에서 한 번만 허용하면 돼요. 지금 켜 두면 회의 직전에 Tact를 껐다 켤 일이 없어요.")
         ) {
             Hairline()
@@ -88,7 +94,8 @@ struct SetupAccess: View {
                 : tr("Press Allow, then Open System Settings in the window macOS shows.",
                      "허용을 누르고, macOS 창에서 ‘시스템 설정 열기’를 누르세요."),
             tr("Switch on Tact under “Screen & System Audio Recording”.", "‘화면 및 시스템 오디오 녹음’ 목록에서 Tact를 켜세요."),
-            tr("Come back and reopen Tact. The download goes on from where it was.", "돌아와서 Tact를 다시 여세요. 다운로드는 이어서 받아요."),
+            again ? tr("Come back and reopen Tact.", "돌아와서 Tact를 다시 여세요.")
+                : tr("Come back and reopen Tact. The download goes on from where it was.", "돌아와서 Tact를 다시 여세요. 다운로드는 이어서 받아요."),
         ]
         return VStack(alignment: .leading, spacing: Space.small) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, line in

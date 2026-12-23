@@ -26,8 +26,6 @@ final class PopoverModel {
     /// +1 when moving forward, −1 back: which way the meeting and its tile values slide.
     private(set) var direction = 1
     var pickerShown = false
-    /// The choice whose "?" is open.
-    var explaining: Explanation?
     /// The popover has come in: false while the panel is ordered out, so each opening starts from
     /// the same small, see-through state (PopoverRoot).
     var isOpen = false
@@ -78,7 +76,6 @@ final class PopoverModel {
     func prepare() {
         app.models.refresh()
         app.access.refresh()
-        explaining = nil
         if meetingID != nil, meeting == nil {
             meetingID = meetings.first?.id
         }
@@ -98,7 +95,6 @@ final class PopoverModel {
         slide(direction) { [self] in
             meetingID = meetings.indices.contains(index) ? meetings[index].id : nil
             pickerShown = false
-            explaining = nil
         }
     }
 
@@ -235,7 +231,6 @@ final class PopoverModel {
         guard isSetUp else {
             return false
         }
-        explaining = nil
         // macOS asks only once, in a window of its own that closes the popover. Say why first.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             // In the popover's own animation, so its bottom edge moves with the card instead of first.

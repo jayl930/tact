@@ -509,8 +509,7 @@ struct MeetingEditor: View {
     private var settings: some View {
         DetailSection(title: tr("Recording settings", "녹음 설정")) {
             VStack(spacing: 0) {
-                SettingRow(title: tr("Mode", "방식"), first: true, explanation: .mode,
-                           choice: MeetingMode.allCases.firstIndex(of: meeting.mode)) {
+                SettingRow(title: tr("Mode", "방식"), first: true) {
                     PopUpValue(label: tr("Mode", "방식"), value: meeting.mode.title(.current)) {
                         ForEach(MeetingMode.allCases, id: \.self) { mode in
                             MenuRow(mode.title(.current), trailing: mode == meeting.mode ? "checkmark" : nil) { change { $0.mode = mode } }

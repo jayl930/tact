@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 import TactCore
-import TactEngineKit
 
 /// Sidebar order: Upload is the one action, so it sits on top, apart from the rest; Settings is pinned
 /// to the bottom. Plugins shows under Folders unless Settings turns plugins off.
@@ -44,7 +43,10 @@ enum Page: CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class Navigation {
-    var page: Page = .transcripts
+    /// Going to a page, also the one showing, closes the intro over it.
+    var page: Page = .transcripts { didSet { closeIntro() } }
+    /// The first run's cards are open again, over the page.
+    var showsIntro = false
     /// What the transcript list is narrowed to.
     var filter = TranscriptFilter()
     /// The filter panel is open, and the tab it shows.
@@ -94,7 +96,10 @@ final class Navigation {
 
     /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
     func takes(_ command: Command) -> Bool {
-        switch command {
+        guard !showsIntro else {
+            return false
+        }
+        return switch command {
         case .playPause, .back, .forward: page == .transcripts
         case .previous, .next:
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders
@@ -124,7 +129,14 @@ final class Navigation {
         if command == .upload {
             page = .upload
         }
+        closeIntro()
         request = Request(command: command)
+    }
+
+    private func closeIntro() {
+        if showsIntro {
+            showsIntro = false
+        }
     }
 
     func open(transcript id: UUID) {
@@ -169,16 +181,21 @@ struct MainWindow: View {
                     page
                         .id(navigation.page)
                         .transition(Motion.page(reduced: reduced))
+                        .accessibilityHidden(navigation.showsIntro)
                 }
             }
             .animation(Motion.page, value: navigation.page)
             .overlay {
                 ZStack {
+                    if navigation.showsIntro, !locked {
+                        IntroAgain { navigation.showsIntro = false }.transition(Motion.page(reduced: reduced))
+                    }
                     if navigation.addingFavorite, !locked {
                         FavoritePanel { navigation.addingFavorite = false }.transition(.opacity)
                     }
                 }
                 .animation(Motion.menuIn, value: navigation.addingFavorite)
+                .animation(Motion.page, value: navigation.showsIntro)
             }
             .onChange(of: navigation.page) { navigation.addingFavorite = false }
         }
@@ -204,7 +221,7 @@ struct MainWindow: View {
         }
         .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
             // The finished transcript opens by itself, unless the user has gone to another page.
-            if let done = uploader.follow(), navigation.page == .upload {
+            if let done = uploader.follow(), navigation.page == .upload, !navigation.showsIntro {
                 navigation.open(transcript: done)
             }
         }
@@ -317,7 +334,10 @@ struct Sidebar: View {
                 ProcessingCard()
                     .padding(.bottom, 8)
             }
-            row(.settings)
+            HStack(spacing: 2) {
+                row(.settings)
+                IntroButton(selected: !settingUp && (lit ?? picked) == AnyHashable(IntroButton.id))
+            }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
@@ -331,9 +351,9 @@ struct Sidebar: View {
         .animation(Motion.row, value: pages)
     }
 
-    /// What the sidebar shows as picked: a page, or a favorite.
+    /// What the sidebar shows as picked: a page, a favorite, or the ? while the intro is open.
     private var picked: AnyHashable {
-        selectedFavorite.map { AnyHashable($0) } ?? AnyHashable(navigation.page)
+        navigation.showsIntro ? AnyHashable(IntroButton.id) : selectedFavorite.map { AnyHashable($0) } ?? AnyHashable(navigation.page)
     }
 
     private var selectedFavorite: UUID? {
@@ -523,53 +543,6 @@ struct SidebarRow: View {
         .animation(Motion.hovering(hovering), value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .zIndex(selected ? -1 : 0)
-    }
-}
-
-/// Bottom of the sidebar while something is transcribing.
-struct ProcessingCard: View {
-    @Environment(ProcessingQueue.self) private var queue
-    @Environment(Library.self) private var library
-
-    var body: some View {
-        if let current = queue.current, let recording = library.recording(current.recordingID) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text(tr("Processing", "처리 중"))
-                    Spacer()
-                    Text("\(Int(current.progress.fraction * 100))%").monospacedDigit()
-                        .numberRoll(Int(current.progress.fraction * 100))
-                }
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                Text(recording.title).textRole(.secondary).lineLimit(1)
-                ProgressView(value: current.progress.fraction)
-                    .progressViewStyle(.linear)
-                    .tint(Palette.on)
-                Text(stageText(current.progress.stage))
-                    .textRole(.small)
-                    .foregroundStyle(Palette.secondary)
-            }
-            .padding(10)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.hairline))
-        }
-    }
-
-    private func stageText(_ stage: EngineProgress.Stage) -> String {
-        let waiting = max(0, queue.waitingCount)
-        return waiting > 0 ? "\(stage.title) · " + tr("\(waiting) waiting", "\(waiting)개 대기") : stage.title
-    }
-}
-
-extension EngineProgress.Stage {
-    @MainActor var title: String {
-        switch self {
-        case .loading: tr("Starting", "시작 중")
-        case .transcribing: tr("Transcribing", "변환 중")
-        case .findingSpeakers: tr("Finding speakers", "참석자 구분 중")
-        case .downloading: tr("Downloading models", "모델 다운로드 중")
-        }
     }
 }
 
