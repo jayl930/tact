@@ -5,6 +5,12 @@ import SwiftUI
 /// In place of a picture, and the only card whose top half is used.
 struct SetupAccess: View {
     @Environment(RecordingAccess.self) private var access
+    let height: CGFloat
+
+    /// Only the drawings give way in a small window, both alike, so the titles stay on one line.
+    private var pictureHeight: CGFloat {
+        max(72, 164 - (IntroStage.size.height - height))
+    }
 
     var body: some View {
         HStack(spacing: Space.medium) {
@@ -38,6 +44,7 @@ struct SetupAccess: View {
                 systemAudioControl
             }
         }
+        .frame(width: IntroStage.size.width, height: height)
         .animation(Motion.swap, value: access.microphone)
         .animation(Motion.swap, value: access.systemAudio)
     }
@@ -84,8 +91,9 @@ struct SetupAccess: View {
                       @ViewBuilder control: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             picture()
+                .scaleEffect(min(1, pictureHeight / 112))
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: 92, maxHeight: 164)
+                .frame(height: pictureHeight)
                 .accessibilityHidden(true)
             Text(title).font(.system(size: 15, weight: .semibold))
             Text(note)

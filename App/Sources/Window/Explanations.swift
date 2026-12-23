@@ -84,7 +84,8 @@ struct ExplanationLines: View {
                         Text(line.does)
                             .lineSpacing(2)
                             .foregroundStyle(Palette.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            // Breaks only where the words do: in the window's menu the grid wrapped them early.
+                            .fixedSize()
                     }
                     .opacity(current == nil || current == index ? 1 : 0.75)
                 }

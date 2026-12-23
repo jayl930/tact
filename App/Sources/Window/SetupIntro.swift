@@ -37,8 +37,7 @@ struct SetupIntro<Status: View>: View {
     @ViewBuilder private var stage: some View {
         if card == .access {
             // Its words and buttons are real, so in a small window they keep their size.
-            SetupAccess()
-                .frame(width: IntroStage.size.width, height: IntroStage.size.height * scale)
+            SetupAccess(height: IntroStage.size.height * scale)
         } else {
             picture
                 .frame(width: IntroStage.size.width, height: IntroStage.size.height, alignment: .topLeading)
