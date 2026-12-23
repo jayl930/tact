@@ -1,6 +1,7 @@
 included:
   - App
   - Engine
+  - Gallery
   - Packages/TactKit/Sources
   - Packages/TactKit/Tests
 disabled_rules:

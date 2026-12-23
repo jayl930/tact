@@ -1,0 +1,296 @@
+import DesignSystem
+import SwiftUI
+
+/// The press of buttons, icons and rows.
+struct PressDemo: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("Button", "버튼"), part: ".pressable") {
+                Button {} label: { Face(title: tr("Record", "녹음")) }
+                    .buttonStyle(.pressable)
+            }
+            Stage(title: tr("Icon", "아이콘"), part: ".pressableIcon") {
+                PlayButton(label: tr("Settings", "설정"), symbol: "gearshape") {}
+            }
+            Stage(title: tr("Whole row", "행 전체"), part: ".pressableRow") {
+                Button {} label: {
+                    Text(tr("Weekly sync", "주간 회의"))
+                        .textRole(.body)
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, Space.medium)
+                        .frame(width: Metrics.list, height: Metrics.twoLineRow, alignment: .leading)
+                        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
+                }
+                .buttonStyle(.pressableRow)
+            }
+            Stage(title: tr("List row", "목록 행"), part: "RowPressStyle") {
+                GalleryRow(title: tr("Design review", "디자인 리뷰"), selected: false, color: Palette.tile) {}
+                    .frame(width: Metrics.list)
+            }
+        }
+    }
+}
+
+/// A list whose highlight slides to the row picked.
+struct HighlightDemo: View {
+    @State private var picked = 0
+    @Namespace private var space
+    private let names = [
+        tr("Weekly sync", "주간 회의"), tr("Design review", "디자인 리뷰"), tr("Budget check", "예산 점검"),
+        tr("Hiring", "채용"), tr("Roadmap", "로드맵"), tr("Launch plan", "출시 계획"),
+        tr("Support handoff", "지원 인수인계"), tr("Retro", "회고"),
+    ]
+
+    var body: some View {
+        Stage(title: tr("Pick a row, near or far", "가까운 행과 먼 행을 골라 보세요"),
+              part: "Highlight · SelectionBackground · Motion.selection") {
+            VStack(alignment: .leading, spacing: 2) {
+                Highlight(picked) { lit in
+                    ForEach(names.indices, id: \.self) { index in
+                        GalleryRow(title: names[index], selected: index == lit, color: Palette.tile) { picked = index }
+                    }
+                }
+            }
+            .selectionHost(space)
+            .padding(8)
+            .frame(width: Metrics.list)
+            // On the window's own background, as the app's lists are: the picked row's shade is made for it.
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.card))
+        }
+    }
+}
+
+/// The segmented control's thumb.
+struct SegmentedDemo: View {
+    @State private var choice = 0
+    private let titles = [tr("Transcript", "대화"), tr("Summary", "요약"), tr("People", "사람"), tr("Groups", "그룹")]
+
+    var body: some View {
+        Stage(title: tr("Pick a choice", "항목을 골라 보세요"), part: "Segmented · Motion.segment") {
+            Segmented(selection: $choice, options: Array(titles.indices)) { titles[$0] }
+        }
+    }
+}
+
+/// A menu opening and closing under its button.
+struct MenuDemo: View {
+    @State private var open = false
+
+    var body: some View {
+        Stage(title: tr("Open and close", "열고 닫기"), part: "MenuMotion · Motion.menuIn · Motion.menuOut") {
+            VStack(alignment: .leading, spacing: 6) {
+                Button { open.toggle() } label: { Face(title: tr("Sort", "정렬")) }
+                    .buttonStyle(.pressable)
+                ZStack(alignment: .topLeading) {
+                    if open {
+                        menu.transition(MenuMotion.transition(anchor: .top))
+                    }
+                }
+                .frame(width: 180, height: 112, alignment: .topLeading)
+                .animation(Motion.menuIn, value: open)
+            }
+        }
+    }
+
+    private var menu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach([tr("Newest first", "최신순"), tr("Oldest first", "오래된순"), tr("By name", "이름순")], id: \.self) { title in
+                Text(title)
+                    .textRole(.body)
+                    .foregroundStyle(Palette.text)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            }
+        }
+        .padding(4)
+        .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay { RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline) }
+        // The shadow of the app's menus.
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+    }
+}
+
+/// Things that fade in as they appear: a button, a page, a filter chip.
+struct AppearingDemo: View {
+    @State private var round = 0
+    @State private var page = 0
+    @State private var chips = 1
+    @Environment(\.reducesMotion) private var reduced
+    private let pages = [tr("Transcripts", "회의록"), tr("Meetings", "회의"), tr("People", "사람")]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("Fades in when it appears", "나타날 때 서서히"), part: "fadesIn() · Motion.swap") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { round += 1 }
+                    Face(title: tr("Save", "저장"))
+                        .fadesIn()
+                        .id(round)
+                }
+            }
+            Stage(title: tr("Another page", "다른 페이지"), part: "Motion.page") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { page += 1 }
+                    ZStack {
+                        Text(pages[page % pages.count])
+                            .textRole(.title)
+                            .foregroundStyle(Palette.text)
+                            .id(page)
+                            .transition(Motion.page(reduced: reduced))
+                    }
+                    .animation(Motion.page, value: page)
+                }
+            }
+            Stage(title: tr("Filter chips", "필터 칩"), part: "Motion.chip") {
+                HStack(spacing: Space.small) {
+                    PlayButton(label: tr("Add a chip", "칩 추가"), symbol: "plus") { chips = min(chips + 1, 5) }
+                    PlayButton(label: tr("Remove a chip", "칩 빼기"), symbol: "minus") { chips = max(chips - 1, 0) }
+                    ForEach(0..<chips, id: \.self) { index in
+                        Text(tr("Person \(index + 1)", "사람 \(index + 1)"))
+                            .textRole(.small)
+                            .foregroundStyle(Palette.text)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Palette.control, in: Capsule())
+                            .transition(Motion.chip(reduced: reduced))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A view that slides in over the page, and the page coming back.
+struct PageSlideDemo: View {
+    @State private var pushed = false
+    /// False for the first drawing, which does not slide.
+    @State private var shown = false
+
+    var body: some View {
+        Stage(title: tr("Go in and come back", "들어갔다 돌아오기"), part: "PageArrival · Motion.push") {
+            VStack(alignment: .leading, spacing: Space.medium) {
+                PlayButton(label: pushed ? tr("Back", "돌아가기") : tr("Go in", "들어가기"), symbol: pushed ? "chevron.left" : "chevron.right") {
+                    pushed.toggle()
+                }
+                // As on the People page: the page left goes at once, only the arriving one slides.
+                ZStack {
+                    if pushed {
+                        pane(tr("Teach voices", "목소리 학습"))
+                            .modifier(PageArrival(from: .trailing, slides: shown))
+                    } else {
+                        pane(tr("People", "사람"))
+                            .modifier(PageArrival(from: .leading, slides: shown))
+                    }
+                }
+                .clipped()
+                .transaction(value: pushed) { $0.animation = nil }
+                .onAppear { shown = true }
+            }
+        }
+    }
+
+    private func pane(_ title: String) -> some View {
+        Text(title)
+            .textRole(.title)
+            .foregroundStyle(Palette.text)
+            .padding(Space.standard)
+            .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
+    }
+}
+
+/// The popover's tile: its value slides and its dots step, and the meeting's name slides the other way too.
+struct TilesDemo: View {
+    @State private var position = 0
+    @State private var direction = 1
+    @Environment(\.reducesMotion) private var reduced
+    private let values = [tr("In person", "대면"), tr("Online", "온라인"), tr("Hybrid", "하이브리드")]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("Next value", "다음 값"), part: "SlidingText · PositionDots · Motion.cycle") {
+                HStack(spacing: Space.medium) {
+                    PlayButton(label: tr("Previous", "이전"), symbol: "chevron.left") { step(-1) }
+                    PlayButton(label: tr("Next", "다음"), symbol: "chevron.right") { step(1) }
+                    VStack(spacing: 4) {
+                        SlidingText(values[position], alignment: .center, direction: direction)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Palette.text)
+                        PositionDots(position: position, count: values.count, direction: direction)
+                            .padding(.top, 2)
+                    }
+                    .padding(8)
+                    .frame(width: 92)
+                    .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
+                }
+            }
+            Stage(title: tr("Another meeting", "다른 회의"), part: "MeetingSlideMotion · Motion.cycle") {
+                ZStack(alignment: .leading) {
+                    Text(values[position])
+                        .textRole(.section)
+                        .foregroundStyle(Palette.text)
+                        .frame(width: 200, alignment: .leading)
+                        .id(position)
+                        .modifier(MeetingSlideMotion(direction: direction, reduced: reduced))
+                }
+            }
+        }
+    }
+
+    /// The way is set first and drawn once, so a value that leaves goes the new way, as in the popover.
+    private func step(_ way: Int) {
+        direction = way
+        Task {
+            withAnimation(Motion.cycle) {
+                position = (position + way + values.count) % values.count
+            }
+        }
+    }
+}
+
+/// A symbol turning into another, and a number rolling to the next.
+struct SymbolsDemo: View {
+    @State private var playing = false
+    @State private var percent = 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("Play and pause", "재생과 일시정지"), part: "symbolSwap") {
+                Button { playing.toggle() } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Palette.text)
+                        .symbolSwap(playing)
+                        .frame(width: 44, height: 44)
+                        .background(Palette.control, in: Circle())
+                }
+                .buttonStyle(.pressableIcon)
+                .accessibilityLabel(playing ? tr("Pause", "일시정지") : tr("Play", "재생"))
+            }
+            Stage(title: tr("A number moving on", "올라가는 숫자"), part: "numberRoll") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { percent = percent >= 96 ? 3 : percent + 17 }
+                    Text("\(percent)%")
+                        .textRole(.title)
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.text)
+                        .numberRoll(percent)
+                }
+            }
+        }
+    }
+}
+
+/// The spinner that only shows once work has taken a while.
+struct SpinnerDemo: View {
+    @State private var round = 0
+
+    var body: some View {
+        Stage(title: tr("Shows after 0.3 s of work", "0.3초 넘게 걸리면 보여요"), part: "Spinner · Motion.spinnerDelay") {
+            HStack(spacing: Space.medium) {
+                PlayButton { round += 1 }
+                Spinner().id(round)
+            }
+        }
+    }
+}
