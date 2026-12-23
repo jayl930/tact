@@ -3,8 +3,8 @@ import Observation
 import os
 import TactEngineKit
 
-/// Keeps the Neural Engine version's encoder ready. macOS prepares it for about a minute after the download,
-/// and again after an update of Tact or macOS; meetings wait while it does.
+/// Keeps the Neural Engine version's encoder ready. macOS prepares it for a minute to a few after the
+/// download, and again after an update of Tact or macOS; meetings wait while it does.
 @MainActor
 @Observable
 final class NeuralEngineStore {

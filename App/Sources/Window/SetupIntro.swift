@@ -19,13 +19,9 @@ struct SetupIntro<Status: View>: View {
         VStack(spacing: 0) {
             // In a low window the card scrolls, so its buttons and the download stay in view.
             ZStack {
-                ScrollView {
-                    page.frame(width: IntroMetrics.width, alignment: .topLeading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicatorsFlash(onAppear: true)
-                .id(card)
-                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                IntroScroll { page.frame(width: IntroMetrics.width, alignment: .topLeading) }
+                    .id(card)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
             .frame(maxHeight: IntroMetrics.height)
             controls.padding(.top, 18)
@@ -107,6 +103,31 @@ enum IntroMetrics {
 }
 
 // MARK: Parts of a card
+
+/// Scrolls a card that is taller than its room, and fades its lower edge while there is more below: a
+/// picture can end right at the edge and look like the end.
+private struct IntroScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var more = false
+
+    var body: some View {
+        ScrollView {
+            content().onGeometryChange(for: Bool.self) { card in
+                // What is in view, in the card's own coordinates.
+                card.size.height > (card.bounds(of: .scrollView)?.maxY ?? .infinity) + 1
+            } action: { more = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, more ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 40)
+            }
+        }
+        .animation(Motion.swap, value: more)
+    }
+}
 
 /// A card: what it is about, and the rest below.
 struct IntroPage<Content: View>: View {

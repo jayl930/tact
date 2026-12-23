@@ -53,7 +53,7 @@ private struct Someone {
 
     @MainActor static var team: [Someone] {
         [
-            Someone(name: tr("Mina", "지수"), color: 0),
+            Someone(name: tr("Nina", "지수"), color: 0),
             Someone(name: tr("Alex", "민준"), color: 1),
             Someone(name: tr("Daniel", "도윤"), color: 2),
             Someone(name: tr("Sora", "서연"), color: 3),
@@ -307,12 +307,12 @@ struct IntroVoices: View {
         IntroPage(title: tr("Name a voice once", "목소리는 한 번만 알려 주세요"),
                   note: tr("Tact tells people apart by itself. You only say who they are, the first time.",
                            "누가 말했는지는 Tact가 나눠요. 그 사람이 누구인지만 처음에 알려 주세요.")) {
-            IntroStage(height: 270) {
+            IntroStage(height: 290) {
                 transcript.offset(x: 20, y: 20).accessibilityHidden(true)
                 IntroLabel(y: 84, title: tr("Speaker", "참석자"), note: tr("Click it and pick who it is.", "눌러서 누구인지 고르세요."))
                 IntroLabel(y: 149, title: tr("Learn voice", "목소리 학습"),
                            note: tr("Click the name again and press this.", "이름을 다시 눌러\n이걸 누르세요."))
-                IntroLabel(y: 222, title: tr("From the next meeting", "다음 회의부터"),
+                IntroLabel(y: 212, title: tr("From the next meeting", "다음 회의부터"),
                            note: tr("The name is there by itself.", "이름이 자동으로 붙어요."))
             }
             .padding(.bottom, Space.standard)
@@ -335,7 +335,8 @@ struct IntroVoices: View {
             // The open menu hangs over what follows.
             .zIndex(1)
             .padding(.top, 12)
-            .padding(.bottom, 84)
+            // The first line starts below what the labels beside it say about the menu.
+            .padding(.bottom, 108)
             IntroLine.first
         }
     }
@@ -464,7 +465,8 @@ struct IntroMenuBarPicture: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 26)
-            .background(Palette.tile)
+            .background(Palette.background)
+            .overlay(alignment: .bottom) { Hairline() }
             .accessibilityHidden(true)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(tr("Tact is always up here", "Tact는 항상 여기 있어요")).textRole(.section)

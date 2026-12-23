@@ -17,6 +17,7 @@ struct SetupPage: View {
             SetupIntro(ready: models.isReady(modelID: chosen.id), skip: skip, finish: finish) { introStatus }
                 .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .onAppear { settings.introStarted = true }
         } else {
             ScrollView { setup }.scrollBounceBehavior(.basedOnSize)
         }
@@ -212,7 +213,7 @@ struct SetupPage: View {
             }
         } else if neuralEngine.isPreparing || (models.isInstalled(chosen.id) && models.speakerModelsInstalled) {
             VStack(alignment: .leading, spacing: 8) {
-                progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("About a minute", "1분 정도"),
+                progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("A few minutes", "몇 분 정도"),
                          fraction: neuralEngine.progress ?? 0)
                 Text(settings.introSeen
                     ? tr("Only this once.", "처음 한 번만 해요.")
@@ -221,8 +222,13 @@ struct SetupPage: View {
                     .foregroundStyle(Palette.secondary)
             }
         } else if let download = models.downloading[chosen.id] {
-            progress(tr("Downloading · \(amount(download))", "다운로드 중 · \(amount(download))"), timeLeft(download),
-                     fraction: download.fraction)
+            // All there; checking and unpacking it takes some seconds more.
+            if download.total > 0, download.received >= download.total {
+                progress(tr("Finishing the download", "다운로드 마무리 중"), nil, fraction: 1)
+            } else {
+                progress(tr("Downloading · \(amount(download))", "다운로드 중 · \(amount(download))"), timeLeft(download),
+                         fraction: download.fraction)
+            }
         } else if models.speakerProgress != nil {
             progress(tr("Downloading", "다운로드 중"), nil, fraction: 0)
         } else if stopped {
@@ -264,8 +270,8 @@ struct SetupPage: View {
                      "이 모델은 \(chosen.size)가 필요해요. 공간을 비우거나 \(small.shortName)(\(small.size))를 골라 주세요.")
         } else {
             let stopped = tr("Download stopped", "다운로드가 중단됐어요")
-            // Nothing to count when only the small speaker model is missing, or it never began.
-            title = models.stopped[chosen.id].flatMap { $0.total > 0 ? "\(stopped) · \(amount($0))" : nil } ?? stopped
+            // Nothing to count when only the small speaker model is missing, or before the first 0.1 GB.
+            title = models.stopped[chosen.id].flatMap { $0.received >= 50_000_000 ? "\(stopped) · \(amount($0))" : nil } ?? stopped
             note = tr("Check the internet connection. It goes on from where it was.", "인터넷 연결을 확인해 주세요. 받은 곳부터 이어서 받아요.")
         }
         return message(title, note: note) {

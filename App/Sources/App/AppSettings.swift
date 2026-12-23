@@ -83,6 +83,9 @@ final class AppSettings {
     }
     /// The cards shown while the models download the first time were skipped or seen.
     var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
+    /// The cards came up. Until they were skipped or seen they come back with the window, even once all is
+    /// installed: allowing system audio reopens Tact in the middle of them.
+    var introStarted: Bool { didSet { defaults.set(introStarted, forKey: "introStarted") } }
     /// The small "?" beside the choices a new user can't tell apart.
     var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
     /// Lets recordings that waited for a model start once one is picked.
@@ -162,6 +165,7 @@ final class AppSettings {
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         introSeen = defaults.bool(forKey: "introSeen")
+        introStarted = defaults.bool(forKey: "introStarted")
         // The Replace words rules of earlier versions become the glossary's first words.
         glossary = defaults.string(forKey: "glossary").map { Glossary(stored: $0) }
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")
