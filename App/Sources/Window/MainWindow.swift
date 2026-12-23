@@ -163,7 +163,7 @@ struct MainWindow: View {
             .accessibilityHidden(locked)) {
             ZStack {
                 if locked {
-                    SetupPage(finish: open).transition(.asymmetric(insertion: .identity, removal: .identity))
+                    SetupPage(finish: open).transition(.identity)
                 } else {
                     PageContent(page: navigation.page)
                         .id(navigation.page)
@@ -174,7 +174,7 @@ struct MainWindow: View {
             .overlay {
                 ZStack {
                     if navigation.addingFavorite, !locked {
-                        FavoritePanel { navigation.addingFavorite = false }.transition(.opacity)
+                        FavoritePanel { navigation.addingFavorite = false }.transition(Motion.dissolve)
                     }
                 }
                 .animation(Motion.menuIn, value: navigation.addingFavorite)

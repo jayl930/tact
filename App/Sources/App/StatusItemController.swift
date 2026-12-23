@@ -113,7 +113,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         // On the next turn, so the closed state is drawn first and the opening has a start.
         DispatchQueue.main.async { [weak self, popoverModel] in
             self?.fit()
-            withAnimation(PopoverRoot.opening) { popoverModel.isOpen = true }
+            withAnimation(Motion.menuIn) { popoverModel.isOpen = true }
         }
         startMonitors()
     }
@@ -141,8 +141,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         // Only the panel fades. Fading the popover inside it as well made the two multiply, so it was
         // nearly gone halfway through.
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = PopoverRoot.closing
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.duration = Motion.menuOutSeconds
+            context.timingFunction = Motion.menuOutCurve
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
