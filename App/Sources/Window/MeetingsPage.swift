@@ -291,8 +291,7 @@ private struct MeetingRow: View {
         .padding(.leading, 2)
         .padding(.trailing, 8)
         .frame(height: Metrics.twoLineRow)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }
 
@@ -562,7 +561,6 @@ private struct AttendeeCell: View {
             Text(person.name).textRole(.small).lineLimit(1).truncationMode(.tail)
         }
         .frame(width: 64)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }

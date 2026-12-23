@@ -61,8 +61,7 @@ struct ExplanationMark: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .accessibilityLabel(tr("About \(about.title)", "\(about.title) 설명"))
     }
 }

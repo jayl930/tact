@@ -1,10 +1,39 @@
 import DesignSystem
 import SwiftUI
 
-/// The press of buttons, icons and rows.
+/// The press of buttons, icons and rows, and the hover of a row. The first two stages play by
+/// themselves, so both can be watched slowly without holding the pointer down.
 struct PressDemo: View {
+    @State private var down = false
+    @State private var lit = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("A press, played for you", "누름, 대신 눌러 보기"), part: "pressed(_:scale:) · Motion.press") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { play($down) }
+                    Face(title: tr("Record", "녹음"))
+                        .pressed(down)
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .frame(width: Metrics.control, height: Metrics.control)
+                        .background(Palette.control, in: Circle())
+                        .pressed(down, scale: 0.95)
+                }
+            }
+            Stage(title: tr("A hover, played for you", "호버, 대신 올려 보기"), part: "Motion.hovering") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { play($lit) }
+                    Text(tr("Design review", "디자인 리뷰"))
+                        .textRole(.body)
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 10)
+                        .frame(width: Metrics.list, height: Metrics.row, alignment: .leading)
+                        .background(lit ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: Radius.row))
+                        .animation(Motion.hovering(lit), value: lit)
+                }
+            }
             Stage(title: tr("Button", "버튼"), part: ".pressable") {
                 Button {} label: { Face(title: tr("Record", "녹음")) }
                     .buttonStyle(.pressable)
@@ -23,10 +52,19 @@ struct PressDemo: View {
                 }
                 .buttonStyle(.pressableRow)
             }
-            Stage(title: tr("List row", "목록 행"), part: "RowPressStyle") {
+            Stage(title: tr("List row", "목록 행"), part: "RowPressStyle · tracksHover(_:)") {
                 GalleryRow(title: tr("Design review", "디자인 리뷰"), selected: false, color: Palette.tile) {}
                     .frame(width: Metrics.list)
             }
+        }
+    }
+
+    /// Holds a state on for a quarter of a second of motion, as a short click or a passing pointer does.
+    private func play(_ state: Binding<Bool>) {
+        state.wrappedValue = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(Int(250 / Motion.Playback.speed)))
+            state.wrappedValue = false
         }
     }
 }

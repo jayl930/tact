@@ -374,8 +374,7 @@ private struct TranscribeControl: View {
                 .disabled(running)
                 .help(tr("Transcribe", "변환"))
                 .accessibilityLabel(tr("Transcribe", "변환"))
-                .onHover { hovering = $0 }
-                .animation(Motion.hovering(hovering), value: hovering)
+                .tracksHover($hovering)
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {

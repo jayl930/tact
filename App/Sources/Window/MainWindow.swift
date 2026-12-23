@@ -428,8 +428,7 @@ private struct FavoriteRow: View {
         .frame(height: 28)
         .background { RowBackground(selected: selected, hovering: hovering, color: Palette.sidebarSelected, radius: 7) }
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .onTapGesture(perform: open)
         .simultaneousGesture(TapGesture(count: 2).onEnded { startRenaming() })
         .contextMenu {
@@ -507,8 +506,7 @@ struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: 7))
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .zIndex(selected ? -1 : 0)
     }

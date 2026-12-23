@@ -159,7 +159,6 @@ private struct OfferButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }

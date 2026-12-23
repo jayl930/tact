@@ -230,7 +230,6 @@ private struct PickedPiece: View {
                 RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Palette.outline, lineWidth: 1)
             }
         }
-        .onHover { hovering = $0 }
-        .animation(Motion.hovering(hovering), value: hovering)
+        .tracksHover($hovering)
     }
 }
