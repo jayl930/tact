@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 
 /// Every movement in the window, by what it is for. Short, most of them 0.12 to 0.35 s, and the same
@@ -70,6 +71,8 @@ public enum Motion {
     public static var menuOut: Animation { Timing.menuOut.animation }
     /// How long `menuOut` takes, for a fade done outside SwiftUI, like the popover's panel.
     public static var menuOutSeconds: TimeInterval { Timing.menuOut.playedSeconds }
+    /// `menuOut`'s curve for that fade, as Core Animation takes it.
+    public static var menuOutCurve: CAMediaTimingFunction? { Timing.menuOut.curve.mediaTimingFunction }
     /// A filter chip coming in.
     public static var chip: Animation { Timing.chip.animation }
     /// Anything opening or closing in the popover, and the popover's own height with it.
@@ -116,6 +119,12 @@ extension Motion {
     public static var rowArrival: AnyTransition {
         .asymmetric(insertion: .opacity, removal: .identity)
     }
+
+    /// Something that fades in when it comes and fades out when it goes, where it is: a panel over the
+    /// page, or one state of a page in place of another, like Upload before and after a file. Not for
+    /// a row or a line that takes another's place, where the two would show through each other: that
+    /// one arrives (`arrival`). Played by the change around it.
+    public static var dissolve: AnyTransition { .opacity }
 
     /// Something opening in place: it fades in while the space for it opens (`expand`, or `row` for a
     /// row of a list), and out as it closes. With Reduce Motion nothing around it is animated, so it

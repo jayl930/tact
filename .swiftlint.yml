@@ -27,3 +27,45 @@ function_body_length:
   warning: 60
 cyclomatic_complexity:
   ignores_case_statements: true
+# Motion is written once, in DesignSystem: a movement is played by its name in `Motion`, which holds its
+# timing, its curve and what it does with Reduce Motion. These keep screen code from writing one out
+# again; see "Motion" in CONTRIBUTING.md. Text in comments and strings does not count.
+custom_rules:
+  motion_animation:
+    name: "Animation written out"
+    included: &screens
+      - "(.*/)?App/Sources/.*\\.swift"
+      - "(.*/)?Gallery/Sources/.*\\.swift"
+    regex: '(?-s)\bwithAnimation\s*(\{|\(\s*\)|\(\s*\.)|\.animation\(\s*\.|\bAnimation\b|\bCAMediaTimingFunction\b|\bduration:\s*[0-9]'
+    match_kinds: &code
+      - identifier
+      - typeidentifier
+      - keyword
+      - number
+      - argument
+      - parameter
+      - attribute.builtin
+      - attribute.id
+    message: "Play a movement by its name in Motion. A new one gets a row in the timing table in DesignSystem."
+    severity: error
+  motion_timing_changed:
+    name: "Timing changed where it is played"
+    included: *screens
+    regex: '(?-s)\bMotion\.\w+(\([^()\n]*\))?\s*\.(delay|speed|repeatForever|repeatCount)\('
+    match_kinds: *code
+    message: "A later, slower or repeating movement is a row of its own in the timing table, not a change made where it is played."
+    severity: error
+  motion_transition:
+    name: "Transition written out"
+    included: *screens
+    regex: '(?-s)\.transition\((?>\s*)(?!Motion\.|\.identity\s*\))|\bAnyTransition\b'
+    match_kinds: *code
+    message: "Use a transition from Motion (arrival, reveal, dissolve and the others) or name a new one there. Only .identity is written out."
+    severity: error
+  motion_reduce_motion:
+    name: "Reduce Motion read from the system"
+    included: *screens
+    regex: 'accessibilityReduceMotion|accessibilityDisplayShouldReduceMotion'
+    match_kinds: *code
+    message: "A name in Motion already follows Reduce Motion. A view that has to know reads \\.reducesMotion."
+    severity: error

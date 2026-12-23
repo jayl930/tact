@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 
 extension Motion {
@@ -115,6 +116,17 @@ extension Motion {
             case .snappy: .snappy(duration: seconds)
             case .smooth: .smooth(duration: seconds)
             case let .damped(fraction): .spring(response: seconds, dampingFraction: fraction)
+            }
+        }
+
+        /// The same curve for Core Animation, for a fade AppKit plays. A spring has none there.
+        var mediaTimingFunction: CAMediaTimingFunction? {
+            switch self {
+            case .easeOut: CAMediaTimingFunction(name: .easeOut)
+            case .easeInOut: CAMediaTimingFunction(name: .easeInEaseOut)
+            case let .cubic(startX, startY, endX, endY):
+                CAMediaTimingFunction(controlPoints: Float(startX), Float(startY), Float(endX), Float(endY))
+            case .spring, .snappy, .smooth, .damped: nil
             }
         }
     }

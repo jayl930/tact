@@ -39,9 +39,9 @@ struct UploadPage: View {
                     .padding(.bottom, Space.xlarge)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .transition(.opacity)
+                .transition(Motion.dissolve)
             } else {
-                empty.transition(.opacity)
+                empty.transition(Motion.dissolve)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -139,7 +139,7 @@ struct UploadPage: View {
                 .buttonStyle(.pressable)
                 .help(tr("Remove", "빼기"))
                 .accessibilityLabel(tr("Remove file", "파일 빼기"))
-                .transition(.opacity)
+                .transition(Motion.dissolve)
             }
         }
         .padding(.bottom, Space.standard)
@@ -378,7 +378,7 @@ private struct TranscribeControl: View {
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {
-                    progress.transition(.opacity)
+                    progress.transition(Motion.dissolve)
                 }
             }
             .frame(height: running ? 60 : 40)

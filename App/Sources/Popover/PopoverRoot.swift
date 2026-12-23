@@ -12,13 +12,6 @@ struct PopoverRoot: View {
     /// Room for the shadow above it.
     static let topMargin: CGFloat = 6
 
-    /// Opening and closing only fade, in place under the icon, like the system's own menus. It used to
-    /// drop in from 6 pt up while growing from 96 %, and rise again on close: an up-and-down that
-    /// read as the popover moving, not appearing.
-    static var opening: Animation { Motion.menuIn }
-    /// Seconds the panel takes to fade out.
-    static var closing: TimeInterval { Motion.menuOutSeconds }
-
     @Environment(PopoverModel.self) private var model
     /// Where the popover is in the panel, so a click beside it can close it.
     let onFrame: (CGRect) -> Void
@@ -44,6 +37,10 @@ struct PopoverRoot: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame($0) }
+            // Opening and closing only fade, in place under the icon, like the system's own menus: in by
+            // `Motion.menuIn` here, out with the panel (see StatusItemController). It used to drop in from
+            // 6 pt up while growing from 96 %, and rise again on close: an up-and-down that read as the
+            // popover moving, not appearing.
             .opacity(model.isOpen ? 1 : 0)
             .padding(.top, Self.topMargin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

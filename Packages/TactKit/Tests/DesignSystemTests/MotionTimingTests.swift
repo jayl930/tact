@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 import Testing
 @testable import DesignSystem
@@ -63,6 +64,25 @@ import Testing
         #expect(Motion.menuOutSeconds == 0.15)
         #expect(Motion.foldSeconds == 0.35)
         #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor"])
+    }
+
+    /// The popover's panel is faded by AppKit, which takes the same curve in its own form.
+    @Test func menuOutHasTheSameCurveForCoreAnimation() throws {
+        let ours = try #require(Motion.menuOutCurve)
+        let system = CAMediaTimingFunction(name: .easeOut)
+        for index in 0..<4 {
+            var mine: [Float] = [0, 0]
+            var theirs: [Float] = [0, 0]
+            ours.getControlPoint(at: index, values: &mine)
+            system.getControlPoint(at: index, values: &theirs)
+            #expect(mine == theirs)
+        }
+        let fold = try #require(Motion.Curve.cubic(0.3, 0, 0.2, 1).mediaTimingFunction)
+        var second: [Float] = [0, 0]
+        fold.getControlPoint(at: 2, values: &second)
+        #expect(second == [0.2, 1])
+        // A spring has no curve of this kind.
+        #expect(Motion.Curve.spring(bounce: 0).mediaTimingFunction == nil)
     }
 
     @Test func everyRowIsATiming() {

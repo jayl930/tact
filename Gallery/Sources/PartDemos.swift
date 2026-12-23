@@ -154,6 +154,7 @@ struct AppearingDemo: View {
     @State private var round = 0
     @State private var page = 0
     @State private var chips = 1
+    @State private var panel = false
     @State private var dropped = false
     private let pages = [tr("Transcripts", "회의록"), tr("Meetings", "회의"), tr("People", "사람")]
 
@@ -181,8 +182,26 @@ struct AppearingDemo: View {
                     .animation(Motion.page, value: page)
                 }
             }
+            panelStage
             chipsStage
             dropdownStage
+        }
+    }
+
+    private var panelStage: some View {
+        Stage(title: tr("A panel over the page: in and out", "페이지 위의 패널: 나타나고 사라져요"),
+              part: "Motion.dissolve · Motion.menuIn") {
+            HStack(spacing: Space.medium) {
+                PlayButton(label: panel ? tr("Close", "닫기") : tr("Open", "열기"), symbol: panel ? "xmark" : "plus") { panel.toggle() }
+                ZStack {
+                    if panel {
+                        Face(title: tr("New favorite", "새 즐겨찾기"))
+                            .transition(Motion.dissolve)
+                    }
+                }
+                .frame(height: Metrics.control)
+                .animation(Motion.menuIn, value: panel)
+            }
         }
     }
 
