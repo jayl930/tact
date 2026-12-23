@@ -32,6 +32,8 @@ public enum Motion {
     /// One part of a line swapping for another, like a name's buttons for its field, a status word for
     /// the next, or a fill or color that changes with a state.
     public static var swap: Animation { Timing.swap.animation }
+    /// A switch's thumb crossing to the other side, while its color changes by `swap`.
+    @MainActor public static var toggle: Animation? { Timing.toggle.movement }
     /// A list's rows: one joins or leaves, the list is narrowed by search or a filter, a name field
     /// opens as a new row, and the list scrolls to a row in the same movement. A curve, not a spring:
     /// a spring of the same length settled longer and dropped more frames while typing in search.
@@ -41,6 +43,9 @@ public enum Motion {
     /// a text: what is under it makes room. With Reduce Motion there is none: everything is in its new
     /// place at once, and what opened fades in on its own (`reveal`).
     @MainActor public static var expand: Animation? { Timing.expand.movement }
+    /// A list's rows making room for the one being dragged, and settling when it is dropped. Quicker
+    /// than `row`, to keep up with the pointer.
+    @MainActor public static var drag: Animation? { Timing.drag.movement }
     /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
     /// the meeting shown in the popover, when transcription starts.
     public static var cycle: Animation { Timing.cycle.animation }
@@ -48,7 +53,7 @@ public enum Motion {
     /// the popover.
     public static var cycleSeconds: TimeInterval { Timing.cycle.playedSeconds }
     /// Scrolling to a place Tact picked: the line being played, a search match.
-    public static var scroll: Animation { Timing.scroll.animation }
+    @MainActor public static var scroll: Animation? { Timing.scroll.movement }
     /// A whole state of a page or box swapped for another (Upload before and after a file), and a
     /// part dimmed while another is looked at.
     public static var fade: Animation { Timing.fade.animation }
@@ -59,20 +64,20 @@ public enum Motion {
     /// A progress bar moving on. Never back: a new task starts it at 0 at once.
     public static var progress: Animation { Timing.progress.animation }
     /// A file held over the Upload page lifting the card.
-    public static var lift: Animation { Timing.lift.animation }
+    @MainActor public static var lift: Animation? { Timing.lift.movement }
     /// A menu opening, and closing a little slower, like the system's.
     public static var menuIn: Animation { Timing.menuIn.animation }
     public static var menuOut: Animation { Timing.menuOut.animation }
     /// How long `menuOut` takes, for a fade done outside SwiftUI, like the popover's panel.
     public static var menuOutSeconds: TimeInterval { Timing.menuOut.playedSeconds }
-    /// A filter chip coming in, and a piece of the file name's pattern coming or going.
+    /// A filter chip coming in.
     public static var chip: Animation { Timing.chip.animation }
     /// Anything opening or closing in the popover, and the popover's own height with it.
-    public static var fold: Animation { Timing.fold.animation }
+    @MainActor public static var fold: Animation? { Timing.fold.movement }
     /// How long `fold` takes, for code that waits until the popover has its new height.
     public static var foldSeconds: TimeInterval { Timing.fold.playedSeconds }
     /// People picked in the popover's grid moving to the front. The one movement that bounces.
-    public static var reorder: Animation { Timing.reorder.animation }
+    @MainActor public static var reorder: Animation? { Timing.reorder.movement }
     /// How long work may take before a spinner shows. Real time: a slow run does not stretch it.
     public static var spinnerDelay: Duration { Wait.spinnerDelay.duration }
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
@@ -131,9 +136,10 @@ extension Motion {
     }
 
     /// A list that drops from a field, like the search suggestions: it opens from 98 % at full strength,
-    /// never see-through over the rows behind it, and goes at once. Played by `menuIn`.
+    /// never see-through over the rows behind it, and goes at once. Played by `menuIn`. With Reduce
+    /// Motion it does not grow: it is there at once, because a fade would let the rows show through.
     public static var dropdown: AnyTransition {
-        .asymmetric(insertion: .scale(scale: 0.98, anchor: .top), removal: .identity)
+        Playback.isReduced ? .identity : .asymmetric(insertion: .scale(scale: 0.98, anchor: .top), removal: .identity)
     }
 
     /// A menu: fades in from 98 % (`menuIn`), fades out (`menuOut`). With Reduce Motion it only fades.

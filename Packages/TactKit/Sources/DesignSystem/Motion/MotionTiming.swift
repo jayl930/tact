@@ -7,8 +7,8 @@ extension Motion {
     /// A new timing is a case here and its line in `spec`, which the compiler then asks for, and a
     /// name in `Motion`, where what it is for is written.
     public enum Timing: String, CaseIterable, Sendable {
-        case hover, unhover, page, unlock, selection, segment, push, swap, row, expand, cycle, scroll, fade, pause
-        case pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, reorder, waiting
+        case hover, unhover, page, unlock, selection, segment, push, swap, toggle, row, expand, drag, cycle, scroll
+        case fade, pause, pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, reorder, waiting
 
         private var spec: TimingSpec {
             switch self {
@@ -20,21 +20,23 @@ extension Motion {
             case .segment: TimingSpec(0.22, .snappy)
             case .push: TimingSpec(0.3, .spring(bounce: 0))
             case .swap: TimingSpec(0.15, .easeOut)
+            case .toggle: TimingSpec(0.15, .easeOut, moves: true)
             case .row: TimingSpec(0.2, .easeOut, moves: true)
             case .expand: TimingSpec(0.2, .easeOut, moves: true)
+            case .drag: TimingSpec(0.15, .easeOut, moves: true)
             case .cycle: TimingSpec(0.35, .smooth)
-            case .scroll: TimingSpec(0.25, .easeInOut)
+            case .scroll: TimingSpec(0.25, .easeInOut, moves: true)
             case .fade: TimingSpec(0.25, .easeInOut)
             case .pause: TimingSpec(0.3, .easeInOut)
             case .pressDown: TimingSpec(0.06, .easeOut)
             case .pressUp: TimingSpec(0.16, .easeOut)
             case .progress: TimingSpec(0.3, .smooth)
-            case .lift: TimingSpec(0.3, .damped(0.75))
+            case .lift: TimingSpec(0.3, .damped(0.75), moves: true)
             case .menuIn: TimingSpec(0.12, .easeOut)
             case .menuOut: TimingSpec(0.15, .easeOut)
             case .chip: TimingSpec(0.2, .easeOut)
-            case .fold: TimingSpec(0.35, .cubic(0.3, 0, 0.2, 1))
-            case .reorder: TimingSpec(0.42, .spring(bounce: 0.18))
+            case .fold: TimingSpec(0.35, .cubic(0.3, 0, 0.2, 1), moves: true)
+            case .reorder: TimingSpec(0.42, .spring(bounce: 0.18), moves: true)
             case .waiting: TimingSpec(0.9, .easeInOut, repeats: true)
             }
         }
