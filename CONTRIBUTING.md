@@ -10,7 +10,10 @@
     XPC contract and client.
   - `TactCore`: GRDB library, queue policy, recording state machine, Markdown rendering, retention.
   - `TactAudio`: microphone and system audio capture, track writers. Must not import `TactCore`.
-  - `DesignSystem`: colors and small shared views.
+  - `DesignSystem`: colors, metrics, motion and small shared views.
+- `Gallery/` is the motion gallery: a small app that shows every timing and every moving part of
+  `DesignSystem` at any speed, with Reduce Motion on or off. It uses `DesignSystem` only and is never
+  part of a release.
 
 ## Conventions
 
@@ -33,6 +36,7 @@ brew install xcodegen cmake
 scripts/build-engine.sh                       # Vendor/ and Engine/Resources/, both ignored
 xcodegen generate                             # Tact.xcodeproj is generated, never committed
 xcodebuild -scheme Tact build
+xcodebuild -scheme MotionGallery build        # the motion gallery; run that scheme in Xcode to look at motion
 swift test --package-path Packages/TactKit    # unit tests, no microphone or model needed
 ```
 

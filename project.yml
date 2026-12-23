@@ -94,11 +94,33 @@ targets:
       # transcribe2kr.cpp + ggml (Metal), static. Built by scripts/build-engine.sh.
       - framework: Vendor/transcribe2.xcframework
         embed: false
+  # Tact's motion on its own, for working on it. Built beside the app, never released: scripts/release.sh
+  # builds the Tact scheme only.
+  MotionGallery:
+    type: application
+    platform: macOS
+    sources:
+      - Gallery/Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: Kryptic.Tact.MotionGallery
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Tact Motion
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+    dependencies:
+      - package: TactKit
+        product: DesignSystem
 schemes:
   Tact:
     build:
       targets:
         Tact: all
         TactEngine: all
+    run:
+      config: Debug
+  MotionGallery:
+    build:
+      targets:
+        MotionGallery: all
     run:
       config: Debug
