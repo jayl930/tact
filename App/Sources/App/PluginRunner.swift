@@ -18,8 +18,9 @@ final class PluginRunner {
     /// When the test that runs now started, and how long the last one that ended took.
     private(set) var testStarted: [UUID: Date] = [:]
     private(set) var testTook: [UUID: TimeInterval] = [:]
-    /// The user's own Codex, for Codex plugins.
-    @ObservationIgnored let codex = CodexInfo()
+    /// The user's own Codex and Claude Code, for the plugins that run them.
+    @ObservationIgnored private let codex = CLIInfo(.codex)
+    @ObservationIgnored private let claude = CLIInfo(.claude)
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
@@ -27,6 +28,13 @@ final class PluginRunner {
     init(library: Library, secrets: any PluginSecrets) {
         self.library = library
         self.secrets = secrets
+    }
+
+    func info(_ tool: CLITool) -> CLIInfo {
+        switch tool {
+        case .codex: codex
+        case .claude: claude
+        }
     }
 
     /// The header values, by header name.
@@ -52,7 +60,8 @@ final class PluginRunner {
     }
 
     /// Saves a change to a plugin. A change to where or how it sends means it has to pass its test again.
-    /// Codex tests itself again at once: a model or effort is picked from a menu, so the change is whole.
+    /// Codex and Claude Code test themselves again at once: a model or effort is picked from a menu, so
+    /// the change is whole.
     func save(_ plugin: Plugin) {
         var plugin = plugin
         guard let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.needsTest(after: old) else {
@@ -62,7 +71,7 @@ final class PluginRunner {
         plugin.testedAt = nil
         forgetTest(of: plugin.id)
         try? library.update(plugin)
-        if plugin.kind == .codex {
+        if plugin.tool != nil {
             test(plugin)
         }
     }
@@ -144,14 +153,7 @@ extension PluginFailure {
         case .invalidAppID: tr("Check the app ID", "앱 ID를 확인해 주세요")
         case .invalidAgentEmail: tr("Enter the account email", "계정 이메일을 넣어 주세요")
         case .invalidInputs: tr("The app doesn't take these variables", "앱이 받는 변수 이름이 아니에요")
-        case .codexMissing: tr("Can't find Codex", "Codex를 찾지 못했어요")
-        case .codexSignedOut: tr("Codex isn't signed in", "Codex에 로그인되어 있지 않아요")
-        case .codexLimit: tr("Codex's usage limit is reached for now", "Codex 사용량 한도에 닿았어요")
-        case .codexTooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
-        case .codexSettings: tr("Codex didn't take this model or effort", "Codex가 이 모델이나 노력을 받지 않았어요")
-        case .codexOutdated: tr("Update Codex", "Codex를 업데이트해 주세요")
-        case .codexTimedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
-        case .codexFailed: tr("Codex stopped with an error", "Codex가 오류로 멈췄어요")
+        case .cli(let tool, let failure): failure.title(tool)
         }
     }
 
@@ -160,10 +162,33 @@ extension PluginFailure {
         switch self {
         case .network(let message): message
         case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer): answer.isEmpty ? nil : answer
-        case .codexSettings(let said), .codexOutdated(let said), .codexFailed(let said): said.isEmpty ? nil : said
-        case .codexSignedOut: tr("Run codex login in Terminal once, then try again.", "터미널에서 codex login을 한 번 한 뒤 다시 해 주세요.")
-        case .codexMissing: tr("Install Codex, or choose where it is.", "Codex를 설치하거나 있는 곳을 골라 주세요.")
+        case .cli(let tool, let failure): failure.detail(tool)
         default: nil
+        }
+    }
+}
+
+extension CLIFailure {
+    @MainActor func title(_ tool: CLITool) -> String {
+        let name = tool.name
+        return switch self {
+        case .missing: tr("Can't find \(name)", "\(name)를 찾지 못했어요")
+        case .signedOut: tr("\(name) isn't signed in", "\(name)에 로그인되어 있지 않아요")
+        case .limit: tr("\(name)'s usage limit is reached for now", "\(name) 사용량 한도에 닿았어요")
+        case .tooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
+        case .settings: tr("\(name) didn't take this model or effort", "\(name)가 이 모델이나 노력을 받지 않았어요")
+        case .outdated: tr("Update \(name)", "\(name)를 업데이트해 주세요")
+        case .timedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
+        case .failed: tr("\(name) stopped with an error", "\(name)가 오류로 멈췄어요")
+        }
+    }
+
+    @MainActor func detail(_ tool: CLITool) -> String? {
+        switch self {
+        case .settings(let said), .outdated(let said), .failed(let said): said.isEmpty ? nil : said
+        case .signedOut: tr("Run \(tool.signIn) in Terminal once, then try again.", "터미널에서 \(tool.signIn)을 한 번 한 뒤 다시 해 주세요.")
+        case .missing: tr("Install \(tool.name), or choose where it is.", "\(tool.name)를 설치하거나 있는 곳을 골라 주세요.")
+        case .limit, .tooLong, .timedOut: nil
         }
     }
 }

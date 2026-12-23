@@ -36,7 +36,7 @@ import Testing
     @Test func aModelCodexDoesNotOfferIsASetting() {
         let said = "The 'does-not-exist-model' model is not supported when using Codex with a ChatGPT account."
         let events: [CodexEvent] = [.error(said), .failed(said)]
-        #expect(CodexClient.outcome(events: events, written: "", exit: failed, errorText: "") == .failure(.codexSettings(said)))
+        #expect(CodexClient.outcome(events: events, written: "", exit: failed, errorText: "") == .failure(.cli(.codex, .settings(said))))
     }
 
     @Test func anEffortTheModelRefusesIsASettingWithTheServersOwnWords() {
@@ -52,26 +52,26 @@ import Testing
             }
             """
         let result = CodexClient.outcome(events: [.failed(said)], written: "", exit: failed, errorText: "")
-        #expect(result == .failure(.codexSettings("[ReasoningEffortParam] [reasoning.effort] [invalid_enum_value] Invalid value: 'bogus'.")))
+        #expect(result == .failure(.cli(.codex, .settings("[ReasoningEffortParam] [reasoning.effort] [invalid_enum_value] Invalid value: 'bogus'."))))
     }
 
     @Test func aSettingThisCodexDoesNotKnowStopsItBeforeAnyJSON() {
         let said = "Error: unknown configuration field `not_a_real_key` for -c/--config."
-        #expect(CodexClient.outcome(events: [], written: nil, exit: failed, errorText: said + "\n") == .failure(.codexOutdated(said)))
+        #expect(CodexClient.outcome(events: [], written: nil, exit: failed, errorText: said + "\n") == .failure(.cli(.codex, .outdated(said))))
     }
 
     @Test func otherReasons() {
-        #expect(CodexClient.failure("You've hit your usage limit. Try again later.") == .codexLimit)
-        #expect(CodexClient.failure("Your input exceeds the context window of this model.") == .codexTooLong)
-        #expect(CodexClient.failure("401 Unauthorized: please run codex login") == .codexSignedOut)
-        #expect(CodexClient.failure("env: node: No such file or directory") == .codexMissing)
-        #expect(CodexClient.failure("stream disconnected") == .codexFailed("stream disconnected"))
+        #expect(CodexClient.failure("You've hit your usage limit. Try again later.") == .cli(.codex, .limit))
+        #expect(CodexClient.failure("Your input exceeds the context window of this model.") == .cli(.codex, .tooLong))
+        #expect(CodexClient.failure("401 Unauthorized: please run codex login") == .cli(.codex, .signedOut))
+        #expect(CodexClient.failure("env: node: No such file or directory") == .cli(.codex, .missing))
+        #expect(CodexClient.failure("stream disconnected") == .cli(.codex, .failed("stream disconnected")))
     }
 
     @Test func startsWithNothingOfTheUsersSettingsAndTheTextOnStandardInput() {
         let folder = URL(fileURLWithPath: "/tmp/Tact-Codex-1/work")
         let answer = URL(fileURLWithPath: "/tmp/Tact-Codex-1/answer.md")
-        let plain = CodexClient.arguments(CodexConnection(), folder: folder, answer: answer)
+        let plain = CodexClient.arguments(CLIConnection(), folder: folder, answer: answer)
         #expect(Array(plain.prefix(5)) == ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config"])
         #expect(plain.contains("read-only"))
         #expect(plain.contains("approval_policy=\"never\""))
@@ -79,7 +79,7 @@ import Testing
         #expect(!plain.contains("-m"))
         #expect(!plain.contains { $0.hasPrefix("model_reasoning_effort") })
         #expect(plain.last == "-")
-        let chosen = CodexClient.arguments(CodexConnection(model: "gpt-6.2-sol", effort: "low"), folder: folder, answer: answer)
+        let chosen = CodexClient.arguments(CLIConnection(model: "gpt-6.2-sol", effort: "low"), folder: folder, answer: answer)
         #expect(chosen.contains("gpt-6.2-sol"))
         #expect(chosen.contains("model_reasoning_effort=\"low\""))
         #expect(chosen.last == "-")
@@ -112,11 +112,11 @@ import Testing
         let (models, next) = CodexCatalogReader.models(in: result)
         #expect(next == nil)
         #expect(models.map(\.id) == ["gpt-6.3-astra", "gpt-5.6-sol"])
-        #expect(models[0].efforts == [CodexEffort(value: "low", about: "Fast responses with lighter reasoning"),
-                                      CodexEffort(value: "medium", about: "Balances speed and reasoning depth")])
+        #expect(models[0].efforts == [CLIEffort(value: "low", about: "Fast responses with lighter reasoning"),
+                                      CLIEffort(value: "medium", about: "Balances speed and reasoning depth")])
         #expect(models[0].isDefault)
         #expect(models[1].upgrade == "gpt-6.2-sol")
-        let catalog = CodexCatalog(signedIn: true, models: models)
+        let catalog = CLICatalog(signedIn: true, models: models)
         #expect(catalog.defaultModel?.id == "gpt-6.3-astra")
         #expect(catalog.defaultEffort(of: nil) == "medium")
         #expect(catalog.defaultEffort(of: "gpt-5.6-sol") == "low")
@@ -139,16 +139,16 @@ import Testing
     }
 
     @Test func effortsHaveTheirKoreanNamesAndUnknownOnesStay() {
-        #expect(CodexEffort.name("low", .korean) == "낮음")
-        #expect(CodexEffort.name("xhigh", .korean) == "매우 높음")
-        #expect(CodexEffort.name("max", .english) == "Max")
-        #expect(CodexEffort.name("ultra", .korean) == "ultra")
+        #expect(CLIEffort.name("low", .korean) == "낮음")
+        #expect(CLIEffort.name("xhigh", .korean) == "매우 높음")
+        #expect(CLIEffort.name("max", .english) == "Max")
+        #expect(CLIEffort.name("ultra", .korean) == "ultra")
     }
 }
 
 @Suite struct CodexConnectionTests {
     @Test func aChangeOfCodexModelOrEffortNeedsATestButTextDoesNot() {
-        let old = CodexConnection(model: "gpt-6.2-sol", effort: "low", text: "a")
+        let old = CLIConnection(model: "gpt-6.2-sol", effort: "low", text: "a")
         var new = old
         new.text = "b"
         #expect(!new.needsTest(after: old))
@@ -160,12 +160,12 @@ import Testing
     }
 
     @Test func missingPartsAreTheDefaults() throws {
-        let connection = try JSONDecoder().decode(CodexConnection.self, from: Data(#"{"model": "gpt-6-luna"}"#.utf8))
-        #expect(connection == CodexConnection(model: "gpt-6-luna"))
+        let connection = try JSONDecoder().decode(CLIConnection.self, from: Data(#"{"model": "gpt-6-luna"}"#.utf8))
+        #expect(connection == CLIConnection(model: "gpt-6-luna"))
     }
 
     @Test func standardTextAsksForTheSummaryInTheMeetingsLanguage() {
-        let text = CodexConnection.standardText(.korean)
+        let text = CLIConnection.standardText(.korean)
         #expect(text.contains("{{language}}"))
         #expect(text.hasPrefix(SummaryPrompt.instructions))
         #expect(text.hasSuffix("<transcript>\n{{transcript}}\n</transcript>"))
@@ -174,13 +174,14 @@ import Testing
 
 @Suite struct CodexLocatorTests {
     @Test func readsBetweenTheMarks() {
-        #expect(CodexLocator.parseMarked("Last login: today\n__M__/opt/homebrew/bin:/usr/bin__M__", mark: "__M__") == "/opt/homebrew/bin:/usr/bin")
-        #expect(CodexLocator.parseMarked("nothing", mark: "__M__") == nil)
-        #expect(CodexLocator.parseVersion("codex-cli 0.177.4\n") == "0.177.4")
+        #expect(CLILocator.parseMarked("Last login: today\n__M__/opt/homebrew/bin:/usr/bin__M__", mark: "__M__") == "/opt/homebrew/bin:/usr/bin")
+        #expect(CLILocator.parseMarked("nothing", mark: "__M__") == nil)
+        #expect(CLILocator.parseVersion("codex-cli 0.177.4\n") == "0.177.4")
+        #expect(CLILocator.parseVersion("2.1.357 (Claude Code)\n") == "2.1.357")
     }
 
     @Test func searchesTheShellFirstAndEachFolderOnce() {
-        let path = CodexLocator.searchPath(shell: ["/Users/me/.nvm/versions/node/v24.11.1/bin", "/opt/homebrew/bin"],
+        let path = CLILocator.searchPath(shell: ["/Users/me/.nvm/versions/node/v24.11.1/bin", "/opt/homebrew/bin"],
                                            inherited: "/usr/bin:/bin:/opt/homebrew/bin", home: "/nonexistent-home")
         #expect(path.first == "/Users/me/.nvm/versions/node/v24.11.1/bin")
         #expect(path.filter { $0 == "/opt/homebrew/bin" }.count == 1)

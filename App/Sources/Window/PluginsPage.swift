@@ -108,7 +108,7 @@ struct PluginsPage: View {
     private func add(_ kind: Plugin.Kind) {
         var plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
                             position: (library.plugins.map(\.position).max() ?? -1) + 1)
-        plugin.text = kind == .codex ? CodexConnection.standardText(.current) : PluginTemplate.standardText(.current)
+        plugin.text = kind.tool != nil ? CLIConnection.standardText(.current) : PluginTemplate.standardText(.current)
         // Its key and app are the user's to fill in; until then it sends nowhere.
         try? library.save(plugin)
         navigation.plugin = plugin.id
@@ -130,7 +130,8 @@ extension Plugin.Kind {
     @MainActor var title: String {
         switch self {
         case .api: tr("API connection", "API 직접 연결")
-        case .codex: "Codex"
+        case .codex: CLITool.codex.name
+        case .claude: CLITool.claude.name
         case .alli: "Alli"
         }
     }
@@ -144,6 +145,9 @@ extension Plugin.Kind {
         case .codex:
             tr("Summarizes with the Codex you are signed in to on this Mac. No API key needed.",
                "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
+        case .claude:
+            tr("Summarizes with the Claude Code you are signed in to on this Mac. No API key needed.",
+               "Mac에 로그인해 둔 Claude Code로 요약해요. API 키는 필요 없어요.")
         case .alli:
             tr("Summarizes with an Alli app. Just enter the server and API key, then pick the app.",
                "Alli 앱으로 요약해요. 서버 주소와 API 키를 넣고 앱을 골라요.")
@@ -153,7 +157,7 @@ extension Plugin.Kind {
     var symbol: String {
         switch self {
         case .api: "curlybraces"
-        case .codex: "terminal"
+        case .codex, .claude: "terminal"
         case .alli: "sparkles"
         }
     }
@@ -163,19 +167,24 @@ extension Plugin.Kind {
         switch self {
         case .api: nil
         case .codex: "CodexLogo"
+        case .claude: "ClaudeLogo"
         case .alli: "AlliLogo"
         }
     }
 
-    /// A one-colour logo, drawn in the text's colour on a tile like a letter; a coloured one stands by itself.
-    var logoIsGlyph: Bool { self == .codex }
+    /// A one-colour logo, drawn on a tile like a letter; a coloured one stands by itself.
+    var logoIsGlyph: Bool { tool != nil }
+
+    /// What a one-colour logo is drawn in: the text's colour, or the logo's own.
+    var logoColor: Color { self == .claude ? Palette.claude : Palette.secondary }
 
     /// Where it sends a transcript, which the list of kinds says before one is added: every kind so far
     /// sends it to another computer.
     @MainActor var sendsTo: String {
         switch self {
         case .api: tr("Outside server", "외부 서버")
-        case .codex: "OpenAI"
+        case .codex: CLITool.codex.company
+        case .claude: CLITool.claude.company
         case .alli: tr("Outside server", "외부 서버")
         }
     }
@@ -209,7 +218,7 @@ struct PluginMark: View {
                             .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
                     }
                 }
-                .foregroundStyle(Palette.secondary)
+                .foregroundStyle(kind?.logoColor ?? Palette.secondary)
                 .frame(width: size, height: size)
                 .background(Palette.control, in: RoundedRectangle(cornerRadius: (size * 0.28).rounded(), style: .continuous))
             }
@@ -295,18 +304,18 @@ private struct PluginKinds: View {
                 }
             }
         }
-        // Whether Codex is on this Mac shows before it is added.
-        .onAppear { runner.codex.refresh(preferred: nil) }
+        // Whether Codex and Claude Code are on this Mac shows before one is added.
+        .onAppear { CLITool.allCases.forEach { runner.info($0).refresh(preferred: nil) } }
     }
 
-    /// Whether Codex is on this Mac, from the first frame: the line is there while it looks, so the panel
+    /// Whether the tool is on this Mac, from the first frame: the line is there while it looks, so the panel
     /// doesn't move when the answer comes.
-    @ViewBuilder private var codexFound: some View {
-        let codex = runner.codex
-        Group {
-            if let install = codex.install, !codex.finding {
+    private func found(_ tool: CLITool) -> some View {
+        let info = runner.info(tool)
+        return Group {
+            if let install = info.install, !info.finding {
                 Label(install.version.map { tr("Found · \($0)", "찾았어요 · \($0)") } ?? tr("Found", "찾았어요"), systemImage: "checkmark")
-            } else if codex.searched, !codex.finding {
+            } else if info.searched, !info.finding {
                 Text(tr("Not found on this Mac", "이 Mac에서 찾지 못했어요"))
             } else {
                 Text(tr("Looking…", "찾는 중…"))
@@ -338,7 +347,7 @@ private struct PluginKinds: View {
                         .font(.system(size: 13, weight: .medium))
                 }
             }
-            .foregroundStyle(Palette.secondary)
+            .foregroundStyle(kind.logoColor)
             .frame(width: 32, height: 32)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
             .accessibilityHidden(true)
@@ -363,8 +372,8 @@ private struct PluginKinds: View {
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if kind == .codex {
-                    codexFound
+                if let tool = kind.tool {
+                    found(tool)
                 }
             }
             Spacer(minLength: Space.small)
