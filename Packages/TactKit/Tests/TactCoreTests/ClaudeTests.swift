@@ -103,16 +103,23 @@ import Testing
           printf '%s\n' '{' '  "loggedIn": true,' '  "subscriptionType": "pro"' '}'
           exit 0
         fi
+        model=""
+        while [ $# -gt 0 ]; do
+          if [ "$1" = "--model" ]; then model="$2"; shift; fi
+          shift
+        done
         text=$(cat)
         case "$text" in
           *control_request*)
             printf '%s\n' '{"type":"active_goal","value":null}'
-            printf '%s%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"tact","response":{"models":[' \
+            printf '%s%s%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"tact","response":{"models":[' \
+              '{"value":"default","resolvedModel":"claude-sonnet-5-6","displayName":"Default"},' \
               '{"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet"}]}}}'
             exit 0 ;;
         esac
         case "$FAKE_MODE" in
           slow) sleep 30 ;;
+          model) printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}' "$model" ;;
           fail) printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"You have reached your usage limit"}'; exit 1 ;;
           *) printf '{"type":"result","subtype":"success","is_error":false,"result":"요약: %s"}' "$text" ;;
         esac
@@ -130,6 +137,14 @@ import Testing
     @Test func givesTheAnswer() async throws {
         let result = await ClaudeClient.run(try install(mode: "ok"), connection: CLIConnection(), text: "회의록 글", timeout: 20)
         #expect(result == .success("요약: 회의록 글"))
+    }
+
+    @Test func withoutAModelItRunsTheOneTheListCallsTheDefault() async throws {
+        let install = try install(mode: "model")
+        let standard = await ClaudeClient.run(install, connection: CLIConnection(), text: "글", timeout: 20)
+        #expect(standard == .success("sonnet"))
+        let chosen = await ClaudeClient.run(install, connection: CLIConnection(model: "haiku"), text: "글", timeout: 20)
+        #expect(chosen == .success("haiku"))
     }
 
     @Test func saysWhyItFailed() async throws {

@@ -146,8 +146,8 @@ extension Plugin.Kind {
             tr("Summarizes with the Codex you are signed in to on this Mac. No API key needed.",
                "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
         case .claude:
-            tr("Summarizes with the Claude Code you are signed in to on this Mac. No API key needed.",
-               "Mac에 로그인해 둔 Claude Code로 요약해요. API 키는 필요 없어요.")
+            tr("Summarizes with your Claude Code on this Mac. No API key needed.",
+               "Mac에 있는 Claude Code로 요약해요. API 키는 필요 없어요.")
         case .alli:
             tr("Summarizes with an Alli app. Just enter the server and API key, then pick the app.",
                "Alli 앱으로 요약해요. 서버 주소와 API 키를 넣고 앱을 골라요.")

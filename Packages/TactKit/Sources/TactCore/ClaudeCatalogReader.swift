@@ -24,6 +24,13 @@ public enum ClaudeCatalogReader {
         }
     }
 
+    /// The model the list marks as the one used when none is named; nil if it couldn't be read.
+    static func defaultModel(_ install: CLIInstall, timeout: TimeInterval = 20) async -> String? {
+        let hello = try? await CLIRun.run(ClaudeClient.environment(install), arguments: greetingArguments,
+                                          folder: FileManager.default.temporaryDirectory, text: greetingRequest, timeout: timeout)
+        return hello?.lines.lazy.compactMap(Self.models(line:)).first?.first(where: \.isDefault)?.id
+    }
+
     static let greetingArguments = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
         "--safe-mode", "--strict-mcp-config", "--tools", "",

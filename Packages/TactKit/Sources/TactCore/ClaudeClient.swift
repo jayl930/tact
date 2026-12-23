@@ -28,8 +28,9 @@ struct ClaudeResult: Equatable, Sendable {
 /// no session of it, has no tools, runs none of the user's hooks, plugins or MCP servers, and starts in
 /// an empty folder of its own.
 public enum ClaudeClient {
-    /// What Claude Code is started with. An effort that is left out is Claude Code's own default.
-    public static func arguments(_ connection: CLIConnection) -> [String] {
+    /// What Claude Code is started with: `standard` is the model for a connection that names none. An
+    /// effort that is left out is Claude Code's own default.
+    public static func arguments(_ connection: CLIConnection, standard: String = "default") -> [String] {
         var arguments = [
             "-p", "--output-format", "json", "--no-session-persistence",
             // CLAUDE.md, skills, hooks, plugins and MCP servers are for the user's own work, not for a
@@ -41,7 +42,7 @@ public enum ClaudeClient {
         ]
         // Named also when it is the default: a model in the user's settings would be used otherwise.
         let model = connection.model?.trimmingCharacters(in: .whitespaces) ?? ""
-        arguments += ["--model", model.isEmpty ? "default" : model]
+        arguments += ["--model", model.isEmpty ? standard : model]
         if let effort = connection.effort?.trimmingCharacters(in: .whitespaces), !effort.isEmpty {
             arguments += ["--effort", effort]
         }
@@ -58,13 +59,22 @@ public enum ClaudeClient {
     /// Runs Claude Code once on `text`. A cancelled task stops it; what it got can't be taken back.
     public static func run(_ install: CLIInstall, connection: CLIConnection, text: String,
                            timeout: TimeInterval) async -> Result<String, PluginFailure> {
+        // "default" itself was seen to answer with another model than the list, and so Tact's menu, says.
+        var standard = "default"
+        if connection.model?.trimmingCharacters(in: .whitespaces).isEmpty ?? true {
+            standard = await ClaudeCatalogReader.defaultModel(install) ?? standard
+        }
+        guard !Task.isCancelled else {
+            return .failure(.cli(.claude, .failed("")))
+        }
         let fileManager = FileManager.default
         let folder = fileManager.temporaryDirectory.appendingPathComponent("Tact-Claude-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: folder) }
         let ran: CLIRun
         do {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-            ran = try await CLIRun.run(environment(install), arguments: arguments(connection), folder: folder, text: text, timeout: timeout)
+            ran = try await CLIRun.run(environment(install), arguments: arguments(connection, standard: standard), folder: folder,
+                                       text: text, timeout: timeout)
         } catch {
             return .failure(.cli(.claude, .missing))
         }
