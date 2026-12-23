@@ -155,7 +155,7 @@ struct MainWindow: View {
 
     var body: some View {
         let ready = models.isReady(modelID: settings.modelID)
-        let locked = !ready || finishing
+        let locked = !ready || finishing || settings.introOpen
         // One frame for both, so unlocking only lights the sidebar and swaps the panel: the guide goes at
         // once and the first page fades in, never the two on top of each other.
         frame(sidebar: Sidebar(settingUp: locked)
@@ -195,9 +195,9 @@ struct MainWindow: View {
                 open()
             }
         }
-        // Set up before there was an intro, or closed on its last step: the window just opens.
+        // Set up before there was an intro: the window just opens.
         .onAppear {
-            if ready {
+            if ready, !settings.introOpen {
                 settings.introSeen = true
                 finishing = false
             }
@@ -211,8 +211,10 @@ struct MainWindow: View {
     }
 
     private func open() {
-        settings.introSeen = true
-        withAnimation(Motion.unlock) { finishing = false }
+        withAnimation(Motion.unlock) {
+            settings.introSeen = true
+            finishing = false
+        }
     }
 
     @ViewBuilder

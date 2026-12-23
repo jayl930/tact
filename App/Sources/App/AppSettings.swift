@@ -83,6 +83,10 @@ final class AppSettings {
     }
     /// The cards shown while the models download the first time were skipped or seen.
     var introSeen: Bool { didSet { defaults.set(introSeen, forKey: "introSeen") } }
+    var introStarted: Bool { didSet { defaults.set(introStarted, forKey: "introStarted") } }
+    /// The cards came up and were left halfway. They come back with the window, even once all is installed:
+    /// allowing system audio reopens Tact in the middle of them.
+    var introOpen: Bool { introStarted && !introSeen }
     /// The small "?" beside the choices a new user can't tell apart.
     var showsExplanations: Bool { didSet { defaults.set(showsExplanations, forKey: "showsExplanations") } }
     /// On at first, so Tact is where people look for an app. Off, it lives in the menu bar alone.
@@ -171,6 +175,7 @@ final class AppSettings {
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         introSeen = defaults.bool(forKey: "introSeen")
+        introStarted = defaults.bool(forKey: "introStarted")
         // The Replace words rules of earlier versions become the glossary's first words.
         glossary = defaults.string(forKey: "glossary").map { Glossary(stored: $0) }
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")

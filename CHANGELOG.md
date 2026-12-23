@@ -20,6 +20,6 @@ The first release.
 - A small ? explains the recording modes, where a meeting is saved and when it is transcribed. Hide them in Settings.
 - Tact is in the Dock too, and a click there opens the window. Hide it in Settings to keep only the menu bar icon.
 - Favorites: keep a meeting, a person or both in the sidebar, under a name of your own.
-- A short intro while the models download, and a guide on the website, from Settings and the Help menu.
+- A short intro while the models download: the recorder part by part, how in-person, online and hybrid differ, where meetings are saved, voices and summaries. The guide on the website is one click away, there and in Settings and the Help menu.
 - In English and Korean.
 - Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.0 GB for the Neural Engine, or 2.3 GB for the GPU).
