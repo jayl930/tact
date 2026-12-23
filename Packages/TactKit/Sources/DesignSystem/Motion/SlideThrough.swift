@@ -10,7 +10,7 @@ public struct SlidingText: View {
     var icon: String?
     let alignment: Alignment
     let direction: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
 
     public init(_ text: String, icon: String? = nil, alignment: Alignment = .leading, direction: Int = 1) {
         self.text = text

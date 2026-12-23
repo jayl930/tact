@@ -19,7 +19,7 @@ public struct PressStyle: ButtonStyle {
         let scale: CGFloat
         @Environment(\.colorScheme) private var scheme
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.reducesMotion) private var reduced
 
         var body: some View {
             let down = pressed && enabled

@@ -33,5 +33,6 @@ let package = Package(
         .testTarget(name: "TactEngineKitTests", dependencies: ["TactEngineKit"]),
         .testTarget(name: "TactCoreTests", dependencies: ["TactCore"]),
         .testTarget(name: "TactAudioTests", dependencies: ["TactAudio"]),
+        .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem"]),
     ]
 )

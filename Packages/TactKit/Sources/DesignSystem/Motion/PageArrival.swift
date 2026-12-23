@@ -5,7 +5,7 @@ import SwiftUI
 /// nearly empty for the first frames.
 public struct PageArrival: ViewModifier {
     let edge: Edge
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
     @State private var settled: Bool
     private static let distance: CGFloat = 24
 

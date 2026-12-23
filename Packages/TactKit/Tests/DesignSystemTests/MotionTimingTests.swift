@@ -1,0 +1,169 @@
+import SwiftUI
+import Testing
+@testable import DesignSystem
+
+/// One suite, run in order: two of its tests change how the run plays, which every other one reads.
+/// A test that reads a name of `Motion` belongs in here for that reason: tests outside run beside these.
+@Suite(.serialized) struct MotionTimingTests {
+    /// Each test starts from a plain run, whatever the one before it left.
+    init() {
+        Motion.Playback.speed = 1
+        Motion.Playback.reducedOverride = nil
+    }
+
+    /// Every timing as it was when each was written out by hand. A change here is a change to how
+    /// Tact moves, so it is made here and in the table on purpose, never in one of them alone.
+    @Test func everyTimingPlaysAsItAlwaysDid() {
+        #expect(Motion.hover == Animation.easeOut(duration: 0.12))
+        #expect(Motion.unhover == Animation.easeOut(duration: 0.2))
+        #expect(Motion.hovering(true) == Motion.hover)
+        #expect(Motion.hovering(false) == Motion.unhover)
+        #expect(Motion.page == Animation.easeOut(duration: 0.18))
+        #expect(Motion.unlock == Animation.easeInOut(duration: 0.4))
+        #expect(Motion.selection == Animation.spring(duration: 0.25, bounce: 0))
+        #expect(Motion.segment == Animation.snappy(duration: 0.22))
+        #expect(Motion.push == Animation.spring(duration: 0.3, bounce: 0))
+        #expect(Motion.swap == Animation.easeOut(duration: 0.15))
+        #expect(Motion.row == Animation.easeOut(duration: 0.2))
+        #expect(Motion.cycle == Animation.smooth(duration: 0.35))
+        #expect(Motion.scroll == Animation.easeInOut(duration: 0.25))
+        #expect(Motion.fade == Animation.easeInOut(duration: 0.25))
+        #expect(Motion.pause == Animation.easeInOut(duration: 0.3))
+        #expect(Motion.press(true) == Animation.easeOut(duration: 0.06))
+        #expect(Motion.press(false) == Animation.easeOut(duration: 0.16))
+        #expect(Motion.progress == Animation.smooth(duration: 0.3))
+        #expect(Motion.lift == Animation.spring(response: 0.3, dampingFraction: 0.75))
+        #expect(Motion.menuIn == Animation.easeOut(duration: 0.12))
+        #expect(Motion.menuOut == Animation.easeOut(duration: 0.15))
+        #expect(Motion.chip == Animation.easeOut(duration: 0.2))
+        #expect(Motion.fold == Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35))
+        #expect(Motion.reorder == Animation.spring(duration: 0.42, bounce: 0.18))
+        #expect(Motion.waiting == Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true))
+    }
+
+    /// The test above compares animations, so it only pins something if two that differ compare
+    /// as different.
+    @Test func animationsThatDifferCompareAsDifferent() {
+        #expect(Animation.easeOut(duration: 0.12) != Animation.easeOut(duration: 0.13))
+        #expect(Animation.easeOut(duration: 0.2) != Animation.easeInOut(duration: 0.2))
+        #expect(Animation.spring(duration: 0.42, bounce: 0) != Animation.spring(duration: 0.42, bounce: 0.18))
+        #expect(Animation.easeInOut(duration: 0.9) != Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true))
+    }
+
+    @Test func waitsKeepTheirLengths() {
+        #expect(Motion.spinnerDelay == .milliseconds(300))
+        #expect(Motion.savedFor == .milliseconds(1_200))
+        #expect(Motion.cycleSeconds == 0.35)
+        #expect(Motion.menuOutSeconds == 0.15)
+        #expect(Motion.foldSeconds == 0.35)
+        #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor"])
+    }
+
+    @Test func everyRowIsATiming() {
+        #expect(Motion.Timing.allCases.allSatisfy { $0.seconds > 0 })
+        #expect(Motion.Timing.fold.name == "fold")
+        // The one motion that repeats.
+        #expect(Motion.Timing.allCases.filter(\.repeats) == [.waiting])
+    }
+
+    /// A slower run plays the same curve or spring over a longer time.
+    @Test func slowerRunStretchesEveryRow() {
+        for row in Motion.Timing.allCases {
+            #expect(row.made(at: 0.5) != row.made(at: 1))
+            #expect(row.length(at: 0.5) == row.seconds * 2)
+        }
+        let fold = Motion.Timing.fold
+        #expect(fold.made(at: 0.25) == Animation.timingCurve(0.3, 0, 0.2, 1, duration: 1.4))
+        #expect(Motion.Timing.push.made(at: 0.5) == Animation.spring(duration: 0.6, bounce: 0))
+        #expect(Motion.Timing.waiting.made(at: 0.5) == Animation.easeInOut(duration: 1.8).repeatForever(autoreverses: true))
+        #expect(fold.length(at: 0.25) == 1.4)
+        #expect(Motion.Wait.savedFor.length(at: 0.25) == .milliseconds(4_800))
+        #expect(Motion.Wait.savedFor.length(at: 2) == .milliseconds(600))
+        // Real time, not motion.
+        #expect(Motion.Wait.spinnerDelay.length(at: 0.25) == .milliseconds(300))
+    }
+
+    @Test func launchValueSetsTheSpeed() {
+        #expect(Motion.Playback.launchSpeed("0.25") == 0.25)
+        #expect(Motion.Playback.launchSpeed("1") == 1)
+        #expect(Motion.Playback.launchSpeed("2") == 2)
+        // Not a speed: full speed.
+        #expect(Motion.Playback.launchSpeed("") == 1)
+        #expect(Motion.Playback.launchSpeed("slow") == 1)
+        #expect(Motion.Playback.launchSpeed("0,25") == 1)
+        #expect(Motion.Playback.launchSpeed("0") == 1)
+        #expect(Motion.Playback.launchSpeed("-2") == 1)
+        #expect(Motion.Playback.launchSpeed("nan") == 1)
+        #expect(Motion.Playback.launchSpeed("inf") == 1)
+        // Out of range: the nearest end.
+        #expect(Motion.Playback.launchSpeed("0.001") == 0.05)
+        #expect(Motion.Playback.launchSpeed("100") == 4)
+    }
+
+    /// The names are written out here as a QA run types them.
+    @Test func launchValuesAreTakenFromTheEnvironment() {
+        defer {
+            Motion.Playback.speed = 1
+            Motion.Playback.reducedOverride = nil
+        }
+        #expect(!Motion.Playback.takeLaunchValues(from: ["HOME": "/tmp"]))
+        #expect(Motion.Playback.speed == 1)
+        #expect(Motion.Playback.reducedOverride == nil)
+
+        #expect(Motion.Playback.takeLaunchValues(from: ["TACT_MOTION_SPEED": "0.25"]))
+        #expect(Motion.Playback.speed == 0.25)
+        #expect(Motion.Playback.reducedOverride == nil)
+
+        #expect(Motion.Playback.takeLaunchValues(from: ["TACT_REDUCE_MOTION": "1"]))
+        #expect(Motion.Playback.reducedOverride == true)
+        // The speed was not given this time, so it stays.
+        #expect(Motion.Playback.speed == 0.25)
+    }
+
+    /// Reduce Motion can only be asked for. Anything else leaves it to the system, and is still
+    /// reported as given, so the app's log shows a value that did nothing.
+    @Test func launchValueOnlySwitchesReduceMotionOn() {
+        defer { Motion.Playback.reducedOverride = nil }
+        for value in ["0", "yes", "true", ""] {
+            #expect(Motion.Playback.takeLaunchValues(from: ["TACT_REDUCE_MOTION": value]))
+            #expect(Motion.Playback.reducedOverride == nil)
+        }
+    }
+
+    @Test func runSpeedReachesEveryTimingAndWait() {
+        #expect(Motion.Playback.speed == 1)
+        Motion.Playback.speed = 0.25
+        defer { Motion.Playback.speed = 1 }
+        #expect(Motion.row == Animation.easeOut(duration: 0.8))
+        #expect(Motion.press(true) == Animation.easeOut(duration: 0.24))
+        #expect(Motion.foldSeconds == 1.4)
+        #expect(Motion.cycleSeconds == 1.4)
+        #expect(Motion.menuOutSeconds == 0.6)
+        #expect(Motion.savedFor == .milliseconds(4_800))
+        // Real time, not motion.
+        #expect(Motion.spinnerDelay == .milliseconds(300))
+    }
+
+    @Test func speedStaysWithinWhatARunCanPlay() {
+        defer { Motion.Playback.speed = 1 }
+        Motion.Playback.speed = 100
+        #expect(Motion.Playback.speed == 4)
+        Motion.Playback.speed = 0
+        #expect(Motion.Playback.speed == 0.05)
+        Motion.Playback.speed = -3
+        #expect(Motion.Playback.speed == 0.05)
+        Motion.Playback.speed = .nan
+        #expect(Motion.Playback.speed == 1)
+    }
+
+    @MainActor @Test func overrideAnswersInPlaceOfTheSystem() {
+        #expect(Motion.Playback.reducedOverride == nil)
+        Motion.Playback.reducedOverride = true
+        defer { Motion.Playback.reducedOverride = nil }
+        #expect(EnvironmentValues().reducesMotion)
+        #expect(Motion.Playback.isReduced)
+        Motion.Playback.reducedOverride = false
+        #expect(!EnvironmentValues().reducesMotion)
+        #expect(!Motion.Playback.isReduced)
+    }
+}

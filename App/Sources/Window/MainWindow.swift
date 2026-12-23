@@ -144,7 +144,7 @@ struct ListMemory {
 /// Sidebar plus an inset content panel; the setup guide until the models are installed.
 struct MainWindow: View {
     @Environment(Navigation.self) private var navigation
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
     @Environment(ModelStore.self) private var models
     @Environment(AppSettings.self) private var settings
     @Environment(Library.self) private var library

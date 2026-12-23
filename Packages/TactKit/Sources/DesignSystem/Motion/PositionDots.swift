@@ -10,7 +10,7 @@ public struct PositionDots: View {
     var direction = 1
     /// The position counted without wrapping: it grows by one for every step forward.
     @State private var turns: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.reducesMotion) private var reduced
     private let size: CGFloat = 4
     private let gap: CGFloat = 3
 
