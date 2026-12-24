@@ -247,6 +247,23 @@ final class TextLayout {
         return held ? note(visible.minY + owed) : nil
     }
 
+    /// The text area is this tall. The scroll view says so too, with what is in sight, but when it
+    /// first does is its own matter, and until the text knows how much of it is in sight it draws only
+    /// its first paragraphs.
+    /// - Returns: Where to put the text at once: at a line the search found when the transcript opened.
+    func size(_ tall: CGFloat) -> CGFloat? {
+        guard abs(tall - visible.height) > 0.5 else {
+            return nil
+        }
+        visible.size.height = tall
+        // A text area made taller at the text's end moves the text, to keep the end in sight.
+        own()
+        if look() {
+            redraw()
+        }
+        return waiting()
+    }
+
     /// What is in sight now.
     /// - Returns: `place`, where to put the text at once: at a line the search found when the
     ///   transcript opened. `byHand`, whether the user moved the text: it went somewhere that nothing
@@ -299,9 +316,14 @@ final class TextLayout {
         mine = ContinuousClock.now + long
     }
 
-    /// The text is put somewhere at once: the move that follows is not the user's.
-    private func note(_ place: CGFloat) -> CGFloat {
+    /// The move that follows is not the user's.
+    private func own() {
         mine = max(mine, ContinuousClock.now + .milliseconds(100))
+    }
+
+    /// The text is put somewhere at once.
+    private func note(_ place: CGFloat) -> CGFloat {
+        own()
         return place
     }
 

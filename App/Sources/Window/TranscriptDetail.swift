@@ -345,6 +345,11 @@ struct TranscriptDetail: View {
             }
         }
         .scrollPosition($position)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall in
+            if let place = layout.size(tall) {
+                set(place)
+            }
+        }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
             let now = layout.show(visible)
             if now.byHand {

@@ -12,17 +12,18 @@ struct RowHeightsTests {
     @Test func aRowStartsUnderTheRowsAndGapsBeforeIt() {
         let list = rows([39, 951, 39])
         #expect(list.count == 3)
+        // 18 over the first row, then each row and the 18 under it.
         #expect(list.top(of: 0) == 18)
-        #expect(list.top(of: 1) == 18 + 39 + 18)
-        #expect(list.top(of: 2) == 18 + 39 + 18 + 951 + 18)
+        #expect(list.top(of: 1) == 75)
+        #expect(list.top(of: 2) == 1_044)
         #expect(list[1] == 951)
     }
 
     /// The room over the first row, every row with its gap, and what follows the last gap.
     @Test func theListIsAsLongAsItsRowsAndTheRoomAroundThem() {
         let list = rows([39, 951, 39])
-        #expect(list.top(of: 3) == 18 + (39 + 18) + (951 + 18) + (39 + 18))
-        #expect(list.total == list.top(of: 3) + 6)
+        #expect(list.top(of: 3) == 1_101)
+        #expect(list.total == 1_107)
     }
 
     @Test func aListWithoutRowsIsOnlyTheRoomAroundThem() {
@@ -36,15 +37,15 @@ struct RowHeightsTests {
     /// The rows under it start lower by what it grew, and the list is longer by as much.
     @Test func aRowGivenAnotherHeightMovesTheRowsUnderIt() {
         var list = rows([39, 39, 39, 39])
-        let before = list
+        // 18, 75, 132, 189, and 246 where a fifth row would start; 252 long.
         let change = list.set(65, of: 1)
         #expect(change == 26)
         #expect(list[1] == 65)
-        #expect(list.top(of: 0) == before.top(of: 0))
-        #expect(list.top(of: 1) == before.top(of: 1))
-        #expect(list.top(of: 2) == before.top(of: 2) + 26)
-        #expect(list.top(of: 4) == before.top(of: 4) + 26)
-        #expect(list.total == before.total + 26)
+        #expect(list.top(of: 0) == 18)
+        #expect(list.top(of: 1) == 75)
+        #expect(list.top(of: 2) == 158)
+        #expect(list.top(of: 4) == 272)
+        #expect(list.total == 278)
     }
 
     @Test func aRowGivenTheHeightItHasChangesNothing() {
@@ -58,7 +59,9 @@ struct RowHeightsTests {
     /// Set row by row, the list is the same as one made with those heights.
     @Test func settingHeightsGivesTheSameListAsStartingWithThem() {
         var list = rows(Array(repeating: 39, count: 40))
-        let heights: [CGFloat] = (0..<40).map { $0.isMultiple(of: 3) ? 951 : 65 }
+        let heights = (0..<40).map { row -> CGFloat in
+            row.isMultiple(of: 3) ? 951 : 65
+        }
         for (row, height) in heights.enumerated() {
             list.set(height, of: row)
         }
@@ -72,34 +75,40 @@ struct RowHeightsTests {
         #expect(list.row(at: -40) == 0)
         #expect(list.row(at: 0) == 0)
         #expect(list.row(at: 18) == 0)
-        #expect(list.row(at: 18 + 39 + 17.5) == 0)
-        #expect(list.row(at: 18 + 39 + 18) == 1)
+        #expect(list.row(at: 74.5) == 0)
+        #expect(list.row(at: 75) == 1)
         #expect(list.row(at: 600) == 1)
-        #expect(list.row(at: list.top(of: 2) - 0.5) == 1)
-        #expect(list.row(at: list.top(of: 2)) == 2)
-        #expect(list.row(at: list.total) == 2)
+        #expect(list.row(at: 1_043.5) == 1)
+        #expect(list.row(at: 1_044) == 2)
+        #expect(list.row(at: 1_107) == 2)
         #expect(list.row(at: 99_999) == 2)
     }
 
     @Test func theRowAtAPlaceIsFoundAmongManyRows() {
-        let heights: [CGFloat] = (0..<3_000).map { CGFloat(39 + ($0 % 7) * 26) }
+        let heights = (0..<3_000).map { row -> CGFloat in
+            let lines = row % 7
+            return CGFloat(39 + lines * 26)
+        }
         let list = rows(heights)
         for row in stride(from: 0, to: 3_000, by: 37) {
-            #expect(list.row(at: list.top(of: row)) == row)
-            #expect(list.row(at: list.top(of: row) + heights[row] + 17) == row)
-            #expect(list.row(at: list.top(of: row) - 1) == max(0, row - 1))
+            let top = list.top(of: row)
+            let end: CGFloat = top + heights[row]
+            #expect(list.row(at: top) == row)
+            // The last point of the gap under it.
+            #expect(list.row(at: end + 17) == row)
+            #expect(list.row(at: top - 1) == max(0, row - 1))
         }
     }
 
     /// What is in sight, with some way around it: every row that has any of its slot there.
     @Test func theRowsBetweenTwoPlacesAreThoseWithAnyOfTheirSlotThere() {
         let list = rows(Array(repeating: 39, count: 100))
-        // Slots are 57 high, the first from 18.
-        #expect(list.rows(from: 0, to: 18 + 57) == 0..<2)
-        #expect(list.rows(from: 18 + 57 * 10, to: 18 + 57 * 12 - 1) == 10..<12)
-        #expect(list.rows(from: 18 + 57 * 10 + 30, to: 18 + 57 * 10 + 31) == 10..<11)
+        // Slots are 57 high, the first from 18: the eleventh row's is from 588 to 645.
+        #expect(list.rows(from: 0, to: 75) == 0..<2)
+        #expect(list.rows(from: 588, to: 701) == 10..<12)
+        #expect(list.rows(from: 618, to: 619) == 10..<11)
         #expect(list.rows(from: -500, to: 100_000) == 0..<100)
-        #expect(list.rows(from: list.total - 1, to: list.total + 900) == 99..<100)
+        #expect(list.rows(from: 5_723, to: 6_600) == 99..<100)
     }
 
     @Test func theRowsBetweenTwoPlacesDoNotDependOnTheirOrder() {
@@ -123,16 +132,16 @@ struct RowHeightsTests {
 
     /// From 30 to 70 % of what is in sight: 180 to 420 under where the list is scrolled to.
     @Test func aPlaceInTheMiddleOfWhatIsInSightIsLeftAlone() {
-        for under in [181, 300, 419] as [CGFloat] {
-            #expect(long.aim(at: 2_000 + under, from: 2_000, visible: 600, middle: middle) == nil)
+        for place in [2_181, 2_300, 2_419] as [CGFloat] {
+            #expect(long.aim(at: place, from: 2_000, visible: 600, middle: middle) == nil)
         }
     }
 
     @Test func aPlaceThatLeftTheMiddleIsBroughtToWhereTheMiddleStarts() {
         // Under the middle, as the line being played is when it gets to the last third.
-        #expect(long.aim(at: 2_000 + 440, from: 2_000, visible: 600, middle: middle) == 2_260)
+        #expect(long.aim(at: 2_440, from: 2_000, visible: 600, middle: middle) == 2_260)
         // Over the middle, and over what is in sight.
-        #expect(long.aim(at: 2_000 + 100, from: 2_000, visible: 600, middle: middle) == 1_920)
+        #expect(long.aim(at: 2_100, from: 2_000, visible: 600, middle: middle) == 1_920)
         #expect(long.aim(at: 1_000, from: 2_000, visible: 600, middle: middle) == 820)
         // Far away is no different: the list goes there in the same way.
         #expect(long.aim(at: 4_000, from: 200, visible: 600, middle: middle) == 3_820)
