@@ -14,8 +14,8 @@ struct MeetingsPage: View {
     /// A new meeting is being named at the top of the list.
     @State private var drafting = false
     @State private var drag: RowDrag?
-    /// The row that was just let go, until it has settled into its place.
-    @State private var dropped: UUID?
+    /// The row that was just let go, while it eases the last of its way.
+    @State private var dropped: RowDrop?
     @Namespace private var selectionSpace
 
     // Kept by Navigation, so the page is the way it was left when you come back to it.
@@ -106,10 +106,6 @@ struct MeetingsPage: View {
                     Highlight(selected) { lit in
                         rows(lit: lit)
                             .selectionHost(selectionSpace)
-                            // The highlight goes with its row in the row's own time, when the row makes room
-                            // and when it is let go: in the list's slower time the two parted on the way.
-                            // Under the pointer the row is not eased, so neither is its highlight.
-                            .animation(dragged != nil && dragged == lit ? nil : Motion.drag, value: drag?.to)
                             .animation(Motion.row, value: shown.map(\.id))
                     }
                 }
@@ -140,12 +136,10 @@ struct MeetingsPage: View {
             if query.isEmpty {
                 ForEach(Array(library.meetings.enumerated()), id: \.element.id) { index, meeting in
                     row(meeting, movable: true, lit: lit)
-                        .offset(y: offset(of: index))
-                        // Over the others while it is dragged, and until it has settled.
-                        .zIndex(drag?.from == index || meeting.id == dropped ? 1 : meeting.id == lit ? -1 : 0)
-                        // The dragged row stays on the pointer. The others ease as it passes, and when it is
-                        // let go it eases into its place: with no animation then, it jumped the rest of the way.
-                        .animation(drag?.from == index ? nil : Motion.drag, value: drag?.to)
+                        .offset(y: offset(of: index, id: meeting.id))
+                        // Over the others while it is dragged, and until it is in its place.
+                        .zIndex(drag?.from == index || meeting.id == dropped?.id ? 1 : meeting.id == lit ? -1 : 0)
+                        .animation(drag == nil || drag?.from == index ? nil : Motion.drag, value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }
@@ -225,15 +219,11 @@ struct MeetingsPage: View {
 
     // MARK: Reordering
 
-    /// The meeting that is being dragged.
-    private var dragged: UUID? {
-        drag.flatMap { library.meetings.indices.contains($0.from) ? library.meetings[$0.from].id : nil }
-    }
-
-    /// The dragged row follows the pointer; the ones it passes make room.
-    private func offset(of index: Int) -> CGFloat {
+    /// The dragged row follows the pointer; the ones it passes make room. A row that was let go is
+    /// still short of its place by what was left of the last slot.
+    private func offset(of index: Int, id: UUID) -> CGFloat {
         guard let drag else {
-            return 0
+            return dropped?.id == id ? dropped?.rest ?? 0 : 0
         }
         if index == drag.from {
             return drag.distance
@@ -255,20 +245,35 @@ struct MeetingsPage: View {
                 drag = RowDrag(from: index, distance: rows * Self.rowHeight, to: index + Int(rows.rounded()))
             }
             .onEnded { _ in
-                let id = dragged
-                withAnimation(Motion.drag) {
-                    if let drag {
-                        move(drag.from, to: drag.to)
-                    }
-                    drag = nil
-                    dropped = id
-                } completion: {
-                    // Not when another row was dropped since: that one is still settling.
-                    if dropped == id {
-                        dropped = nil
-                    }
+                guard let drag else {
+                    return
+                }
+                let id = library.meetings.indices.contains(drag.from) ? library.meetings[drag.from].id : nil
+                let rest = drag.distance - CGFloat(drag.to - drag.from) * Self.rowHeight
+                move(drag.from, to: drag.to)
+                self.drag = nil
+                settle(id, rest: rest)
+            }
+    }
+
+    /// The rows have their places at once: on screen they were there already. Only the dropped row is
+    /// short of its place, and it eases that in an update of its own, so that no other row moves with it.
+    private func settle(_ id: UUID?, rest: CGFloat) {
+        guard let id, rest != 0, Motion.drag != nil else {
+            return
+        }
+        let turn = (dropped?.turn ?? 0) + 1
+        dropped = RowDrop(id: id, rest: rest, turn: turn)
+        Task {
+            withAnimation(Motion.drag) {
+                dropped = RowDrop(id: id, rest: 0, turn: turn)
+            } completion: {
+                // Not when a row was let go again since: that one is still on its way.
+                if dropped?.turn == turn {
+                    dropped = nil
                 }
             }
+        }
     }
 
     private func move(_ from: Int, to: Int) {
@@ -288,6 +293,13 @@ private struct RowDrag {
     var from: Int
     var distance: CGFloat
     var to: Int
+}
+
+/// The row that was let go: how far it still is from its place. The turn tells one drop from the next.
+private struct RowDrop {
+    var id: UUID
+    var rest: CGFloat
+    var turn: Int
 }
 
 /// A meeting in the list: its name and subtitle. The grip shows under the pointer only, and
