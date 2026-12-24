@@ -11,13 +11,14 @@ import TactEngineKit
 /// then moved the text now fast, now slow, and a place far away could not be gone to in one movement.
 ///
 /// It belongs to one scroll view, made and gone with it (`TranscriptText`), and starts from where the page says the text was (`TextPlace`), with the
-/// heights the page has kept. Only the paragraphs read what to draw (`window`) and are drawn again when it changes, never the page around the text.
+/// heights the page has kept. The text reads `rows(of:in:language:taller:stamp:)` and is drawn again when what that gives changes; nothing here draws
+/// the page around the text again.
 @MainActor
 @Observable
 final class TextLayout {
-    /// Counted up when what to draw changes by something other than the transcript itself. The paragraphs read it (`window`), and are drawn again.
+    /// Counted up when what the text draws changes by something other than the transcript itself. The text reads it, and is drawn again.
     private var revision = 0
-    /// The column's width now. The text reads it: once it has stayed for a moment, the heights are told again for it (`refit`).
+    /// The column's width now. The text reads it too: once it has stayed for a moment, the heights are told again for it (`refit`).
     private(set) var width: CGFloat = 0
     /// The drawing of the page that the transcript was last taken from.
     @ObservationIgnored private var stamp: RowStamp?
@@ -41,7 +42,7 @@ final class TextLayout {
     /// The line being played, when the text could not be sent to it yet (`aim`): it is brought into view once it can be.
     @ObservationIgnored private var missed: Int?
     /// Counted up for every transcript taken in, and when heights that were guesses are in. The text
-    /// looks at it after its paragraphs were drawn, and then asks `settled` where to put itself.
+    /// looks at it after it was drawn, and then asks `settled` where to put itself.
     @ObservationIgnored private(set) var reads = 0
     @ObservationIgnored private var settling: CGFloat?
     /// Where the page has the text to be, written here as the text moves.
@@ -86,22 +87,18 @@ final class TextLayout {
 
     // MARK: What is drawn
 
-    /// What to draw. The paragraphs' own view reads it (`TextRows`), and only that one is drawn again when it changes.
-    var window: RowWindow {
-        _ = revision
-        return shown
-    }
-
-    /// Takes in the transcript the text is about to draw. Called as the text's body runs, so that the paragraphs and their heights are never apart.
+    /// What to draw of this transcript. Called by the text as it is drawn: a transcript that is new or has changed gets its heights here, so that the
+    /// paragraphs and their heights are never apart.
     /// - Parameters:
     ///   - taller: The paragraphs that are taller than their text for now. `box` is the one being corrected: it is drawn wherever the text is
     ///     scrolled to, since its text box would lose what was typed, its caret and its undo if it were made again. `offer` has an offer line under
     ///     it.
     ///   - stamp: The drawing of the page these come from. For the same one, nothing is compared.
-    func take(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String,
-              taller: (box: TranscriptParagraph.ID?, offer: TranscriptParagraph.ID?), stamp: RowStamp) {
+    func rows(of paragraphs: [TranscriptParagraph], in segments: [Segment], language: String,
+              taller: (box: TranscriptParagraph.ID?, offer: TranscriptParagraph.ID?), stamp: RowStamp) -> RowWindow {
+        _ = revision
         guard stamp !== self.stamp else {
-            return
+            return shown
         }
         let first = self.stamp == nil
         self.stamp = stamp
@@ -134,6 +131,7 @@ final class TextLayout {
             begin()
             _ = look()
         }
+        return shown
     }
 
     /// Takes a transcript in (`TextHeights.read`).
@@ -205,7 +203,7 @@ final class TextLayout {
     }
 
     /// Takes in heights that were told away from the main thread. What is at the top of what is in sight
-    /// stays there: the paragraphs are drawn again, and the text then asks `settled` where to put itself.
+    /// stays there: the text is drawn again, and then asks `settled` where to put itself.
     /// - Parameter take: Writes the heights into the table.
     func told(_ take: () -> Void) {
         holding(take)
@@ -324,12 +322,14 @@ final class TextLayout {
         return true
     }
 
-    /// Has the paragraphs drawn again (`window`).
+    /// Has the text drawn again, with nothing moving for it: rows come and go where they are.
     private func redraw() {
-        Self.still { revision += 1 }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { revision += 1 }
     }
 
-    /// Has the paragraphs drawn again when what to draw has changed (`look`).
+    /// Has the text drawn again when what to draw has changed (`look`).
     private func update() {
         if look() {
             redraw()

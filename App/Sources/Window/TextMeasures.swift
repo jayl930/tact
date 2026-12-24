@@ -41,14 +41,6 @@ extension TextLayout {
         last = CGSize(width: width, height: height)
     }
 
-    /// Changes what the text is drawn from with nothing moving for it: paragraphs come and go where they are, and the text is at a new
-    /// place at once.
-    static func still(_ change: () -> Void) {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still, change)
-    }
-
     /// Something to do with the text's place: put it there at once, or move it there with
     /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.
     enum Ask: Equatable {
