@@ -29,11 +29,17 @@ struct ParagraphView: View {
     let cancel: () -> Void
     @State private var hovering = false
     @FocusState private var focused: Bool
-    /// The avatar and the room beside it, which the text's lines are narrower by.
-    private static let avatar: CGFloat = 26
-    private static let beside: CGFloat = 14
+    /// The avatar's size, and the room beside it. Like the rest that a paragraph's height is told from,
+    /// they are read away from the main thread too.
+    nonisolated static let avatar: CGFloat = 26
+    private nonisolated static let beside: CGFloat = 14
+    /// How much narrower than the column the text's lines are.
+    nonisolated static var aside: CGFloat { avatar + beside }
     /// Room between the text's lines.
-    private static let lineSpacing: CGFloat = 7
+    private nonisolated static let lineSpacing: CGFloat = 7
+    /// What the name's line adds to the height of the text's lines: it is 24 high and drawn 6 into the
+    /// room around it, with 4 under it.
+    nonisolated static let nameLine: CGFloat = 22
 
     var body: some View {
         HStack(alignment: .top, spacing: Self.beside) {
@@ -150,17 +156,19 @@ struct ParagraphView: View {
     /// How tall a paragraph with this text is in a column this wide, told without laying it out: its
     /// text in the same font and width, measured by AppKit, under the name's line. The transcript's
     /// length and every paragraph's place in it are told by this before the paragraphs are drawn
-    /// (`TextLayout`), and a paragraph that turns out another height when it is drawn says so there.
-    static func height(of text: String, width: CGFloat) -> CGFloat {
+    /// (`TextHeights`), and a paragraph that turns out another height when it is drawn says so there.
+    ///
+    /// It is called away from the main thread too, for several texts at once: measuring a string is safe
+    /// there, and gave the same heights as on the main thread when the two were compared.
+    nonisolated static func height(of text: String, width: CGFloat) -> CGFloat {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
         style.lineBreakStrategy = .standard
         let font = NSFont.systemFont(ofSize: TextRole.transcript.size)
-        let column = CGSize(width: max(1, width - avatar - beside), height: .greatestFiniteMagnitude)
+        let column = CGSize(width: max(1, width - aside), height: .greatestFiniteMagnitude)
         let lines = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
             .boundingRect(with: column, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        // The name's line is 24 high and drawn 6 into the room around it, with 4 under it.
-        return max(avatar, 22 + lines.height.rounded(.up))
+        return max(avatar, nameLine + lines.height.rounded(.up))
     }
 
     /// Every sentence is a link to its time. While playing, what is still to come is dimmed, and the

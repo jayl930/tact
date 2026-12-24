@@ -79,6 +79,15 @@ public enum Transcript {
         segments.indices.last { segments[$0].start <= time && !trimmed(segments[$0]).isEmpty }
     }
 
+    /// The line that starts at `start`, which is how a line is known again after the transcript changed:
+    /// lines are numbered by where they are among the lines, and a correction that leaves one without
+    /// words takes it out. Of several that start then (two tracks can), the one nearest to `near`. When
+    /// none does, as after the recording was transcribed again, the line being said then.
+    public static func line(startingAt start: Double, near: Int, in segments: [Segment]) -> Int? {
+        let same = segments.indices.filter { segments[$0].start == start }
+        return same.min { abs($0 - near) < abs($1 - near) } ?? line(at: start, in: segments)
+    }
+
     /// Where among the paragraphs the one is that a line is in. Nil for a line that is in none, as
     /// one without words is.
     public static func paragraph(of line: Int, in paragraphs: [TranscriptParagraph]) -> Int? {

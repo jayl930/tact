@@ -9,8 +9,8 @@ import TactEngineKit
 ///
 /// It scrolls itself to the line being played while `following` is on, and to the places the list's
 /// search finds. Everything about where the text is belongs to this view and is new with it. The page
-/// keeps only how far down the text was (`TextPlace`): the text starts there when it comes back
-/// after the summary was shown in its place.
+/// keeps only where the text was (`TextPlace`): the text starts there when it comes back after the
+/// summary was shown in its place.
 struct TranscriptText<Row: View>: View {
     private let paragraphs: [TranscriptParagraph]
     private let result: MeetingResult
@@ -98,8 +98,11 @@ struct TranscriptText<Row: View>: View {
                 following.on = false
             }
         }
-        // A transcript that changed was drawn for where its text belongs now.
-        .onChange(of: layout.reads) { act(layout.settled()) }
+        // A transcript or heights that changed were drawn for where the text belongs now. A line that
+        // was left alone while the heights were guesses is brought into view by this too.
+        .onChange(of: layout.reads) {
+            act(layout.settled())
+        }
         .task(id: layout.width) {
             try? await Task.sleep(for: TextLayout.settle)
             if !Task.isCancelled {
@@ -136,10 +139,12 @@ struct TranscriptText<Row: View>: View {
 
     /// The scroll view said where the text is.
     private func moved(_ said: (arrived: Bool, ask: TextLayout.Ask?)) {
-        if said.arrived, following.on, let line = cursor.line {
-            // Paragraphs drawn on the way may have turned out other heights than they were told:
-            // the line is looked for once more from where the text came to rest.
-            act(layout.aim(at: line))
+        // Paragraphs drawn on the way may have turned out other heights than they were told: the line
+        // is looked for once more from where the text came to rest. What `show` worked out before that
+        // is older, and dropped.
+        if said.arrived, following.on, let line = cursor.line, let ask = layout.aim(at: line) {
+            act(ask)
+            return
         }
         act(said.ask)
     }

@@ -68,6 +68,14 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.share(before: 3, in: paragraph, of: segments) == 1)
     }
 
+    /// The line without words in the middle is not the paragraph's, so its text counts for nothing.
+    @Test func aLineWithoutWordsIsNoPartOfTheTextBeforeALine() {
+        let segments = [line(0, 1, "aaaaaaaaaa"), line(1, 2, " "), line(2, 3, "bbbbbbbbbb")]
+        let paragraph = Transcript.paragraphs(result(segments))[0]
+        #expect(paragraph.lines == [0, 2])
+        #expect(Transcript.share(before: 2, in: paragraph, of: segments) == 0.5)
+    }
+
     @Test func wordTimesFallBackToAnEstimate() {
         #expect(Transcript.words(of: line(0, 4, "ab cd", words: [0, 3]), language: "en").map(\.start) == [0, 3])
         // Two times for three words: the text was changed since.
@@ -80,6 +88,41 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.line(at: 0.5, in: segments) == nil)
         #expect(Transcript.line(at: 4, in: segments) == 0)
         #expect(Transcript.line(at: 5, in: segments) == 1)
+    }
+
+    @Test func aLineIsFoundAgainAtItsOwnNumber() {
+        let segments = [line(0, 2, "one"), line(60, 62, "two"), line(63, 64, "three", speaker: 1)]
+        for index in segments.indices {
+            #expect(Transcript.line(startingAt: segments[index].start, near: index, in: segments) == index)
+        }
+    }
+
+    /// The correction leaves the second line without words, which takes it out: the third is now the second.
+    @Test func aLineIsFoundAgainAfterACorrectionTookOneOut() {
+        let before = result([line(0, 2, "one"), line(60, 62, "two"), line(63, 64, "three", speaker: 1)])
+        let after = Transcript.edit(before, lines: [0, 1], text: "one", language: "en").segments
+        #expect(after.count == 2)
+        #expect(after.map(\.text) == ["one", "three"])
+        #expect(Transcript.line(startingAt: 63, near: 2, in: after) == 1)
+    }
+
+    /// Two people start at the same moment, each on their own track.
+    @Test func ofLinesThatStartTogetherTheNearestIsFound() {
+        let segments = [line(0, 2, "one"), line(3, 5, "two"), line(3, 4, "three", speaker: 1), line(6, 7, "four")]
+        #expect(Transcript.line(startingAt: 3, near: 0, in: segments) == 1)
+        #expect(Transcript.line(startingAt: 3, near: 1, in: segments) == 1)
+        #expect(Transcript.line(startingAt: 3, near: 2, in: segments) == 2)
+        #expect(Transcript.line(startingAt: 3, near: 3, in: segments) == 2)
+    }
+
+    /// Transcribed again, the lines start elsewhere: the one being said then is taken.
+    @Test func whenNoLineStartsThenTheOneBeingSaidIsFound() {
+        let segments = [line(1, 2, "a"), line(5, 6, "b")]
+        #expect(Transcript.line(startingAt: 4, near: 1, in: segments) == 0)
+        #expect(Transcript.line(startingAt: 5.5, near: 0, in: segments) == 1)
+        // Before anyone has said anything, and in a transcript without lines, there is none.
+        #expect(Transcript.line(startingAt: 0.5, near: 0, in: segments) == nil)
+        #expect(Transcript.line(startingAt: 5, near: 1, in: []) == nil)
     }
 
     @Test func editKeepsTheTimesOfUntouchedWords() {

@@ -37,12 +37,15 @@ struct ScrollCourseTests {
         #expect(!again)
     }
 
-    /// A scroll view rounds a place to its own pixels.
-    @Test func aPlaceWithinAPointIsThere() {
+    /// A scroll view rounds a place to its own pixels, which is never more than half a point off. From
+    /// further away the list is still on its way.
+    @Test func aPlaceWithinHalfAPointIsThere() {
         var course = ScrollCourse()
         course.sent(to: 2_600, lasting: scroll, at: at(1_000))
         let short = course.reached(2_598.9, at: at(1_200))
         #expect(!short)
+        let close = course.reached(2_600.8, at: at(1_220))
+        #expect(!close)
         let there = course.reached(2_600.4, at: at(1_240))
         #expect(there)
     }

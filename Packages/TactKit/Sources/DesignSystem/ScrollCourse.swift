@@ -43,14 +43,16 @@ public struct ScrollCourse: Sendable {
         until = nil
     }
 
-    /// The list says where it is. True when that is where it was sent, give or take a point: it is
-    /// then no longer on its way.
+    /// The list says where it is. True when that is where it was sent, give or take half a point: it
+    /// is then no longer on its way. What the list is asked next is judged to half a point too, so one
+    /// that was said to be there from further away would be sent the last of the way again, as a new
+    /// scroll.
     public mutating func reached(_ place: CGFloat, at now: Instant) -> Bool {
         guard let sent = going(at: now) else {
             ended()
             return false
         }
-        guard abs(place - sent) <= 1 else {
+        guard abs(place - sent) <= 0.5 else {
             return false
         }
         ended()
