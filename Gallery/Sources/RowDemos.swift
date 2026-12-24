@@ -85,7 +85,7 @@ struct GrowingDemo: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
-            Stage(title: tr("In the popover's fold", "팝오버의 접힘으로"), part: "GrowingBox · Motion.fold") {
+            Stage(title: tr("In the popover's fold", "팝오버의 접힘으로"), part: "GrowingBox · reportsHover(to:) · Motion.fold") {
                 GrowingBox(grown: recording, hovering: hoveringRecord, backing: Palette.background) {
                     start(hidden: recording, hovering: $hoveringRecord) {
                         withAnimation(Motion.fold) { recording = true }
@@ -125,7 +125,8 @@ struct GrowingDemo: View {
         .buttonStyle(.pressableRow)
         .disabled(hidden)
         .accessibilityLabel(tr("Start", "시작"))
-        .tracksHover(hovering)
+        // The box draws the outline that darkens under the pointer, around the button.
+        .reportsHover(to: hovering)
         .opacity(hidden ? 0 : 1)
     }
 

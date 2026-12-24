@@ -136,7 +136,9 @@ struct MeetingsPage: View {
                     row(meeting, movable: true, lit: lit)
                         .offset(y: offset(of: index))
                         .zIndex(drag?.from == index ? 1 : meeting.id == lit ? -1 : 0)
-                        .animation(drag == nil || drag?.from == index ? nil : Motion.drag, value: drag?.to)
+                        // The dragged row stays on the pointer. The others ease as it passes, and when it is
+                        // let go it eases into its place: with no animation then, it jumped the rest of the way.
+                        .animation(drag?.from == index ? nil : Motion.drag, value: drag?.to)
                         // Ahead of the row's own click, which would hold the drag back until release.
                         .highPriorityGesture(dragging(index))
                         .accessibilityAction(named: tr("Move up", "위로 이동")) { move(index, to: index - 1) }

@@ -49,6 +49,11 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   `symbolSwap` and `numberRoll`. One part stops movement: a view that is swapped for another and can
   change as it goes is marked `stillOnceReplaced`, or it stays over the new one until its own animation
   has ended.
+- **Hover** has three forms, because an animation only reaches what is inside the view it is put on.
+  `tracksHover` is for a view that draws its own hover. `reportsHover(to:)` is for a state that is drawn
+  outside the view, like the outline of the box a button sits in. `hoverTint` eases a text's colour and
+  nothing else, for a text that must not be animated itself. A state that lights something for another
+  reason too, like a chip while its menu is open, is animated where it is drawn, with `Motion.hovering`.
 - Code that waits for a movement outside SwiftUI takes the length from `Motion` as well (`foldSeconds`,
   `cycleSeconds`, `menuOutSeconds`), never a number of its own.
 

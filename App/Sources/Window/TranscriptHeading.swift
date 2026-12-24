@@ -81,7 +81,13 @@ struct HeaderChip: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
-        .background(lit ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(lit ? Palette.rowHover : .clear)
+                // Lights and dims like any hover, also when its menu closes with the pointer elsewhere. On
+                // the background alone: a title that changes with it is there at once.
+                .animation(Motion.hovering(lit), value: lit)
+        }
         .padding(.horizontal, -5)
         .padding(.vertical, -2)
         .contentShape(Rectangle())

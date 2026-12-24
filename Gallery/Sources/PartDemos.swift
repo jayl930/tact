@@ -6,6 +6,7 @@ import SwiftUI
 struct PressDemo: View {
     @State private var down = false
     @State private var lit = false
+    @State private var tinted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
@@ -32,6 +33,17 @@ struct PressDemo: View {
                         .frame(width: Metrics.list, height: Metrics.row, alignment: .leading)
                         .background(lit ? Palette.rowHover : .clear, in: RoundedRectangle(cornerRadius: Radius.row))
                         .animation(Motion.hovering(lit), value: lit)
+                }
+            }
+            Stage(title: tr("A word under the pointer, played for you", "포인터 아래의 단어, 대신 올려 보기"),
+                  part: "hoverTint(_:rest:over:) · SlidingText") {
+                HStack(spacing: Space.medium) {
+                    PlayButton { play($tinted) }
+                    // Only its colour changes: the word stays where it is. The popover's own word.
+                    SlidingText("Manual", alignment: .center)
+                        .frame(width: 110)
+                        .textRole(.secondary)
+                        .hoverTint(tinted, rest: Palette.secondary, over: Palette.text)
                 }
             }
             Stage(title: tr("Button", "버튼"), part: ".pressable") {
