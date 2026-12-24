@@ -120,10 +120,11 @@ recorder down. The SQLite library is the source of truth; Markdown files are ren
 | --- | --- |
 | `App/` | App target: status item, popover, main window and service wiring |
 | `Engine/` | XPC helper `Kryptic.Tact.Engine`: transcriber and diarizer implementations |
+| `Gallery/` | Motion gallery: a small app that plays every timing and moving part, slowed down. Never released |
 | `Packages/TactKit/Sources/TactEngineKit` | Job and result types, engine protocols, pure pipeline, XPC client |
 | `Packages/TactKit/Sources/TactCore` | Library (GRDB), queue policy, recording state machine, Markdown, retention |
 | `Packages/TactKit/Sources/TactAudio` | Microphone and system audio capture, track writers, playback |
-| `Packages/TactKit/Sources/DesignSystem` | Colors and small shared views |
+| `Packages/TactKit/Sources/DesignSystem` | Colors, motion (timings, transitions, moving parts) and small shared views |
 | `scripts/` | Engine build, release packaging, QA harness |
 
 ### Building
