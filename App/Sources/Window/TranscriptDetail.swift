@@ -367,6 +367,7 @@ struct TranscriptDetail: View {
             layout.moving = phase != .idle
             if phase == .tracking || phase == .interacting {
                 following = false
+                layout.heading = nil
             } else if phase == .idle {
                 if layout.overdue {
                     release()
@@ -388,22 +389,17 @@ struct TranscriptDetail: View {
     /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
     /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
     private func follow(_ line: Int, in paragraphs: [TranscriptParagraph], of result: MeetingResult) {
-        guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) else {
+        guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }),
+              !layout.leaves(line, in: paragraph, of: result) else {
             return
         }
-        let height = layout.visible.height
-        if let frame = layout.frames[paragraph.id], height > 0 {
-            let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
-            if TextLayout.middle.contains(lineY / height) {
-                return
-            }
-        } else {
-            // Not laid out: far from what is on screen. The text goes there by the paragraph's text
-            // alone, and the line is looked at again when it has arrived (`land`).
-            layout.arriving = (paragraph.id, Motion.scroll != nil)
-        }
-        let stop = layout.stop(line, in: paragraph, among: paragraphs, of: result, language: recording.language)
-        scroll(to: stop.row, anchor: stop.anchor)
+        // Not laid out: far from what is on screen. The text goes there by the paragraph's text alone,
+        // and the line is looked at again when it has arrived (`land`).
+        let far = layout.frames[paragraph.id] == nil || layout.visible.height <= 0
+        layout.arriving = far ? (paragraph: paragraph.id, moves: Motion.scroll != nil) : nil
+        let aim = layout.aim(at: line, in: paragraph, among: paragraphs, of: result, language: recording.language)
+        scroll(to: aim.row, anchor: aim.anchor)
+        layout.heading = aim.heading
     }
 
     /// The text has come to a paragraph that was far away, which is laid out now: the line being
@@ -424,6 +420,7 @@ struct TranscriptDetail: View {
             // Still not laid out when the text stopped on its way: it has not arrived yet.
             if layout.frames[paragraph.id] != nil {
                 layout.arriving = nil
+                layout.heading = nil
                 follow(line, in: paragraphs, of: result)
             }
         }
@@ -434,9 +431,7 @@ struct TranscriptDetail: View {
     /// when it came right after another one, and a scroll to an offset or an edge is not animated
     /// while the position holds a row.
     private func scroll(to row: TextRow.Target, anchor: UnitPoint?) {
-        layout.asked += 1
-        layout.overdue = false
-        let asked = layout.asked
+        let asked = layout.ask()
         withAnimation(Motion.scroll) {
             position.scrollTo(id: row, anchor: anchor)
         }
@@ -448,15 +443,13 @@ struct TranscriptDetail: View {
         }
     }
 
-    /// Lets go of the row the text was scrolled to, once it is there: the text is then where a user
-    /// would have put it. For as long as the position holds a row, SwiftUI keeps that row at its share
-    /// of the text's height, so the text would move when that height changes, with the window or the
-    /// bar over it, and when the row's own does while it is edited. On its way still, the text is let
-    /// go of when it stops.
+    /// Lets go of the row the text was scrolled to, once it is there. For as long as the position
+    /// holds a row, SwiftUI keeps that row at its share of the text's height, so the text would move
+    /// when that height changes, with the window or the bar over it. A new position holds nothing;
+    /// one that says the user put the text there still moved it once, at the first change of height.
     private func release() {
-        layout.overdue = layout.moving
-        if !layout.moving, position.viewID != nil {
-            position = .free
+        if layout.settle(), position.viewID != nil {
+            position = ScrollPosition()
         }
     }
 }

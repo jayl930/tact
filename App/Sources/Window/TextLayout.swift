@@ -83,15 +83,51 @@ final class TextLayout {
     /// The paragraph the text is on its way to from far away, and whether it moves there or is set there
     /// at once. When it is laid out, the line being played gets its place for good.
     var arriving: (paragraph: TranscriptParagraph.ID, moves: Bool)?
+    /// Where the text is on its way to: the paragraph it is brought to its place by, how tall that is
+    /// taken to be, and where its top stops.
+    struct Heading {
+        let paragraph: TranscriptParagraph.ID
+        let tall: CGFloat
+        let top: CGFloat
+    }
+
+    /// How the text goes to a line: the row to line up with the visible text and the point of both to
+    /// line it up at (with none, the row is only shown), and where the text is then heading.
+    struct Aim {
+        let row: TextRow.Target
+        let anchor: UnitPoint?
+        var heading: Heading?
+    }
+
+    /// Set from when following asks for a scroll until the text is there.
+    var heading: Heading?
     /// How many scrolls were asked for, so that one can tell whether it is still the last.
-    var asked = 0
+    private(set) var asked = 0
     /// Whether the text is moving: by hand, or on its way after a scroll that was asked for.
     var moving = false
     /// The row the text was scrolled to is let go of when the text stops moving.
-    var overdue = false
+    private(set) var overdue = false
     /// How long the row of a scroll is held at least. By then the scroll has started, or there was
     /// none, so a scroll that has only just been asked for is never taken for one that is over.
     nonisolated static let hold: Duration = .milliseconds(500)
+
+    /// A scroll is asked for. Says which one it is.
+    func ask() -> Int {
+        asked += 1
+        overdue = false
+        heading = nil
+        return asked
+    }
+
+    /// Whether the text has stopped, so that the row it was scrolled to can be let go of. On its way
+    /// still, the row is let go of when it stops.
+    func settle() -> Bool {
+        overdue = moving
+        if !moving {
+            heading = nil
+        }
+        return !moving
+    }
 
     /// How far into the paragraph the line starts, by its share of the paragraph's text.
     nonisolated static func fraction(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat {
@@ -103,8 +139,35 @@ final class TextLayout {
         return CGFloat(lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }) / CGFloat(total)
     }
 
-    /// The row to line up with the visible text for a line to stop where following brings it, and the
-    /// point of both to line it up at. With no anchor the row is only shown.
+    /// How far down the visible text a line is when the text has stopped: where it is now, or where
+    /// it will be once the text is where it is on its way to. Nil where that can't be told.
+    private func rest(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat? {
+        let part = Self.fraction(of: line, in: paragraph, of: result)
+        guard let heading else {
+            return frames[paragraph.id].map { $0.minY + $0.height * part }
+        }
+        if heading.paragraph == paragraph.id {
+            return heading.top + heading.tall * part
+        }
+        guard let frame = frames[paragraph.id], let target = frames[heading.paragraph] else {
+            return nil
+        }
+        return frame.minY + frame.height * part + heading.top - target.minY
+    }
+
+    /// Whether a line is left alone: it is in the middle of the text, or will be when the text has
+    /// stopped. Where a line is at this moment says nothing while the text is on its way elsewhere: a
+    /// line that only passed through the middle was taken for one that is there, and its seek was lost.
+    func leaves(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> Bool {
+        let height = visible.height
+        guard height > 0, let place = rest(of: line, in: paragraph, of: result) else {
+            return false
+        }
+        // Half a point either way, for a line that was brought to where the middle starts.
+        return place > height * Self.middle.lowerBound - 0.5 && place < height * Self.middle.upperBound + 0.5
+    }
+
+    /// How the text goes to a line, for the line to stop where following brings it.
     ///
     /// A paragraph that is laid out stops with the line where the middle starts. One that isn't is far
     /// away, and where its lines are isn't known: its height is told from its text, and the line stops
@@ -113,12 +176,12 @@ final class TextLayout {
     /// An anchor can't stop a paragraph that is cut off at one edge only, so then the room over or
     /// under it is lined up (see `RowStop`). Where that room can't be where it is asked to be, over the
     /// first paragraph or under the last one, the scroll view stops at the text's start or end.
-    func stop(_ line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
-              of result: MeetingResult, language: String) -> (row: TextRow.Target, anchor: UnitPoint?) {
+    func aim(at line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
+             of result: MeetingResult, language: String) -> Aim {
         let height = visible.height
         guard height > 0, let index = paragraphs.firstIndex(where: { $0.id == paragraph.id }) else {
             // The scroll view hasn't said how tall it is.
-            return (.paragraph(paragraph.id), nil)
+            return Aim(row: .paragraph(paragraph.id), anchor: nil)
         }
         let laidOut = frames[paragraph.id]?.height
         let tall = laidOut ?? ParagraphView.height(
@@ -129,23 +192,12 @@ final class TextLayout {
         // Where the paragraph's top has to stop for its line to stop there.
         let top = place - tall * Self.fraction(of: line, in: paragraph, of: result)
         let stop = RowStop(top: top, of: tall, in: height, gap: Self.gap)
-        switch stop.row {
-        case .itself:
-            return (.paragraph(paragraph.id), stop.anchor)
-        case .gapOver:
-            let over: TextRow.Target = index > 0 ? .gap(under: paragraphs[index - 1].id) : .start
-            return (over, stop.anchor)
-        case .gapUnder:
-            return (.gap(under: paragraph.id), stop.anchor)
+        let row: TextRow.Target = switch stop.row {
+        case .itself: .paragraph(paragraph.id)
+        case .gapOver: index > 0 ? .gap(under: paragraphs[index - 1].id) : .start
+        case .gapUnder: .gap(under: paragraph.id)
         }
-    }
-}
-
-extension ScrollPosition {
-    /// Holding nothing, as it is when the user has put the text where it is.
-    static var free: ScrollPosition {
-        var position = ScrollPosition()
-        position.isPositionedByUser = true
-        return position
+        let heading = Heading(paragraph: paragraph.id, tall: tall, top: stop.top(of: tall, in: height, gap: Self.gap))
+        return Aim(row: row, anchor: stop.anchor, heading: heading)
     }
 }
