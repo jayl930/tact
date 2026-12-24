@@ -87,7 +87,7 @@ struct TranscriptDetail: View {
                 } else {
                     text(result, paragraphs: paragraphs)
                 }
-                if !summaryShown, hasAudio, !loaded || player.duration > 0 {
+                if !summaryShown, canPlay {
                     PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
                               timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
@@ -157,6 +157,12 @@ struct TranscriptDetail: View {
 
     /// Being recorded, its files are still growing.
     private var hasAudio: Bool { !recording.audioDeleted && recording.status != .recording }
+
+    /// Whether the recording can be played. It is taken to be so while its audio is being opened, and
+    /// not only once that has failed. So the player bar is there from the start, and every sentence is
+    /// a link from the start: made links only when the audio was open, the whole text was laid out and
+    /// drawn a second time, a moment after it was first made.
+    private var canPlay: Bool { hasAudio && (!loaded || player.duration > 0) }
 
     /// Not while it is transcribed again: the text and the speakers are about to change.
     private var canEdit: Bool { recording.status != .queued && recording.status != .processing }
@@ -374,6 +380,11 @@ extension TranscriptDetail {
 
     private func play(line: Int, of result: MeetingResult) {
         saveEdit()
+        // A sentence is a link before the audio is open (`canPlay`). Nothing plays then, so there is
+        // nothing to follow, and no clicked line to remember.
+        guard player.duration > 0 else {
+            return
+        }
         following.on = true
         let start = result.segments[line].start
         // Saving a correction may have taken out a line before this one, which then has another number:
@@ -396,7 +407,7 @@ extension TranscriptDetail {
                 number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
                 cursor: cursor,
                 playing: player.isPlaying,
-                canPlay: player.duration > 0,
+                canPlay: canPlay,
                 canEdit: canEdit,
                 draft: editing?.id == paragraph.id ? $draft : nil,
                 marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],

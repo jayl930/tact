@@ -57,7 +57,7 @@ struct TranscriptText<Row: View>: View {
     var body: some View {
         let shown = layout.rows(of: paragraphs, in: result.segments, language: language, keeping: editing, stamp: stamp)
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            TextStack(length: layout.whole) {
                 // As wide as the column the paragraphs are in, which their heights are told for.
                 Color.clear
                     .frame(height: shown.over)
@@ -229,5 +229,45 @@ private struct RowSlot<Content: View>: View, Equatable {
 
     var body: some View {
         content()
+    }
+}
+
+/// A transcript's text in its scroll view: the room over the paragraphs that are drawn, those
+/// paragraphs, and the room under them, one under the other, each as wide as the column.
+///
+/// Asked for its size, it says how long the text is by the paragraphs' heights, and asks none of them.
+/// The window takes its smallest size from what it shows. So whenever something in it changes, the
+/// whole page is asked for its size again: at the window's smallest width, at the widest there could
+/// be, and at none. A scroll view passes each question on to what it scrolls. A plain stack then asked
+/// every paragraph, and each laid its text out at widths it is never shown at: measured, a long
+/// paragraph was laid out three times where once is enough. Here a paragraph is asked once, at the
+/// column's width, when it is put in its place.
+private struct TextStack: Layout {
+    /// How long the whole text is, by the paragraphs' heights as they are known (`TextLayout.whole`).
+    let length: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: length)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(width: bounds.width, height: nil)
+        var top = bounds.minY
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading, proposal: room)
+            top += subview.sizeThatFits(room).height
+        }
+    }
+
+    // No guides of its own. Without these two, a layout works its guides out from its views, at
+    // every size a stack above it tries: the paragraphs would be asked at those sizes after all.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        nil
     }
 }

@@ -246,6 +246,16 @@ final class TextHeights {
         return abs(table.set(height, of: row)) > 0.01
     }
 
+    /// A paragraph that was drawn only for its text box is not drawn any more: it is as tall as its text
+    /// again. What it measured with the box open no longer holds, and nothing would say so.
+    func forget(_ id: TranscriptParagraph.ID) {
+        guard known[id]?.measured != nil else {
+            return
+        }
+        known[id]?.measured = nil
+        stack()
+    }
+
     // MARK: Telling the heights
 
     /// Tells the height of the paragraph that an anchor's line is in. How far down its paragraph the line is
