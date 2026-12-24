@@ -9,7 +9,7 @@ import TactEngineKit
 ///
 /// It scrolls itself to the line being played while `following` is on, and to the places the list's
 /// search finds. Everything about where the text is belongs to this view and is new with it. The page
-/// keeps only where the text was (`TextPlace`): the text starts there when it comes back after the
+/// keeps only where the text was (`TextPlace`): the text is put there when it comes back after the
 /// summary was shown in its place.
 struct TranscriptText<Row: View>: View {
     private let paragraphs: [TranscriptParagraph]
@@ -34,7 +34,7 @@ struct TranscriptText<Row: View>: View {
 
     /// - Parameters:
     ///   - search: What the list is searched for. `found` gets every place the transcript says it.
-    ///   - place: Where the text was when it was last shown. It starts there.
+    ///   - place: Where the text was when it was last shown. It is put there again.
     ///   - editing: The paragraph being corrected. It stays drawn wherever the text is scrolled to:
     ///     made again, its text box would have lost the caret and what can be undone.
     ///   - offered: A paragraph with an offer line drawn under it, which makes it taller than its text.

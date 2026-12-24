@@ -163,8 +163,12 @@ final class TextLayout {
         } else if let held, let start = heights.place(of: held), let stop = hold(at: start) {
             settling = stop
         }
-        // What is drawn stays for now, however far away its new height puts it: only a paragraph that is drawn says how tall it is.
-        _ = look(keeping: true)
+        _ = look()
+        let left = drawn.subtracting(self.drawn)
+        if !left.isEmpty {
+            // Only a paragraph that is drawn says how tall it is, and what these ones measured may have been with the text they had.
+            holding { heights.forget(left) }
+        }
     }
 
     /// Has the heights told where the text will be once it is put at this place: where it is, for none. They are told as far over and under
@@ -294,11 +298,9 @@ final class TextLayout {
 
     /// Works out what to draw: the paragraphs in sight and some way around them, so that one is there before it is seen, and with them the ones
     /// that are drawn already and are less than a text area's height away. One that comes in is made from nothing, and a tall one takes most of a
-    /// frame; one that stays costs nothing. Says whether what to draw has changed.
-    /// - Parameters:
-    ///   - share: How much wider than they have to be paragraphs are drawn: a share of the way to a text area's height (`widen`).
-    ///   - all: Whether every one that is drawn stays, however far away it is.
-    private func look(wide share: CGFloat = 0, keeping all: Bool = false) -> Bool {
+    /// frame; one that stays is left as it is. Says whether what to draw has changed.
+    /// - Parameter share: How much wider than they have to be paragraphs are drawn: a share of the way to a text area's height (`widen`).
+    private func look(wide share: CGFloat = 0) -> Bool {
         var next = RowWindow()
         if column > 0, !paragraphs.isEmpty {
             let sight = self.sight
@@ -310,8 +312,7 @@ final class TextLayout {
             } else {
                 let room = max(0, sight.height - around)
                 let near = around + room * share
-                next = table.window(from: sight.minY - near, to: sight.maxY + near, keeping: box, staying: shown.rows,
-                                    within: all ? .infinity : room * (1 - share))
+                next = table.window(from: sight.minY - near, to: sight.maxY + near, keeping: box, staying: shown.rows, within: room * (1 - share))
             }
         }
         guard next != shown else {
@@ -447,7 +448,7 @@ final class TextLayout {
         length = sight.length
         begin()
         let place = sight.rect.minY
-        if let asked, abs(place - asked) <= 0.5 || abs(place - askedFrom) > 0.5 || now >= askedUntil {
+        if let asked, resumed != nil || abs(place - asked) <= 0.5 || abs(place - askedFrom) > 0.5 || now >= askedUntil {
             // It is there, or the scroll view has moved it since, or has had its time. Said to be where it was before, it has yet to be put there.
             self.asked = nil
         }
@@ -457,12 +458,15 @@ final class TextLayout {
             // did, but SwiftUI then never looked at what is under the pointer: a paragraph there had no buttons until the pointer moved.
             self.resumed = nil
             started = now
-            if abs(sight.rect.minY - resumed) > 0.5 {
-                expect(resumed)
-                ask = .put(resumed)
+            // Its area may be taller than it was when the text went: the text then can't start as far down.
+            let stop = table.stop(resumed, visible: visible.height)
+            if abs(place - stop) > 0.5 {
+                expect(stop)
+                ask = .put(stop)
             }
-        } else if sight.rect.height > 0, width > 0 {
-            kept.keep(sight.rect, width: width, anchor: anchor(at: sight.rect.minY))
+        }
+        if ask == nil, sight.rect.height > 0, width > 0 {
+            kept.keep(sight.rect, width: width, anchor: anchor(at: place))
         }
         update()
         return (arrived, ask ?? next())
@@ -574,8 +578,8 @@ final class TextLayout {
             }
             // On its way elsewhere, it is sent here instead.
         } else if abs(stop - sight.minY) <= 0.5 {
-            // There: the scroll view has said so.
-            wanted = nil
+            // There. But a text that has only just come back has yet to hear how tall its area is now, and asks for the line again then (`show`).
+            wanted = resumed == nil ? nil : line
             return nil
         }
         sentFrom = TextSight(rect: visible, length: length)

@@ -22,7 +22,7 @@ struct LineAnchor {
 }
 
 /// Where a transcript's text was scrolled to, kept by the page for as long as it shows the transcript.
-/// The text is made anew when it comes back after the summary was shown in its place, and starts
+/// The text is made anew when it comes back after the summary was shown in its place, and is put
 /// where it was. Nothing observes it: no view is drawn again for the text having moved.
 @MainActor
 final class TextPlace {

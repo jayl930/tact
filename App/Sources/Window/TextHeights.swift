@@ -274,9 +274,9 @@ final class TextHeights {
         return self.taller.subtracting(now)
     }
 
-    /// Paragraphs that were taller than their text, and are not drawn, are as tall as their text again.
-    /// What they measured with a text box or an offer line no longer holds, and nothing would say so:
-    /// only a paragraph that is drawn says how tall it is.
+    /// Paragraphs that are not drawn are as tall as their text again, whatever they were measured at. That may have been with a text
+    /// box or an offer line, or with the text they had before, and nothing would say that it no longer holds: only a paragraph that is
+    /// drawn says how tall it is.
     func forget(_ ids: Set<TranscriptParagraph.ID>) {
         var changed = false
         for id in ids where known[id]?.measured != nil {

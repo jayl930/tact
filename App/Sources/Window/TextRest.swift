@@ -8,11 +8,12 @@ import SwiftUI
 /// a list that is stepped through quickly: each of its texts is gone before it has rested.
 @MainActor
 final class TextRest {
-    /// How long the text has to rest. What a click or a scroll moves on the page has come to rest by then as well, so making the
-    /// paragraphs holds up none of it.
+    /// How long the text has to rest. The highlight that a click on a recording moves in the list is within a few points of its place
+    /// by then (measured), so making the paragraphs doesn't hold it up where that would be seen.
     private static let wait: Duration = .milliseconds(300)
-    /// The steps they are drawn in, as shares of the way to a whole text area's height, and how long after one the next comes. Each is
-    /// an update of its own, with a frame between them for whatever else is going on.
+    /// The steps they are drawn in, as shares of the way to a whole text area's height, and how long after one the next comes: each is an
+    /// update of its own then, with a frame between them for whatever else is going on. Only when something else holds the main thread up
+    /// just then do two of them come in one.
     private static let steps: [CGFloat] = [1 / 3, 2 / 3, 1]
     private static let breath: Duration = .milliseconds(34)
 

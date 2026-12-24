@@ -90,7 +90,7 @@ public struct RowHeights: Equatable, Sendable {
     /// it, so that a row is there before it is seen: the rows there, and room for the rest.
     ///
     /// A row that comes in is made from nothing, and a tall one takes most of a frame. One that stays
-    /// costs nothing. So a row that is drawn already may stay for some way beyond where rows have to
+    /// is left as it is. So a row that is drawn already may stay for some way beyond where rows have to
     /// be drawn (`drawn`, `reach`). With rows drawn that far, a scroll makes none until it comes to the
     /// last of them.
     /// - Parameters:
