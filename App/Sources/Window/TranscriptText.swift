@@ -24,11 +24,13 @@ struct TranscriptText<Row: View>: View {
     private let stamp: RowStamp
     private let row: (TranscriptParagraph) -> Row
     @State private var layout: TextLayout
-    @State private var position: ScrollPosition
+    @State private var position = ScrollPosition()
     /// Counted up each time the text is put somewhere (`act`). The layout is asked for a line that waits
     /// a moment after the update that puts the text there. Each count draws this view's body once more,
     /// which costs little: the paragraphs that stay are left as they are.
     @State private var puts = 0
+    /// Has paragraphs drawn wider around what is in sight once the text has rested.
+    @State private var rest = TextRest()
 
     /// - Parameters:
     ///   - search: What the list is searched for. `found` gets every place the transcript says it.
@@ -53,9 +55,8 @@ struct TranscriptText<Row: View>: View {
         self.offered = offered
         self.stamp = stamp
         self.row = row
-        // Only the first of these is kept, for as long as the text is shown.
+        // Only the first one is kept, for as long as the text is shown.
         _layout = State(initialValue: TextLayout(place: place))
-        _position = State(initialValue: place.top.map { ScrollPosition(x: 0, y: $0) } ?? ScrollPosition())
     }
 
     var body: some View {
@@ -99,17 +100,20 @@ struct TranscriptText<Row: View>: View {
             TextSight(rect: geometry.visibleRect, length: geometry.contentSize.height)
         } action: { _, sight in
             moved(layout.show(sight))
+            rest.stirs(in: layout)
         }
         .onScrollPhaseChange { _, phase in
             // The user moves the text: playback no longer takes it along.
             if layout.moves(phase) {
                 following.on = false
             }
+            rest.moves(phase, in: layout)
         }
         // A transcript or heights that changed were drawn for where the text belongs now. A line that
         // was left alone while the heights were guesses is brought into view by this too.
         .onChange(of: layout.reads) {
             act(layout.settled())
+            rest.stirs(in: layout)
         }
         .task(id: layout.width) {
             try? await Task.sleep(for: TextLayout.settle)
@@ -238,42 +242,20 @@ private struct RowSlot<Content: View>: View, Equatable {
     }
 }
 
-/// Has what it holds fill the room it is given, without asking it how big it would like to be or
-/// where its alignment guides are.
-///
-/// The window takes its smallest size from what it shows. So whenever something in it changes, the
-/// whole page is asked for its size again: at the window's smallest width, at the widest there could
-/// be, and at none. A scroll view passes each question on to what it scrolls. A lazy stack answers
-/// without its rows, but the paragraphs here answered by laying their texts out at widths they are
-/// never shown at: measured, a long paragraph was laid out three times where once is enough.
-private struct Filled: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for subview in subviews {
-            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
-        }
-    }
-
-    // No guides of its own. The stacks above ask where its guides are at each size they try, and left
-    // to the default a layout works them out from its views: measured, the paragraphs were then asked
-    // at those sizes after all, and a long one was laid out four times.
-    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout ()) -> CGFloat? {
-        nil
-    }
-
-    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
-                           subviews: Subviews, cache: inout ()) -> CGFloat? {
-        nil
-    }
-}
-
 private extension View {
-    /// Fills the room it is given, without being asked for its size or its guides (`Filled`).
+    /// Fills the room it is given, without being asked how big it would like to be or where its alignment guides are: it lies over
+    /// a clear view, which answers for both.
+    ///
+    /// The window takes its smallest size from what it shows. So whenever something in it changes, the whole page is asked for its
+    /// size again: at the window's smallest width, at the widest there could be, and at none. A scroll view passes each question on
+    /// to what it scrolls. A lazy stack answers without its rows, but the paragraphs here answered by laying their texts out at
+    /// widths they are never shown at: measured, a long paragraph was laid out three times where once is enough.
+    ///
+    /// A layout of its own that returned the room it was offered kept those questions from the paragraphs too. But it was asked
+    /// again each time paragraphs came or went, and with it the whole page: 17 times in one turn of the wheel, measured, where
+    /// the page around a lazy stack is not asked at all. What lies over a view has no say in how big the two are, and the page is
+    /// asked nothing (measured).
     func filled() -> some View {
-        Filled { self }
+        Color.clear.overlay(alignment: .topLeading) { self }
     }
 }

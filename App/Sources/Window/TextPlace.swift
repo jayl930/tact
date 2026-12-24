@@ -36,9 +36,6 @@ final class TextPlace {
     /// text comes back.
     let heights = TextHeights()
 
-    /// How far down the text was scrolled.
-    var top: CGFloat? { sight?.minY }
-
     /// The text says where it is: what is in sight, how wide the column is, and the line at the top.
     /// The three are set together, since each is only right with the other two.
     func keep(_ sight: CGRect, width: CGFloat, anchor: LineAnchor?) {

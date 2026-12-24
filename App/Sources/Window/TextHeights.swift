@@ -44,7 +44,8 @@ final class TextHeights {
     /// characters, which take about 16 ms to tell: longer, and a frame would be missed for it.
     private static let fewBytes = 24_000
     /// How many characters from the start of the transcript are told to guess from, when nothing was told
-    /// yet (`sampled`): enough to wrap over several lines, and told in under a millisecond.
+    /// yet (`sampled`): enough to wrap over several lines, and told in a millisecond or two (measured: 0.5 ms
+    /// for an ordinary recording, 1.4 to 1.7 ms where the transcript starts with long Korean paragraphs).
     private static let sample = 400
 
     private(set) var paragraphs: [TranscriptParagraph] = []
@@ -389,8 +390,8 @@ final class TextHeights {
     }
 
     /// How tall a text's lines come out for each byte of it, with nothing told yet to go by: taken from
-    /// the start of the transcript, whose paragraphs are the first to be drawn, and told here in under a
-    /// millisecond. They are told as one run of text, which wraps over several lines however short each
+    /// the start of the transcript, whose paragraphs are the first to be drawn, and told here in a
+    /// millisecond or two (`sample`). They are told as one run of text, which wraps over several lines however short each
     /// is: a short text alone ends in a line that is not full, which makes the rate too high. Telling the
     /// first paragraphs whole held up the frame they are first drawn in.
     private func sampled() -> CGFloat {

@@ -88,12 +88,26 @@ public struct RowHeights: Equatable, Sendable {
 
     /// What to draw of the list from `start` to `end`, which is what is in sight and some way around
     /// it, so that a row is there before it is seen: the rows there, and room for the rest.
-    /// - Parameter kept: A row to draw wherever it is, like one that is being typed in.
-    public func window(from start: CGFloat, to end: CGFloat, keeping kept: Int? = nil) -> RowWindow {
+    ///
+    /// A row that comes in is made from nothing, and a tall one takes most of a frame. One that stays
+    /// costs nothing. So a row that is drawn already may stay for some way beyond where rows have to
+    /// be drawn (`drawn`, `reach`). With rows drawn that far, a scroll makes none until it comes to the
+    /// last of them.
+    /// - Parameters:
+    ///   - kept: A row to draw wherever it is, like one that is being typed in.
+    ///   - drawn: The rows that are drawn now. They stay only if some of them have to be drawn anyway,
+    ///     which none has to after a jump to another place.
+    ///   - reach: How far over `start` and under `end` they stay.
+    public func window(from start: CGFloat, to end: CGFloat, keeping kept: Int? = nil,
+                       staying drawn: Range<Int> = 0..<0, within reach: CGFloat = 0) -> RowWindow {
         guard !isEmpty else {
             return RowWindow()
         }
-        let rows = self.rows(from: start, to: end)
+        var rows = self.rows(from: start, to: end)
+        let near = drawn.clamped(to: self.rows(from: start - reach, to: end + reach))
+        if near.overlaps(rows) {
+            rows = min(near.lowerBound, rows.lowerBound)..<max(near.upperBound, rows.upperBound)
+        }
         var window = RowWindow(rows: rows, over: top(of: rows.lowerBound), under: total - top(of: rows.upperBound))
         guard let kept, kept >= 0, kept < count, !rows.contains(kept) else {
             return window

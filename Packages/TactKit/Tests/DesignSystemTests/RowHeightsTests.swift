@@ -243,6 +243,47 @@ struct RowHeightsTests {
         #expect(long.window(from: 1_850, to: 2_750, keeping: -1) == plain)
     }
 
+    // MARK: Rows that stay
+
+    /// Rows have to be drawn from 1,850 to 2,750, and may stay from 1,400 to 3,200.
+    @Test func rowsThatAreDrawnStayWhileTheyAreNear() {
+        #expect(long.window(from: 1_850, to: 2_750, staying: 20..<40, within: 450)
+            == RowWindow(rows: 24..<48, over: 1_386, under: 2_970))
+        #expect(long.window(from: 1_850, to: 2_750, staying: 30..<60, within: 450)
+            == RowWindow(rows: 30..<56, over: 1_728, under: 2_514))
+        #expect(long.window(from: 1_850, to: 2_750, staying: 10..<90, within: 450)
+            == RowWindow(rows: 24..<56, over: 1_386, under: 2_514))
+    }
+
+    @Test func withoutReachOnlyWhatHasToBeDrawnIs() {
+        #expect(long.window(from: 1_850, to: 2_750, staying: 20..<60) == long.window(from: 1_850, to: 2_750))
+    }
+
+    /// As after a jump: staying, they would have the rows between them and the place drawn too, or leave a hole there.
+    @Test func rowsThatNoneOfHasToBeDrawnDontStay() {
+        let plain = long.window(from: 1_850, to: 2_750)
+        #expect(long.window(from: 1_850, to: 2_750, staying: 0..<10, within: 450) == plain)
+        #expect(long.window(from: 1_850, to: 2_750, staying: 50..<60, within: 450) == plain)
+        #expect(long.window(from: 1_850, to: 2_750, staying: 60..<80, within: 450) == plain)
+        #expect(long.window(from: 1_850, to: 2_750, staying: 0..<0, within: 450) == plain)
+    }
+
+    /// Within any distance every row that is drawn stays, but none that the list no longer has.
+    @Test func withinAnyDistanceEveryDrawnRowStays() {
+        #expect(long.window(from: 1_850, to: 2_750, staying: 10..<90, within: .infinity)
+            == RowWindow(rows: 10..<90, over: 588, under: 576))
+        #expect(long.window(from: 4_974, to: 5_874, staying: 80..<120, within: .infinity)
+            == RowWindow(rows: 80..<100, over: 4_578, under: 6))
+    }
+
+    @Test func aKeptRowIsDrawnBesideTheOnesThatStay() {
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 3, staying: 20..<40, within: 450)
+            == RowWindow(rows: 24..<48, kept: 3, over: 189, between: 1_140, under: 2_970))
+        // One that stays anyway is only one of them.
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 26, staying: 20..<40, within: 450)
+            == RowWindow(rows: 24..<48, over: 1_386, under: 2_970))
+    }
+
     // MARK: Keeping a place
 
     /// Rows of 39, 951 and 39: the first ends at 57, the second at 1,026.
