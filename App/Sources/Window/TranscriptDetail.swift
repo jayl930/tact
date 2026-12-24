@@ -46,8 +46,9 @@ struct TranscriptDetail: View {
                     _ = try? queue.rename(recording.id, to: title, languageName: languageName)
                 }
                 Spacer(minLength: Space.small)
-                // It searches the conversation, so it leaves while the summary shows.
-                if !summaryShown {
+                // It searches the conversation, so it leaves while the summary shows. Without speech there
+                // is nothing to search, and no text to tell it that the places it knew are gone.
+                if !summaryShown, recording.result.map(Transcript.hasSpeech) == true {
                     FindBar(found: $found)
                 }
                 moreMenu
@@ -340,8 +341,18 @@ extension TranscriptDetail {
         saveEdit()
         offer = nil
         player.pause()
-        draft = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
-        editing = paragraph
+        // Saving the correction before this one may have taken out a line over this paragraph. Its lines
+        // then have other numbers than this click knows, so it is known again by when it starts.
+        guard let now = library.recording(recording.id)?.result,
+              let line = Transcript.line(paragraph.id, of: result.segments, in: now.segments) else {
+            return
+        }
+        let paragraphs = Transcript.paragraphs(now)
+        guard let row = Transcript.paragraph(of: line, in: paragraphs) else {
+            return
+        }
+        draft = Transcript.text(of: paragraphs[row], in: now.segments, language: recording.language)
+        editing = paragraphs[row]
     }
 
     private func saveEdit() {
@@ -361,8 +372,12 @@ extension TranscriptDetail {
     private func play(line: Int, of result: MeetingResult) {
         saveEdit()
         following.on = true
-        following.clicked = line
-        player.play(from: result.segments[line].start)
+        let start = result.segments[line].start
+        // Saving a correction may have taken out a line before this one, which then has another number:
+        // that is the one playback says.
+        let lines = library.recording(recording.id)?.result?.segments ?? result.segments
+        following.clicked = Transcript.line(line, of: result.segments, in: lines) ?? line
+        player.play(from: start)
     }
 
     /// A paragraph, and under it the offer to remember a word that was corrected in it.

@@ -79,13 +79,44 @@ public enum Transcript {
         segments.indices.last { segments[$0].start <= time && !trimmed(segments[$0]).isEmpty }
     }
 
-    /// The line that starts at `start`, which is how a line is known again after the transcript changed:
-    /// lines are numbered by where they are among the lines, and a correction that leaves one without
-    /// words takes it out. Of several that start then (two tracks can), the one nearest to `near`. When
-    /// none does, as after the recording was transcribed again, the line being said then.
-    public static func line(startingAt start: Double, near: Int, in segments: [Segment]) -> Int? {
+    /// Which of the lines that start at the same moment as it a line is: 0 for the first of them, as nearly
+    /// every line is. Two people can start at once, each on their own track, and when they start does not
+    /// tell their lines apart. Their order does: it stays when lines before them are taken out. 0 too for
+    /// a line the transcript doesn't have.
+    public static func nth(of line: Int, in segments: [Segment]) -> Int {
+        guard segments.indices.contains(line) else {
+            return 0
+        }
+        // Lines are in the order of their starts, so those that start together are next to each other.
+        // Only they are looked at: this is asked each time the text scrolls.
+        var first = line
+        while first > 0, segments[first - 1].start == segments[line].start {
+            first -= 1
+        }
+        return line - first
+    }
+
+    /// The line that starts at `start`, and of several that start then the `nth`, counted from 0. With
+    /// fewer of them than that, as after a correction took one out, the last. When none starts then, as
+    /// after the recording was transcribed again, the line being said then.
+    public static func line(startingAt start: Double, nth: Int, in segments: [Segment]) -> Int? {
         let same = segments.indices.filter { segments[$0].start == start }
-        return same.min { abs($0 - near) < abs($1 - near) } ?? line(at: start, in: segments)
+        guard !same.isEmpty else {
+            return line(at: start, in: segments)
+        }
+        return same[min(max(nth, 0), same.count - 1)]
+    }
+
+    /// The number that a line of the transcript as it was has in the transcript as it is now. Lines are
+    /// numbered by where they are among the lines, and a correction that leaves one without words takes
+    /// it out, so every later one gets another number. A line is known again by when it starts, and by
+    /// which of the lines that start then it is. Nil for a line the transcript didn't have.
+    /// - Parameter old: The lines of the transcript as it was.
+    public static func line(_ line: Int, of old: [Segment], in segments: [Segment]) -> Int? {
+        guard old.indices.contains(line) else {
+            return nil
+        }
+        return Transcript.line(startingAt: old[line].start, nth: nth(of: line, in: old), in: segments)
     }
 
     /// Where among the paragraphs the one is that a line is in. Nil for a line that is in none, as

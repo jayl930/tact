@@ -43,6 +43,9 @@ final class TextLayout {
     /// starts from the text's very start, and the whole text flies by. Asked 103 ms later it starts
     /// from where the text is. A put lands right.
     nonisolated static let landing: Duration = .milliseconds(150)
+    /// How far down from the top of what is in sight the heights are told at once: more than a window
+    /// shows.
+    private static let near: CGFloat = 2_000
 
     /// Something to do with the text's place: put it there at once, or move it there with
     /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.
@@ -74,12 +77,13 @@ final class TextLayout {
     @ObservationIgnored private var askedFrom: CGFloat = 0
     /// Where the text is on its way to, after it was sent somewhere.
     @ObservationIgnored private var course = ScrollCourse()
-    /// A line the search found, to go to as soon as the text knows its size, until it is there
+    /// A line the search found, to go to as soon as the text can be sent (`waiting`), until it is there
     /// or something newer is asked of the text.
     @ObservationIgnored private var wanted: Int?
     /// Where the text was, and how long the scroll view had it to be, when it was last sent there.
     @ObservationIgnored private var sentFrom: TextSight?
-    /// The line being played, when some heights were guesses: it is brought into view once they are in.
+    /// The line being played, when the text could not be sent to it yet (`aim`), as while it is being put
+    /// somewhere: it is brought into view once it can be.
     @ObservationIgnored private var missed: Int?
     /// Counted up for every transcript taken in, and when heights that were guesses are in. The text
     /// looks at it after it was drawn, and then asks `settled` where to put itself.
@@ -118,7 +122,11 @@ final class TextLayout {
     private var column: CGFloat { heights.column }
     /// Whether the text can be sent to a line. While some heights are guesses, a line far away is not
     /// where the table has it: sent there, the text would be sent a second time when the heights come in.
-    private var ready: Bool { column > 0 && !heights.guessing }
+    /// While the column's width is changing, the heights are still for the old width: a line gone to by
+    /// them would be off once they are told for the new one.
+    private var ready: Bool { column > 0 && abs(width - column) <= 0.5 && !heights.guessing }
+    /// How far around what is in sight paragraphs are drawn, so that one is there before it is seen.
+    private var around: CGFloat { max(120, visible.height / 4) }
 
     // MARK: What is drawn
 
@@ -144,8 +152,11 @@ final class TextLayout {
         if !heights.holds(paragraphs, in: segments, language: language) {
             read(paragraphs, in: segments, language: language)
         } else if first {
+            heights.tell(at: kept.anchor)
             resume()
-            heights.tell(near: sight.minY)
+            tell()
+            // Told just now, a paragraph over that place may have moved it.
+            resume()
             _ = look()
         }
         if keeping != self.keeping {
@@ -163,22 +174,30 @@ final class TextLayout {
     private func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String) {
         // A text that comes back starts at the line that was at the top when it went.
         let held = resumed == nil ? anchor(at: sight.minY) : kept.anchor
+        let old = self.segments
         heights.read(paragraphs, in: segments, language: language, drawn: drawn)
         reads += 1
-        // The heights where the text will be are told before it is put there: how far down its paragraph
-        // the line is goes by the paragraph's height.
-        tell(near: held.flatMap { place(of: $0) })
+        // Lines that were waiting are known again by when they start: a correction may have given them
+        // other numbers.
+        wanted = heights.line(wanted, of: old)
+        missed = heights.line(missed, of: old)
+        // The heights where the text will be are told before it is put there.
+        heights.tell(at: held)
+        tell(near: held.flatMap { heights.place(of: $0) })
         if resumed != nil {
             resume()
-        } else if let held, let start = place(of: held), let stop = hold(at: start) {
+        } else if let held, let start = heights.place(of: held), let stop = hold(at: start) {
             settling = stop
         }
         _ = look()
     }
 
     /// Has the heights told where the text will be once it is put at this place: where it is, for none.
-    private func tell(near place: CGFloat?) {
-        heights.tell(near: table.stop(place ?? sight.minY, visible: visible.height))
+    /// They are told from as far over what is in sight as paragraphs are drawn: one drawn from a guess
+    /// has to be measured, and answered by putting the text.
+    private func tell(near place: CGFloat? = nil) {
+        let top = table.stop(place ?? sight.minY, visible: visible.height)
+        heights.tell(from: top - around, to: top + max(Self.near, visible.height + around))
     }
 
     /// A text that comes back starts at the line that was at the top, wherever that is now: the
@@ -187,7 +206,7 @@ final class TextLayout {
         guard let resumed else {
             return
         }
-        let start = kept.anchor.flatMap { place(of: $0) } ?? resumed
+        let start = kept.anchor.flatMap { heights.place(of: $0) } ?? resumed
         let stop = table.stop(start, visible: visible.height)
         visible.origin.y = stop
         self.resumed = stop
@@ -224,46 +243,37 @@ final class TextLayout {
         redraw()
     }
 
-    /// Where to put the text once a transcript or heights that changed have been drawn. Nowhere when it
-    /// was sent somewhere since they were taken in: that is newer.
+    /// Where to put the text once a transcript or heights that changed have been drawn, or what to do
+    /// for a line that was waiting when it is in its place already. Nothing while the text is on its way
+    /// somewhere. No put is lost by that: the text is not sent anywhere while one is to come (`putting`).
     func settled() -> Ask? {
-        defer { settling = nil }
+        defer { self.settling = nil }
         guard course.going(at: .now) == nil else {
             return nil
         }
-        return next(or: settling)
+        guard let settling else {
+            return next()
+        }
+        // Put where it belongs first, and taken to be there from now (`putting`). A line that was waiting is
+        // seen to when the scroll view says so (`show`): sent on its way at once, the text would set off
+        // from where it was.
+        expect(settling)
+        return .put(settling)
     }
 
-    /// Sees to what was waiting for the heights. A missed line being played comes first: where it sends
-    /// the text is worked out from where the text belongs now (`stop`), and is newer. A line the search
-    /// found comes last.
-    private func next(or stop: CGFloat? = nil) -> Ask? {
+    /// Sees to a line that was waiting, if the text can be sent to it by now: the line being played
+    /// that was missed, or else the one the search found.
+    private func next() -> Ask? {
         if let line = missed, let ask = aim(at: line) {
             return ask
         }
-        return stop.map(Ask.put) ?? waiting()
+        return waiting()
     }
 
-    /// A place in the text as it is now, told by the line whose paragraph it is in. Nil before the
-    /// text has been laid out.
+    /// A place in the text as it is now, told by a line (`TextHeights`). Nil too before the text knows
+    /// how much of it is in sight.
     private func anchor(at place: CGFloat) -> LineAnchor? {
-        guard column > 0, visible.height > 0, let top = table.anchor(at: place) else {
-            return nil
-        }
-        let line = paragraphs[top.row].id
-        guard segments.indices.contains(line) else {
-            return nil
-        }
-        return LineAnchor(line: line, start: segments[line].start, under: top.under)
-    }
-
-    /// Where such a place is in the transcript as it is now: the line is known again by when it starts.
-    private func place(of anchor: LineAnchor) -> CGFloat? {
-        guard let line = Transcript.line(startingAt: anchor.start, near: anchor.line, in: segments),
-              let start = place(of: line) else {
-            return nil
-        }
-        return start + anchor.under
+        visible.height > 0 ? heights.anchor(at: place) : nil
     }
 
     /// The paragraphs that are drawn.
@@ -285,6 +295,12 @@ final class TextLayout {
         return sight
     }
 
+    /// The text was put somewhere, and its scroll view has yet to say that it is there. Sent on its way
+    /// now, it would set off from where it was before: a line waits until the scroll view says (`show`).
+    private var putting: Bool {
+        settling != nil || (asked != nil && ContinuousClock.now < askedUntil)
+    }
+
     /// The text is put somewhere: it is taken to be there until the scroll view says where it is,
     /// and no longer on its way elsewhere.
     private func expect(_ place: CGFloat) {
@@ -296,6 +312,10 @@ final class TextLayout {
         asked = place
         askedUntil = .now + ScrollCourse.grace
         course.ended()
+        if settling != nil {
+            // Put somewhere newer before it asked where to settle, the text settles there.
+            settling = place
+        }
     }
 
     /// Works out what to draw: the paragraphs in sight and some way around them, so that one is there
@@ -304,7 +324,6 @@ final class TextLayout {
         var next = RowWindow()
         if column > 0, !paragraphs.isEmpty {
             let sight = self.sight
-            let around = max(120, sight.height / 4)
             // While the column's width is changing, none over what is in sight: they would wrap
             // anew on every frame, each moving what is in sight, to be answered by scrolling.
             let over = abs(width - column) > 0.5 ? 0 : around
@@ -331,6 +350,9 @@ final class TextLayout {
     /// The first time, the heights are told for it. After that the paragraphs that are drawn follow a
     /// new width by themselves, and the others are told again once the width has stayed for a moment
     /// (`refit`). A new text that only just got its first width doesn't wait for that (`fresh`).
+    /// - Returns: Where to put the text (`refit`), or what to do for a line that was waiting: with every
+    ///   height told here no `told` follows, and a width that comes back to the one the heights are for
+    ///   gets no `refit`.
     func fit(_ width: CGFloat) -> Ask? {
         guard width > 0, abs(width - self.width) > 0.5 else {
             return nil
@@ -339,22 +361,22 @@ final class TextLayout {
         if column == 0 {
             heights.fit(width)
             began = ContinuousClock.now
-            heights.tell(near: sight.minY)
+            tell()
         } else if let began, abs(width - column) > 0.5, ContinuousClock.now < began + Self.fresh {
             return refit()
         }
         if look() {
             redraw()
         }
-        return waiting()
+        return next()
     }
 
     /// The column's width has stayed for a moment: the paragraphs that aren't drawn get their heights
     /// for it, and the ones over what is in sight are drawn again. Most of those heights are guesses
     /// until they have been told away from the main thread (`told`).
     /// - Returns: Where to put the text for what is at the top of what is in sight to stay there, or
-    ///   what to do for a line that was waiting: with every height told here, no `told` follows. A
-    ///   line being played that was missed comes first (`next`).
+    ///   what to do for a line that was waiting when it is there already: with every height told here,
+    ///   no `told` follows. Put somewhere, the text sees to that line once it is there (`show`).
     func refit() -> Ask? {
         guard column > 0, abs(width - column) > 0.5 else {
             return nil
@@ -366,7 +388,7 @@ final class TextLayout {
         if look() {
             redraw()
         }
-        return next(or: stop)
+        return stop.map(Ask.put) ?? next()
     }
 
     /// A paragraph that is drawn is this tall.
@@ -411,12 +433,12 @@ final class TextLayout {
         if look() {
             redraw()
         }
-        return waiting()
+        return next()
     }
 
     /// The scroll view says what is in sight and how long the text is.
-    /// - Returns: Whether the text got to where it was sent, and what to do next for a line the
-    ///   search found.
+    /// - Returns: Whether the text got to where it was sent, and what to do next for a line
+    ///   that was waiting: the one being played that was missed, or one the search found.
     func show(_ sight: TextSight) -> (arrived: Bool, ask: Ask?) {
         let now = ContinuousClock.now
         let arrived = course.reached(sight.rect.minY, at: now)
@@ -443,7 +465,7 @@ final class TextLayout {
         if look() {
             redraw()
         }
-        return (arrived, ask ?? waiting())
+        return (arrived, ask ?? next())
     }
 
     /// The scroll view says how the text is moving. Says whether the user is moving it: by a swipe,
@@ -498,29 +520,20 @@ final class TextLayout {
         return .put(place)
     }
 
-    /// How far down the text a line starts: where its paragraph does, and its share of the paragraph's
-    /// height. Nil before the heights are known, and for a line that is in no paragraph.
-    private func place(of line: Int) -> CGFloat? {
-        guard column > 0, let row = Transcript.paragraph(of: line, in: paragraphs) else {
-            return nil
-        }
-        let share = Transcript.share(before: line, in: paragraphs[row], of: segments)
-        return table.top(of: row) + table[row] * CGFloat(share)
-    }
-
     /// Where the text goes for the line being played: it scrolls only when the line leaves the middle
     /// of what is in sight, and then brings it up to where the middle starts, so reading isn't
     /// interrupted by every sentence. Nil for a line that is left alone, as each is while the heights
-    /// are guesses: it is kept (`missed`), and brought into view once they are in.
+    /// are guesses or for another width, before the text knows how much of it is in sight, and while it
+    /// is being put somewhere (`putting`): it is kept (`missed`), and brought into view once it can be.
     func aim(at line: Int) -> Ask? {
         // The search turns following off: the user has played, sought or clicked since.
         wanted = nil
-        guard ready else {
+        guard ready, visible.height > 0, !putting else {
             missed = line
             return nil
         }
         missed = nil
-        guard let start = place(of: line),
+        guard let start = heights.place(of: line),
               let stop = table.aim(at: start, from: resting, visible: visible.height, middle: Self.middle) else {
             return nil
         }
@@ -528,35 +541,41 @@ final class TextLayout {
     }
 
     /// Goes to a line the search found: with the line in the middle of what is in sight. Before the
-    /// text knows its size and its heights the line is kept, and gone to as soon as it does.
+    /// text knows its size and its heights, or while it is being put somewhere, the line is kept.
     func find(_ line: Int) -> Ask? {
         wanted = line
         missed = nil
         return waiting()
     }
 
-    /// Sends the text to the line that is waiting to be shown, once that can be told, until it is
-    /// there. A text that was just made may be sent before its scroll view has it at its full length,
-    /// and then goes nowhere: it is sent again when the scroll view says how long it is.
+    /// Sends the text to the line that is waiting to be shown, once that can be told and the text is not
+    /// being put somewhere (`putting`), until the scroll view has it there. A text that was just made may
+    /// be sent before its scroll view has it at its full length, and then goes nowhere: it is sent again
+    /// when the scroll view says how long it is.
+    ///
+    /// On its way somewhere, the text is judged by where it is going. Before the scroll view says that
+    /// it moves at all, it still seems to be at the line it is just leaving.
     private func waiting() -> Ask? {
-        guard let line = wanted, ready, visible.height > 0 else {
+        guard let line = wanted, ready, visible.height > 0, !putting else {
             return nil
         }
-        guard let start = place(of: line) else {
+        guard let start = heights.place(of: line) else {
             wanted = nil
             return nil
         }
         let stop = table.stop(start - visible.height / 2, visible: visible.height)
-        guard abs(stop - visible.minY) > 0.5 else {
-            // There.
+        if let going = course.going(at: .now) {
+            if abs(going - stop) <= 0.5 {
+                // On its way there, unless it never set off.
+                guard let sentFrom, abs(visible.minY - sentFrom.rect.minY) <= 0.5, abs(length - sentFrom.length) > 0.5 else {
+                    return nil
+                }
+            }
+            // On its way elsewhere, it is sent here instead.
+        } else if abs(stop - sight.minY) <= 0.5 {
+            // There: the scroll view has said so.
             wanted = nil
             return nil
-        }
-        if let going = course.going(at: .now), abs(going - stop) <= 0.5 {
-            // On its way there, unless it never set off.
-            guard let sentFrom, abs(visible.minY - sentFrom.rect.minY) <= 0.5, abs(length - sentFrom.length) > 0.5 else {
-                return nil
-            }
         }
         sentFrom = TextSight(rect: visible, length: length)
         return glide(to: stop)

@@ -13,6 +13,9 @@ import TactEngineKit
 /// not wait for. So only the few heights that are needed now are told at once. The others are told
 /// away from the main thread, and a guess stands in for each until it is in: `TextLayout` then puts
 /// the text where what is at the top of what is in sight stays there (`TextLayout.told`).
+///
+/// A height goes by the text and the column's width alone. So when the transcript changes, every text
+/// that was told already keeps its height, whichever paragraph it is in by then.
 @MainActor
 final class TextHeights {
     /// What is known of a paragraph's height.
@@ -30,11 +33,13 @@ final class TextHeights {
         var height: CGFloat { measured ?? told }
     }
 
-    /// How far down from a place the heights are told at once: more than any window shows.
-    private static let near: CGFloat = 2_000
-    /// How many changed paragraphs are told at once. More of them, as when a word is replaced everywhere
-    /// or two speakers are named as one person, are told away from the main thread.
+    /// How many changed paragraphs are told at once. More of them, as when a word is replaced
+    /// everywhere, are told away from the main thread.
     private static let few = 12
+    /// How long the texts of those few may be together, in bytes of UTF-8. Two speakers named as one
+    /// person can make a single paragraph of a whole conversation. This is about 8,000 Korean
+    /// characters, which take about 16 ms to tell: longer, and a frame would be missed for it.
+    private static let fewBytes = 24_000
 
     private(set) var paragraphs: [TranscriptParagraph] = []
     private(set) var segments: [Segment] = []
@@ -60,9 +65,14 @@ final class TextHeights {
     private var toldTall: CGFloat = 0
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Text")
 
-    /// Some heights are still guesses. Once the column's width is known and `tell(near:)` was called, a
-    /// telling is under way for as long as there are any.
+    /// Some heights are still guesses. Once the column's width is known and `tell(from:to:)` was
+    /// called, a telling is under way for as long as there are any.
     var guessing: Bool { telling != nil }
+
+    deinit {
+        // A telling for a page that is gone has no one to tell.
+        telling?.cancel()
+    }
 
     /// Whether this is the transcript the heights are of.
     func holds(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String) -> Bool {
@@ -76,17 +86,23 @@ final class TextHeights {
 
     // MARK: What the heights are of
 
-    /// Takes a transcript in. A paragraph whose text is as it was keeps its height. One that is drawn
-    /// and still has the lines it had keeps the height it was measured at, and says so itself when that
-    /// changes. A few changed ones are told here. Of many, the old heights stand in for the new ones.
+    /// Takes a transcript in. A text that was told already keeps its height, also in a paragraph that
+    /// has other lines now. A paragraph that is drawn and still has the lines it had keeps the height it
+    /// was measured at, and says so itself when that changes. A few changed ones are told here, unless
+    /// their texts are long. Of the others, one with the lines it had keeps its old height as a guess,
+    /// and one with other lines is guessed from its text.
     ///
-    /// The layout calls `tell(near:)` right after, which sees to the heights that are still guesses.
+    /// The layout calls `tell(from:to:)` right after, which sees to the heights that are still guesses.
     func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String, drawn: Set<TranscriptParagraph.ID>) {
         var known: [TranscriptParagraph.ID: Known] = [:]
         known.reserveCapacity(paragraphs.count)
         var order: [TranscriptParagraph.ID: Int] = [:]
         order.reserveCapacity(paragraphs.count)
         var changed: [TranscriptParagraph.ID] = []
+        var bytes = 0
+        // The heights that are told, by the texts they are of: made when the first paragraph is met
+        // that is not known by its lines.
+        var byText: [String: CGFloat]?
         for (row, paragraph) in paragraphs.enumerated() {
             let text = Transcript.text(of: paragraph, in: segments, language: language)
             let old = self.known[paragraph.id]
@@ -95,17 +111,32 @@ final class TextHeights {
                 known[paragraph.id] = old
                 continue
             }
-            let stays = old?.lines == paragraph.lines && drawn.contains(paragraph.id)
-            known[paragraph.id] = Known(text: text, lines: paragraph.lines, told: old?.told ?? 0, exact: false,
-                                        measured: stays ? old?.measured : nil)
+            // Drawn with the lines it had, it keeps the height it was measured at, and says so itself
+            // when that changes.
+            let same = old?.lines == paragraph.lines
+            let measured = same && drawn.contains(paragraph.id) ? old?.measured : nil
+            // A height goes by the text alone. A correction that takes a line out gives every later
+            // paragraph other lines, and with them another id, but leaves it the text it had.
+            let heights = byText ?? toldByText()
+            byText = heights
+            if let told = heights[text] {
+                known[paragraph.id] = Known(text: text, lines: paragraph.lines, told: told, exact: true, measured: measured)
+                continue
+            }
+            // With the lines it had, its old height is a good guess. With other lines it is another
+            // paragraph, as when two speakers are named as one person: its height is guessed from its
+            // text.
+            known[paragraph.id] = Known(text: text, lines: paragraph.lines, told: same ? old?.told ?? 0 : 0, exact: false,
+                                        measured: measured)
             changed.append(paragraph.id)
+            bytes += text.utf8.count
         }
         self.paragraphs = paragraphs
         self.segments = segments
         self.language = language
         self.known = known
         self.order = order
-        if column > 0, changed.count <= Self.few {
+        if column > 0, changed.count <= Self.few, bytes <= Self.fewBytes {
             for id in changed {
                 tellNow(id)
             }
@@ -113,12 +144,22 @@ final class TextHeights {
         if column > 0, toldBytes > 0 {
             // The layout looks for its place in the text before anything more is told. With no height
             // at all for the new paragraphs, that place would be far off. With nothing told yet for
-            // this width there is nothing to guess from: the `tell(near:)` that follows tells the
+            // this width there is nothing to guess from: the `tell(from:to:)` that follows tells the
             // heights near the text's place, and guesses the rest from those. A guess of one line made
             // here would stay, since `guess` only fills in heights that have none.
             _ = guess()
         }
         stack()
+    }
+
+    /// The heights that were told for this column, by the texts they are of.
+    private func toldByText() -> [String: CGFloat] {
+        var heights: [String: CGFloat] = [:]
+        heights.reserveCapacity(known.count)
+        for entry in known.values where entry.exact {
+            heights[entry.text] = entry.told
+        }
+        return heights
     }
 
     /// The column's width is known for the first time.
@@ -177,27 +218,51 @@ final class TextHeights {
 
     // MARK: Telling the heights
 
-    /// Tells the heights that are needed now: those of the paragraphs from a place in the text down to
-    /// further than a window shows. What is at the place doesn't move for that. Every other paragraph
-    /// without a height gets a guess, and the real ones are told away from the main thread.
-    func tell(near place: CGFloat) {
+    /// Tells the height of the paragraph that an anchor's line is in. How far down its paragraph the line is
+    /// goes by the paragraph's height: from a guess, the place could come out in another paragraph.
+    func tell(at anchor: LineAnchor?) {
+        if let anchor, let line = line(of: anchor), let row = Transcript.paragraph(of: line, in: paragraphs) {
+            tell(row: row)
+        }
+    }
+
+    /// Tells one paragraph's height here and now, if it is still a guess and the paragraph wasn't
+    /// measured either. How far down the paragraph one of its lines is can then be told right. The other
+    /// guesses are left as they are: `tell(from:to:)` follows, and sees to them.
+    private func tell(row: Int) {
+        guard column > 0, paragraphs.indices.contains(row) else {
+            return
+        }
+        let id = paragraphs[row].id
+        guard let entry = known[id], !entry.exact, entry.measured == nil else {
+            return
+        }
+        tellNow(id)
+        stack()
+    }
+
+    /// Tells the heights that are needed now: those of the paragraphs between two places in the text.
+    /// Every other paragraph without a height gets a guess, and the real ones are told away from the
+    /// main thread. What is in sight moves when a paragraph over it turns out another height than it was
+    /// guessed: the layout works out its place after this.
+    func tell(from top: CGFloat, to bottom: CGFloat) {
         guard column > 0 else {
             return
         }
         var changed = false
-        if let first = table.row(at: place) {
-            // Counted from the place, not from where its paragraph starts: that one may be longer than
-            // a window by itself, and the ones after it are needed too.
-            var covered = table.top(of: first) - place
+        if let first = table.row(at: top) {
+            // Where each paragraph starts is counted on with the heights as they are told: with the
+            // guesses, too few would be told where those were too tall.
+            var starts = table.top(of: first)
             for paragraph in paragraphs[first...] {
-                guard covered < Self.near else {
+                guard starts < bottom else {
                     break
                 }
                 if let entry = known[paragraph.id], !entry.exact, entry.measured == nil {
                     tellNow(paragraph.id)
                     changed = true
                 }
-                covered += (known[paragraph.id]?.height ?? 0) + TextLayout.gap
+                starts += (known[paragraph.id]?.height ?? 0) + TextLayout.gap
             }
         }
         if guess() {
@@ -319,5 +384,54 @@ final class TextHeights {
     private func stack() {
         let tall = paragraphs.map { known[$0.id]?.height ?? 0 }
         table = RowHeights(tall, lead: TextLayout.gap, gap: TextLayout.gap, trail: TextLayout.margin - TextLayout.gap)
+    }
+
+    // MARK: Where a line is
+
+    /// How far down the text a line starts: where its paragraph does, and its share of the paragraph's
+    /// height. Nil before the column's width is known, and for a line that is in no paragraph.
+    func place(of line: Int) -> CGFloat? {
+        guard column > 0, let row = Transcript.paragraph(of: line, in: paragraphs) else {
+            return nil
+        }
+        let share = Transcript.share(before: line, in: paragraphs[row], of: segments)
+        return table.top(of: row) + table[row] * CGFloat(share)
+    }
+
+    /// A place in the text as it is now, told by the line whose paragraph it is in. Nil before the
+    /// column's width is known.
+    func anchor(at place: CGFloat) -> LineAnchor? {
+        guard column > 0, let top = table.anchor(at: place) else {
+            return nil
+        }
+        let line = paragraphs[top.row].id
+        guard segments.indices.contains(line) else {
+            return nil
+        }
+        return LineAnchor(start: segments[line].start, nth: Transcript.nth(of: line, in: segments), under: top.under)
+    }
+
+    /// The number an anchor's line has in the transcript as it is now: it is known again by when it
+    /// starts, and by which of the lines that start then it is.
+    func line(of anchor: LineAnchor) -> Int? {
+        Transcript.line(startingAt: anchor.start, nth: anchor.nth, in: segments)
+    }
+
+    /// Where an anchor's place is in the transcript as it is now.
+    func place(of anchor: LineAnchor) -> CGFloat? {
+        guard let now = line(of: anchor), let start = place(of: now) else {
+            return nil
+        }
+        return start + anchor.under
+    }
+
+    /// The number that a line of the transcript as it was has in the transcript as it is now.
+    /// Nil for a line it didn't have, and for none.
+    /// - Parameter old: The lines of the transcript as it was.
+    func line(_ line: Int?, of old: [Segment]) -> Int? {
+        guard let line else {
+            return nil
+        }
+        return Transcript.line(line, of: old, in: segments)
     }
 }

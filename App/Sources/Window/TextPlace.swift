@@ -7,14 +7,17 @@ struct TextSight: Equatable, Sendable {
     var length: CGFloat
 }
 
-/// A place in a transcript's text, told by a line: the line's number, when it starts, and how far under
-/// the start of the line's paragraph the place is. The number alone would not do: a correction that
-/// leaves a line without words takes the line away, and every later one gets another number.
+/// A place in a transcript's text, told by a line: when the line starts, which of the lines that start
+/// at that moment it is (0 for the first), and how far under the start of the line's paragraph the place
+/// is. The line's number would not do: a correction that leaves a line without words takes the line away,
+/// and every later one gets another number. When it starts alone would not do either: two people can
+/// start at the same moment.
 ///
-/// Only the text's layout makes and reads it (`TextLayout`). The page just keeps it.
+/// Only the paragraphs' heights make and read it (`TextHeights`). The text's layout and the page just
+/// keep it and pass it on.
 struct LineAnchor {
-    var line: Int
     var start: Double
+    var nth: Int
     var under: CGFloat
 }
 

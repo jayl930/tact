@@ -26,6 +26,16 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
     /// Said once in each of three lines.
     private let three = result([line(0, 2, "cost"), line(60, 62, "cost"), line(63, 64, "cost")])
 
+    /// Said once in each of four lines.
+    private let four = result([line(0, 2, "cost"), line(60, 62, "cost"), line(63, 64, "cost"), line(70, 71, "cost")])
+
+    /// The second of the four was looked at, after one step, when a correction took it out.
+    private func withoutTheSecondOfFour() -> FoundPlaces {
+        var found = costs(in: Transcript.edit(four, lines: [1], text: "price", language: "en"))
+        found.keep(costs(in: four, steps: 1))
+        return found
+    }
+
     @Test func everyPlaceIsFoundInOrder() {
         let found = FoundPlaces("cost", in: result([line(0, 2, "Cost by cost"), line(3, 4, "none"), line(5, 6, "the cost")]))
         #expect(found.text == "cost")
@@ -122,6 +132,33 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
         #expect(first.places[first.current] == Place(line: 0, nth: 0))
     }
 
+    /// Every place after the new one has another number, so the nearest number is the other person's.
+    @Test func thePlaceIsKeptAmongLinesThatStartTogetherWhenOneIsAddedBeforeThem() {
+        let before = result([line(0, 2, "price"), line(60, 62, "cost"), line(60, 63, "cost", speaker: 1)])
+        let after = Transcript.edit(before, lines: [0], text: "cost", language: "en")
+        var first = costs(in: after)
+        first.keep(costs(in: before))
+        #expect(first.current == 1)
+        #expect(first.places[first.current] == Place(line: 1, nth: 0))
+        var second = costs(in: after)
+        second.keep(costs(in: before, steps: 1))
+        #expect(second.current == 2)
+        #expect(second.places[second.current] == Place(line: 2, nth: 0))
+    }
+
+    @Test func thePlaceIsKeptAmongLinesThatStartTogetherWhenOneIsRemovedBeforeThem() {
+        let before = result([line(0, 2, "cost"), line(60, 62, "cost"), line(60, 63, "cost", speaker: 1)])
+        let after = Transcript.edit(before, lines: [0], text: "price", language: "en")
+        var first = costs(in: after)
+        first.keep(costs(in: before, steps: 1))
+        #expect(first.current == 0)
+        #expect(first.places[first.current] == Place(line: 1, nth: 0))
+        var second = costs(in: after)
+        second.keep(costs(in: before, steps: 2))
+        #expect(second.current == 1)
+        #expect(second.places[second.current] == Place(line: 2, nth: 0))
+    }
+
     /// The second place in the line is its first one after the correction. The next line's is not taken.
     @Test func thePlaceIsKeptAfterACorrectionTookOneOutBeforeItInItsLine() {
         let before = result([line(0, 2, "cost"), line(60, 62, "cost cost"), line(70, 71, "cost")])
@@ -148,20 +185,102 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
         #expect(found.places[found.current] == Place(line: 1, nth: 0))
     }
 
+    /// The text stays where it is, so the next place has not been shown.
     @Test func theNextPlaceIsTakenWhenItsOwnIsGone() {
         let after = Transcript.edit(three, lines: [1], text: "price", language: "en")
         var found = costs(in: after)
         found.keep(costs(in: three, steps: 1))
         #expect(found.current == 1)
         #expect(found.places[found.current] == Place(line: 2, nth: 0))
+        #expect(found.unseen)
+        #expect(found.steps == 1)
     }
 
-    @Test func theLastPlaceIsTakenWhenNoneFollows() {
+    /// As stepping goes around, the first place is the one after the last.
+    @Test func theFirstPlaceIsTakenWhenNoneFollows() {
         let after = Transcript.edit(three, lines: [2], text: "price", language: "en")
         var found = costs(in: after)
         found.keep(costs(in: three, steps: 2))
+        #expect(found.current == 0)
+        #expect(found.places[found.current] == Place(line: 0, nth: 0))
+        #expect(found.unseen)
+    }
+
+    /// Going on past it would skip a place that was never shown.
+    @Test func aStepForwardFromAnUnseenPlaceStaysOnItOnce() {
+        var found = withoutTheSecondOfFour()
+        #expect(found.current == 1)
+        #expect(found.unseen)
+        found.step(1)
+        #expect(found.current == 1)
+        #expect(found.places[found.current] == Place(line: 2, nth: 0))
+        #expect(found.steps == 2)
+        #expect(!found.unseen)
+        found.step(1)
+        #expect(found.current == 2)
+        #expect(found.places[found.current] == Place(line: 3, nth: 0))
+        #expect(found.steps == 3)
+    }
+
+    @Test func aStepBackFromAnUnseenPlaceGoesToTheOneBeforeThePlaceThatIsGone() {
+        var found = withoutTheSecondOfFour()
+        found.step(-1)
+        #expect(found.current == 0)
+        #expect(found.places[found.current] == Place(line: 0, nth: 0))
+        #expect(found.steps == 2)
+        #expect(!found.unseen)
+    }
+
+    @Test func aStepForwardAfterTheLastPlaceIsGoneShowsTheFirst() {
+        var found = costs(in: Transcript.edit(three, lines: [2], text: "price", language: "en"))
+        found.keep(costs(in: three, steps: 2))
+        found.step(1)
+        #expect(found.current == 0)
+        #expect(found.steps == 3)
+        #expect(!found.unseen)
+    }
+
+    @Test func aStepBackAfterTheLastPlaceIsGoneGoesToTheLastOneLeft() {
+        var found = costs(in: Transcript.edit(three, lines: [2], text: "price", language: "en"))
+        found.keep(costs(in: three, steps: 2))
+        found.step(-1)
         #expect(found.current == 1)
         #expect(found.places[found.current] == Place(line: 1, nth: 0))
+        #expect(found.steps == 3)
+        #expect(!found.unseen)
+    }
+
+    @Test func aPlaceThatIsStillThereIsNotUnseen() {
+        let after = Transcript.edit(three, lines: [0], text: "price", language: "en")
+        var found = costs(in: after)
+        found.keep(costs(in: three, steps: 1))
+        #expect(found.current == 0)
+        #expect(found.places[found.current] == Place(line: 1, nth: 0))
+        #expect(!found.unseen)
+    }
+
+    /// Another correction does not show the place either.
+    @Test func anUnseenPlaceStaysUnseenAfterAnotherChange() {
+        let old = withoutTheSecondOfFour()
+        let after = Transcript.edit(four, lines: [0, 1], text: "price price", language: "en")
+        var found = costs(in: after)
+        #expect(found.places.count == 2)
+        found.keep(old)
+        #expect(found.current == 0)
+        #expect(found.places[found.current] == Place(line: 2, nth: 0))
+        #expect(found.unseen)
+    }
+
+    @Test func startingIsNotUnseen() {
+        var found = withoutTheSecondOfFour()
+        #expect(found.unseen)
+        found.start(after: found, at: 2)
+        #expect(found.current == 2)
+        #expect(!found.unseen)
+        var fresh = costs(in: four)
+        fresh.start(after: withoutTheSecondOfFour(), at: 1)
+        #expect(fresh.current == 1)
+        #expect(!fresh.unseen)
     }
 
     @Test func withNoPlacesLeftTheFirstIsLookedAt() {
@@ -169,6 +288,7 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
         found.keep(costs(in: three, steps: 2))
         #expect(found.places.isEmpty)
         #expect(found.current == 0)
+        #expect(!found.unseen)
     }
 
     /// Nothing was found before the correction, so there is no place to keep.
@@ -176,6 +296,24 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
         var found = costs(in: three)
         found.keep(costs(in: result([line(0, 2, "price")])))
         #expect(found.current == 0)
+    }
+
+    /// The word was replaced everywhere, and that is undone: the places are back, and so is the one looked at.
+    @Test func withNoPlacesBeforeTheOneLastLookedAtIsTaken() {
+        var old = costs(in: result([line(0, 2, "price"), line(60, 62, "price"), line(63, 64, "price")]))
+        old.keep(costs(in: three, steps: 2))
+        var found = costs(in: three)
+        found.keep(old, else: 2)
+        #expect(found.current == 2)
+        #expect(found.steps == 2)
+        #expect(!found.unseen)
+        found.keep(old, else: 9)
+        #expect(found.current == 2)
+        found.keep(old, else: -1)
+        #expect(found.current == 0)
+        var none = old
+        none.keep(old, else: 1)
+        #expect(none.current == 0)
     }
 
     /// Four steps around three places: the count is not the place.

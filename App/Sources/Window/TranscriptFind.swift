@@ -534,7 +534,9 @@ extension View {
             // when the text comes back after the summary, or this transcript did: a line was corrected, a
             // word replaced everywhere, or the recording transcribed again, in view or while the text was
             // away. The user did not ask to go anywhere: the same place is looked at, and the text stays.
-            next.keep(had)
+            // A word replaced everywhere leaves no place to keep. When that is undone, the lines are as
+            // they were, and the place last looked at in them is looked at again.
+            next.keep(had, else: FindKey.spots[new.hashValue] ?? 0)
             if next != had {
                 found.wrappedValue = next
             }
