@@ -134,10 +134,9 @@ final class TextLayout {
         return shown
     }
 
-    /// Takes a transcript in (`TextHeights.read`).
-    ///
-    /// The line at the top of what is in sight stays there: speakers named as one person, or a word replaced everywhere, change the heights
-    /// of paragraphs over it. The text is drawn for that place here and put there right after (`settled`), since drawing can't move it.
+    /// Takes a transcript in (`TextHeights.read`). The line at the top of what is in sight stays there: speakers named as one person, or a word
+    /// replaced everywhere, change the heights of paragraphs over it. The text is drawn for that place here and put there right after (`settled`),
+    /// since drawing can't move it.
     /// - Parameter gone: Paragraphs that were taller than their text, are so no more and are not drawn.
     private func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String, gone: Set<TranscriptParagraph.ID>) {
         // A text that comes back starts at the line that was at the top when it went.
@@ -314,6 +313,9 @@ final class TextLayout {
                 let near = around + room * share
                 next = table.window(from: sight.minY - near, to: sight.maxY + near, keeping: box, staying: shown.rows, within: room * (1 - share))
             }
+            // Until the text has been put where it belongs, it reaches as far as the scroll view still has it. Made shorter than that, it would first
+            // be pushed to its end, and stay there: as when its column gets wider and it was further down than it is long now.
+            next.under += asked == nil ? 0 : max(0, visible.maxY - table.total)
         }
         guard next != shown else {
             return false
@@ -554,12 +556,10 @@ final class TextLayout {
         return waiting()
     }
 
-    /// Sends the text to the line that is waiting to be shown, once that can be told and the text is not being put somewhere (`putting`),
-    /// until the scroll view has it there. A text that was just made may be sent before its scroll view has it at its full length, and then
-    /// goes nowhere: it is sent again when the scroll view says how long it is.
-    ///
-    /// On its way somewhere, the text is judged by where it is going. Before the scroll view says that
-    /// it moves at all, it still seems to be at the line it is just leaving.
+    /// Sends the text to the line that is waiting to be shown, once that can be told and the text is not being put somewhere (`putting`), until the
+    /// scroll view has it there. A text that was just made may be sent before its scroll view has it at its full length, and then goes nowhere: it
+    /// is sent again when the scroll view says how long it is. On its way somewhere, the text is judged by where it is going. Before the scroll view
+    /// says that it moves at all, it still seems to be at the line it is just leaving.
     private func waiting() -> Ask? {
         guard let line = wanted, ready, visible.height > 0, !putting else {
             return nil
