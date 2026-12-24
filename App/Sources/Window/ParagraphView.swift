@@ -147,9 +147,10 @@ struct ParagraphView: View {
         Transcript.text(of: paragraph, in: result.segments, language: recording.language)
     }
 
-    /// About how tall a paragraph with this text is in a column this wide, told without laying it out:
-    /// its text in the same font and width, measured by AppKit, under the name's line. Within a line of
-    /// what `body` makes of it, which is near enough to aim a scroll at a paragraph that is far away.
+    /// How tall a paragraph with this text is in a column this wide, told without laying it out: its
+    /// text in the same font and width, measured by AppKit, under the name's line. The transcript's
+    /// length and every paragraph's place in it are told by this before the paragraphs are drawn
+    /// (`TextLayout`), and a paragraph that turns out another height when it is drawn says so there.
     static func height(of text: String, width: CGFloat) -> CGFloat {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing

@@ -3,135 +3,327 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// A row of a transcript's text: a paragraph, or the room around one. The room is rows of its own, so
-/// that the text can be lined up by it where the paragraphs on both sides of it are cut off, and gone to
-/// at its start and end like anywhere else. A scroll to a row stops where the rows start and end, so
-/// the room over the first paragraph and under the last one can't be padding around them.
-enum TextRow: Identifiable {
-    /// The room over the first paragraph.
-    case start
-    case paragraph(TranscriptParagraph)
-    /// The room under a paragraph, the last one too.
-    case gap(under: TranscriptParagraph.ID)
-    /// What the room under the last paragraph has more than that under the others.
-    case end
-
-    /// What a row is known by, and what the text is scrolled to it by.
-    enum Target: Hashable, Sendable {
-        case start
-        case paragraph(TranscriptParagraph.ID)
-        case gap(under: TranscriptParagraph.ID)
-        case end
-    }
-
-    var id: Target {
-        switch self {
-        case .start: .start
-        case let .paragraph(paragraph): .paragraph(paragraph.id)
-        case let .gap(under): .gap(under: under)
-        case .end: .end
-        }
-    }
-
-    /// How tall the room is. A paragraph is as tall as its text.
-    var room: CGFloat? {
-        switch self {
-        case .start, .gap: TextLayout.gap
-        case .end: TextLayout.margin - TextLayout.gap
-        case .paragraph: nil
-        }
-    }
-}
-
-/// A transcript's paragraphs with the room around them, made as they are asked for: the room over the
-/// first one, each paragraph and the room under it, and the rest of the room under the last one.
-struct TextRows: RandomAccessCollection {
-    let paragraphs: [TranscriptParagraph]
-
-    var startIndex: Int { 0 }
-    var endIndex: Int { 2 * paragraphs.count + 2 }
-
-    subscript(position: Int) -> TextRow {
-        guard position > 0 else {
-            return .start
-        }
-        guard position < endIndex - 1 else {
-            return .end
-        }
-        let paragraph = paragraphs[(position - 1) / 2]
-        return position.isMultiple(of: 2) ? .gap(under: paragraph.id) : .paragraph(paragraph)
-    }
-}
-
-/// Where a transcript's text is scrolled to and where its paragraphs are within the visible part. A
-/// class, so scrolling updates it without drawing the transcript again.
+/// How a transcript's text is laid out and scrolled: how tall each paragraph is, which paragraphs are
+/// drawn, and where the text is and where it is going.
+///
+/// Every paragraph's height is told from its text before it is drawn (`ParagraphView.height`), so the
+/// text is as long as it will be from the start. Only the paragraphs near what is in sight are drawn,
+/// between two rooms as tall as the rest, and any place in the text can be gone to by how far down it
+/// is. A lazy stack guesses the heights of the rows it has not laid out and corrects the whole length
+/// as they come into sight: dragged by its knob, the scroll bar then moved the text now fast, now slow,
+/// and a place far away could not be gone to in one movement.
+///
+/// `TranscriptText` reads `rows(of:in:language:)` and is drawn again when what that gives changes.
+/// Nothing else here is watched, so scrolling doesn't draw the page around the text again.
 @MainActor
+@Observable
 final class TextLayout {
-    /// The text's scroll view, which the paragraphs' places are measured in.
-    nonisolated static let space = "transcriptText"
-    /// Room under every paragraph and over the first one: the height of those rows.
+    /// Room under every paragraph and over the first one.
     nonisolated static let gap: CGFloat = 18
     /// Room at the text's sides, and under its last paragraph.
     nonisolated static let margin: CGFloat = 24
-    /// The middle of the text, as shares of its height. The line being played is left alone while it is
-    /// there, and brought to where the middle starts when it leaves.
+    /// The middle of what is in sight, as shares of its height. The line being played is left alone
+    /// while it is there, and brought to where the middle starts when it leaves.
     nonisolated static let middle: ClosedRange<CGFloat> = 0.3...0.7
-    /// About a line of the text: how far off a paragraph's height may be while it isn't laid out.
-    nonisolated static let slack: CGFloat = 26
-    var visible = CGRect.zero
-    var frames: [TranscriptParagraph.ID: CGRect] = [:]
-    /// The paragraph the text is on its way to from far away, and whether it moves there or is set there
-    /// at once. When it is laid out, the line being played gets its place for good.
-    var arriving: (paragraph: TranscriptParagraph.ID, moves: Bool)?
-    /// Where the text is on its way to: the paragraph it is brought to its place by, how tall that is
-    /// taken to be, and where its top stops.
-    struct Heading {
-        let paragraph: TranscriptParagraph.ID
-        let tall: CGFloat
-        let top: CGFloat
+    /// How long the column's width has to stay as it is before the heights of the paragraphs that
+    /// aren't drawn are told again for it. Dragging the window's edge changes it on every frame.
+    nonisolated static let settle: Duration = .milliseconds(200)
+
+    /// What the text draws: the paragraphs near what is in sight, and how much room stands for the
+    /// ones over and under them.
+    struct Shown: Equatable {
+        var rows = 0..<0
+        var over: CGFloat = 0
+        var under: CGFloat = 0
     }
 
-    /// How the text goes to a line: the row to line up with the visible text and the point of both to
-    /// line it up at (with none, the row is only shown), and where the text is then heading.
-    struct Aim {
-        let row: TextRow.Target
-        let anchor: UnitPoint?
-        var heading: Heading?
+    /// What is known of a paragraph's height.
+    private struct Known {
+        /// The text the height was told from.
+        var text: String
+        /// Told from the text, for the column as wide as `column`.
+        var told: CGFloat
+        /// As it was drawn, which is what counts once it has been.
+        var measured: CGFloat?
+
+        var height: CGFloat { measured ?? told }
     }
 
-    /// Set from when following asks for a scroll until the text is there.
-    var heading: Heading?
-    /// How many scrolls were asked for, so that one can tell whether it is still the last.
-    private(set) var asked = 0
-    /// Whether the text is moving: by hand, or on its way after a scroll that was asked for.
-    var moving = false
-    /// The row the text was scrolled to is let go of when the text stops moving.
-    private(set) var overdue = false
-    /// How long the row of a scroll is held at least. By then the scroll has started, or there was
-    /// none, so a scroll that has only just been asked for is never taken for one that is over.
-    nonisolated static let hold: Duration = .milliseconds(500)
+    /// Counted up when what the text draws changes by something other than the transcript itself. The
+    /// one thing here that is watched: the text reads it, and is drawn again.
+    private var revision = 0
+    @ObservationIgnored private var paragraphs: [TranscriptParagraph] = []
+    @ObservationIgnored private var segments: [Segment] = []
+    @ObservationIgnored private var language = ""
+    @ObservationIgnored private var known: [TranscriptParagraph.ID: Known] = [:]
+    /// Where each paragraph is among them.
+    @ObservationIgnored private var order: [TranscriptParagraph.ID: Int] = [:]
+    @ObservationIgnored private var heights = RowHeights()
+    @ObservationIgnored private var shown = Shown()
+    /// The part of the text that is in sight, as the scroll view last said.
+    @ObservationIgnored private var visible = CGRect.zero
+    /// How long the text was when the scroll view last said what is in sight.
+    @ObservationIgnored private var seen: CGFloat = 0
+    /// The column's width that the heights are told for. None until the text has been laid out once.
+    @ObservationIgnored private var column: CGFloat = 0
+    /// The column's width now.
+    @ObservationIgnored private var width: CGFloat = 0
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    /// How far the text has been asked to go since the scroll view last said what is in sight, to keep
+    /// that in place while a paragraph over it turned out another height.
+    @ObservationIgnored private var owed: CGFloat = 0
+    /// Where the text is on its way to after a scroll that was asked for, and until when at the latest.
+    @ObservationIgnored private var heading: (place: CGFloat, until: ContinuousClock.Instant)?
+    /// Until when the text's moves are taken to be the ones asked for here.
+    @ObservationIgnored private var mine = ContinuousClock.now
+    /// The scroll view is playing a scroll that was asked for.
+    @ObservationIgnored private var flying = false
+    /// A line the search found, to show as soon as the text knows its size.
+    @ObservationIgnored private var wanted: Int?
 
-    /// A scroll is asked for. Says which one it is.
-    func ask() -> Int {
-        asked += 1
-        overdue = false
-        heading = nil
-        return asked
-    }
+    // MARK: What is drawn
 
-    /// Whether the text has stopped, so that the row it was scrolled to can be let go of. On its way
-    /// still, the row is let go of when it stops.
-    func settle() -> Bool {
-        overdue = moving
-        if !moving {
-            heading = nil
+    /// What to draw of this transcript. Called by the text as it is drawn: a transcript that is new or
+    /// has changed gets its heights here, so that the paragraphs and their heights are never apart.
+    func rows(of paragraphs: [TranscriptParagraph], in segments: [Segment], language: String) -> Shown {
+        _ = revision
+        if paragraphs != self.paragraphs || segments != self.segments || language != self.language {
+            read(paragraphs, in: segments, language: language)
         }
-        return !moving
+        return shown
     }
 
-    /// How far into the paragraph the line starts, by its share of the paragraph's text.
-    nonisolated static func fraction(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat {
-        let lengths = paragraph.lines.map { (line: $0, count: result.segments[$0].text.count) }
+    /// Takes a transcript in. A paragraph whose text is as it was keeps its height. One that is drawn
+    /// keeps the height it was measured at, and says so itself when that changes.
+    private func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String) {
+        let drawn = Set(self.paragraphs[shown.rows].map(\.id))
+        var known: [TranscriptParagraph.ID: Known] = [:]
+        known.reserveCapacity(paragraphs.count)
+        var order: [TranscriptParagraph.ID: Int] = [:]
+        order.reserveCapacity(paragraphs.count)
+        for (row, paragraph) in paragraphs.enumerated() {
+            let text = Transcript.text(of: paragraph, in: segments, language: language)
+            var entry = self.known[paragraph.id] ?? Known(text: text, told: tell(text))
+            if entry.text != text {
+                entry = Known(text: text, told: tell(text), measured: drawn.contains(paragraph.id) ? entry.measured : nil)
+            }
+            known[paragraph.id] = entry
+            order[paragraph.id] = row
+        }
+        self.paragraphs = paragraphs
+        self.segments = segments
+        self.language = language
+        self.known = known
+        self.order = order
+        stack()
+        _ = look()
+    }
+
+    /// A paragraph's height by its text, once the column's width is known.
+    private func tell(_ text: String) -> CGFloat {
+        column > 0 ? ParagraphView.height(of: text, width: column) : 0
+    }
+
+    /// Puts the paragraphs' heights together: where each starts, and how long the text is.
+    private func stack() {
+        let tall = paragraphs.map { known[$0.id]?.height ?? 0 }
+        heights = RowHeights(tall, lead: Self.gap, gap: Self.gap, trail: Self.margin - Self.gap)
+    }
+
+    /// What is in sight, where the text is asked to be.
+    private var sight: CGRect { visible.offsetBy(dx: 0, dy: owed) }
+
+    /// Works out what to draw: the paragraphs in sight and some way around them, so that one is there
+    /// before it is seen. Says whether that has changed.
+    private func look() -> Bool {
+        var next = Shown()
+        if column > 0, !paragraphs.isEmpty {
+            let sight = self.sight
+            let around = max(120, sight.height / 4)
+            next.rows = heights.rows(from: sight.minY - around, to: sight.maxY + around)
+            next.over = heights.top(of: next.rows.lowerBound)
+            next.under = heights.total - heights.top(of: next.rows.upperBound)
+        }
+        guard next != shown else {
+            return false
+        }
+        shown = next
+        return true
+    }
+
+    /// Has the text drawn again, with nothing moving for it: rows come and go where they are.
+    private func redraw() {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { revision += 1 }
+    }
+
+    // MARK: What the text says of itself
+
+    /// The column is this wide.
+    ///
+    /// The first time, every paragraph's height is told for it. After that the paragraphs that are
+    /// drawn follow a new width by themselves, and the others are told again once the width has
+    /// stayed for a moment; `set` then puts the text where what is in sight stays in place.
+    /// - Returns: Where to put the text at once: at a line the search found when the transcript opened.
+    func fit(_ width: CGFloat, set: @escaping @MainActor (CGFloat) -> Void) -> CGFloat? {
+        guard width > 0, abs(width - self.width) > 0.5 else {
+            return nil
+        }
+        self.width = width
+        guard column > 0 else {
+            column = width
+            retell(keeping: [])
+            _ = look()
+            redraw()
+            return waiting()
+        }
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: TextLayout.settle)
+            guard !Task.isCancelled, let self, let place = self.refit() else {
+                return
+            }
+            set(place)
+        }
+        return nil
+    }
+
+    /// Tells every paragraph's height again, for the column as wide as it is now. The ones in `keeping`
+    /// are drawn, at this width already, and keep the height they were measured at.
+    private func retell(keeping drawn: Set<TranscriptParagraph.ID>) {
+        for paragraph in paragraphs {
+            guard var entry = known[paragraph.id] else {
+                continue
+            }
+            entry.told = tell(entry.text)
+            if !drawn.contains(paragraph.id) {
+                entry.measured = nil
+            }
+            known[paragraph.id] = entry
+        }
+        stack()
+    }
+
+    /// The column's width has settled: the paragraphs that aren't drawn are told their heights for it.
+    /// Says where to put the text for what is at the top of what is in sight to stay there, if the
+    /// paragraphs over it are no longer as tall as they were.
+    private func refit() -> CGFloat? {
+        guard abs(width - column) > 0.5 else {
+            return nil
+        }
+        column = width
+        let top = heights.row(at: visible.minY)
+        let into = top.map { visible.minY - heights.top(of: $0) } ?? 0
+        retell(keeping: Set(paragraphs[shown.rows].map(\.id)))
+        let place = top.map { heights.top(of: $0) + into } ?? visible.minY
+        owed = abs(place - visible.minY) > 0.5 ? place - visible.minY : 0
+        _ = look()
+        redraw()
+        return owed == 0 ? nil : note(place)
+    }
+
+    /// A paragraph that is drawn is this tall.
+    /// - Returns: Where to put the text at once, when the paragraph is wholly over what is in sight and
+    ///   another height than it was taken to be: what is in sight then stays where it is. Not while the
+    ///   text is on its way somewhere, which would stop it.
+    func measured(_ id: TranscriptParagraph.ID, as height: CGFloat) -> CGFloat? {
+        guard let row = order[id], height > 0 else {
+            return nil
+        }
+        known[id]?.measured = height
+        let end = heights.top(of: row) + heights[row]
+        let change = heights.set(height, of: row)
+        guard abs(change) > 0.01 else {
+            return nil
+        }
+        let held = end <= sight.minY + 0.5 && !flying && going == nil
+        if held {
+            owed += change
+        }
+        if look() {
+            redraw()
+        }
+        return held ? note(visible.minY + owed) : nil
+    }
+
+    /// What is in sight now.
+    /// - Returns: `place`, where to put the text at once: at a line the search found when the
+    ///   transcript opened. `byHand`, whether the user moved the text: it went somewhere that nothing
+    ///   here sent it, with the scroll bar's knob as much as by scrolling.
+    func show(_ rect: CGRect) -> (place: CGFloat?, byHand: Bool) {
+        let moved = abs(rect.minY - visible.minY) > 0.5
+        // A window made taller or a text made shorter can move the text too, to keep its end in sight.
+        let resized = abs(rect.height - visible.height) > 0.5 || abs(heights.total - seen) > 0.5
+        visible = rect
+        seen = heights.total
+        owed = 0
+        if look() {
+            redraw()
+        }
+        if let going, abs(rect.minY - going) < 0.5 {
+            // There.
+            heading = nil
+            mine = ContinuousClock.now
+            return (waiting(), false)
+        }
+        let asked = flying || ContinuousClock.now < mine
+        return (waiting(), moved && !resized && !asked)
+    }
+
+    /// The scroll view says how the text is moving. Says whether the user is moving it.
+    func moves(_ phase: ScrollPhase) -> Bool {
+        flying = phase == .animating
+        guard phase == .tracking || phase == .interacting else {
+            return false
+        }
+        heading = nil
+        return true
+    }
+
+    // MARK: Where the text goes
+
+    /// Where the text is on its way to, while it is.
+    private var going: CGFloat? {
+        guard let heading, ContinuousClock.now < heading.until else {
+            return nil
+        }
+        return heading.place
+    }
+
+    /// The text is asked to go somewhere: it is on its way there until it arrives, or for as long as
+    /// that can take.
+    func head(to place: CGFloat) {
+        let long: Duration = Motion.scroll == nil ? .milliseconds(100) : .milliseconds(500)
+        heading = (place, ContinuousClock.now + long)
+        mine = ContinuousClock.now + long
+    }
+
+    /// The text is put somewhere at once: the move that follows is not the user's.
+    private func note(_ place: CGFloat) -> CGFloat {
+        mine = max(mine, ContinuousClock.now + .milliseconds(100))
+        return place
+    }
+
+    /// The paragraph a line is in.
+    private func row(of line: Int) -> Int? {
+        // The paragraphs that start at or before the line: they are in the order of their lines.
+        var low = 0
+        var high = paragraphs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if paragraphs[middle].id <= line {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low > 0 && paragraphs[low - 1].lines.contains(line) ? low - 1 : nil
+    }
+
+    /// How far into the paragraph a line starts, by its share of the paragraph's text.
+    nonisolated static func fraction(of line: Int, in paragraph: TranscriptParagraph, of segments: [Segment]) -> CGFloat {
+        let lengths = paragraph.lines.map { (line: $0, count: segments[$0].text.count) }
         let total = lengths.reduce(0) { $0 + $1.count }
         guard total > 0 else {
             return 0
@@ -139,65 +331,46 @@ final class TextLayout {
         return CGFloat(lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }) / CGFloat(total)
     }
 
-    /// How far down the visible text a line is when the text has stopped: where it is now, or where
-    /// it will be once the text is where it is on its way to. Nil where that can't be told.
-    private func rest(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat? {
-        let part = Self.fraction(of: line, in: paragraph, of: result)
-        guard let heading else {
-            return frames[paragraph.id].map { $0.minY + $0.height * part }
-        }
-        if heading.paragraph == paragraph.id {
-            return heading.top + heading.tall * part
-        }
-        guard let frame = frames[paragraph.id], let target = frames[heading.paragraph] else {
+    /// How far down the text a line starts: where its paragraph does, and its share of the paragraph's
+    /// height. Nil before the heights are known.
+    private func place(of line: Int) -> CGFloat? {
+        guard column > 0, let row = row(of: line) else {
             return nil
         }
-        return frame.minY + frame.height * part + heading.top - target.minY
+        return heights.top(of: row) + heights[row] * Self.fraction(of: line, in: paragraphs[row], of: segments)
     }
 
-    /// Whether a line is left alone: it is in the middle of the text, or will be when the text has
-    /// stopped. Where a line is at this moment says nothing while the text is on its way elsewhere: a
-    /// line that only passed through the middle was taken for one that is there, and its seek was lost.
-    func leaves(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> Bool {
-        let height = visible.height
-        guard height > 0, let place = rest(of: line, in: paragraph, of: result) else {
-            return false
+    /// Where the text goes for the line being played: it scrolls only when the line leaves the middle
+    /// of what is in sight, and then brings it up to where the middle starts, so reading isn't
+    /// interrupted by every sentence. Nil for a line that is left alone.
+    ///
+    /// On its way somewhere, the text is taken to be there already. Where a line is at that moment
+    /// says nothing: one that only passed through the middle was taken for one that is there, and its
+    /// seek was lost.
+    func aim(at line: Int) -> CGFloat? {
+        guard let start = place(of: line) else {
+            return nil
         }
-        // Half a point either way, for a line that was brought to where the middle starts.
-        return place > height * Self.middle.lowerBound - 0.5 && place < height * Self.middle.upperBound + 0.5
+        return heights.aim(at: start, from: going ?? visible.minY, visible: visible.height, middle: Self.middle)
     }
 
-    /// How the text goes to a line, for the line to stop where following brings it.
-    ///
-    /// A paragraph that is laid out stops with the line where the middle starts. One that isn't is far
-    /// away, and where its lines are isn't known: its height is told from its text, and the line stops
-    /// a line lower, which is still in the middle if that is off by a line.
-    ///
-    /// An anchor can't stop a paragraph that is cut off at one edge only, so then the room over or
-    /// under it is lined up (see `RowStop`). Where that room can't be where it is asked to be, over the
-    /// first paragraph or under the last one, the scroll view stops at the text's start or end.
-    func aim(at line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
-             of result: MeetingResult, language: String) -> Aim {
-        let height = visible.height
-        guard height > 0, let index = paragraphs.firstIndex(where: { $0.id == paragraph.id }) else {
-            // The scroll view hasn't said how tall it is.
-            return Aim(row: .paragraph(paragraph.id), anchor: nil)
+    /// Where the text goes to show a line the search found: with the line in the middle of what is in
+    /// sight. Nil before the text knows its size: the line is kept, and `show` or `fit` says where to
+    /// put the text once it does.
+    func find(_ line: Int) -> CGFloat? {
+        wanted = line
+        guard let place = waiting() else {
+            return nil
         }
-        let laidOut = frames[paragraph.id]?.height
-        let tall = laidOut ?? ParagraphView.height(
-            of: Transcript.text(of: paragraph, in: result.segments, language: language),
-            width: visible.width - 2 * Self.margin
-        )
-        let place = height * Self.middle.lowerBound + (laidOut == nil ? Self.slack : 0)
-        // Where the paragraph's top has to stop for its line to stop there.
-        let top = place - tall * Self.fraction(of: line, in: paragraph, of: result)
-        let stop = RowStop(top: top, of: tall, in: height, gap: Self.gap)
-        let row: TextRow.Target = switch stop.row {
-        case .itself: .paragraph(paragraph.id)
-        case .gapOver: index > 0 ? .gap(under: paragraphs[index - 1].id) : .start
-        case .gapUnder: .gap(under: paragraph.id)
+        return abs(place - (going ?? visible.minY)) > 0.5 ? place : nil
+    }
+
+    /// Where to put the text for the line that is waiting to be shown, once that can be told.
+    private func waiting() -> CGFloat? {
+        guard let line = wanted, visible.height > 0, let place = place(of: line) else {
+            return nil
         }
-        let heading = Heading(paragraph: paragraph.id, tall: tall, top: stop.top(of: tall, in: height, gap: Self.gap))
-        return Aim(row: row, anchor: stop.anchor, heading: heading)
+        wanted = nil
+        return note(heights.stop(place - visible.height / 2, visible: visible.height))
     }
 }
