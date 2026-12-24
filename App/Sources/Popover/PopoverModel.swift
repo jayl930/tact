@@ -249,6 +249,22 @@ final class PopoverModel {
         return true
     }
 
+    /// Records a meeting in another app: online, unless it is a hybrid one. The popover opens instead
+    /// when something has to be allowed first, with that meeting shown.
+    func recordCall(in id: UUID?) {
+        guard !app.recorder.isRecording else {
+            return
+        }
+        meetingID = meetings.first { $0.id == id }?.id
+        if draft.mode == .inPerson {
+            overrides[meetingID, default: Override()].mode = .online
+        }
+        app.access.refresh()
+        if app.access.systemAudio != .allowed || !toggleRecording() {
+            reopen?()
+        }
+    }
+
     /// Shows macOS's question; once allowed, records right away and opens the popover again.
     func allowMicrophone() {
         Task {

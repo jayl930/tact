@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var window: MainWindowController?
     private var hotkey: Hotkey?
+    private var meetingCard: MeetingCardController?
     /// The main window's page. The File menu names what ⌘N makes on it.
     let navigation = Navigation()
     private let updates = Updates()
@@ -73,7 +74,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             checkForUpdates: { [weak self] in self?.updates.check() },
             quit: { NSApp.terminate(nil) }
         )
-        statusItem = StatusItemController(model: model, popover: popover, updates: updates, actions: actions)
+        let statusItem = StatusItemController(model: model, popover: popover, updates: updates, actions: actions)
+        self.statusItem = statusItem
+        let card = MeetingCardController(model: model, asker: MeetingAsker(app: model, popover: popover)) { [weak statusItem] in
+            statusItem?.iconSpot
+        }
+        statusItem.onOpenChange = { [weak card] in card?.popoverIsOpen = $0 }
+        meetingCard = card
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
         hotkey = Hotkey { [weak self] in
             if !popover.toggleRecording() {

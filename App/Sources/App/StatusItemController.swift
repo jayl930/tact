@@ -25,14 +25,14 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     private var closedAt = Date.distantPast
     /// Where the popover is drawn in the panel, in SwiftUI's top-down window coordinates.
     private var contentFrame = CGRect.zero
-    /// Fading out after `closePopover`; it is ordered out at the end.
-    private var fadingOut = false
     private var hosting: NSView?
     private var retainedHosting: NSViewController?
     /// The hosting view's height: from just above the popover to the bottom of the screen.
     private var fullHeight: CGFloat = 720
     /// Cuts the panel down once the popover has finished shrinking.
     private var shrink: DispatchWorkItem?
+    /// The popover opened, or has closed.
+    var onOpenChange: ((Bool) -> Void)?
 
     init(model: AppModel, popover popoverModel: PopoverModel, updates: Updates, actions: AppActions) {
         self.model = model
@@ -87,18 +87,15 @@ final class StatusItemController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        if fadingOut {
-            finishClosing()
-        }
-        guard !panel.isVisible, let button = item.button, let buttonWindow = button.window else {
+        panel.finishFadingOut()
+        guard !panel.isVisible, let (spot, screen) = iconSpot else {
             return
         }
         popoverModel.prepare()
-        let iconFrame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         // A small gap under the menu bar itself (not just the icon, which can be shorter than the
         // bar), like the system's own menus.
-        anchor = NSPoint(x: iconFrame.midX, y: min(buttonWindow.frame.minY, iconFrame.minY) - 2)
-        pin(screen: buttonWindow.screen)
+        anchor = NSPoint(x: spot.x, y: spot.y - 2)
+        pin(screen: screen)
         hosting?.layoutSubtreeIfNeeded()
         NSApp.activate()
         popoverModel.isOpen = false
@@ -116,50 +113,29 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             withAnimation(Motion.menuIn) { popoverModel.isOpen = true }
         }
         startMonitors()
+        onOpenChange?(true)
+    }
+
+    /// Under the middle of the icon, at the menu bar's lower edge, and the screen that is on.
+    var iconSpot: (point: NSPoint, screen: NSScreen?)? {
+        guard let button = item.button, let window = button.window else {
+            return nil
+        }
+        let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
+        return (NSPoint(x: icon.midX, y: min(window.frame.minY, icon.minY)), window.screen)
     }
 
     func closePopover() {
-        guard panel.isVisible, !fadingOut else {
+        guard panel.isVisible, !panel.isFadingOut else {
             return
         }
         stopMonitors()
         closedAt = Date()
         model.recorder.clearError()
-        fadingOut = true
-        panel.ignoresMouseEvents = true
-        // On the next turn. Once the people picker has been open, AppKit times a fade started in this
-        // turn from when the popover last came to rest, so a second later it was over before it showed
-        // and the panel was simply gone. Why only the picker does this is not known.
-        DispatchQueue.main.async { [weak self] in self?.fadeOut() }
-    }
-
-    private func fadeOut() {
-        // Shown again in between.
-        guard fadingOut else {
-            return
+        panel.fadeOut { [weak self] in
+            self?.popoverModel.isOpen = false
+            self?.onOpenChange?(false)
         }
-        // Only the panel fades. Fading the popover inside it as well made the two multiply, so it was
-        // nearly gone halfway through.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Motion.menuOutSeconds
-            context.timingFunction = Motion.menuOutCurve
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                self?.finishClosing()
-            }
-        }
-    }
-
-    private func finishClosing() {
-        guard fadingOut else {
-            return
-        }
-        fadingOut = false
-        panel.orderOut(nil)
-        popoverModel.isOpen = false
-        panel.alphaValue = 1
-        panel.ignoresMouseEvents = false
     }
 
     /// Hangs the panel from the icon, inside the screen. The popover's shadow is drawn inside the
@@ -272,12 +248,17 @@ final class StatusItemController: NSObject, NSWindowDelegate {
 }
 
 /// Lays its subviews out from the top, so the hosting view stays put when the panel's height changes.
-final class FlippedView: NSView {
+class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
 /// Borderless panel that can take keyboard focus (for arrow keys and the search field).
-final class MenuBarPanel: NSPanel {
+class MenuBarPanel: NSPanel {
+    /// Ends the fade that is going on; nil when none is.
+    private var fadedOut: (() -> Void)?
+    /// Counts the fades, so one that was cut short can't end the next.
+    private var fades = 0
+
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -293,6 +274,50 @@ final class MenuBarPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    var isFadingOut: Bool { fadedOut != nil }
+
+    /// Fades the whole panel out and takes it off the screen; `completion` runs once it is gone.
+    func fadeOut(_ completion: @escaping () -> Void) {
+        fadedOut = completion
+        fades += 1
+        let fade = fades
+        ignoresMouseEvents = true
+        // On the next turn. Once the people picker has been open, AppKit times a fade started in this
+        // turn from when the popover last came to rest, so a second later it was over before it showed
+        // and the panel was simply gone. Why only the picker does this is not known.
+        DispatchQueue.main.async { [weak self] in
+            // Shown again in between.
+            guard let self, isFadingOut, fade == fades else {
+                return
+            }
+            // Only the panel fades. Fading what is inside it as well made the two multiply, so it was
+            // nearly gone halfway through.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Motion.menuOutSeconds
+                context.timingFunction = Motion.menuOutCurve
+                self.animator().alphaValue = 0
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    if let self, fade == self.fades {
+                        self.finishFadingOut()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Gone at once, for one that is shown again.
+    func finishFadingOut() {
+        guard let completion = fadedOut else {
+            return
+        }
+        fadedOut = nil
+        orderOut(nil)
+        alphaValue = 1
+        ignoresMouseEvents = false
+        completion()
+    }
 }
 
 extension AppSettings.Appearance {
