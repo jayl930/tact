@@ -1,0 +1,236 @@
+import Foundation
+import Testing
+@testable import TactCore
+
+@Suite struct MeetingPromptsTests {
+    private let zoom = "us.zoom.xos"
+    private let chrome = "com.google.Chrome"
+
+    /// Zoom took the microphone at 0 and Tact asked at 5.
+    private func asked() -> MeetingPrompts {
+        var prompts = MeetingPrompts()
+        prompts.microphone(usedBy: [zoom], at: 0)
+        prompts.advance(to: 5)
+        return prompts
+    }
+
+    /// Recorded from 6, with the meeting going on.
+    private func recorded() -> MeetingPrompts {
+        var prompts = asked()
+        prompts.recording(true, at: 6)
+        return prompts
+    }
+
+    @Test func asksOnceTheMicrophoneHasBeenUsedForAWhile() {
+        var prompts = MeetingPrompts()
+        #expect(prompts.nextChange == nil)
+        prompts.microphone(usedBy: [zoom], at: 0)
+        #expect(prompts.nextChange == 5)
+        prompts.advance(to: 4.9)
+        #expect(prompts.prompt == nil)
+        prompts.advance(to: 5)
+        #expect(prompts.prompt == .started(app: zoom))
+    }
+
+    @Test func aShortUseIsNoMeeting() {
+        var prompts = MeetingPrompts()
+        prompts.microphone(usedBy: [zoom], at: 0)
+        prompts.microphone(usedBy: [], at: 3)
+        prompts.microphone(usedBy: [zoom], at: 4)
+        prompts.advance(to: 6)
+        #expect(prompts.prompt == nil)
+        #expect(prompts.nextChange == 9)
+    }
+
+    @Test func theQuestionLeavesByItselfAndIsAskedOncePerMeeting() {
+        var prompts = asked()
+        #expect(prompts.nextChange == 35)
+        prompts.advance(to: 35)
+        #expect(prompts.prompt == nil)
+        // Lets go for a moment, to change the microphone.
+        prompts.microphone(usedBy: [], at: 100)
+        prompts.microphone(usedBy: [zoom], at: 108)
+        prompts.advance(to: 200)
+        #expect(prompts.prompt == nil)
+        #expect(prompts.nextChange == nil)
+    }
+
+    @Test func theNextMeetingIsAskedAboutAgain() {
+        var prompts = asked()
+        prompts.dismiss()
+        #expect(prompts.prompt == nil)
+        prompts.microphone(usedBy: [], at: 100)
+        // Nothing advanced it in between.
+        prompts.microphone(usedBy: [zoom], at: 111)
+        prompts.advance(to: 116)
+        #expect(prompts.prompt == .started(app: zoom))
+    }
+
+    @Test func theQuestionGoesWithItsMeeting() {
+        var prompts = asked()
+        prompts.microphone(usedBy: [], at: 7)
+        #expect(prompts.prompt == .started(app: zoom))
+        prompts.advance(to: 17)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func itStaysWhileThePointerIsOnIt() {
+        var prompts = asked()
+        prompts.hold(true, at: 34)
+        prompts.advance(to: 60)
+        #expect(prompts.prompt == .started(app: zoom))
+        #expect(prompts.nextChange == nil)
+        prompts.hold(false, at: 60)
+        #expect(prompts.nextChange == 65)
+        prompts.advance(to: 65)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aShortHoldTakesNoTimeAway() {
+        var prompts = asked()
+        prompts.hold(true, at: 6)
+        prompts.hold(false, at: 7)
+        #expect(prompts.nextChange == 35)
+    }
+
+    @Test func recordingAnswersTheQuestionAndTheEndIsNoticed() {
+        var prompts = recorded()
+        #expect(prompts.prompt == nil)
+        prompts.microphone(usedBy: [], at: 100)
+        #expect(prompts.nextChange == 110)
+        prompts.advance(to: 109)
+        #expect(prompts.prompt == nil)
+        prompts.advance(to: 110)
+        #expect(prompts.prompt == .ended)
+        // Waits for an answer.
+        #expect(prompts.nextChange == nil)
+        prompts.recording(false, at: 500)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aRecordingStartedBeforeTheMeetingNoticesItsEndToo() {
+        var prompts = MeetingPrompts()
+        prompts.recording(true, at: 0)
+        prompts.microphone(usedBy: [zoom], at: 10)
+        prompts.advance(to: 15)
+        #expect(prompts.prompt == nil)
+        prompts.microphone(usedBy: [], at: 50)
+        prompts.advance(to: 60)
+        #expect(prompts.prompt == .ended)
+    }
+
+    @Test func aRecordingWithoutAMeetingIsNeverAskedAbout() {
+        var prompts = MeetingPrompts()
+        prompts.recording(true, at: 0)
+        prompts.microphone(usedBy: [chrome], at: 10)
+        prompts.microphone(usedBy: [], at: 12)
+        prompts.advance(to: 100)
+        #expect(prompts.prompt == nil)
+        // Nor one that began after the meeting was over.
+        var later = asked()
+        later.microphone(usedBy: [], at: 20)
+        later.advance(to: 30)
+        later.recording(true, at: 40)
+        later.advance(to: 100)
+        #expect(later.prompt == nil)
+    }
+
+    @Test func theEndWaitsForTheLastMeetingApp() {
+        var prompts = recorded()
+        prompts.microphone(usedBy: [zoom, chrome], at: 20)
+        prompts.advance(to: 25)
+        prompts.microphone(usedBy: [chrome], at: 30)
+        prompts.advance(to: 40)
+        #expect(prompts.prompt == nil)
+        prompts.microphone(usedBy: [], at: 50)
+        prompts.advance(to: 60)
+        #expect(prompts.prompt == .ended)
+    }
+
+    @Test func theEndIsTakenBackWhenAMeetingGoesOn() {
+        var prompts = recorded()
+        prompts.microphone(usedBy: [], at: 100)
+        prompts.advance(to: 110)
+        prompts.microphone(usedBy: [zoom], at: 120)
+        #expect(prompts.prompt == .ended)
+        prompts.advance(to: 125)
+        #expect(prompts.prompt == nil)
+        prompts.microphone(usedBy: [], at: 200)
+        prompts.advance(to: 210)
+        #expect(prompts.prompt == .ended)
+    }
+
+    @Test func keepRecordingIsAskedOnce() {
+        var prompts = recorded()
+        prompts.microphone(usedBy: [], at: 100)
+        prompts.advance(to: 110)
+        prompts.dismiss()
+        prompts.advance(to: 1_000)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func stoppingDuringTheMeetingDoesNotAskToRecordItAgain() {
+        var prompts = recorded()
+        prompts.recording(false, at: 50)
+        prompts.advance(to: 100)
+        #expect(prompts.prompt == nil)
+    }
+}
+
+@Suite struct MeetingAppsTests {
+    @Test func onlyMeetingAppsCount() {
+        #expect(MeetingApps.app(for: "us.zoom.xos", safariIsOpen: false) == "us.zoom.xos")
+        #expect(MeetingApps.app(for: "com.superduper.superwhisper", safariIsOpen: true) == nil)
+        #expect(MeetingApps.app(for: "com.apple.VoiceMemos", safariIsOpen: true) == nil)
+        // Whole IDs only, spelled either way.
+        #expect(MeetingApps.app(for: "com.google.chrome", safariIsOpen: false) == "com.google.Chrome")
+        #expect(MeetingApps.app(for: "com.google.Chrome.remotedesktop", safariIsOpen: false) == nil)
+    }
+
+    @Test func webKitIsSafariOnlyWhileSafariIsOpen() {
+        #expect(MeetingApps.app(for: "com.apple.WebKit.GPU", safariIsOpen: true) == MeetingApps.safari)
+        #expect(MeetingApps.app(for: "com.apple.WebKit.GPU", safariIsOpen: false) == nil)
+    }
+
+    @Test func faceTimeRunsInASystemService() {
+        #expect(MeetingApps.app(for: "com.apple.avconferenced", safariIsOpen: false) == MeetingApps.faceTime)
+    }
+}
+
+@Suite struct MeetingGuessTests {
+    private var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .gmt
+        return calendar
+    }
+
+    /// In December 2026, where the 24th is a Thursday.
+    private func time(_ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)))
+    }
+
+    private func recording(_ meetingID: UUID?, _ start: Date) -> Recording {
+        Recording(title: "T", meetingID: meetingID, startedAt: start, mode: .online, language: "ko",
+                  folderID: nil, attendeeIDs: [], audioDirectory: "/tmp/x", hasSystemTrack: true)
+    }
+
+    @Test func theMeetingOfThisWeekdayAndTime() throws {
+        let (weekly, other) = (UUID(), UUID())
+        let recordings = try [
+            recording(other, time(23, 10)), recording(weekly, time(17, 10, 2)), recording(other, time(10, 10)),
+            recording(nil, time(17, 10, 20)), recording(other, time(17, 15)),
+        ]
+        let now = try time(24, 9, 58)
+        #expect(MeetingGuess.meetingID(at: now, in: recordings, calendar: calendar) == weekly)
+        #expect(MeetingGuess.meetingID(at: now, in: recordings.reversed(), calendar: calendar) == weekly)
+    }
+
+    @Test func noneWhenTheTimeOrTheMeetingIsTooFarOff() throws {
+        let weekly = UUID()
+        let recordings = try [recording(weekly, time(17, 10))]
+        #expect(try MeetingGuess.meetingID(at: time(24, 10, 30), in: recordings, calendar: calendar) == weekly)
+        #expect(try MeetingGuess.meetingID(at: time(24, 10, 31), in: recordings, calendar: calendar) == nil)
+        let old = try time(24, 10).addingTimeInterval(-42 * 86_400)
+        #expect(try MeetingGuess.meetingID(at: time(24, 10), in: [recording(weekly, old)], calendar: calendar) == nil)
+    }
+}

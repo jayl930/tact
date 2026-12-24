@@ -197,6 +197,14 @@ struct SettingsPage: View {
                 ActionButton(tr("Allow…", "허용…")) { access.allowSystemAudio() }
             }
         }
+        row(tr("Ask to record meetings", "회의 녹음 묻기"),
+            note: tr("When one starts or ends in Zoom, Chrome and others.", "Zoom, Chrome 등에서 회의가 시작되거나 끝나면 물어봐요.")) {
+            Toggle(tr("Ask to record meetings", "회의 녹음 묻기"), isOn: $settings.asksToRecord)
+                .toggleStyle(PlainSwitch())
+        }
+        if settings.asksToRecord, !settings.unaskedApps.isEmpty {
+            row(tr("Don’t ask for", "묻지 않는 앱")) { UnaskedApps(apps: $settings.unaskedApps) }
+        }
         row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
             SegmentedOrMenu(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases,
                             label: tr("Keep audio", "오디오 보관"), compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420),

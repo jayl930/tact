@@ -22,6 +22,8 @@ final class AppModel {
     let summarizer: Summarizer
     let presentation = PresentationMode()
     let access = RecordingAccess()
+    /// A recording begins or is over, for what is built after the services.
+    @ObservationIgnored var onRecordingChange: ((Bool) -> Void)?
 
     /// Old Tact uses the same folder (lowercase `recordings`, `models`), so new folder names must not
     /// collide with them on a case-insensitive disk.
@@ -165,8 +167,9 @@ final class AppModel {
 
     func launch() {
         presentation.restoreAfterCrash()
-        recorder.onActiveChange = { [presentation, voices] active in
+        recorder.onActiveChange = { [weak self, presentation, voices] active in
             presentation.recordingChanged(active)
+            self?.onRecordingChange?(active)
             // The mic would record it.
             if active {
                 voices.stopPlaying()

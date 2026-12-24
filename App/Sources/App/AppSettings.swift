@@ -117,6 +117,21 @@ final class AppSettings {
         }
     }
     @ObservationIgnored var onPluginsChange: ((Bool) -> Void)?
+    /// Asks to record when a meeting starts in another app, and says when it is over. On at first.
+    var asksToRecord: Bool {
+        didSet {
+            defaults.set(asksToRecord, forKey: "asksToRecord")
+            onAsksToRecordChange?()
+        }
+    }
+    /// The apps it never asks for, by bundle ID.
+    var unaskedApps: [String] {
+        didSet {
+            defaults.set(unaskedApps, forKey: "unaskedApps")
+            onAsksToRecordChange?()
+        }
+    }
+    @ObservationIgnored var onAsksToRecordChange: (() -> Void)?
     /// The plugin a new summary is made with; nil, or one that is gone, is the first that is ready.
     var summaryPluginID: UUID? { didSet { defaults.set(summaryPluginID?.uuidString, forKey: "summaryPluginID") } }
     /// Where transcripts and summaries of recordings without a meeting are saved; nil, or a folder that
@@ -179,6 +194,8 @@ final class AppSettings {
             ?? Glossary(replacing: defaults.string(forKey: "termReplacements") ?? "")
         fileName = FileNameTemplate(stored: defaults.string(forKey: "fileName"))
         pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
+        asksToRecord = defaults.object(forKey: "asksToRecord") as? Bool ?? true
+        unaskedApps = defaults.stringArray(forKey: "unaskedApps") ?? []
         showsInDock = Self.showsInDock(defaults)
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))
