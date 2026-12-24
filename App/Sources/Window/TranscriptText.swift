@@ -20,6 +20,7 @@ struct TranscriptText<Row: View>: View {
     private let cursor: TranscriptCursor
     private let following: TextFollowing
     private let editing: TranscriptParagraph.ID?
+    private let offered: TranscriptParagraph.ID?
     private let stamp: RowStamp
     private let row: (TranscriptParagraph) -> Row
     @State private var layout: TextLayout
@@ -34,11 +35,13 @@ struct TranscriptText<Row: View>: View {
     ///   - place: Where the text was when it was last shown. It starts there.
     ///   - editing: The paragraph being corrected. It stays drawn wherever the text is scrolled to:
     ///     made again, its text box would have lost the caret and what can be undone.
+    ///   - offered: A paragraph with an offer line drawn under it, which makes it taller than its text.
     ///   - stamp: A new one each time the page around the text is drawn again. Only then are the
     ///     paragraphs that stay made again, as all of them are in a stack that holds them itself.
     init(paragraphs: [TranscriptParagraph], result: MeetingResult, language: String, search: String,
          found: Binding<FoundPlaces>, cursor: TranscriptCursor, following: TextFollowing, place: TextPlace,
-         editing: TranscriptParagraph.ID?, stamp: RowStamp, @ViewBuilder row: @escaping (TranscriptParagraph) -> Row) {
+         editing: TranscriptParagraph.ID?, offered: TranscriptParagraph.ID?, stamp: RowStamp,
+         @ViewBuilder row: @escaping (TranscriptParagraph) -> Row) {
         self.paragraphs = paragraphs
         self.result = result
         self.language = language
@@ -47,6 +50,7 @@ struct TranscriptText<Row: View>: View {
         self.cursor = cursor
         self.following = following
         self.editing = editing
+        self.offered = offered
         self.stamp = stamp
         self.row = row
         // Only the first of these is kept, for as long as the text is shown.
@@ -55,7 +59,7 @@ struct TranscriptText<Row: View>: View {
     }
 
     var body: some View {
-        let shown = layout.rows(of: paragraphs, in: result.segments, language: language, keeping: editing, stamp: stamp)
+        let shown = layout.rows(of: paragraphs, in: result.segments, language: language, taller: (editing, offered), stamp: stamp)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // As wide as the column the paragraphs are in, which their heights are told for.

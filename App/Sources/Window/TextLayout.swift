@@ -14,7 +14,7 @@ import TactEngineKit
 /// place far away could not be gone to in one movement.
 ///
 /// It belongs to one scroll view, made and gone with it (`TranscriptText`), and starts from where the page says the text was (`TextPlace`),
-/// with the heights the page has kept. The text reads `rows(of:in:language:keeping:stamp:)` and is drawn again when what that gives
+/// with the heights the page has kept. The text reads `rows(of:in:language:taller:stamp:)` and is drawn again when what that gives
 /// changes; nothing here draws the page around the text again.
 @MainActor
 @Observable
@@ -94,11 +94,12 @@ final class TextLayout {
     /// What to draw of this transcript. Called by the text as it is drawn: a transcript that is new or
     /// has changed gets its heights here, so that the paragraphs and their heights are never apart.
     /// - Parameters:
-    ///   - keeping: A paragraph to draw wherever the text is scrolled to: the one being corrected,
-    ///     whose text box would lose what was typed, its caret and its undo if it were made again.
+    ///   - taller: The paragraphs that are taller than their text for now. `box` is the one being
+    ///     corrected: it is drawn wherever the text is scrolled to, since its text box would lose what
+    ///     was typed, its caret and its undo if it were made again. `offer` has an offer line under it.
     ///   - stamp: The drawing of the page these come from. For the same one, nothing is compared.
     func rows(of paragraphs: [TranscriptParagraph], in segments: [Segment], language: String,
-              keeping: TranscriptParagraph.ID?, stamp: RowStamp) -> RowWindow {
+              taller: (box: TranscriptParagraph.ID?, offer: TranscriptParagraph.ID?), stamp: RowStamp) -> RowWindow {
         _ = revision
         guard stamp !== self.stamp else {
             return shown
@@ -111,23 +112,25 @@ final class TextLayout {
             heights.layout = self
         }
         let before = self.keeping
-        self.keeping = keeping
-        // A paragraph that was drawn only for its text box, which is closed now: it goes with the box,
-        // and is never measured without it.
-        let gone: TranscriptParagraph.ID? = before == keeping ? nil : before.flatMap { drawn.contains($0) ? nil : $0 }
+        self.keeping = taller.box
+        // Paragraphs that were taller than their text and are so no more. One of them that is not
+        // drawn is never measured without its text box or its offer line.
+        let gone = heights.leaving([taller.box, taller.offer]).subtracting(drawn)
         if !heights.holds(paragraphs, in: segments, language: language) {
             read(paragraphs, in: segments, language: language, gone: gone)
         } else if first {
+            // The text comes back: nothing of it is drawn yet.
+            heights.forget(gone)
             heights.tell(at: kept.anchor)
             resume()
             tell()
             // Told just now, a paragraph over that place may have moved it.
             resume()
             _ = look()
-        } else if let gone {
+        } else if !gone.isEmpty {
             holding { heights.forget(gone) }
         }
-        if keeping != before {
+        if taller.box != before {
             _ = look()
         }
         return shown
@@ -137,15 +140,13 @@ final class TextLayout {
     ///
     /// The line at the top of what is in sight stays there: speakers named as one person, or a word replaced everywhere, change the heights
     /// of paragraphs over it. The text is drawn for that place here and put there right after (`settled`), since drawing can't move it.
-    /// - Parameter gone: A paragraph that was drawn only for its text box, which is closed now.
-    private func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String, gone: TranscriptParagraph.ID?) {
+    /// - Parameter gone: Paragraphs that were taller than their text, are so no more and are not drawn.
+    private func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String, gone: Set<TranscriptParagraph.ID>) {
         // A text that comes back starts at the line that was at the top when it went.
         let held = resumed == nil ? anchor(at: sight.minY) : kept.anchor
         let old = self.segments
-        if let gone {
-            // After the line at the top was taken, so that what is in sight stays where it is.
-            heights.forget(gone)
-        }
+        // After the line at the top was taken, so that what is in sight stays where it is.
+        heights.forget(gone)
         heights.read(paragraphs, in: segments, language: language, drawn: drawn)
         reads += 1
         // Lines that were waiting are known again by when they start: a correction may have given them

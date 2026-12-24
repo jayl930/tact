@@ -59,6 +59,9 @@ final class TextHeights {
     private var known: [TranscriptParagraph.ID: Known] = [:]
     /// Where each paragraph is among them.
     private var order: [TranscriptParagraph.ID: Int] = [:]
+    /// The paragraphs that are taller than their text for now: the one with the text box, and the one
+    /// with an offer line under it (`leaving`).
+    private var taller: Set<TranscriptParagraph.ID> = []
     /// The telling that is under way, away from the main thread.
     private var telling: Task<Void, Never>?
     /// Counted up for every telling, so that one that was given up is known by its number.
@@ -246,14 +249,28 @@ final class TextHeights {
         return abs(table.set(height, of: row)) > 0.01
     }
 
-    /// A paragraph that was drawn only for its text box is not drawn any more: it is as tall as its text
-    /// again. What it measured with the box open no longer holds, and nothing would say so.
-    func forget(_ id: TranscriptParagraph.ID) {
-        guard known[id]?.measured != nil else {
-            return
+    /// Takes in which paragraphs are taller than their text for now: the one with the text box, and the
+    /// one with an offer line under it. It outlives the layout, so a box that was open when the summary
+    /// took the text's place is known of when the text comes back.
+    /// - Returns: The ones that were so and are so no more.
+    func leaving(_ taller: [TranscriptParagraph.ID?]) -> Set<TranscriptParagraph.ID> {
+        let now = Set(taller.compactMap { $0 })
+        defer { self.taller = now }
+        return self.taller.subtracting(now)
+    }
+
+    /// Paragraphs that were taller than their text, and are not drawn, are as tall as their text again.
+    /// What they measured with a text box or an offer line no longer holds, and nothing would say so:
+    /// only a paragraph that is drawn says how tall it is.
+    func forget(_ ids: Set<TranscriptParagraph.ID>) {
+        var changed = false
+        for id in ids where known[id]?.measured != nil {
+            known[id]?.measured = nil
+            changed = true
         }
-        known[id]?.measured = nil
-        stack()
+        if changed {
+            stack()
+        }
     }
 
     // MARK: Telling the heights

@@ -123,7 +123,11 @@ struct TranscriptDetail: View {
             saveEdit()
             player.pause()
         }
-        .onDisappear { player.unload() }
+        .onDisappear {
+            player.unload()
+            // Shown again, the page opens its audio again, and its sentences are links from the start.
+            loaded = false
+        }
         .onChange(of: canEdit) {
             // The transcript is about to be replaced.
             saveEdit()
@@ -159,9 +163,10 @@ struct TranscriptDetail: View {
     private var hasAudio: Bool { !recording.audioDeleted && recording.status != .recording }
 
     /// Whether the recording can be played. It is taken to be so while its audio is being opened, and
-    /// not only once that has failed. So the player bar is there from the start, and every sentence is
-    /// a link from the start: made links only when the audio was open, the whole text was laid out and
-    /// drawn a second time, a moment after it was first made.
+    /// only once that has failed is it not. So the player bar is there from the start, and every
+    /// sentence is a link from the start: made links only when the audio was open, the whole text was
+    /// laid out and drawn a second time, a moment after it was first made. A recording whose audio
+    /// turns out to be missing pays that instead: its links and its bar go a moment after they came.
     private var canPlay: Bool { hasAudio && (!loaded || player.duration > 0) }
 
     /// Not while it is transcribed again: the text and the speakers are about to change.
@@ -333,7 +338,7 @@ struct TranscriptDetail: View {
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
         TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
                        found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
-                       stamp: RowStamp()) { paragraph in
+                       offered: offered, stamp: RowStamp()) { paragraph in
             row(paragraph, of: result)
                 // While a speaker's menu is open, their own lines stand out. Only the dimming fades: with the
                 // animation on the whole paragraph, the paragraphs also slid to their new places when a
@@ -423,8 +428,16 @@ extension TranscriptDetail {
 
     // MARK: Glossary
 
+    /// The paragraph that has the offer under it, while one is shown.
+    private var offered: TranscriptParagraph.ID? {
+        guard let offer, offer.recordingID == recording.id, editing == nil else {
+            return nil
+        }
+        return offer.paragraphID
+    }
+
     @ViewBuilder private func offerLine(under paragraph: TranscriptParagraph) -> some View {
-        if let offer, offer.recordingID == recording.id, offer.paragraphID == paragraph.id, editing == nil {
+        if let offer, offered == paragraph.id {
             GlossaryOfferLine(offer: offer, showsPlaces: $showsPlaces) {
                 self.offer?.remember(in: settings)
             } replace: {
