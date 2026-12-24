@@ -12,17 +12,24 @@ extension TextLayout {
     /// How long the column's width has to stay as it is before the heights of the paragraphs that
     /// aren't drawn are told again for it. Dragging the window's edge changes it on every frame.
     nonisolated static let settle: Duration = .milliseconds(200)
-    /// For how long after a new text first had its heights told, another width is taken at once. As the app
-    /// starts, the column passes through a width it doesn't keep (measured: 315 pt, then 777 pt). A
-    /// text that comes back after the summary has its heights already, and a width that only passes
-    /// must not make guesses of them: it waits for the width to stay (`settle`), as for any later
-    /// change.
+    /// For how long after a new text first had its heights guessed (`begin`), another width is
+    /// taken at once. As the app starts, the column passes through a width it doesn't keep
+    /// (measured: 315 pt, then 777 pt). A text that comes back after the summary has its heights
+    /// already, and a width that only passes must not make guesses of them: it waits for the width
+    /// to stay (`settle`), as for any later change.
     nonisolated static let fresh: Duration = .milliseconds(500)
     /// For how long after a text that came back first said where it is, it is put where it is sent,
     /// without the movement. Measured on a Mac: a movement asked together with that first report
     /// starts from the text's very start, and the whole text flies by. Asked 103 ms later it starts
     /// from where the text is. A put lands right.
     nonisolated static let landing: Duration = .milliseconds(150)
+    /// The width of the column and the height of the text area that a text was last shown in. A new text
+    /// starts as if it had them (`init`), so its first paragraphs are in its first drawing. Without them
+    /// it draws nothing until its first layout has said how big it is, and the page is laid out once
+    /// without its text. They are wrong when the window's size changed with no text in it, or when the
+    /// page has more or less over its text than the last one had: the real ones follow in that first
+    /// layout, and are taken as any change of them is (`fit`, `size`).
+    static var last: CGSize?
 
     /// Something to do with the text's place: put it there at once, or move it there with
     /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.

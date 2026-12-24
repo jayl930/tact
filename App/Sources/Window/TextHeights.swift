@@ -40,6 +40,8 @@ final class TextHeights {
     /// person can make a single paragraph of a whole conversation. This is about 8,000 Korean
     /// characters, which take about 16 ms to tell: longer, and a frame would be missed for it.
     private static let fewBytes = 24_000
+    /// How many characters of a text are told to guess from, when nothing was told yet (`sampled`).
+    private static let sample = 400
 
     private(set) var paragraphs: [TranscriptParagraph] = []
     private(set) var segments: [Segment] = []
@@ -73,8 +75,7 @@ final class TextHeights {
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Text")
 
     /// Some heights are still guesses. Once the heights are for a width (`column`) and `tell(from:to:)`
-    /// was called, a telling is under way for as long as there are any. It also goes on to its end when
-    /// the last of them were told meanwhile (`tellMore`).
+    /// was called, a telling is under way for as long as there are any.
     var guessing: Bool { telling != nil }
 
     deinit {
@@ -153,12 +154,11 @@ final class TextHeights {
                 tellNow(id)
             }
         }
-        if column > 0, toldBytes > 0 {
+        if column > 0 {
             // The layout looks for its place in the text before anything more is told. With no height
             // at all for the new paragraphs, that place would be far off. With nothing told yet for
-            // this width there is nothing to guess from: the `tell(from:to:)` that follows tells the
-            // heights near the text's place, and guesses the rest from those. A guess of one line made
-            // here would stay, since `guess` only fills in heights that have none.
+            // this width, as when the transcript changes right after it was opened, the guess goes by
+            // a sample (`sampled`).
             _ = guess()
         }
         stack()
@@ -316,16 +316,6 @@ final class TextHeights {
         start()
     }
 
-    /// Tells the heights between two places in the text that are still guesses, here and now, while a
-    /// telling is under way: every paragraph has a guess by then. That telling is left as it is, and
-    /// what it tells of these paragraphs later is not taken (`take`). A window that is made taller asks
-    /// for this on every frame: started again each time, the telling would never be done.
-    func tellMore(from top: CGFloat, to bottom: CGFloat) {
-        if column > 0, tellGuesses(from: top, to: bottom) {
-            stack()
-        }
-    }
-
     /// Tells the height of every paragraph between two places in the text that is still a guess and
     /// wasn't measured either. Says whether there were any.
     private func tellGuesses(from top: CGFloat, to bottom: CGFloat) -> Bool {
@@ -374,7 +364,7 @@ final class TextHeights {
         guard !unknown.isEmpty else {
             return false
         }
-        let rate = toldBytes > 0 ? toldTall / CGFloat(toldBytes) : 0
+        let rate = toldBytes > 0 ? toldTall / CGFloat(toldBytes) : sampled()
         // With nothing to go by, each is as tall as a paragraph of one line.
         let least = rate > 0 ? ParagraphView.avatar : ParagraphView.height(of: "", width: column)
         for paragraph in unknown {
@@ -382,6 +372,21 @@ final class TextHeights {
             known[paragraph.id]?.told = max(least, ParagraphView.nameLine + rate * CGFloat(bytes))
         }
         return true
+    }
+
+    /// How tall a text's lines come out for each byte of it, with nothing told yet to go by: taken from
+    /// the start of the longest text, told here. A few hundred characters take under a millisecond.
+    /// Telling the first paragraphs whole held up the frame they are first drawn in.
+    private func sampled() -> CGFloat {
+        guard let text = known.values.max(by: { $0.text.utf8.count < $1.text.utf8.count })?.text else {
+            return 0
+        }
+        let sample = String(text.prefix(Self.sample))
+        let bytes = sample.utf8.count
+        guard bytes > 0 else {
+            return 0
+        }
+        return (ParagraphView.height(of: sample, width: column) - ParagraphView.nameLine) / CGFloat(bytes)
     }
 
     /// Has every height that is still a guess told away from the main thread. A telling that is under
