@@ -28,9 +28,6 @@ final class TextLayout {
     /// A paragraph that stays drawn wherever the text is scrolled to.
     @ObservationIgnored private var keeping: TranscriptParagraph.ID?
     @ObservationIgnored private var shown = RowWindow()
-    /// How long the whole text is by its paragraphs' heights, as last worked out (`look`). The text's
-    /// stack answers with it when it is asked for its size.
-    @ObservationIgnored private(set) var whole: CGFloat = 0
     /// What the scroll view last said: the part of the text that is in sight, and the text's length.
     @ObservationIgnored private var visible = CGRect.zero
     @ObservationIgnored private var length: CGFloat = 0
@@ -296,23 +293,20 @@ final class TextLayout {
     }
 
     /// Works out what to draw: the paragraphs in sight and some way around them, so that one is there
-    /// before it is seen, and how long the whole text is. Says whether any of that has changed.
+    /// before it is seen. Says whether that has changed.
     private func look() -> Bool {
         var next = RowWindow()
-        var long: CGFloat = 0
         if column > 0, !paragraphs.isEmpty {
             let sight = self.sight
             // While the column's width is changing, none over what is in sight: they would wrap
             // anew on every frame, each moving what is in sight, to be answered by scrolling.
             let over = abs(width - column) > 0.5 ? 0 : around
             next = table.window(from: sight.minY - over, to: sight.maxY + around, keeping: keeping.flatMap { heights.row(of: $0) })
-            long = table.total
         }
-        guard next != shown || abs(long - whole) > 0.01 else {
+        guard next != shown else {
             return false
         }
         shown = next
-        whole = long
         return true
     }
 
