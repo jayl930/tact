@@ -325,7 +325,8 @@ struct LauncherView: View {
             // None while a card or a note sits right under the button: the tooltip would cover it.
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
-            .tracksHover($hoveringRecord)
+            // The box draws the outline that darkens under the pointer, around the button.
+            .reportsHover(to: $hoveringRecord)
             .opacity(faded ? 0 : 1)
             RecorderRow()
                 .padding(.horizontal, 14)
@@ -353,7 +354,7 @@ struct LauncherView: View {
                     .frame(width: 110)
                     .font(.system(size: 12))
                     // Only the colour follows the pointer: an animated hover also slid the word.
-                    .animation(Motion.hovering(hoveringTiming)) { $0.foregroundStyle(hoveringTiming ? Palette.text : Palette.secondary) }
+                    .hoverTint(hoveringTiming, rest: Palette.secondary, over: Palette.text)
                     .padding(.horizontal, 10)
                     .frame(height: 30)
                     .contentShape(Rectangle())

@@ -368,7 +368,8 @@ private struct TranscribeControl: View {
                 .disabled(running)
                 .help(tr("Transcribe", "변환"))
                 .accessibilityLabel(tr("Transcribe", "변환"))
-                .tracksHover($hovering)
+                // The box draws the outline that darkens under the pointer, around the button.
+                .reportsHover(to: $hovering)
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {
