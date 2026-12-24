@@ -22,6 +22,7 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
 
 @Suite struct FoundPlacesTests {
     private typealias Place = FoundPlaces.Place
+    private typealias Spot = FoundPlaces.Spot
 
     /// Said once in each of three lines.
     private let three = result([line(0, 2, "cost"), line(60, 62, "cost"), line(63, 64, "cost")])
@@ -303,17 +304,50 @@ private func costs(in result: MeetingResult, steps: Int = 0) -> FoundPlaces {
         var old = costs(in: result([line(0, 2, "price"), line(60, 62, "price"), line(63, 64, "price")]))
         old.keep(costs(in: three, steps: 2))
         var found = costs(in: three)
-        found.keep(old, else: 2)
+        found.keep(old, else: Spot(current: 2))
         #expect(found.current == 2)
         #expect(found.steps == 2)
         #expect(!found.unseen)
-        found.keep(old, else: 9)
+        found.keep(old, else: Spot(current: 9))
         #expect(found.current == 2)
-        found.keep(old, else: -1)
+        found.keep(old, else: Spot(current: -1))
         #expect(found.current == 0)
         var none = old
-        none.keep(old, else: 1)
+        none.keep(old, else: Spot(current: 1))
         #expect(none.current == 0)
+    }
+
+    /// The word was corrected where it was looked at, then replaced everywhere, and that is undone. The
+    /// text was never brought to the place after the corrected one, so a step forward must not pass it.
+    @Test func anUnseenPlaceIsStillUnseenWhenReplacingEverywhereIsUndone() {
+        let corrected = withoutTheSecondOfFour()
+        #expect(corrected.spot == Spot(current: 1, unseen: true))
+        var replaced = costs(in: result([line(0, 2, "price"), line(60, 62, "price"), line(63, 64, "price"), line(70, 71, "price")]))
+        replaced.keep(corrected)
+        #expect(!replaced.unseen)
+        var found = costs(in: Transcript.edit(four, lines: [1], text: "price", language: "en"))
+        found.keep(replaced, else: corrected.spot)
+        #expect(found.current == 1)
+        #expect(found.places[found.current] == Place(line: 2, nth: 0))
+        #expect(found.unseen)
+        #expect(found.steps == 1)
+        found.step(1)
+        #expect(found.current == 1)
+        #expect(!found.unseen)
+        #expect(found.steps == 2)
+        found.step(1)
+        #expect(found.current == 2)
+        #expect(found.places[found.current] == Place(line: 3, nth: 0))
+        #expect(found.steps == 3)
+    }
+
+    /// Without places there is nothing that could still be shown.
+    @Test func withNoPlacesAnUnseenSpotIsNotUnseen() {
+        let old = costs(in: result([line(0, 2, "price")]))
+        var none = old
+        none.keep(old, else: Spot(current: 1, unseen: true))
+        #expect(none.current == 0)
+        #expect(!none.unseen)
     }
 
     /// Four steps around three places: the count is not the place.

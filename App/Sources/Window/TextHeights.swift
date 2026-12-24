@@ -48,6 +48,9 @@ final class TextHeights {
     private(set) var table = RowHeights()
     /// The column's width that the heights are for. 0 until the text has been laid out once.
     private(set) var column: CGFloat = 0
+    /// The column has been another width than the heights are for since they were last told for one. A
+    /// paragraph that was drawn at that width was measured at it.
+    private(set) var strayed = false
     /// The layout of the text while it is shown. It is told when heights come in, to keep the text in
     /// its place.
     weak var layout: TextLayout?
@@ -90,7 +93,8 @@ final class TextHeights {
     /// has other lines now. A paragraph that is drawn and still has the lines it had keeps the height it
     /// was measured at, and says so itself when that changes. A few changed ones are told here, unless
     /// their texts are long. Of the others, one with the lines it had keeps its old height as a guess,
-    /// and one with other lines is guessed from its text.
+    /// and one with other lines is guessed from its text. Once the transcript has more or fewer lines
+    /// than it had, a changed paragraph counts as one with other lines, whatever their numbers are.
     ///
     /// The layout calls `tell(from:to:)` right after, which sees to the heights that are still guesses.
     func read(_ paragraphs: [TranscriptParagraph], in segments: [Segment], language: String, drawn: Set<TranscriptParagraph.ID>) {
@@ -103,6 +107,9 @@ final class TextHeights {
         // The heights that are told, by the texts they are of: made when the first paragraph is met
         // that is not known by its lines.
         var byText: [String: CGFloat]?
+        // With as many lines as before, none was taken out or put back, and each has the number it had.
+        // Otherwise a paragraph can have the very numbers that another one had.
+        let numbered = segments.count == self.segments.count
         for (row, paragraph) in paragraphs.enumerated() {
             let text = Transcript.text(of: paragraph, in: segments, language: language)
             let old = self.known[paragraph.id]
@@ -113,7 +120,7 @@ final class TextHeights {
             }
             // Drawn with the lines it had, it keeps the height it was measured at, and says so itself
             // when that changes.
-            let same = old?.lines == paragraph.lines
+            let same = numbered && old?.lines == paragraph.lines
             let measured = same && drawn.contains(paragraph.id) ? old?.measured : nil
             // A height goes by the text alone. A correction that takes a line out gives every later
             // paragraph other lines, and with them another id, but leaves it the text it had.
@@ -164,6 +171,7 @@ final class TextHeights {
 
     /// The column's width is known for the first time.
     func fit(_ width: CGFloat) {
+        strayed = false
         column = width
         toldBytes = 0
         toldTall = 0
@@ -175,10 +183,29 @@ final class TextHeights {
         stack()
     }
 
+    /// The column is this wide for now. The heights stay as they are until it has stayed so (`refit`).
+    func passes(_ width: CGFloat) {
+        if column > 0, abs(width - column) > 0.5 {
+            strayed = true
+        }
+    }
+
     /// The column has another width, and has stayed at it. The heights told for the old one become
     /// guesses for the new one: a text makes more lines as its column narrows. The paragraphs in
     /// `drawn` are at the new width already, and keep the height they were measured at.
+    ///
+    /// The column may also be back at the width the heights are for. What was told for it still stands
+    /// then. Only the paragraphs that aren't drawn lose the height they were measured at: it may be from
+    /// a width in between.
     func refit(_ width: CGFloat, drawn: Set<TranscriptParagraph.ID>) {
+        strayed = false
+        guard abs(width - column) > 0.5 else {
+            for paragraph in paragraphs where !drawn.contains(paragraph.id) {
+                known[paragraph.id]?.measured = nil
+            }
+            stack()
+            return
+        }
         let scale = max(1, column - ParagraphView.aside) / max(1, width - ParagraphView.aside)
         column = width
         toldBytes = 0
@@ -412,7 +439,9 @@ final class TextHeights {
     }
 
     /// The number an anchor's line has in the transcript as it is now: it is known again by when it
-    /// starts, and by which of the lines that start then it is.
+    /// starts, and by which of the lines that start then it is. When no line starts then any more, as
+    /// after a correction took it out, it is the next line that is left, which is what the paragraph
+    /// starts with now.
     func line(of anchor: LineAnchor) -> Int? {
         Transcript.line(startingAt: anchor.start, nth: anchor.nth, in: segments)
     }

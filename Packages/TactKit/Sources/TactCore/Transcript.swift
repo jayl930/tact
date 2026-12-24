@@ -97,12 +97,16 @@ public enum Transcript {
     }
 
     /// The line that starts at `start`, and of several that start then the `nth`, counted from 0. With
-    /// fewer of them than that, as after a correction took one out, the last. When none starts then, as
-    /// after the recording was transcribed again, the line being said then.
+    /// fewer of them than that, as after a correction took one out, the last. When none starts then, the
+    /// next one with words. A correction may have taken the line out, and the paragraph it began then
+    /// starts with the next line. The line before it is in the paragraph above, or earlier in its own.
+    /// The same goes for a recording that was transcribed again, whose lines start elsewhere. With no
+    /// line after that time, the one being said then.
     public static func line(startingAt start: Double, nth: Int, in segments: [Segment]) -> Int? {
         let same = segments.indices.filter { segments[$0].start == start }
         guard !same.isEmpty else {
-            return line(at: start, in: segments)
+            let next = segments.indices.first { segments[$0].start > start && !trimmed(segments[$0]).isEmpty }
+            return next ?? line(at: start, in: segments)
         }
         return same[min(max(nth, 0), same.count - 1)]
     }
@@ -110,7 +114,8 @@ public enum Transcript {
     /// The number that a line of the transcript as it was has in the transcript as it is now. Lines are
     /// numbered by where they are among the lines, and a correction that leaves one without words takes
     /// it out, so every later one gets another number. A line is known again by when it starts, and by
-    /// which of the lines that start then it is. Nil for a line the transcript didn't have.
+    /// which of the lines that start then it is. A line that a correction took out leads to the next one
+    /// that is left. Nil for a line the transcript didn't have.
     /// - Parameter old: The lines of the transcript as it was.
     public static func line(_ line: Int, of old: [Segment], in segments: [Segment]) -> Int? {
         guard old.indices.contains(line) else {

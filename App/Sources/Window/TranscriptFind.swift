@@ -525,7 +525,11 @@ extension View {
             guard next.text == had.text else {
                 // A new search, or a transcript that is opened while the list is searched: from the place
                 // last looked at there, or the first.
-                next.start(after: had, at: FindKey.spots[new.hashValue] ?? 0)
+                next.start(after: had, at: FindKey.spots[new.hashValue]?.current ?? 0)
+                if !next.places.isEmpty {
+                    // The text is brought there now, so a place saved as not shown yet no longer is.
+                    FindKey.spots[new.hashValue] = next.spot
+                }
                 found.wrappedValue = next
                 show()
                 return
@@ -535,18 +539,19 @@ extension View {
             // word replaced everywhere, or the recording transcribed again, in view or while the text was
             // away. The user did not ask to go anywhere: the same place is looked at, and the text stays.
             // A word replaced everywhere leaves no place to keep. When that is undone, the lines are as
-            // they were, and the place last looked at in them is looked at again.
-            next.keep(had, else: FindKey.spots[new.hashValue] ?? 0)
+            // they were, and the place last looked at in them is looked at again. If the text was not
+            // brought to it then, it still counts as not shown.
+            next.keep(had, else: FindKey.spots[new.hashValue])
             if next != had {
                 found.wrappedValue = next
             }
             if !next.places.isEmpty {
                 // Saved under the lines as they are now, to be found again when the page is left and opened.
-                FindKey.spots[new.hashValue] = next.current
+                FindKey.spots[new.hashValue] = next.spot
             }
         }
         .onChange(of: found.wrappedValue.steps) {
-            FindKey.spots[key.hashValue] = found.wrappedValue.current
+            FindKey.spots[key.hashValue] = found.wrappedValue.spot
             show()
         }
     }
@@ -556,6 +561,7 @@ private struct FindKey: Hashable {
     let text: String
     let lines: [String]
 
-    /// The place last looked at, by search and transcript (as their hash), for as long as Tact runs.
-    @MainActor static var spots: [Int: Int] = [:]
+    /// The place last looked at, and whether it had not been shown yet, by search and transcript (as
+    /// their hash), for as long as Tact runs.
+    @MainActor static var spots: [Int: FoundPlaces.Spot] = [:]
 }

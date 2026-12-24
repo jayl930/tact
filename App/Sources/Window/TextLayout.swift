@@ -262,8 +262,9 @@ final class TextLayout {
     }
 
     /// Sees to a line that was waiting, if the text can be sent to it by now: the line being played
-    /// that was missed, or else the one the search found.
-    private func next() -> Ask? {
+    /// that was missed, or else the one the search found. The text also asks this a moment after it was
+    /// put somewhere: the scroll view may have said nothing, because the text was there already.
+    func next() -> Ask? {
         if let line = missed, let ask = aim(at: line) {
             return ask
         }
@@ -351,13 +352,14 @@ final class TextLayout {
     /// new width by themselves, and the others are told again once the width has stayed for a moment
     /// (`refit`). A new text that only just got its first width doesn't wait for that (`fresh`).
     /// - Returns: Where to put the text (`refit`), or what to do for a line that was waiting: with every
-    ///   height told here no `told` follows, and a width that comes back to the one the heights are for
-    ///   gets no `refit`.
+    ///   height told here no `told` follows, and at the width the heights are for a line needn't wait
+    ///   for `refit`.
     func fit(_ width: CGFloat) -> Ask? {
         guard width > 0, abs(width - self.width) > 0.5 else {
             return nil
         }
         self.width = width
+        heights.passes(width)
         if column == 0 {
             heights.fit(width)
             began = ContinuousClock.now
@@ -373,12 +375,13 @@ final class TextLayout {
 
     /// The column's width has stayed for a moment: the paragraphs that aren't drawn get their heights
     /// for it, and the ones over what is in sight are drawn again. Most of those heights are guesses
-    /// until they have been told away from the main thread (`told`).
+    /// until they have been told away from the main thread (`told`). Back at the width the heights are
+    /// for, only what was measured at another one is dropped (`TextHeights.strayed`).
     /// - Returns: Where to put the text for what is at the top of what is in sight to stay there, or
     ///   what to do for a line that was waiting when it is there already: with every height told here,
     ///   no `told` follows. Put somewhere, the text sees to that line once it is there (`show`).
     func refit() -> Ask? {
-        guard column > 0, abs(width - column) > 0.5 else {
+        guard column > 0, heights.strayed || abs(width - column) > 0.5 else {
             return nil
         }
         let top = table.anchor(at: sight.minY)

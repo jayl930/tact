@@ -145,6 +145,18 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.line(2, of: before.segments, in: after) == 1)
     }
 
+    /// The correction takes out the line that the second speaker's paragraph began with. It leads to the
+    /// line that paragraph starts with now, not to the one in the paragraph above.
+    @Test func aParagraphsFirstLineTakenOutLeadsToTheLineItStartsWithNow() {
+        let before = result([line(0, 2, "one"), line(3, 4, "two", speaker: 1), line(5, 6, "three", speaker: 1), line(7, 8, "four")])
+        let after = Transcript.edit(before, lines: [1, 2], text: "three", language: "en")
+        #expect(after.segments.map(\.text) == ["one", "three", "four"])
+        #expect(Transcript.paragraphs(after).map(\.lines) == [[0], [1], [2]])
+        #expect(Transcript.line(1, of: before.segments, in: after.segments) == 1)
+        #expect(Transcript.line(2, of: before.segments, in: after.segments) == 1)
+        #expect(Transcript.line(3, of: before.segments, in: after.segments) == 2)
+    }
+
     @Test func aLineTheTranscriptDidNotHaveIsNotFound() {
         let segments = [line(1, 2, "a"), line(5, 6, "b")]
         #expect(Transcript.line(-1, of: segments, in: segments) == nil)
@@ -162,14 +174,17 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.line(startingAt: 3, nth: -1, in: segments) == 1)
     }
 
-    /// Transcribed again, the lines start elsewhere: the one being said then is taken.
-    @Test func whenNoLineStartsThenTheOneBeingSaidIsFound() {
+    /// Taken out by a correction, or transcribed again so that the lines start elsewhere: the next is taken.
+    @Test func whenNoLineStartsThenTheNextOneIsFound() {
         let segments = [line(1, 2, "a"), line(5, 6, "b")]
-        #expect(Transcript.line(startingAt: 4, nth: 1, in: segments) == 0)
+        #expect(Transcript.line(startingAt: 4, nth: 1, in: segments) == 1)
+        #expect(Transcript.line(startingAt: 0.5, nth: 0, in: segments) == 0)
+        // Nothing starts after that, so the one being said then. A transcript without lines has none.
         #expect(Transcript.line(startingAt: 5.5, nth: 0, in: segments) == 1)
-        // Before anyone has said anything, and in a transcript without lines, there is none.
-        #expect(Transcript.line(startingAt: 0.5, nth: 0, in: segments) == nil)
         #expect(Transcript.line(startingAt: 5, nth: 1, in: []) == nil)
+        // A line without words is passed over.
+        let withSilence = [line(1, 2, "a"), line(3, 4, " "), line(5, 6, "b")]
+        #expect(Transcript.line(startingAt: 2.5, nth: 0, in: withSilence) == 2)
     }
 
     @Test func editKeepsTheTimesOfUntouchedWords() {

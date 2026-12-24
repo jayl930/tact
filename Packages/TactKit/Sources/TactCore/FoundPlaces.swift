@@ -14,6 +14,18 @@ public struct FoundPlaces: Equatable, Sendable {
         }
     }
 
+    /// A place that was being looked at, and whether it had not been shown yet (`unseen`). The search keeps
+    /// this for a transcript as it was, to look at the same place when the transcript is like that again.
+    public struct Spot: Equatable, Sendable {
+        public let current: Int
+        public let unseen: Bool
+
+        public init(current: Int, unseen: Bool = false) {
+            self.current = current
+            self.unseen = unseen
+        }
+    }
+
     public private(set) var text = ""
     public private(set) var places: [Place] = []
     public private(set) var current = 0
@@ -27,6 +39,9 @@ public struct FoundPlaces: Equatable, Sendable {
     /// When each place's line starts, in the order of `places`. A line's number changes when a
     /// correction takes out a line before it; when it starts does not, so it is known again by this.
     private var starts: [Double] = []
+
+    /// The place being looked at, to be kept and given to `keep` later.
+    public var spot: Spot { Spot(current: current, unseen: unseen) }
 
     /// Lines are read trimmed, as a paragraph shows them.
     public init(_ text: String = "", in result: MeetingResult? = nil) {
@@ -71,16 +86,18 @@ public struct FoundPlaces: Equatable, Sendable {
     /// follows, as stepping goes around. The text was not brought to that one, so it is `unseen`.
     /// When `old` had no place to look at, as when a word was replaced everywhere and that is undone,
     /// looks at `spot`: the place last looked at in the transcript as it is now, or the nearest there is.
+    /// If it had not been shown then, it still has not been, since the text did not move: it is `unseen`.
     ///
     /// Only the count tells the places in one line apart. A correction that adds or removes one there
     /// before the one being looked at moves the mark to its neighbour in that line. So does one in a line
     /// that starts at the same moment, among the places of the two. The text does not move for it.
     /// The steps are counted on from `old`, so that a correction does not look like a step.
-    public mutating func keep(_ old: FoundPlaces, else spot: Int = 0) {
+    public mutating func keep(_ old: FoundPlaces, else spot: Spot? = nil) {
         steps = old.steps
         unseen = false
         guard old.places.indices.contains(old.current) else {
-            current = min(max(spot, 0), max(places.count - 1, 0))
+            current = min(max(spot?.current ?? 0, 0), max(places.count - 1, 0))
+            unseen = !places.isEmpty && spot?.unseen == true
             return
         }
         let wasStart = old.starts[old.current]

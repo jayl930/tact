@@ -24,6 +24,9 @@ struct TranscriptText<Row: View>: View {
     private let row: (TranscriptParagraph) -> Row
     @State private var layout: TextLayout
     @State private var position: ScrollPosition
+    /// Asks the layout for a line that waits, a moment after the text was put somewhere (`act`). Never
+    /// read as the text is drawn, so that setting it doesn't draw the text again.
+    @State private var late: Task<Void, Never>?
 
     /// - Parameters:
     ///   - search: What the list is searched for. `found` gets every place the transcript says it.
@@ -109,6 +112,7 @@ struct TranscriptText<Row: View>: View {
                 act(layout.refit())
             }
         }
+        .onDisappear { late?.cancel() }
         .background {
             LineTracker(cursor: cursor) { played($0) }
         }
@@ -162,6 +166,15 @@ struct TranscriptText<Row: View>: View {
             still.disablesAnimations = true
             withTransaction(still) {
                 position.scrollTo(y: place)
+            }
+            // The scroll view says where the text is only when that changes. Put where it was already,
+            // the text gets no word from it, and a line that waits for that would wait on.
+            late?.cancel()
+            late = Task {
+                try? await Task.sleep(for: ScrollCourse.grace)
+                if !Task.isCancelled {
+                    act(layout.next())
+                }
             }
         case .glide(let place):
             withAnimation(Motion.scroll) {
