@@ -329,7 +329,7 @@ struct TranscriptDetail: View {
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: TextLayout.gap) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(paragraphs) { paragraph in
                         row(paragraph, of: result)
                             .id(paragraph.id)
@@ -343,11 +343,17 @@ struct TranscriptDetail: View {
                                 }
                             }
                             .onDisappear { layout.frames[paragraph.id] = nil }
+                        // The room between paragraphs is a row, for the text to be lined up by.
+                        Color.clear
+                            .frame(height: TextLayout.gap)
+                            .id(TextLayout.Gap(under: paragraph.id))
+                            .accessibilityHidden(true)
                     }
                 }
                 .animation(Motion.fade, value: openSpeaker)
                 .padding(.top, TextLayout.gap)
-                .padding([.horizontal, .bottom], TextLayout.margin)
+                .padding(.horizontal, TextLayout.margin)
+                .padding(.bottom, TextLayout.margin - TextLayout.gap)
             }
             .coordinateSpace(.named(TextLayout.space))
             .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, scroll: scroll)
@@ -382,14 +388,14 @@ struct TranscriptDetail: View {
         }
         // Not laid out yet: far from what is on screen. The text goes there so that the line stops
         // where it would be brought to, as near as that can be told from the paragraph's text alone.
-        let width = layout.visible.width - 2 * TextLayout.margin
-        let approach = layout.approach(to: line, in: paragraph, among: paragraphs, of: result) {
-            ParagraphView.height(of: Transcript.text(of: $0, in: result.segments, language: recording.language), width: width)
-        }
+        let words = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+        let tall = ParagraphView.height(of: words, width: layout.visible.width - 2 * TextLayout.margin)
+        let approach = layout.approach(to: line, in: paragraph, among: paragraphs, of: result, tall: tall)
         layout.arriving = (paragraph.id, Motion.scroll != nil)
         withAnimation(Motion.scroll) {
             switch approach {
             case let .paragraph(id, anchor): scroll.scrollTo(id, anchor: anchor)
+            case let .gap(gap, anchor): scroll.scrollTo(gap, anchor: anchor)
             case let .edge(edge): position.scrollTo(edge: edge)
             }
         }
@@ -462,6 +468,8 @@ extension TranscriptDetail {
         saveEdit()
         following = true
         clickedLine = line
+        // The text stays where the click was, also when it was still on its way to another line.
+        layout.arriving = nil
         player.play(from: result.segments[line].start)
     }
 

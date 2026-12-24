@@ -9,9 +9,9 @@ import TactEngineKit
 final class TextLayout {
     /// The text's scroll view, which the paragraphs' places are measured in.
     nonisolated static let space = "transcriptText"
-    /// Room between two paragraphs and over the first one.
+    /// Room under every paragraph and over the first one.
     nonisolated static let gap: CGFloat = 18
-    /// Room at the text's sides and under its last paragraph.
+    /// Room at the text's sides, and under its last paragraph with that paragraph's own.
     nonisolated static let margin: CGFloat = 24
     /// The middle of the text, as shares of its height. The line being played is left alone while it is
     /// there, and brought to where the middle starts when it leaves.
@@ -24,10 +24,18 @@ final class TextLayout {
     /// at once. When it is laid out, the line being played gets its place for good.
     var arriving: (paragraph: TranscriptParagraph.ID, moves: Bool)?
 
+    /// The room under a paragraph: a row of its own, so that the text can be lined up by it where the
+    /// paragraphs on both sides of it are cut off.
+    struct Gap: Hashable {
+        let under: TranscriptParagraph.ID
+    }
+
     /// How the text gets to a line whose paragraph is not laid out.
     enum Approach: Equatable {
         /// By lining this paragraph up with the visible text, at this point of both. Nil only shows it.
         case paragraph(TranscriptParagraph.ID, UnitPoint?)
+        /// By lining the room under a paragraph up with the visible text, at this point of both.
+        case gap(Gap, UnitPoint)
         /// By going to where the text starts or ends.
         case edge(Edge)
     }
@@ -42,34 +50,28 @@ final class TextLayout {
         return CGFloat(lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }) / CGFloat(total)
     }
 
-    /// A paragraph that is not laid out is far away, and where its lines are isn't known. `tall` says
-    /// about how tall a paragraph is: near enough to stop the line a line under where the middle starts,
-    /// which is where following brings it, in the one movement. An anchor can't stop a paragraph that
-    /// is cut off at one edge only (see `ScrollStop`), so then the one before or after it is lined up,
-    /// wholly in sight; at the text's start or end there is none, and the text goes to that edge.
-    /// Whatever is left, `place` makes up for when the text has arrived.
+    /// A paragraph that is not laid out is far away, and where its lines are isn't known. `tall` is
+    /// about how tall it is: near enough to stop the line a line under where the middle starts, which
+    /// is where following brings it, in the one movement. An anchor can't stop a paragraph that is cut
+    /// off at one edge only, so then the room over or under it is lined up (see `RowStop`); over the
+    /// first paragraph and under the last one the text goes to its start or end.
     func approach(to line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
-                  of result: MeetingResult, tall: (TranscriptParagraph) -> CGFloat) -> Approach {
+                  of result: MeetingResult, tall: CGFloat) -> Approach {
         let height = visible.height
         guard height > 0, let index = paragraphs.firstIndex(where: { $0.id == paragraph.id }) else {
             // The scroll view hasn't said how tall it is.
             return .paragraph(paragraph.id, nil)
         }
-        let own = tall(paragraph)
         // Where the paragraph's top has to stop for its line to stop there.
-        let top = height * Self.middle.lowerBound + Self.slack - own * Self.fraction(of: line, in: paragraph, of: result)
-        let stop = ScrollStop(top: top, of: own, in: height)
-        if stop.exact {
+        let top = height * Self.middle.lowerBound + Self.slack - tall * Self.fraction(of: line, in: paragraph, of: result)
+        let stop = RowStop(top: top, of: tall, in: height, gap: Self.gap)
+        switch stop.row {
+        case .itself:
             return .paragraph(paragraph.id, stop.anchor)
+        case .gapOver:
+            return index > 0 ? .gap(Gap(under: paragraphs[index - 1].id), stop.anchor) : .edge(.top)
+        case .gapUnder:
+            return index < paragraphs.count - 1 ? .gap(Gap(under: paragraph.id), stop.anchor) : .edge(.bottom)
         }
-        // It starts in sight and ends below, or starts above and ends in sight.
-        let startsInSight = top > 0
-        let beside = startsInSight ? index - 1 : index + 1
-        guard paragraphs.indices.contains(beside) else {
-            return .edge(startsInSight ? .top : .bottom)
-        }
-        let its = tall(paragraphs[beside])
-        let other = ScrollStop(top: startsInSight ? top - Self.gap - its : top + own + Self.gap, of: its, in: height)
-        return other.exact ? .paragraph(paragraphs[beside].id, other.anchor) : .paragraph(paragraph.id, stop.anchor)
     }
 }
