@@ -5,26 +5,6 @@ import TactAudio
 import TactCore
 import TactEngineKit
 
-/// Where playback is in the transcript. The word moves several times a second: a view that asks only for
-/// the line isn't drawn again for it, and the page around the text asks for neither.
-@MainActor
-@Observable
-final class TranscriptCursor {
-    /// Nil until something was played.
-    private(set) var line: Int?
-    /// Position of the word within the line.
-    private(set) var word = 0
-
-    func move(to line: Int?, word: Int = 0) {
-        if self.line != line {
-            self.line = line
-        }
-        if self.word != word {
-            self.word = word
-        }
-    }
-}
-
 struct TranscriptDetail: View {
     @Environment(Library.self) private var library
     @Environment(Deletions.self) private var deletions
@@ -349,42 +329,25 @@ struct TranscriptDetail: View {
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: TextLayout.gap) {
                     ForEach(paragraphs) { paragraph in
-                        let speaker = result.speakers.first { $0.index == paragraph.speaker }
-                        VStack(alignment: .leading, spacing: 2) {
-                            ParagraphView(
-                                recording: recording,
-                                result: result,
-                                paragraph: paragraph,
-                                person: speaker?.personID.flatMap(library.person),
-                                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
-                                number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
-                                cursor: cursor,
-                                playing: player.isPlaying,
-                                canPlay: player.duration > 0,
-                                canEdit: canEdit,
-                                draft: editing?.id == paragraph.id ? $draft : nil,
-                                marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
-                                found: found.mark,
-                                play: { play(line: $0, of: result) },
-                                edit: { startEditing(paragraph, in: result) },
-                                save: saveEdit,
-                                cancel: { editing = nil }
-                            )
-                            offerLine(under: paragraph)
-                        }
-                        .id(paragraph.id)
-                        // While a speaker's menu is open, their own lines stand out.
-                        .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
-                            layout.frames[paragraph.id] = frame
-                        }
-                        .onDisappear { layout.frames[paragraph.id] = nil }
+                        row(paragraph, of: result)
+                            .id(paragraph.id)
+                            // While a speaker's menu is open, their own lines stand out.
+                            .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
+                                layout.frames[paragraph.id] = frame
+                                // Set there at once, the text has arrived as soon as the paragraph is laid out.
+                                if let arriving = layout.arriving, arriving.paragraph == paragraph.id, !arriving.moves {
+                                    land(in: paragraphs, of: result)
+                                }
+                            }
+                            .onDisappear { layout.frames[paragraph.id] = nil }
                     }
                 }
                 .animation(Motion.fade, value: openSpeaker)
-                .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
+                .padding(.top, TextLayout.gap)
+                .padding([.horizontal, .bottom], TextLayout.margin)
             }
             .coordinateSpace(.named(TextLayout.space))
             .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, scroll: scroll)
@@ -395,14 +358,16 @@ struct TranscriptDetail: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .tracking || phase == .interacting {
                     following = false
+                } else if phase == .idle {
+                    land(in: paragraphs, of: result)
                 }
             }
             .background {
                 LineTracker(cursor: cursor) { line in
                     let clicked = line == clickedLine
                     clickedLine = nil
-                    if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
-                        follow(line, in: paragraph, of: result, scroll: scroll)
+                    if following, !clicked, let line {
+                        follow(line, in: paragraphs, of: result, scroll: scroll)
                     }
                 }
             }
@@ -411,24 +376,63 @@ struct TranscriptDetail: View {
 
     /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
     /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
-    private func follow(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult, scroll: ScrollViewProxy) {
-        let height = layout.visible.height
-        guard let frame = layout.frames[paragraph.id], height > 0 else {
-            // Not laid out yet: far from what is on screen.
-            withAnimation(Motion.scroll) {
-                scroll.scrollTo(paragraph.id, anchor: TextLayout.anchor(of: line, in: paragraph, of: result))
-            }
+    private func follow(_ line: Int, in paragraphs: [TranscriptParagraph], of result: MeetingResult, scroll: ScrollViewProxy) {
+        guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }), !place(line, in: paragraph, of: result) else {
             return
         }
-        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
-        guard lineY < height * 0.3 || lineY > height * 0.7 else {
-            return
+        // Not laid out yet: far from what is on screen. The text goes there so that the line stops
+        // where it would be brought to, as near as that can be told from the paragraph's text alone.
+        let width = layout.visible.width - 2 * TextLayout.margin
+        let approach = layout.approach(to: line, in: paragraph, among: paragraphs, of: result) {
+            ParagraphView.height(of: Transcript.text(of: $0, in: result.segments, language: recording.language), width: width)
         }
+        layout.arriving = (paragraph.id, Motion.scroll != nil)
         withAnimation(Motion.scroll) {
-            position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * 0.3))
+            switch approach {
+            case let .paragraph(id, anchor): scroll.scrollTo(id, anchor: anchor)
+            case let .edge(edge): position.scrollTo(edge: edge)
+            }
         }
     }
 
+    /// Brings a line that has left the middle of the text to where the middle starts. False when its
+    /// paragraph is not laid out, so that where the line is isn't known.
+    @discardableResult
+    private func place(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> Bool {
+        let height = layout.visible.height
+        guard let frame = layout.frames[paragraph.id], height > 0 else {
+            return false
+        }
+        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
+        if !TextLayout.middle.contains(lineY / height) {
+            withAnimation(Motion.scroll) {
+                position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * TextLayout.middle.lowerBound))
+            }
+        }
+        return true
+    }
+
+    /// The text has come to a paragraph that was far away, which is laid out now: the line being
+    /// played gets its place like any other, at once and not only with the next line. A turn later,
+    /// when the scroll view has said where it stopped.
+    private func land(in paragraphs: [TranscriptParagraph], of result: MeetingResult) {
+        guard layout.arriving != nil else {
+            return
+        }
+        Task {
+            guard layout.arriving != nil else {
+                return
+            }
+            guard following, let line = cursor.line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) else {
+                layout.arriving = nil
+                return
+            }
+            // Still not laid out when the text stopped on its way: it has not arrived yet.
+            if place(line, in: paragraph, of: result) {
+                layout.arriving = nil
+            }
+        }
+    }
 }
 
 extension TranscriptDetail {
@@ -459,6 +463,33 @@ extension TranscriptDetail {
         following = true
         clickedLine = line
         player.play(from: result.segments[line].start)
+    }
+
+    /// A paragraph, and under it the offer to remember a word that was corrected in it.
+    private func row(_ paragraph: TranscriptParagraph, of result: MeetingResult) -> some View {
+        let speaker = result.speakers.first { $0.index == paragraph.speaker }
+        return VStack(alignment: .leading, spacing: 2) {
+            ParagraphView(
+                recording: recording,
+                result: result,
+                paragraph: paragraph,
+                person: speaker?.personID.flatMap(library.person),
+                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
+                number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
+                cursor: cursor,
+                playing: player.isPlaying,
+                canPlay: player.duration > 0,
+                canEdit: canEdit,
+                draft: editing?.id == paragraph.id ? $draft : nil,
+                marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
+                found: found.mark,
+                play: { play(line: $0, of: result) },
+                edit: { startEditing(paragraph, in: result) },
+                save: saveEdit,
+                cancel: { editing = nil }
+            )
+            offerLine(under: paragraph)
+        }
     }
 
     // MARK: Glossary
@@ -536,38 +567,5 @@ private struct UnfinishedTranscript: View {
         default:
             return recording.statusText(queue, paused: recorder.isPaused) ?? ""
         }
-    }
-}
-
-/// Turns the playing time into a line and word.
-private struct CursorTracker: View {
-    let player: TrackPlayer
-    let segments: [Segment]
-    let language: String
-    let cursor: TranscriptCursor
-
-    var body: some View {
-        Color.clear
-            .onChange(of: segments, initial: true) {
-                player.follow("cursor") { [segments, language, cursor] now in
-                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
-                        cursor.move(to: nil)
-                        return
-                    }
-                    let words = Transcript.words(of: segments[line], language: language)
-                    cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
-                }
-            }
-            .onDisappear { player.unfollow("cursor") }
-    }
-}
-
-/// Tells when playback gets to another line, without drawing the text again for it.
-private struct LineTracker: View {
-    let cursor: TranscriptCursor
-    let moved: (Int?) -> Void
-
-    var body: some View {
-        Color.clear.onChange(of: cursor.line) { _, line in moved(line) }
     }
 }

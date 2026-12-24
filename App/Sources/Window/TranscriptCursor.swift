@@ -1,0 +1,57 @@
+import SwiftUI
+import TactAudio
+import TactCore
+import TactEngineKit
+
+/// Where playback is in the transcript. The word moves several times a second: a view that asks only for
+/// the line isn't drawn again for it, and the page around the text asks for neither.
+@MainActor
+@Observable
+final class TranscriptCursor {
+    /// Nil until something was played.
+    private(set) var line: Int?
+    /// Position of the word within the line.
+    private(set) var word = 0
+
+    func move(to line: Int?, word: Int = 0) {
+        if self.line != line {
+            self.line = line
+        }
+        if self.word != word {
+            self.word = word
+        }
+    }
+}
+
+/// Turns the playing time into a line and word.
+struct CursorTracker: View {
+    let player: TrackPlayer
+    let segments: [Segment]
+    let language: String
+    let cursor: TranscriptCursor
+
+    var body: some View {
+        Color.clear
+            .onChange(of: segments, initial: true) {
+                player.follow("cursor") { [segments, language, cursor] now in
+                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
+                        cursor.move(to: nil)
+                        return
+                    }
+                    let words = Transcript.words(of: segments[line], language: language)
+                    cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
+                }
+            }
+            .onDisappear { player.unfollow("cursor") }
+    }
+}
+
+/// Tells when playback gets to another line, without drawing the text again for it.
+struct LineTracker: View {
+    let cursor: TranscriptCursor
+    let moved: (Int?) -> Void
+
+    var body: some View {
+        Color.clear.onChange(of: cursor.line) { _, line in moved(line) }
+    }
+}

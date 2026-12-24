@@ -29,10 +29,15 @@ struct ParagraphView: View {
     let cancel: () -> Void
     @State private var hovering = false
     @FocusState private var focused: Bool
+    /// The avatar and the room beside it, which the text's lines are narrower by.
+    private static let avatar: CGFloat = 26
+    private static let beside: CGFloat = 14
+    /// Room between the text's lines.
+    private static let lineSpacing: CGFloat = 7
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            SpeakerAvatar(person: person, number: number, size: 26)
+        HStack(alignment: .top, spacing: Self.beside) {
+            SpeakerAvatar(person: person, number: number, size: Self.avatar)
             VStack(alignment: .leading, spacing: 4) {
                 // The play and edit buttons sit at the end of this line, clear of the text below.
                 HStack(spacing: 8) {
@@ -58,7 +63,7 @@ struct ParagraphView: View {
                 } else {
                     SpokenText(text: transcript, cursor: cursor, isPlayed: cursor.line.map { paragraph.lines.contains($0) } ?? false)
                         .textRole(.transcript)
-                        .lineSpacing(7)
+                        .lineSpacing(Self.lineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .environment(\.openURL, OpenURLAction { url in
@@ -105,14 +110,14 @@ struct ParagraphView: View {
     private func editor(_ text: Binding<String>) -> some View {
         Text(text.wrappedValue + " ")
             .textRole(.transcript)
-            .lineSpacing(7)
+            .lineSpacing(Self.lineSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .hidden()
             .overlay {
                 TextEditor(text: text)
                     .textRole(.transcript)
-                    .lineSpacing(7)
+                    .lineSpacing(Self.lineSpacing)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     // TextEditor insets its text by 5 pt; take that back so nothing shifts.
@@ -140,6 +145,21 @@ struct ParagraphView: View {
 
     private var plain: String {
         Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+    }
+
+    /// About how tall a paragraph with this text is in a column this wide, told without laying it out:
+    /// its text in the same font and width, measured by AppKit, under the name's line. Within a line of
+    /// what `body` makes of it, which is near enough to aim a scroll at a paragraph that is far away.
+    static func height(of text: String, width: CGFloat) -> CGFloat {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = lineSpacing
+        style.lineBreakStrategy = .standard
+        let font = NSFont.systemFont(ofSize: TextRole.transcript.size)
+        let column = CGSize(width: max(1, width - avatar - beside), height: .greatestFiniteMagnitude)
+        let lines = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+            .boundingRect(with: column, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        // The name's line is 24 high and drawn 6 into the room around it, with 4 under it.
+        return max(avatar, 22 + lines.height.rounded(.up))
     }
 
     /// Every sentence is a link to its time. While playing, what is still to come is dimmed, and the
