@@ -45,6 +45,7 @@ struct TranscriptText<Row: View>: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, TextLayout.margin)
+        .onDisappear { layout.leave() }
     }
 }
 

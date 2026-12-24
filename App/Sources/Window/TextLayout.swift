@@ -288,6 +288,18 @@ final class TextLayout {
         return (waiting(), moved && !resized && !asked)
     }
 
+    /// The text is gone from the page, as when the summary is shown in its place. When it is back it is
+    /// a new scroll view's, at its start, and what is known of the old one's place would draw the
+    /// paragraphs that were in sight there.
+    func leave() {
+        visible.origin.y = 0
+        owed = 0
+        heading = nil
+        flying = false
+        wanted = nil
+        _ = look()
+    }
+
     /// The scroll view says how the text is moving. Says whether the user is moving it.
     func moves(_ phase: ScrollPhase) -> Bool {
         flying = phase == .animating
