@@ -357,14 +357,8 @@ private struct TranscribeControl: View {
 
     var body: some View {
         let running = uploader.isRunning
-        let shape = RoundedRectangle(cornerRadius: running ? 12 : 20, style: .circular)
         VStack(spacing: 10) {
-            ZStack {
-                shape
-                    .fill(running ? Palette.tile : Palette.faint)
-                    .overlay {
-                        shape.strokeBorder(running ? .clear : hovering ? Palette.outlineHover : Palette.outline, lineWidth: 1.5)
-                    }
+            GrowingBox(grown: running, hovering: hovering) {
                 Button(action: start) {
                     MiniWave(scale: 1.25)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -378,10 +372,9 @@ private struct TranscribeControl: View {
                 .opacity(running ? 0 : 1)
                 .accessibilityHidden(running)
                 if running {
-                    progress.transition(Motion.dissolve)
+                    progress.transition(Motion.reveal)
                 }
             }
-            .frame(height: running ? 60 : 40)
         }
         .frame(maxWidth: .infinity)
     }

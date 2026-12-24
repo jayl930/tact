@@ -75,3 +75,68 @@ struct RowsDemo: View {
         }
     }
 }
+
+/// A button that grows into what it started, as Record does in the popover and Transcribe on Upload.
+struct GrowingDemo: View {
+    @State private var recording = false
+    @State private var converting = false
+    @State private var hoveringRecord = false
+    @State private var hoveringConvert = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.large) {
+            Stage(title: tr("In the popover's fold", "팝오버의 접힘으로"), part: "GrowingBox · Motion.fold") {
+                GrowingBox(grown: recording, hovering: hoveringRecord, backing: Palette.background) {
+                    start(hidden: recording, hovering: $hoveringRecord) {
+                        withAnimation(Motion.fold) { recording = true }
+                    }
+                    // Always there and only shown once grown, like the recorder.
+                    grown(tr("Recording", "녹음 중")) {
+                        withAnimation(Motion.fold) { recording = false }
+                    }
+                    .opacity(recording ? 1 : 0)
+                    .allowsHitTesting(recording)
+                }
+                .frame(width: 268)
+            }
+            Stage(title: tr("In a page's fade", "페이지의 서서히 바뀜으로"), part: "GrowingBox · Motion.fade · Motion.reveal") {
+                GrowingBox(grown: converting, hovering: hoveringConvert) {
+                    start(hidden: converting, hovering: $hoveringConvert) { converting = true }
+                    // Put in when it has grown, like the progress on Upload.
+                    if converting {
+                        grown(tr("Transcribing", "변환 중")) { converting = false }
+                            .transition(Motion.reveal)
+                    }
+                }
+                .frame(width: 360)
+                .animation(Motion.fade, value: converting)
+            }
+        }
+    }
+
+    private func start(hidden: Bool, hovering: Binding<Bool>, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "waveform")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableRow)
+        .disabled(hidden)
+        .accessibilityLabel(tr("Start", "시작"))
+        .tracksHover(hovering)
+        .opacity(hidden ? 0 : 1)
+    }
+
+    private func grown(_ title: String, stop: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+                .textRole(.body, emphasized: true)
+                .foregroundStyle(Palette.text)
+            Spacer()
+            PlayButton(label: tr("Stop", "멈추기"), symbol: "stop.fill", action: stop)
+        }
+        .padding(.horizontal, 14)
+    }
+}
