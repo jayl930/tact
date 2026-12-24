@@ -6,27 +6,39 @@ public protocol MenuBarSetting: Sendable {
     func setAutohides(_ on: Bool) throws
 }
 
+/// Where `MenuBarHider` keeps its note that it hid the menu bar: the app's settings. A protocol, so
+/// that tests can keep the note in memory. A settings suite of their own is a file in the home
+/// folder's Library/Preferences, which macOS writes after the test has ended, so a test cannot take
+/// it away again.
+public protocol MenuBarNoteStore: AnyObject {
+    func bool(forKey key: String) -> Bool
+    func set(_ value: Bool, forKey key: String)
+    func removeObject(forKey key: String)
+}
+
+extension UserDefaults: MenuBarNoteStore {}
+
 /// Hides the menu bar for Presentation Mode and puts the user's own setting back.
 /// It notes the change before making it, so a crash can be undone at the next launch.
 /// Someone who already hides the menu bar sees no change, and `restore` leaves them alone.
 public final class MenuBarHider: @unchecked Sendable {
     private static let key = "presentationModeHidMenuBar"
     private let setting: any MenuBarSetting
-    private let defaults: UserDefaults
+    private let notes: any MenuBarNoteStore
 
-    public init(setting: any MenuBarSetting, defaults: UserDefaults = .standard) {
+    public init(setting: any MenuBarSetting, notes: any MenuBarNoteStore = UserDefaults.standard) {
         self.setting = setting
-        self.defaults = defaults
+        self.notes = notes
     }
 
     /// Tact hid the menu bar and hasn't put it back yet.
-    public var isHiding: Bool { defaults.bool(forKey: Self.key) }
+    public var isHiding: Bool { notes.bool(forKey: Self.key) }
 
     public func hide() throws {
         guard try !setting.autohides() else {
             return
         }
-        defaults.set(true, forKey: Self.key)
+        notes.set(true, forKey: Self.key)
         try setting.setAutohides(true)
     }
 
@@ -36,7 +48,7 @@ public final class MenuBarHider: @unchecked Sendable {
             return
         }
         try setting.setAutohides(false)
-        defaults.removeObject(forKey: Self.key)
+        notes.removeObject(forKey: Self.key)
     }
 }
 
