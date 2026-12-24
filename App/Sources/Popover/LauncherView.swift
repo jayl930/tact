@@ -4,7 +4,7 @@ import TactCore
 
 /// How far the popover is from waiting to recording. Record goes one step at a time towards
 /// `recording` and Stop the same way back, each step when the one before has ended, so a fade and a
-/// fold never overlap.
+/// fold never overlap. With Reduce Motion nothing folds, and Stop goes back at once.
 enum RecordPhase: Comparable {
     /// The tiles, the arrows and the Record button.
     case ready
@@ -168,6 +168,16 @@ struct LauncherView: View {
                     phase = .recording
                     saved = nil
                 }
+            }
+        } else if Motion.fold == nil {
+            // With Reduce Motion nothing folds, so Stop has no steps to take: everything is in its
+            // place at once, and the tiles fade in by themselves as they come back (`reveal`), like
+            // anything that opens in the popover then. Taking the two steps waited for that fade
+            // before the second one: a quarter of a second with an empty button and no tiles. Not in
+            // an animation either: that slid the bottom row down as the tiles' space opened.
+            withAnimation(nil) {
+                phase = .ready
+                silent = false
             }
         } else {
             withAnimation(Motion.fold) {
