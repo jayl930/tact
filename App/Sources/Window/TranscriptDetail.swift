@@ -326,8 +326,6 @@ struct TranscriptDetail: View {
 
     // MARK: Text
 
-    /// Every scroll of the text goes through `position`: a scroll through a `ScrollViewReader` beside it
-    /// was dropped about every other time when it came right after another one.
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -345,9 +343,9 @@ struct TranscriptDetail: View {
                                 }
                             }
                             .onDisappear { layout.frames[paragraph.id] = nil }
-                    case .gap:
+                    case .start, .gap, .end:
                         Color.clear
-                            .frame(height: TextLayout.gap)
+                            .frame(height: item.room)
                             .accessibilityHidden(true)
                     }
                 }
@@ -355,20 +353,24 @@ struct TranscriptDetail: View {
             // The rows are what the text can be scrolled to, each by what `ForEach` knows it by.
             .scrollTargetLayout()
             .animation(Motion.fade, value: openSpeaker)
-            .padding(.top, TextLayout.gap)
             .padding(.horizontal, TextLayout.margin)
-            .padding(.bottom, TextLayout.margin - TextLayout.gap)
         }
         .coordinateSpace(.named(TextLayout.space))
-        .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, position: $position)
+        .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found) {
+            scroll(to: .paragraph($0), anchor: .center)
+        }
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
             layout.visible = visible
         }
         .onScrollPhaseChange { _, phase in
+            layout.moving = phase != .idle
             if phase == .tracking || phase == .interacting {
                 following = false
             } else if phase == .idle {
+                if layout.overdue {
+                    release()
+                }
                 land(in: paragraphs, of: result)
             }
         }
@@ -386,38 +388,22 @@ struct TranscriptDetail: View {
     /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
     /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
     private func follow(_ line: Int, in paragraphs: [TranscriptParagraph], of result: MeetingResult) {
-        guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }), !place(line, in: paragraph, of: result) else {
+        guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) else {
             return
         }
-        // Not laid out yet: far from what is on screen. The text goes there so that the line stops
-        // where it would be brought to, as near as that can be told from the paragraph's text alone.
-        let words = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
-        let tall = ParagraphView.height(of: words, width: layout.visible.width - 2 * TextLayout.margin)
-        let approach = layout.approach(to: line, in: paragraph, among: paragraphs, of: result, tall: tall)
-        layout.arriving = (paragraph.id, Motion.scroll != nil)
-        withAnimation(Motion.scroll) {
-            switch approach {
-            case let .row(id, anchor): position.scrollTo(id: id, anchor: anchor)
-            case let .edge(edge): position.scrollTo(edge: edge)
-            }
-        }
-    }
-
-    /// Brings a line that has left the middle of the text to where the middle starts. False when its
-    /// paragraph is not laid out, so that where the line is isn't known.
-    @discardableResult
-    private func place(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> Bool {
         let height = layout.visible.height
-        guard let frame = layout.frames[paragraph.id], height > 0 else {
-            return false
-        }
-        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
-        if !TextLayout.middle.contains(lineY / height) {
-            withAnimation(Motion.scroll) {
-                position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * TextLayout.middle.lowerBound))
+        if let frame = layout.frames[paragraph.id], height > 0 {
+            let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
+            if TextLayout.middle.contains(lineY / height) {
+                return
             }
+        } else {
+            // Not laid out: far from what is on screen. The text goes there by the paragraph's text
+            // alone, and the line is looked at again when it has arrived (`land`).
+            layout.arriving = (paragraph.id, Motion.scroll != nil)
         }
-        return true
+        let stop = layout.stop(line, in: paragraph, among: paragraphs, of: result, language: recording.language)
+        scroll(to: stop.row, anchor: stop.anchor)
     }
 
     /// The text has come to a paragraph that was far away, which is laid out now: the line being
@@ -436,9 +422,41 @@ struct TranscriptDetail: View {
                 return
             }
             // Still not laid out when the text stopped on its way: it has not arrived yet.
-            if place(line, in: paragraph, of: result) {
+            if layout.frames[paragraph.id] != nil {
                 layout.arriving = nil
+                follow(line, in: paragraphs, of: result)
             }
+        }
+    }
+
+    /// Lines a row up with the visible text, at this point of both: the one way the text is scrolled.
+    /// A scroll through a `ScrollViewReader` beside the position was dropped about every other time
+    /// when it came right after another one, and a scroll to an offset or an edge is not animated
+    /// while the position holds a row.
+    private func scroll(to row: TextRow.Target, anchor: UnitPoint?) {
+        layout.asked += 1
+        layout.overdue = false
+        let asked = layout.asked
+        withAnimation(Motion.scroll) {
+            position.scrollTo(id: row, anchor: anchor)
+        }
+        Task {
+            try? await Task.sleep(for: TextLayout.hold)
+            if layout.asked == asked {
+                release()
+            }
+        }
+    }
+
+    /// Lets go of the row the text was scrolled to, once it is there: the text is then where a user
+    /// would have put it. For as long as the position holds a row, SwiftUI keeps that row at its share
+    /// of the text's height, so the text would move when that height changes, with the window or the
+    /// bar over it, and when the row's own does while it is edited. On its way still, the text is let
+    /// go of when it stops.
+    private func release() {
+        layout.overdue = layout.moving
+        if !layout.moving, position.viewID != nil {
+            position = .free
         }
     }
 }

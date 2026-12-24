@@ -529,9 +529,9 @@ struct FindBar: View {
 
 extension View {
     /// Finds the list's search in the transcript, and brings the place being looked at into view:
-    /// the first one when the transcript opens.
+    /// the first one when the transcript opens. `scroll` brings a paragraph there.
     func findsPlaces(of search: String, in result: MeetingResult, paragraphs: [TranscriptParagraph],
-                     found: Binding<FoundPlaces>, position: Binding<ScrollPosition>) -> some View {
+                     found: Binding<FoundPlaces>, scroll: @escaping (TranscriptParagraph.ID) -> Void) -> some View {
         let text = search.trimmingCharacters(in: .whitespaces)
         let lines = result.segments.map(\.text)
         let show = {
@@ -541,9 +541,7 @@ extension View {
             }
             let place = places[min(found.wrappedValue.current, places.count - 1)]
             if let paragraph = paragraphs.first(where: { $0.lines.contains(place.line) }) {
-                withAnimation(Motion.scroll) {
-                    position.wrappedValue.scrollTo(id: TextRow.Target.paragraph(paragraph.id), anchor: .center)
-                }
+                scroll(paragraph.id)
             }
         }
         let key = FindKey(text: text, lines: lines)

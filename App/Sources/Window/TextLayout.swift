@@ -3,36 +3,63 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// A row of a transcript's text: a paragraph, or the room under one. The room is a row of its own, so
-/// that the text can be lined up by it where the paragraphs on both sides of it are cut off.
+/// A row of a transcript's text: a paragraph, or the room around one. The room is rows of its own, so
+/// that the text can be lined up by it where the paragraphs on both sides of it are cut off, and gone to
+/// at its start and end like anywhere else. A scroll to a row stops where the rows start and end, so
+/// the room over the first paragraph and under the last one can't be padding around them.
 enum TextRow: Identifiable {
+    /// The room over the first paragraph.
+    case start
     case paragraph(TranscriptParagraph)
+    /// The room under a paragraph, the last one too.
     case gap(under: TranscriptParagraph.ID)
+    /// What the room under the last paragraph has more than that under the others.
+    case end
 
     /// What a row is known by, and what the text is scrolled to it by.
     enum Target: Hashable, Sendable {
+        case start
         case paragraph(TranscriptParagraph.ID)
         case gap(under: TranscriptParagraph.ID)
+        case end
     }
 
     var id: Target {
         switch self {
+        case .start: .start
         case let .paragraph(paragraph): .paragraph(paragraph.id)
         case let .gap(under): .gap(under: under)
+        case .end: .end
+        }
+    }
+
+    /// How tall the room is. A paragraph is as tall as its text.
+    var room: CGFloat? {
+        switch self {
+        case .start, .gap: TextLayout.gap
+        case .end: TextLayout.margin - TextLayout.gap
+        case .paragraph: nil
         }
     }
 }
 
-/// A transcript's paragraphs with the room under each: twice as many rows, made as they are asked for.
+/// A transcript's paragraphs with the room around them, made as they are asked for: the room over the
+/// first one, each paragraph and the room under it, and the rest of the room under the last one.
 struct TextRows: RandomAccessCollection {
     let paragraphs: [TranscriptParagraph]
 
     var startIndex: Int { 0 }
-    var endIndex: Int { 2 * paragraphs.count }
+    var endIndex: Int { 2 * paragraphs.count + 2 }
 
     subscript(position: Int) -> TextRow {
-        let paragraph = paragraphs[position / 2]
-        return position.isMultiple(of: 2) ? .paragraph(paragraph) : .gap(under: paragraph.id)
+        guard position > 0 else {
+            return .start
+        }
+        guard position < endIndex - 1 else {
+            return .end
+        }
+        let paragraph = paragraphs[(position - 1) / 2]
+        return position.isMultiple(of: 2) ? .gap(under: paragraph.id) : .paragraph(paragraph)
     }
 }
 
@@ -42,9 +69,9 @@ struct TextRows: RandomAccessCollection {
 final class TextLayout {
     /// The text's scroll view, which the paragraphs' places are measured in.
     nonisolated static let space = "transcriptText"
-    /// Room under every paragraph and over the first one.
+    /// Room under every paragraph and over the first one: the height of those rows.
     nonisolated static let gap: CGFloat = 18
-    /// Room at the text's sides, and under its last paragraph with that paragraph's own.
+    /// Room at the text's sides, and under its last paragraph.
     nonisolated static let margin: CGFloat = 24
     /// The middle of the text, as shares of its height. The line being played is left alone while it is
     /// there, and brought to where the middle starts when it leaves.
@@ -56,14 +83,15 @@ final class TextLayout {
     /// The paragraph the text is on its way to from far away, and whether it moves there or is set there
     /// at once. When it is laid out, the line being played gets its place for good.
     var arriving: (paragraph: TranscriptParagraph.ID, moves: Bool)?
-
-    /// How the text gets to a line whose paragraph is not laid out.
-    enum Approach: Equatable {
-        /// By lining this row up with the visible text, at this point of both. Nil only shows it.
-        case row(TextRow.Target, UnitPoint?)
-        /// By going to where the text starts or ends.
-        case edge(Edge)
-    }
+    /// How many scrolls were asked for, so that one can tell whether it is still the last.
+    var asked = 0
+    /// Whether the text is moving: by hand, or on its way after a scroll that was asked for.
+    var moving = false
+    /// The row the text was scrolled to is let go of when the text stops moving.
+    var overdue = false
+    /// How long the row of a scroll is held at least. By then the scroll has started, or there was
+    /// none, so a scroll that has only just been asked for is never taken for one that is over.
+    nonisolated static let hold: Duration = .milliseconds(500)
 
     /// How far into the paragraph the line starts, by its share of the paragraph's text.
     nonisolated static func fraction(of line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult) -> CGFloat {
@@ -75,28 +103,49 @@ final class TextLayout {
         return CGFloat(lengths.prefix { $0.line < line }.reduce(0) { $0 + $1.count }) / CGFloat(total)
     }
 
-    /// A paragraph that is not laid out is far away, and where its lines are isn't known. `tall` is
-    /// about how tall it is: near enough to stop the line a line under where the middle starts, which
-    /// is where following brings it, in the one movement. An anchor can't stop a paragraph that is cut
-    /// off at one edge only, so then the room over or under it is lined up (see `RowStop`); over the
-    /// first paragraph and under the last one the text goes to its start or end.
-    func approach(to line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
-                  of result: MeetingResult, tall: CGFloat) -> Approach {
+    /// The row to line up with the visible text for a line to stop where following brings it, and the
+    /// point of both to line it up at. With no anchor the row is only shown.
+    ///
+    /// A paragraph that is laid out stops with the line where the middle starts. One that isn't is far
+    /// away, and where its lines are isn't known: its height is told from its text, and the line stops
+    /// a line lower, which is still in the middle if that is off by a line.
+    ///
+    /// An anchor can't stop a paragraph that is cut off at one edge only, so then the room over or
+    /// under it is lined up (see `RowStop`). Where that room can't be where it is asked to be, over the
+    /// first paragraph or under the last one, the scroll view stops at the text's start or end.
+    func stop(_ line: Int, in paragraph: TranscriptParagraph, among paragraphs: [TranscriptParagraph],
+              of result: MeetingResult, language: String) -> (row: TextRow.Target, anchor: UnitPoint?) {
         let height = visible.height
         guard height > 0, let index = paragraphs.firstIndex(where: { $0.id == paragraph.id }) else {
             // The scroll view hasn't said how tall it is.
-            return .row(.paragraph(paragraph.id), nil)
+            return (.paragraph(paragraph.id), nil)
         }
+        let laidOut = frames[paragraph.id]?.height
+        let tall = laidOut ?? ParagraphView.height(
+            of: Transcript.text(of: paragraph, in: result.segments, language: language),
+            width: visible.width - 2 * Self.margin
+        )
+        let place = height * Self.middle.lowerBound + (laidOut == nil ? Self.slack : 0)
         // Where the paragraph's top has to stop for its line to stop there.
-        let top = height * Self.middle.lowerBound + Self.slack - tall * Self.fraction(of: line, in: paragraph, of: result)
+        let top = place - tall * Self.fraction(of: line, in: paragraph, of: result)
         let stop = RowStop(top: top, of: tall, in: height, gap: Self.gap)
         switch stop.row {
         case .itself:
-            return .row(.paragraph(paragraph.id), stop.anchor)
+            return (.paragraph(paragraph.id), stop.anchor)
         case .gapOver:
-            return index > 0 ? .row(.gap(under: paragraphs[index - 1].id), stop.anchor) : .edge(.top)
+            let over: TextRow.Target = index > 0 ? .gap(under: paragraphs[index - 1].id) : .start
+            return (over, stop.anchor)
         case .gapUnder:
-            return index < paragraphs.count - 1 ? .row(.gap(under: paragraph.id), stop.anchor) : .edge(.bottom)
+            return (.gap(under: paragraph.id), stop.anchor)
         }
+    }
+}
+
+extension ScrollPosition {
+    /// Holding nothing, as it is when the user has put the text where it is.
+    static var free: ScrollPosition {
+        var position = ScrollPosition()
+        position.isPositionedByUser = true
+        return position
     }
 }
