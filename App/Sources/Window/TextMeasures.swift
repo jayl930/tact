@@ -1,0 +1,33 @@
+import SwiftUI
+
+/// The measures and the waits a transcript's text is laid out by, and what it asks of its scroll view.
+extension TextLayout {
+    /// Room under every paragraph and over the first one.
+    nonisolated static let gap: CGFloat = 18
+    /// Room at the text's sides, and under its last paragraph.
+    nonisolated static let margin: CGFloat = 24
+    /// The middle of what is in sight, as shares of its height. The line being played is left alone
+    /// while it is there, and brought to where the middle starts when it leaves.
+    nonisolated static let middle: ClosedRange<CGFloat> = 0.3...0.7
+    /// How long the column's width has to stay as it is before the heights of the paragraphs that
+    /// aren't drawn are told again for it. Dragging the window's edge changes it on every frame.
+    nonisolated static let settle: Duration = .milliseconds(200)
+    /// For how long after a new text first had its heights told, another width is taken at once. As the app
+    /// starts, the column passes through a width it doesn't keep (measured: 315 pt, then 777 pt). A
+    /// text that comes back after the summary has its heights already, and a width that only passes
+    /// must not make guesses of them: it waits for the width to stay (`settle`), as for any later
+    /// change.
+    nonisolated static let fresh: Duration = .milliseconds(500)
+    /// For how long after a text that came back first said where it is, it is put where it is sent,
+    /// without the movement. Measured on a Mac: a movement asked together with that first report
+    /// starts from the text's very start, and the whole text flies by. Asked 103 ms later it starts
+    /// from where the text is. A put lands right.
+    nonisolated static let landing: Duration = .milliseconds(150)
+
+    /// Something to do with the text's place: put it there at once, or move it there with
+    /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.
+    enum Ask: Equatable {
+        case put(CGFloat)
+        case glide(CGFloat)
+    }
+}

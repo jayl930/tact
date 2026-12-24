@@ -24,9 +24,10 @@ struct TranscriptText<Row: View>: View {
     private let row: (TranscriptParagraph) -> Row
     @State private var layout: TextLayout
     @State private var position: ScrollPosition
-    /// Asks the layout for a line that waits, a moment after the text was put somewhere (`act`). Never
-    /// read as the text is drawn, so that setting it doesn't draw the text again.
-    @State private var late: Task<Void, Never>?
+    /// Counted up each time the text is put somewhere (`act`). The layout is asked for a line that waits
+    /// a moment after the update that puts the text there. Each count draws this view's body once more,
+    /// which costs little: the paragraphs that stay are left as they are.
+    @State private var puts = 0
 
     /// - Parameters:
     ///   - search: What the list is searched for. `found` gets every place the transcript says it.
@@ -112,7 +113,18 @@ struct TranscriptText<Row: View>: View {
                 act(layout.refit())
             }
         }
-        .onDisappear { late?.cancel() }
+        // The wait starts with the update that puts the text there, not when that was asked for. So the
+        // scroll view has had the update, and its time to say where the text is, and a glide to the line
+        // that waited is never asked for together with the put.
+        .task(id: puts) {
+            guard puts > 0 else {
+                return
+            }
+            try? await Task.sleep(for: ScrollCourse.grace)
+            if !Task.isCancelled {
+                act(layout.next())
+            }
+        }
         .background {
             LineTracker(cursor: cursor) { played($0) }
         }
@@ -166,15 +178,11 @@ struct TranscriptText<Row: View>: View {
             still.disablesAnimations = true
             withTransaction(still) {
                 position.scrollTo(y: place)
-            }
-            // The scroll view says where the text is only when that changes. Put where it was already,
-            // the text gets no word from it, and a line that waits for that would wait on.
-            late?.cancel()
-            late = Task {
-                try? await Task.sleep(for: ScrollCourse.grace)
-                if !Task.isCancelled {
-                    act(layout.next())
-                }
+                // The scroll view says where the text is only when that changes. Put where it was already,
+                // the text gets no word from it, and a line that waits for that would wait on. Counted in
+                // here because the count draws the body again: the room over and under the paragraphs may
+                // change with it, and animated, that would make the text slide.
+                puts += 1
             }
         case .glide(let place):
             withAnimation(Motion.scroll) {

@@ -46,7 +46,8 @@ final class TextHeights {
     private(set) var language = ""
     /// The heights put together: where each paragraph starts, and how long the text is.
     private(set) var table = RowHeights()
-    /// The column's width that the heights are for. 0 until the text has been laid out once.
+    /// The column's width that the heights are for. 0 until that width and the text area's height are
+    /// both known (`fit`).
     private(set) var column: CGFloat = 0
     /// The column has been another width than the heights are for since they were last told for one. A
     /// paragraph that was drawn at that width was measured at it.
@@ -68,8 +69,9 @@ final class TextHeights {
     private var toldTall: CGFloat = 0
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Text")
 
-    /// Some heights are still guesses. Once the column's width is known and `tell(from:to:)` was
-    /// called, a telling is under way for as long as there are any.
+    /// Some heights are still guesses. Once the heights are for a width (`column`) and `tell(from:to:)`
+    /// was called, a telling is under way for as long as there are any. It also goes on to its end when
+    /// the last of them were told meanwhile (`tellMore`).
     var guessing: Bool { telling != nil }
 
     deinit {
@@ -169,7 +171,8 @@ final class TextHeights {
         return heights
     }
 
-    /// The column's width is known for the first time.
+    /// The column's width and the text area's height are both known for the first time. The heights are
+    /// for this width from now on.
     func fit(_ width: CGFloat) {
         strayed = false
         column = width
@@ -276,22 +279,7 @@ final class TextHeights {
         guard column > 0 else {
             return
         }
-        var changed = false
-        if let first = table.row(at: top) {
-            // Where each paragraph starts is counted on with the heights as they are told: with the
-            // guesses, too few would be told where those were too tall.
-            var starts = table.top(of: first)
-            for paragraph in paragraphs[first...] {
-                guard starts < bottom else {
-                    break
-                }
-                if let entry = known[paragraph.id], !entry.exact, entry.measured == nil {
-                    tellNow(paragraph.id)
-                    changed = true
-                }
-                starts += (known[paragraph.id]?.height ?? 0) + TextLayout.gap
-            }
-        }
+        var changed = tellGuesses(from: top, to: bottom)
         if guess() {
             changed = true
         }
@@ -299,6 +287,39 @@ final class TextHeights {
             stack()
         }
         start()
+    }
+
+    /// Tells the heights between two places in the text that are still guesses, here and now, while a
+    /// telling is under way: every paragraph has a guess by then. That telling is left as it is, and
+    /// what it tells of these paragraphs later is not taken (`take`). A window that is made taller asks
+    /// for this on every frame: started again each time, the telling would never be done.
+    func tellMore(from top: CGFloat, to bottom: CGFloat) {
+        if column > 0, tellGuesses(from: top, to: bottom) {
+            stack()
+        }
+    }
+
+    /// Tells the height of every paragraph between two places in the text that is still a guess and
+    /// wasn't measured either. Says whether there were any.
+    private func tellGuesses(from top: CGFloat, to bottom: CGFloat) -> Bool {
+        guard let first = table.row(at: top) else {
+            return false
+        }
+        var changed = false
+        // Where each paragraph starts is counted on with the heights as they are told: with the
+        // guesses, too few would be told where those were too tall.
+        var starts = table.top(of: first)
+        for paragraph in paragraphs[first...] {
+            guard starts < bottom else {
+                break
+            }
+            if let entry = known[paragraph.id], !entry.exact, entry.measured == nil {
+                tellNow(paragraph.id)
+                changed = true
+            }
+            starts += (known[paragraph.id]?.height ?? 0) + TextLayout.gap
+        }
+        return changed
     }
 
     /// Tells one paragraph's height here and now.
@@ -416,7 +437,7 @@ final class TextHeights {
     // MARK: Where a line is
 
     /// How far down the text a line starts: where its paragraph does, and its share of the paragraph's
-    /// height. Nil before the column's width is known, and for a line that is in no paragraph.
+    /// height. Nil before the heights are for a width (`column`), and for a line that is in no paragraph.
     func place(of line: Int) -> CGFloat? {
         guard column > 0, let row = Transcript.paragraph(of: line, in: paragraphs) else {
             return nil
@@ -426,7 +447,7 @@ final class TextHeights {
     }
 
     /// A place in the text as it is now, told by the line whose paragraph it is in. Nil before the
-    /// column's width is known.
+    /// heights are for a width (`column`).
     func anchor(at place: CGFloat) -> LineAnchor? {
         guard column > 0, let top = table.anchor(at: place) else {
             return nil

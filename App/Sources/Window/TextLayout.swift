@@ -22,38 +22,6 @@ import TactEngineKit
 @MainActor
 @Observable
 final class TextLayout {
-    /// Room under every paragraph and over the first one.
-    nonisolated static let gap: CGFloat = 18
-    /// Room at the text's sides, and under its last paragraph.
-    nonisolated static let margin: CGFloat = 24
-    /// The middle of what is in sight, as shares of its height. The line being played is left alone
-    /// while it is there, and brought to where the middle starts when it leaves.
-    nonisolated static let middle: ClosedRange<CGFloat> = 0.3...0.7
-    /// How long the column's width has to stay as it is before the heights of the paragraphs that
-    /// aren't drawn are told again for it. Dragging the window's edge changes it on every frame.
-    nonisolated static let settle: Duration = .milliseconds(200)
-    /// For how long after a new text got its first width another one is taken at once. As the app
-    /// starts, the column passes through a width it doesn't keep (measured: 315 pt, then 777 pt). A
-    /// text that comes back after the summary has its heights already, and a width that only passes
-    /// must not make guesses of them: it waits for the width to stay (`settle`), as for any later
-    /// change.
-    nonisolated static let fresh: Duration = .milliseconds(500)
-    /// For how long after a text that came back first said where it is, it is put where it is sent,
-    /// without the movement. Measured on a Mac: a movement asked together with that first report
-    /// starts from the text's very start, and the whole text flies by. Asked 103 ms later it starts
-    /// from where the text is. A put lands right.
-    nonisolated static let landing: Duration = .milliseconds(150)
-    /// How far down from the top of what is in sight the heights are told at once: more than a window
-    /// shows.
-    private static let near: CGFloat = 2_000
-
-    /// Something to do with the text's place: put it there at once, or move it there with
-    /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.
-    enum Ask: Equatable {
-        case put(CGFloat)
-        case glide(CGFloat)
-    }
-
     /// Counted up when what the text draws changes by something other than the transcript itself. The
     /// text reads it, and is drawn again.
     private var revision = 0
@@ -93,7 +61,7 @@ final class TextLayout {
     @ObservationIgnored private let kept: TextPlace
     /// The transcript and its paragraphs' heights, which the page keeps.
     @ObservationIgnored private let heights: TextHeights
-    /// When this layout took the column's first width. None for a text that came back with its heights.
+    /// When the heights were first told here (`begin`). None for a text that came back with its heights.
     @ObservationIgnored private var began: ContinuousClock.Instant?
     /// Where the text starts when it comes back, until the scroll view first says where it is.
     @ObservationIgnored private var resumed: CGFloat?
@@ -118,7 +86,7 @@ final class TextLayout {
     private var segments: [Segment] { heights.segments }
     /// Where each paragraph starts, and how long the text is.
     private var table: RowHeights { heights.table }
-    /// The column's width that the heights are for. None until the text has been laid out once.
+    /// The column's width that the heights are for. 0 until it and the text area's height are known.
     private var column: CGFloat { heights.column }
     /// Whether the text can be sent to a line. While some heights are guesses, a line far away is not
     /// where the table has it: sent there, the text would be sent a second time when the heights come in.
@@ -193,11 +161,12 @@ final class TextLayout {
     }
 
     /// Has the heights told where the text will be once it is put at this place: where it is, for none.
-    /// They are told from as far over what is in sight as paragraphs are drawn: one drawn from a guess
-    /// has to be measured, and answered by putting the text.
+    /// They are told as far over and under what is in sight as paragraphs are drawn, and no further:
+    /// each holds up the frame the text is drawn in. One drawn over it from a guess has to be measured,
+    /// and answered by putting the text. The others are told away from the main thread (`TextHeights`).
     private func tell(near place: CGFloat? = nil) {
         let top = table.stop(place ?? sight.minY, visible: visible.height)
-        heights.tell(from: top - around, to: top + max(Self.near, visible.height + around))
+        heights.tell(from: top - around, to: top + visible.height + around)
     }
 
     /// A text that comes back starts at the line that was at the top, wherever that is now: the
@@ -348,9 +317,10 @@ final class TextLayout {
 
     /// The column is this wide.
     ///
-    /// The first time, the heights are told for it. After that the paragraphs that are drawn follow a
-    /// new width by themselves, and the others are told again once the width has stayed for a moment
-    /// (`refit`). A new text that only just got its first width doesn't wait for that (`fresh`).
+    /// The first time, the heights are told for it, as soon as the text area's height is known too
+    /// (`begin`). After that the paragraphs that are drawn follow a new width by themselves, and the
+    /// others are told again once the width has stayed for a moment (`refit`). A new text that only just
+    /// had its heights told doesn't wait for that (`fresh`).
     /// - Returns: Where to put the text (`refit`), or what to do for a line that was waiting: with every
     ///   height told here no `told` follows, and at the width the heights are for a line needn't wait
     ///   for `refit`.
@@ -361,9 +331,7 @@ final class TextLayout {
         self.width = width
         heights.passes(width)
         if column == 0 {
-            heights.fit(width)
-            began = ContinuousClock.now
-            tell()
+            begin()
         } else if let began, abs(width - column) > 0.5, ContinuousClock.now < began + Self.fresh {
             return refit()
         }
@@ -371,6 +339,32 @@ final class TextLayout {
             redraw()
         }
         return next()
+    }
+
+    /// Has the heights told for the first time, once the column's width and the text area's height are
+    /// both known. How far down paragraphs are drawn goes by the height, and so does which heights are
+    /// told at once: told before it is known, too few would be, or more than are drawn. Nothing is drawn
+    /// until then.
+    private func begin() {
+        guard column == 0, width > 0, visible.height > 0 else {
+            return
+        }
+        heights.fit(width)
+        began = ContinuousClock.now
+        tell()
+    }
+
+    /// The text area's height is known, or has changed. A new text has its heights told by it (`begin`).
+    /// One that got taller while heights are guesses, as a window first laid out at a height it doesn't
+    /// keep, has those told that are drawn for it now: by guesses, too few could be drawn to fill it.
+    /// Only from the top of what is in sight down, where telling moves nothing, and not while the
+    /// column's width is changing: the heights are for the old one then.
+    private func grown(from before: CGFloat) {
+        if column == 0 {
+            begin()
+        } else if visible.height > before + 0.5, abs(width - column) <= 0.5, heights.guessing {
+            heights.tellMore(from: sight.minY, to: sight.maxY + around)
+        }
     }
 
     /// The column's width has stayed for a moment: the paragraphs that aren't drawn get their heights
@@ -426,13 +420,15 @@ final class TextLayout {
     }
 
     /// The text area is this tall. The scroll view says so too, with what is in sight, but when it
-    /// first does is its own matter, and until the text knows how much of it is in sight it draws only
-    /// its first paragraphs.
+    /// first does is its own matter, and until a new text knows how much of it is in sight it draws
+    /// nothing (`begin`).
     func size(_ tall: CGFloat) -> Ask? {
         guard abs(tall - visible.height) > 0.5 else {
             return nil
         }
+        let before = visible.height
         visible.size.height = tall
+        grown(from: before)
         if look() {
             redraw()
         }
@@ -445,8 +441,10 @@ final class TextLayout {
     func show(_ sight: TextSight) -> (arrived: Bool, ask: Ask?) {
         let now = ContinuousClock.now
         let arrived = course.reached(sight.rect.minY, at: now)
+        let before = visible.height
         visible = sight.rect
         length = sight.length
+        grown(from: before)
         let place = sight.rect.minY
         if let asked, abs(place - asked) <= 0.5 || abs(place - askedFrom) > 0.5 || now >= askedUntil {
             // It is there, or the scroll view has moved it since, or has had its time. Said to be where
