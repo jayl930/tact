@@ -30,7 +30,7 @@ struct MeetingCard: View {
                 if ended {
                     EndedLine()
                 } else {
-                    MeetingPick()
+                    MeetingCardPick()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,7 +106,7 @@ struct MeetingCard: View {
 }
 
 /// The meeting Record would start, and the list to pick another from.
-private struct MeetingPick: View {
+private struct MeetingCardPick: View {
     @Environment(MeetingAsker.self) private var asker
     @Environment(Library.self) private var library
     @State private var hovering = false

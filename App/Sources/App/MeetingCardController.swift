@@ -3,19 +3,21 @@ import DesignSystem
 import SwiftUI
 
 /// The small card under the menu bar icon that asks about a meeting. It comes without being asked for,
-/// so it never takes the keyboard from the app in front, except while its list of meetings is open.
+/// so it never takes the keyboard from the app in front, not even while its list of meetings is open.
 ///
 /// Built like the popover (see StatusItemController): the card hangs from the top of a see-through view
 /// of a fixed size, and the panel around it is cut to what shows, so a click beside it reaches what is
 /// underneath.
 @MainActor
-final class MeetingCardController: NSObject, NSWindowDelegate {
+final class MeetingCardController {
     private let panel = MeetingCardPanel()
     private let asker: MeetingAsker
     /// Where the card hangs from: the middle of the icon, and its screen.
     private let anchor: () -> (point: NSPoint, screen: NSScreen?)?
     private let container: MeetingCardContainer
     private var shrink: Task<Void, Never>?
+    /// Sees clicks in other apps while the list is open.
+    private var clicksElsewhere: Any?
     /// The popover has the same Record and Stop, in the same place.
     var popoverIsOpen = false { didSet { follow() } }
 
@@ -28,7 +30,6 @@ final class MeetingCardController: NSObject, NSWindowDelegate {
         self.asker = asker
         self.anchor = anchor
         container = MeetingCardContainer { [weak asker] in asker?.pointerIsOn = $0 }
-        super.init()
         let hosting = FirstClickHostingView(rootView: MeetingCard()
             .environment(asker)
             .environment(model.library))
@@ -37,7 +38,6 @@ final class MeetingCardController: NSObject, NSWindowDelegate {
         hosting.frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.openHeight)
         container.addSubview(hosting)
         panel.contentView = container
-        panel.delegate = self
         asker.onChange = { [weak self] in self?.follow() }
         followList()
         follow()
@@ -103,16 +103,13 @@ final class MeetingCardController: NSObject, NSWindowDelegate {
             }
         }
         shrink?.cancel()
+        closeOnClickElsewhere(open)
         guard panel.isVisible else {
             return
         }
         if open {
             setHeight(Self.openHeight)
-            // For Esc, and for its rows to light up under the pointer.
-            panel.takesKeyboard = true
-            panel.makeKey()
         } else {
-            panel.giveKeyboardBack()
             shrink = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Motion.menuOutSeconds + 0.1))
                 if !Task.isCancelled {
@@ -127,27 +124,20 @@ final class MeetingCardController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
     }
 
-    /// A click in another app closes the list, like any menu.
-    func windowDidResignKey(_ notification: Notification) {
-        asker.listShown = false
+    /// A click in another app closes the list, like any menu. One on the card does that by itself.
+    private func closeOnClickElsewhere(_ open: Bool) {
+        if let clicksElsewhere {
+            NSEvent.removeMonitor(clicksElsewhere)
+        }
+        clicksElsewhere = open ? NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.asker.listShown = false }
+        } : nil
     }
 }
 
-/// Takes the keyboard only while it may.
+/// Leaves the keyboard where it is.
 private final class MeetingCardPanel: MenuBarPanel {
-    var takesKeyboard = false
-
-    override var canBecomeKey: Bool { takesKeyboard }
-
-    /// macOS hands the keyboard back to the window that had it when this one goes, so it goes and comes
-    /// back in one turn.
-    func giveKeyboardBack() {
-        takesKeyboard = false
-        if isKeyWindow {
-            orderOut(nil)
-            orderFrontRegardless()
-        }
-    }
+    override var canBecomeKey: Bool { false }
 }
 
 /// Tells when the pointer is on the card. SwiftUI's own hover may wait for the panel to have the
