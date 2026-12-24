@@ -10,9 +10,10 @@ import TactEngineKit
 /// once, and not again each time the text comes back after the summary was shown in its place.
 ///
 /// Telling all the heights of a very long transcript takes a third of a second, which opening it must
-/// not wait for. So only the few heights that are needed now are told at once. The others are told
-/// away from the main thread, and a guess stands in for each until it is in: `TextLayout` then puts
-/// the text where what is at the top of what is in sight stays there (`TextLayout.told`).
+/// not wait for. So only the heights that the text's place goes by are told at once, and none for a
+/// new text, which is at its start. The others are told away from the main thread, and a guess stands
+/// in for each until it is in: `TextLayout` then puts the text where what is at the top of what is in
+/// sight stays there (`TextLayout.told`).
 ///
 /// A height goes by the text and the column's width alone. So when the transcript changes, every text
 /// that was told already keeps its height, whichever paragraph it is in by then.
@@ -40,7 +41,8 @@ final class TextHeights {
     /// person can make a single paragraph of a whole conversation. This is about 8,000 Korean
     /// characters, which take about 16 ms to tell: longer, and a frame would be missed for it.
     private static let fewBytes = 24_000
-    /// How many characters of a text are told to guess from, when nothing was told yet (`sampled`).
+    /// How many characters from the start of the transcript are told to guess from, when nothing was told
+    /// yet (`sampled`): enough to wrap over several lines, and told in under a millisecond.
     private static let sample = 400
 
     private(set) var paragraphs: [TranscriptParagraph] = []
@@ -238,15 +240,25 @@ final class TextHeights {
         guard let row = order[id], let entry = known[id] else {
             return false
         }
-        if entry.exact, entry.measured == nil, abs(entry.told - height) > 0.5 {
-            // Told right, the text never changes its length. An offer line or a text box makes a
-            // paragraph taller than its text; anything else here is the telling gone wrong.
-            let told = Double(entry.told)
-            let wide = Double(column)
-            logger.debug("Paragraph \(row): told \(told) pt, drawn \(Double(height)) pt, \(wide) pt wide")
+        if entry.exact, entry.measured == nil {
+            compare(told: entry.told, drawn: height, of: id)
         }
         known[id]?.measured = height
         return abs(table.set(height, of: row)) > 0.01
+    }
+
+    /// Logs a paragraph that was told one height and drawn at another. Told right, a text is drawn as tall
+    /// as it was told: anything else is the telling gone wrong. Not one that its text box or offer line
+    /// makes taller than its text (`taller`), and none while the column is another width than the heights
+    /// are for (`strayed`): what is drawn is measured at that other width.
+    private func compare(told: CGFloat, drawn: CGFloat, of id: TranscriptParagraph.ID) {
+        guard !strayed, !taller.contains(id), abs(told - drawn) > 0.5, let row = order[id] else {
+            return
+        }
+        let said = Double(told)
+        let tall = Double(drawn)
+        let wide = Double(column)
+        logger.debug("Paragraph \(row): told \(said) pt, drawn \(tall) pt, \(wide) pt wide")
     }
 
     /// Takes in which paragraphs are taller than their text for now: the one with the text box, and the
@@ -375,13 +387,27 @@ final class TextHeights {
     }
 
     /// How tall a text's lines come out for each byte of it, with nothing told yet to go by: taken from
-    /// the start of the longest text, told here. A few hundred characters take under a millisecond.
-    /// Telling the first paragraphs whole held up the frame they are first drawn in.
+    /// the start of the transcript, whose paragraphs are the first to be drawn, and told here in under a
+    /// millisecond. They are told as one run of text, which wraps over several lines however short each
+    /// is: a short text alone ends in a line that is not full, which makes the rate too high. Telling the
+    /// first paragraphs whole held up the frame they are first drawn in.
     private func sampled() -> CGFloat {
-        guard let text = known.values.max(by: { $0.text.utf8.count < $1.text.utf8.count })?.text else {
-            return 0
+        var sample = ""
+        var left = Self.sample
+        for paragraph in paragraphs {
+            guard left > 0 else {
+                break
+            }
+            let piece = (known[paragraph.id]?.text ?? "").prefix(left)
+            guard !piece.isEmpty else {
+                continue
+            }
+            if !sample.isEmpty {
+                sample.append(" ")
+            }
+            sample.append(contentsOf: piece)
+            left -= piece.count
         }
-        let sample = String(text.prefix(Self.sample))
         let bytes = sample.utf8.count
         guard bytes > 0 else {
             return 0
@@ -426,6 +452,10 @@ final class TextHeights {
         for (index, id) in ids.enumerated() {
             guard let entry = known[id], !entry.exact, entry.text == texts[index] else {
                 continue
+            }
+            if let measured = entry.measured {
+                // Drawn from a guess, before its height was told.
+                compare(told: told[index], drawn: measured, of: id)
             }
             know(told[index], of: id, by: entry.text)
         }

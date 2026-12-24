@@ -28,8 +28,18 @@ extension TextLayout {
     /// it draws nothing until its first layout has said how big it is, and the page is laid out once
     /// without its text. They are wrong when the window's size changed with no text in it, or when the
     /// page has more or less over its text than the last one had: the real ones follow in that first
-    /// layout, and are taken as any change of them is (`fit`, `size`).
-    static var last: CGSize?
+    /// layout, are taken as any change of them is (`fit`, `size`), and are kept here then (`remember`).
+    private(set) static var last: CGSize?
+
+    /// Keeps the room a text is shown in, for the next new text to start from (`last`): called when the
+    /// text says how wide its column or how tall its area is. A width or a height of 0 is no room a
+    /// text is shown in, and nothing is kept of it.
+    static func remember(width: CGFloat, height: CGFloat) {
+        guard width > 0, height > 0 else {
+            return
+        }
+        last = CGSize(width: width, height: height)
+    }
 
     /// Something to do with the text's place: put it there at once, or move it there with
     /// `Motion.scroll`. The text does it (`TranscriptText.act`), since the place is its scroll view's.

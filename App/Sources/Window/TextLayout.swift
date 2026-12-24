@@ -333,7 +333,7 @@ final class TextLayout {
     ///
     /// The first time, the heights are guessed for it and their telling starts, as soon as the text area's height is known too (`begin`).
     /// After that the paragraphs that are drawn follow a new width by themselves, and the others are told again once the width has stayed
-    /// for a moment (`refit`). A new text that only just had its heights told doesn't wait for that (`fresh`).
+    /// for a moment (`refit`). A new text that only just had its heights guessed doesn't wait for that (`fresh`).
     /// - Returns: Where to put the text (`refit`), or what to do for a line that was waiting: with every height told here no `told`
     ///   follows, and at the width the heights are for a line needn't wait for `refit`.
     func fit(_ width: CGFloat) -> Ask? {
@@ -341,7 +341,7 @@ final class TextLayout {
             return nil
         }
         self.width = width
-        Self.last?.width = width
+        Self.remember(width: width, height: visible.height)
         heights.passes(width)
         if column == 0 {
             begin()
@@ -372,7 +372,8 @@ final class TextLayout {
 
     /// The column's width has stayed for a moment: the paragraphs that aren't drawn get their heights for it, and the ones over what is in
     /// sight are drawn again. Most of those heights are guesses until they have been told away from the main thread (`told`). Back at the
-    /// width the heights are for, only what was measured at another one is dropped (`TextHeights.strayed`).
+    /// width the heights are for, only what was measured at another one is dropped (`TextHeights.strayed`). A new text that started at the
+    /// last text's width comes here in its first layout when its column is another width: at its start, it has no height told at once.
     /// - Returns: Where to put the text for what is at the top of what is in sight to stay there, or
     ///   what to do for a line that was waiting when it is there already: with every height told here,
     ///   no `told` follows. Put somewhere, the text sees to that line once it is there (`show`).
@@ -382,7 +383,12 @@ final class TextLayout {
         }
         let top = table.anchor(at: sight.minY)
         heights.refit(width, drawn: drawn)
-        tell(near: top.flatMap { table.place(of: $0) })
+        if sight.minY <= 0 {
+            // At its start nothing is over what is in sight, and what is drawn says how tall it is: none is told here (`begin`).
+            heights.tell(from: sight.minY, to: sight.minY)
+        } else {
+            tell(near: top.flatMap { table.place(of: $0) })
+        }
         let stop = top.flatMap { table.place(of: $0) }.flatMap { hold(at: $0) }
         if look() {
             redraw()
@@ -420,9 +426,11 @@ final class TextLayout {
         return hold != 0 ? asked.map(Ask.put) : nil
     }
 
-    /// The text area is this tall. The scroll view says so too, with what is in sight, but when it first does is its own matter, and until
-    /// a new text knows how much of it is in sight it draws nothing (`begin`).
+    /// The text area is this tall. The scroll view says so too, with what is in sight, but when it first does is its own matter, and a new
+    /// text with no size to start from (`last`) draws nothing until it knows how much of it is in sight (`begin`).
     func size(_ tall: CGFloat) -> Ask? {
+        // Before the guard: the scroll view may have said the same height first (`show`), and a text that came back keeps nothing there.
+        Self.remember(width: width, height: tall)
         guard abs(tall - visible.height) > 0.5 else {
             return nil
         }
@@ -460,7 +468,6 @@ final class TextLayout {
             }
         } else if sight.rect.height > 0, width > 0 {
             kept.keep(sight.rect, width: width, anchor: anchor(at: sight.rect.minY))
-            Self.last = CGSize(width: width, height: sight.rect.height)
         }
         if look() {
             redraw()
