@@ -30,7 +30,7 @@ struct TranscriptDetail: View {
     @State private var renaming = false
     /// The text scrolls along with playback, until the user scrolls it themselves.
     @State private var following = true
-    @State private var position = ScrollPosition(idType: TranscriptParagraph.ID.self)
+    @State private var position = ScrollPosition()
     /// Where the text is scrolled to and where its paragraphs are on screen, kept without redrawing.
     @State private var layout = TextLayout()
     /// A sentence that was clicked is in view already, so the text stays where it is.
@@ -326,13 +326,15 @@ struct TranscriptDetail: View {
 
     // MARK: Text
 
+    /// Every scroll of the text goes through `position`: a scroll through a `ScrollViewReader` beside it
+    /// was dropped about every other time when it came right after another one.
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(paragraphs) { paragraph in
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(TextRows(paragraphs: paragraphs)) { item in
+                    switch item {
+                    case let .paragraph(paragraph):
                         row(paragraph, of: result)
-                            .id(paragraph.id)
                             // While a speaker's menu is open, their own lines stand out.
                             .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
@@ -343,38 +345,39 @@ struct TranscriptDetail: View {
                                 }
                             }
                             .onDisappear { layout.frames[paragraph.id] = nil }
-                        // The room between paragraphs is a row, for the text to be lined up by.
+                    case .gap:
                         Color.clear
                             .frame(height: TextLayout.gap)
-                            .id(TextLayout.Gap(under: paragraph.id))
                             .accessibilityHidden(true)
                     }
                 }
-                .animation(Motion.fade, value: openSpeaker)
-                .padding(.top, TextLayout.gap)
-                .padding(.horizontal, TextLayout.margin)
-                .padding(.bottom, TextLayout.margin - TextLayout.gap)
             }
-            .coordinateSpace(.named(TextLayout.space))
-            .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, scroll: scroll)
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
-                layout.visible = visible
+            // The rows are what the text can be scrolled to, each by what `ForEach` knows it by.
+            .scrollTargetLayout()
+            .animation(Motion.fade, value: openSpeaker)
+            .padding(.top, TextLayout.gap)
+            .padding(.horizontal, TextLayout.margin)
+            .padding(.bottom, TextLayout.margin - TextLayout.gap)
+        }
+        .coordinateSpace(.named(TextLayout.space))
+        .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, position: $position)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
+            layout.visible = visible
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting {
+                following = false
+            } else if phase == .idle {
+                land(in: paragraphs, of: result)
             }
-            .onScrollPhaseChange { _, phase in
-                if phase == .tracking || phase == .interacting {
-                    following = false
-                } else if phase == .idle {
-                    land(in: paragraphs, of: result)
-                }
-            }
-            .background {
-                LineTracker(cursor: cursor) { line in
-                    let clicked = line == clickedLine
-                    clickedLine = nil
-                    if following, !clicked, let line {
-                        follow(line, in: paragraphs, of: result, scroll: scroll)
-                    }
+        }
+        .background {
+            LineTracker(cursor: cursor) { line in
+                let clicked = line == clickedLine
+                clickedLine = nil
+                if following, !clicked, let line {
+                    follow(line, in: paragraphs, of: result)
                 }
             }
         }
@@ -382,7 +385,7 @@ struct TranscriptDetail: View {
 
     /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
     /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
-    private func follow(_ line: Int, in paragraphs: [TranscriptParagraph], of result: MeetingResult, scroll: ScrollViewProxy) {
+    private func follow(_ line: Int, in paragraphs: [TranscriptParagraph], of result: MeetingResult) {
         guard let paragraph = paragraphs.first(where: { $0.lines.contains(line) }), !place(line, in: paragraph, of: result) else {
             return
         }
@@ -394,8 +397,7 @@ struct TranscriptDetail: View {
         layout.arriving = (paragraph.id, Motion.scroll != nil)
         withAnimation(Motion.scroll) {
             switch approach {
-            case let .paragraph(id, anchor): scroll.scrollTo(id, anchor: anchor)
-            case let .gap(gap, anchor): scroll.scrollTo(gap, anchor: anchor)
+            case let .row(id, anchor): position.scrollTo(id: id, anchor: anchor)
             case let .edge(edge): position.scrollTo(edge: edge)
             }
         }

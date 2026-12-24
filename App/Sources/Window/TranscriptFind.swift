@@ -531,7 +531,7 @@ extension View {
     /// Finds the list's search in the transcript, and brings the place being looked at into view:
     /// the first one when the transcript opens.
     func findsPlaces(of search: String, in result: MeetingResult, paragraphs: [TranscriptParagraph],
-                     found: Binding<FoundPlaces>, scroll: ScrollViewProxy) -> some View {
+                     found: Binding<FoundPlaces>, position: Binding<ScrollPosition>) -> some View {
         let text = search.trimmingCharacters(in: .whitespaces)
         let lines = result.segments.map(\.text)
         let show = {
@@ -542,7 +542,7 @@ extension View {
             let place = places[min(found.wrappedValue.current, places.count - 1)]
             if let paragraph = paragraphs.first(where: { $0.lines.contains(place.line) }) {
                 withAnimation(Motion.scroll) {
-                    scroll.scrollTo(paragraph.id, anchor: .center)
+                    position.wrappedValue.scrollTo(id: TextRow.Target.paragraph(paragraph.id), anchor: .center)
                 }
             }
         }

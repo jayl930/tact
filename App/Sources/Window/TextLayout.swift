@@ -3,6 +3,39 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
+/// A row of a transcript's text: a paragraph, or the room under one. The room is a row of its own, so
+/// that the text can be lined up by it where the paragraphs on both sides of it are cut off.
+enum TextRow: Identifiable {
+    case paragraph(TranscriptParagraph)
+    case gap(under: TranscriptParagraph.ID)
+
+    /// What a row is known by, and what the text is scrolled to it by.
+    enum Target: Hashable, Sendable {
+        case paragraph(TranscriptParagraph.ID)
+        case gap(under: TranscriptParagraph.ID)
+    }
+
+    var id: Target {
+        switch self {
+        case let .paragraph(paragraph): .paragraph(paragraph.id)
+        case let .gap(under): .gap(under: under)
+        }
+    }
+}
+
+/// A transcript's paragraphs with the room under each: twice as many rows, made as they are asked for.
+struct TextRows: RandomAccessCollection {
+    let paragraphs: [TranscriptParagraph]
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { 2 * paragraphs.count }
+
+    subscript(position: Int) -> TextRow {
+        let paragraph = paragraphs[position / 2]
+        return position.isMultiple(of: 2) ? .paragraph(paragraph) : .gap(under: paragraph.id)
+    }
+}
+
 /// Where a transcript's text is scrolled to and where its paragraphs are within the visible part. A
 /// class, so scrolling updates it without drawing the transcript again.
 @MainActor
@@ -24,18 +57,10 @@ final class TextLayout {
     /// at once. When it is laid out, the line being played gets its place for good.
     var arriving: (paragraph: TranscriptParagraph.ID, moves: Bool)?
 
-    /// The room under a paragraph: a row of its own, so that the text can be lined up by it where the
-    /// paragraphs on both sides of it are cut off.
-    struct Gap: Hashable {
-        let under: TranscriptParagraph.ID
-    }
-
     /// How the text gets to a line whose paragraph is not laid out.
     enum Approach: Equatable {
-        /// By lining this paragraph up with the visible text, at this point of both. Nil only shows it.
-        case paragraph(TranscriptParagraph.ID, UnitPoint?)
-        /// By lining the room under a paragraph up with the visible text, at this point of both.
-        case gap(Gap, UnitPoint)
+        /// By lining this row up with the visible text, at this point of both. Nil only shows it.
+        case row(TextRow.Target, UnitPoint?)
         /// By going to where the text starts or ends.
         case edge(Edge)
     }
@@ -60,18 +85,18 @@ final class TextLayout {
         let height = visible.height
         guard height > 0, let index = paragraphs.firstIndex(where: { $0.id == paragraph.id }) else {
             // The scroll view hasn't said how tall it is.
-            return .paragraph(paragraph.id, nil)
+            return .row(.paragraph(paragraph.id), nil)
         }
         // Where the paragraph's top has to stop for its line to stop there.
         let top = height * Self.middle.lowerBound + Self.slack - tall * Self.fraction(of: line, in: paragraph, of: result)
         let stop = RowStop(top: top, of: tall, in: height, gap: Self.gap)
         switch stop.row {
         case .itself:
-            return .paragraph(paragraph.id, stop.anchor)
+            return .row(.paragraph(paragraph.id), stop.anchor)
         case .gapOver:
-            return index > 0 ? .gap(Gap(under: paragraphs[index - 1].id), stop.anchor) : .edge(.top)
+            return index > 0 ? .row(.gap(under: paragraphs[index - 1].id), stop.anchor) : .edge(.top)
         case .gapUnder:
-            return index < paragraphs.count - 1 ? .gap(Gap(under: paragraph.id), stop.anchor) : .edge(.bottom)
+            return index < paragraphs.count - 1 ? .row(.gap(under: paragraph.id), stop.anchor) : .edge(.bottom)
         }
     }
 }
