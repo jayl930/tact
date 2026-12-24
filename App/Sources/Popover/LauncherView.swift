@@ -4,7 +4,7 @@ import TactCore
 
 /// How far the popover is from waiting to recording. Record goes one step at a time towards
 /// `recording` and Stop the same way back, each step when the one before has ended, so a fade and a
-/// fold never overlap. With Reduce Motion nothing folds, and Stop goes back in one step.
+/// fold never overlap. With Reduce Motion nothing folds, and Stop goes back at once.
 enum RecordPhase: Comparable {
     /// The tiles, the arrows and the Record button.
     case ready
@@ -24,7 +24,6 @@ struct LauncherView: View {
     @Environment(PresentationMode.self) private var presentation
     @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
-    @Environment(\.reducesMotion) private var reduced
     @State private var hoveringRecord = false
     @State private var hoveringTiming = false
     @State private var phase = RecordPhase.ready
@@ -171,11 +170,12 @@ struct LauncherView: View {
                 }
             }
         } else if Motion.fold == nil {
-            // With Reduce Motion nothing folds, so there is no step to wait out: the recorder is gone
-            // at once and the tiles fade back in the same change. Waiting for the first step to report
-            // its end waited for what fades in by itself in it (`reveal`): a quarter of a second with
-            // an empty button and no tiles.
-            withAnimation(Motion.swap) {
+            // With Reduce Motion nothing folds, so Stop has no steps to take: everything is in its
+            // place at once, and the tiles fade in by themselves as they come back (`reveal`), like
+            // anything that opens in the popover then. Taking the two steps waited for that fade
+            // before the second one: a quarter of a second with an empty button and no tiles. Not in
+            // an animation either: that slid the bottom row down as the tiles' space opened.
+            withAnimation(nil) {
                 phase = .ready
                 silent = false
             }
@@ -215,12 +215,6 @@ struct LauncherView: View {
             .font(.system(size: 11))
             // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
             .opacity(phase == .cleared || (alone && !folded) ? 0 : 1)
-            // With Reduce Motion Stop has no step between, so the word changes at once instead.
-            .transaction(value: folded) { transaction in
-                if reduced {
-                    transaction.animation = nil
-                }
-            }
             Spacer()
             HStack(spacing: 4) {
                 IconButton(systemImage: "chevron.left", label: tr("Previous meeting", "이전 회의")) { model.move(by: -1) }
