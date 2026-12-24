@@ -79,6 +79,38 @@ public enum Transcript {
         segments.indices.last { segments[$0].start <= time && !trimmed(segments[$0]).isEmpty }
     }
 
+    /// Where among the paragraphs the one is that a line is in. Nil for a line that is in none, as
+    /// one without words is.
+    public static func paragraph(of line: Int, in paragraphs: [TranscriptParagraph]) -> Int? {
+        // The paragraphs that start at or before the line: they are in the order of their lines.
+        var low = 0
+        var high = paragraphs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if paragraphs[middle].id <= line {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low > 0 && paragraphs[low - 1].lines.contains(line) ? low - 1 : nil
+    }
+
+    /// How much of a paragraph's text comes before a line of it, from 0 for its first line up to 1:
+    /// how far down the paragraph the line starts, give or take where its lines wrap.
+    public static func share(before line: Int, in paragraph: TranscriptParagraph, of segments: [Segment]) -> Double {
+        var before = 0
+        var total = 0
+        for index in paragraph.lines {
+            let count = segments[index].text.count
+            total += count
+            if index < line {
+                before += count
+            }
+        }
+        return total > 0 ? Double(before) / Double(total) : 0
+    }
+
     /// Replaces the text of some lines (a paragraph) with the user's correction. Words they left alone
     /// keep their line and time; new words take those of the words they replace. Empty text changes nothing.
     public static func edit(_ result: MeetingResult, lines: [Int], text: String, language: String) -> MeetingResult {

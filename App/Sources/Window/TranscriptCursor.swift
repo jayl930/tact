@@ -46,6 +46,15 @@ struct CursorTracker: View {
     }
 }
 
+/// Whether a transcript's text keeps the line being played in sight. The page turns it on when the
+/// user plays, seeks or clicks a sentence, and the text turns it off when the user moves it.
+@MainActor
+final class TextFollowing {
+    var on = true
+    /// A sentence that was clicked is in view already, so the text stays where it is for it.
+    var clicked: Int?
+}
+
 /// Tells when playback gets to another line, without drawing the text again for it.
 struct LineTracker: View {
     let cursor: TranscriptCursor

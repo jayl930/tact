@@ -48,6 +48,69 @@ struct RowHeightsTests {
         #expect(list.total == 278)
     }
 
+    /// The first row, made shorter: every row under it starts higher.
+    @Test func aRowMadeShorterMovesTheRowsUnderItUp() {
+        var list = rows([39, 39, 39])
+        let change = list.set(13, of: 0)
+        #expect(change == -26)
+        #expect(list.top(of: 0) == 18)
+        #expect(list.top(of: 1) == 49)
+        #expect(list.top(of: 2) == 106)
+        #expect(list.top(of: 3) == 163)
+        #expect(list.total == 169)
+    }
+
+    /// No row is under it: only where the list ends moves.
+    @Test func theLastRowGivenAnotherHeightMovesOnlyTheEnd() {
+        var list = rows([39, 39])
+        let change = list.set(65, of: 1)
+        #expect(change == 26)
+        #expect(list.top(of: 1) == 75)
+        #expect(list.top(of: 2) == 158)
+        #expect(list.total == 164)
+    }
+
+    @Test func aRowGivenAHeightAndItsOldOneAgainIsAsItWas() {
+        var list = rows([39, 39])
+        let before = list
+        list.set(65.5, of: 0)
+        list.set(39, of: 0)
+        #expect(list == before)
+    }
+
+    @Test func aListOfOneRow() {
+        var list = rows([39])
+        #expect(list.top(of: 1) == 75)
+        #expect(list.total == 81)
+        #expect(list.row(at: -100) == 0)
+        #expect(list.row(at: 10_000) == 0)
+        #expect(list.rows(from: 500, to: 900) == 0..<1)
+        list.set(65, of: 0)
+        #expect(list.top(of: 1) == 101)
+        #expect(list.total == 107)
+    }
+
+    /// As a transcript's text is before it knows how wide its column is: every row is there, with no
+    /// height yet.
+    @Test func rowsWithoutHeightAreOnlyTheirGaps() {
+        var list = rows([0, 0, 0])
+        #expect(list.total == 78)
+        #expect(list.row(at: 35.9) == 0)
+        #expect(list.row(at: 36) == 1)
+        #expect(list.rows(from: -120, to: 120) == 0..<3)
+        list.set(39, of: 0)
+        #expect(list.top(of: 1) == 75)
+        #expect(list.total == 117)
+    }
+
+    @Test func aListMadeWithNothing() {
+        let list = RowHeights()
+        #expect(list.total == 0)
+        #expect(list.row(at: 0) == nil)
+        #expect(list.rows(from: 0, to: 100).isEmpty)
+        #expect(list.window(from: -150, to: 750) == RowWindow())
+    }
+
     @Test func aRowGivenTheHeightItHasChangesNothing() {
         var list = rows([39, 39])
         let before = list
@@ -116,6 +179,110 @@ struct RowHeightsTests {
         #expect(list.rows(from: 900, to: 300) == list.rows(from: 300, to: 900))
     }
 
+    /// Wholly over the list or under it, the nearest row; at one place, the row there; and a range
+    /// that ends where a slot starts has that slot's row in it.
+    @Test func theRowsBetweenTwoPlacesAtTheEdges() {
+        let list = rows(Array(repeating: 39, count: 100))
+        #expect(list.rows(from: -500, to: -100) == 0..<1)
+        #expect(list.rows(from: 9_000, to: 9_600) == 99..<100)
+        #expect(list.rows(from: 300, to: 300) == 4..<5)
+        #expect(list.rows(from: 588, to: 702) == 10..<13)
+    }
+
+    @Test func aPlaceIsFoundAfterARowWasGivenAnotherHeight() {
+        var list = rows([39, 39, 39, 39])
+        list.set(65, of: 1)
+        #expect(list.row(at: 157.9) == 1)
+        #expect(list.row(at: 158) == 2)
+    }
+
+    // MARK: What is drawn
+
+    /// 100 rows of 39 in slots of 57. With 2,000 to 2,600 in sight and 150 around it: every row with
+    /// any of its slot from 1,850 to 2,750, and room for the 32 rows over them and the 52 under.
+    @Test func theRowsNearWhatIsInSightAreDrawnBetweenRoomForTheRest() {
+        let window = long.window(from: 1_850, to: 2_750)
+        #expect(window == RowWindow(rows: 32..<48, over: 1_842, under: 2_970))
+        // The room and the rows' slots together are as long as the list.
+        let drawn: CGFloat = 16 * 57
+        #expect(window.over + drawn + window.under == long.total)
+    }
+
+    @Test func atTheListsStartAndEndTheRoomIsOnlyWhatIsAroundTheRows() {
+        #expect(long.window(from: -150, to: 750) == RowWindow(rows: 0..<13, over: 18, under: 4_965))
+        #expect(long.window(from: 4_974, to: 5_874) == RowWindow(rows: 86..<100, over: 4_920, under: 6))
+    }
+
+    /// A row that is typed in stays drawn when it is scrolled away, with room between it and the others.
+    @Test func aKeptRowIsDrawnWhereverItIs() {
+        let over = long.window(from: 1_850, to: 2_750, keeping: 3)
+        #expect(over == RowWindow(rows: 32..<48, kept: 3, over: 189, between: 1_596, under: 2_970))
+        let under = long.window(from: 1_850, to: 2_750, keeping: 90)
+        #expect(under == RowWindow(rows: 32..<48, kept: 90, over: 1_842, between: 2_394, under: 519))
+        let slots: CGFloat = 17 * 57
+        #expect(over.over + over.between + slots + over.under == long.total)
+        #expect(under.over + under.between + slots + under.under == long.total)
+    }
+
+    @Test func aKeptRowNextToTheOthersHasNoRoomBetween() {
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 31)
+            == RowWindow(rows: 32..<48, kept: 31, over: 1_785, under: 2_970))
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 48)
+            == RowWindow(rows: 32..<48, kept: 48, over: 1_842, under: 2_913))
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 0)
+            == RowWindow(rows: 32..<48, kept: 0, over: 18, between: 1_767, under: 2_970))
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 99)
+            == RowWindow(rows: 32..<48, kept: 99, over: 1_842, between: 2_907, under: 6))
+    }
+
+    /// One that is drawn anyway, or that the list doesn't have, changes nothing.
+    @Test func aKeptRowAmongTheOthersIsOnlyOneOfThem() {
+        let plain = long.window(from: 1_850, to: 2_750)
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 40) == plain)
+        #expect(long.window(from: 1_850, to: 2_750, keeping: 100) == plain)
+        #expect(long.window(from: 1_850, to: 2_750, keeping: -1) == plain)
+    }
+
+    // MARK: Keeping a place
+
+    /// Rows of 39, 951 and 39: the first ends at 57, the second at 1,026.
+    @Test func aRowOverAPlaceThatGrowsIsAnsweredByScrollingAsFar() {
+        let list = rows([39, 951, 39])
+        #expect(list.end(of: 0) == 57)
+        #expect(list.end(of: 1) == 1_026)
+        #expect(list.hold(at: 100, when: 0, becomes: 65) == 26)
+        #expect(list.hold(at: 1_200, when: 1, becomes: 900) == -51)
+        // Ending just where the place is, give or take what a scroll view rounds to.
+        #expect(list.hold(at: 56.6, when: 0, becomes: 65) == 26)
+    }
+
+    /// It is in sight there: what follows it moves as it grows, as it should.
+    @Test func aRowThatReachesUnderThePlaceIsNotAnswered() {
+        let list = rows([39, 951, 39])
+        #expect(list.hold(at: 56.4, when: 0, becomes: 65) == 0)
+        #expect(list.hold(at: 500, when: 1, becomes: 900) == 0)
+    }
+
+    @Test func aPlaceIsToldByItsRowAndHowFarUnderTheRowsStartItIs() {
+        let list = rows([39, 951, 39])
+        #expect(list.anchor(at: 500) == RowAnchor(row: 1, under: 425))
+        #expect(list.anchor(at: 1_060) == RowAnchor(row: 2, under: 16))
+        // Over the first row, in the room before it.
+        #expect(list.anchor(at: -5) == RowAnchor(row: 0, under: -23))
+        #expect(rows([]).anchor(at: 40) == nil)
+    }
+
+    /// The rows over it grew by 26 and shrank by 51: it is 25 higher, and still 16 into its row.
+    @Test func anAnchorIsTheSamePlaceAfterRowsOverItChanged() {
+        var list = rows([39, 951, 39])
+        let anchor = list.anchor(at: 1_060)
+        list.set(65, of: 0)
+        list.set(900, of: 1)
+        #expect(anchor.flatMap { list.place(of: $0) } == 1_035)
+        #expect(list.place(of: RowAnchor(row: 0, under: -8)) == 10)
+        #expect(list.place(of: RowAnchor(row: 3, under: 0)) == nil)
+    }
+
     // MARK: Scrolling
 
     /// 100 rows of 39: 5,724 long. With 600 in sight it can be scrolled from 0 to 5,124.
@@ -166,5 +333,23 @@ struct RowHeightsTests {
 
     @Test func nothingIsAimedAtBeforeTheListKnowsHowMuchIsInSight() {
         #expect(long.aim(at: 4_000, from: 0, visible: 0, middle: middle) == nil)
+    }
+
+    /// The middle's edges are half a point wider than 180 to 420, for a place that was brought there.
+    @Test func theMiddleEndsHalfAPointPastItsEdges() {
+        #expect(long.aim(at: 2_420, from: 2_000, visible: 600, middle: middle) == nil)
+        #expect(long.aim(at: 2_420.4, from: 2_000, visible: 600, middle: middle) == nil)
+        #expect(long.aim(at: 2_420.5, from: 2_000, visible: 600, middle: middle) == 2_240.5)
+        #expect(long.aim(at: 2_179.5, from: 2_000, visible: 600, middle: middle) == nil)
+        #expect(long.aim(at: 2_179, from: 2_000, visible: 600, middle: middle) == 1_999)
+    }
+
+    /// Told a place past its end, as it can be while it is on its way: it goes to its end.
+    @Test func aListPastItsEndGoesBackToIt() {
+        #expect(long.aim(at: 5_700, from: 9_000, visible: 600, middle: middle) == 5_124)
+    }
+
+    @Test func aListShorterThanWhatIsInSightIsNeverScrolled() {
+        #expect(rows([39, 39]).aim(at: 100, from: 0, visible: 600, middle: middle) == nil)
     }
 }

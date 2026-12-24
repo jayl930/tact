@@ -33,6 +33,41 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.paragraphs(split).map(\.lines) == [[0, 1], [2]])
     }
 
+    /// Lines 0 and 1 are one paragraph, 2 has no words, 3 and 4 are a paragraph each.
+    @Test func aLineIsFoundInItsParagraph() {
+        let segments = [line(0, 2, "one"), line(60, 62, "two"), line(62, 63, " "), line(63, 64, "three", speaker: 1), line(65, 66, "four")]
+        let paragraphs = Transcript.paragraphs(result(segments))
+        #expect(Transcript.paragraph(of: 0, in: paragraphs) == 0)
+        #expect(Transcript.paragraph(of: 1, in: paragraphs) == 0)
+        #expect(Transcript.paragraph(of: 3, in: paragraphs) == 1)
+        #expect(Transcript.paragraph(of: 4, in: paragraphs) == 2)
+        // A line without words is in no paragraph, and neither is one the transcript doesn't have.
+        #expect(Transcript.paragraph(of: 2, in: paragraphs) == nil)
+        #expect(Transcript.paragraph(of: 5, in: paragraphs) == nil)
+        #expect(Transcript.paragraph(of: -1, in: paragraphs) == nil)
+        #expect(Transcript.paragraph(of: 0, in: []) == nil)
+    }
+
+    @Test func aLineIsFoundAmongManyParagraphs() {
+        let segments = (0..<900).map { line(Double($0), Double($0) + 1, "word", speaker: ($0 / 3) % 2) }
+        let paragraphs = Transcript.paragraphs(result(segments))
+        #expect(paragraphs.count == 300)
+        for index in stride(from: 0, to: 900, by: 7) {
+            #expect(Transcript.paragraph(of: index, in: paragraphs) == index / 3)
+        }
+    }
+
+    /// By how much of the paragraph's text is before the line: 10, 20 and 10 letters.
+    @Test func aLineStartsAsFarIntoItsParagraphAsTheTextBeforeIt() {
+        let segments = [line(0, 1, "aaaaaaaaaa"), line(1, 2, "bbbbbbbbbbbbbbbbbbbb"), line(2, 3, "cccccccccc")]
+        let paragraph = Transcript.paragraphs(result(segments))[0]
+        #expect(Transcript.share(before: 0, in: paragraph, of: segments) == 0)
+        #expect(Transcript.share(before: 1, in: paragraph, of: segments) == 0.25)
+        #expect(Transcript.share(before: 2, in: paragraph, of: segments) == 0.75)
+        // Past its last line, all of it.
+        #expect(Transcript.share(before: 3, in: paragraph, of: segments) == 1)
+    }
+
     @Test func wordTimesFallBackToAnEstimate() {
         #expect(Transcript.words(of: line(0, 4, "ab cd", words: [0, 3]), language: "en").map(\.start) == [0, 3])
         // Two times for three words: the text was changed since.

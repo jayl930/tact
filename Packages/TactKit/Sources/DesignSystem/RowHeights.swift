@@ -86,6 +86,52 @@ public struct RowHeights: Equatable, Sendable {
         return first..<(last + 1)
     }
 
+    /// What to draw of the list from `start` to `end`, which is what is in sight and some way around
+    /// it, so that a row is there before it is seen: the rows there, and room for the rest.
+    /// - Parameter kept: A row to draw wherever it is, like one that is being typed in.
+    public func window(from start: CGFloat, to end: CGFloat, keeping kept: Int? = nil) -> RowWindow {
+        guard !isEmpty else {
+            return RowWindow()
+        }
+        let rows = self.rows(from: start, to: end)
+        var window = RowWindow(rows: rows, over: top(of: rows.lowerBound), under: total - top(of: rows.upperBound))
+        guard let kept, kept >= 0, kept < count, !rows.contains(kept) else {
+            return window
+        }
+        window.kept = kept
+        if kept < rows.lowerBound {
+            window.over = top(of: kept)
+            window.between = top(of: rows.lowerBound) - top(of: kept + 1)
+        } else {
+            window.between = top(of: kept) - top(of: rows.upperBound)
+            window.under = total - top(of: kept + 1)
+        }
+        return window
+    }
+
+    // MARK: Keeping a place
+
+    /// Where a row ends, without the gap under it.
+    public func end(of row: Int) -> CGFloat { tops[row] + heights[row] }
+
+    /// How far to scroll the list for what is at `place` to stay where it is when a row is given
+    /// another height: as far as the row grows, if the row ends at or over the place. A row that
+    /// reaches under the place is in sight there, and what follows it moves with it as it should.
+    public func hold(at place: CGFloat, when row: Int, becomes height: CGFloat) -> CGFloat {
+        end(of: row) <= place + 0.5 ? height - heights[row] : 0
+    }
+
+    /// A place as the row whose slot it is in and how far under that row's start it is. Told so, it
+    /// is the same place after rows over it were given other heights. Nil in a list without rows.
+    public func anchor(at place: CGFloat) -> RowAnchor? {
+        row(at: place).map { RowAnchor(row: $0, under: place - tops[$0]) }
+    }
+
+    /// Where an anchor's place is now. Nil for a row the list no longer has.
+    public func place(of anchor: RowAnchor) -> CGFloat? {
+        anchor.row >= 0 && anchor.row < count ? tops[anchor.row] + anchor.under : nil
+    }
+
     // MARK: Scrolling
 
     /// A place the list can be scrolled to while `visible` of it is in sight: not over its start, nor
@@ -114,5 +160,39 @@ public struct RowHeights: Equatable, Sendable {
         }
         let nearest = stop(place - visible * middle.lowerBound, visible: visible)
         return abs(nearest - from) > 0.5 ? nearest : nil
+    }
+}
+
+/// What a list that is told its rows' heights draws: the rows near what is in sight, and room as tall
+/// as the rows it leaves out.
+public struct RowWindow: Equatable, Sendable {
+    /// The rows near what is in sight.
+    public var rows: Range<Int>
+    /// A row outside them that is drawn all the same.
+    public var kept: Int?
+    /// Room for the rows over the first one that is drawn.
+    public var over: CGFloat
+    /// Room between the kept row and the others.
+    public var between: CGFloat
+    /// Room for the rows under the last one that is drawn.
+    public var under: CGFloat
+
+    public init(rows: Range<Int> = 0..<0, kept: Int? = nil, over: CGFloat = 0, between: CGFloat = 0, under: CGFloat = 0) {
+        self.rows = rows
+        self.kept = kept
+        self.over = over
+        self.between = between
+        self.under = under
+    }
+}
+
+/// A place in a list, told by a row and how far under the row's start it is.
+public struct RowAnchor: Equatable, Sendable {
+    public var row: Int
+    public var under: CGFloat
+
+    public init(row: Int, under: CGFloat) {
+        self.row = row
+        self.under = under
     }
 }

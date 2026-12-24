@@ -29,12 +29,9 @@ struct TranscriptDetail: View {
     @State private var confirmingAgain = false
     @State private var renaming = false
     /// The text scrolls along with playback, until the user moves it themselves.
-    @State private var following = true
-    @State private var position = ScrollPosition()
-    /// How tall the text's paragraphs are, which of them are drawn, and where the text is.
-    @State private var layout = TextLayout()
-    /// A sentence that was clicked is in view already, so the text stays where it is.
-    @State private var clickedLine: Int?
+    @State private var following = TextFollowing()
+    /// Where the text is scrolled to: it is there again after the summary was shown in its place.
+    @State private var place = TextPlace()
     /// True once the player has looked at the audio, which may be gone from the disk.
     @State private var loaded = false
     @State private var found = FoundPlaces()
@@ -91,7 +88,7 @@ struct TranscriptDetail: View {
                 }
                 if !summaryShown, hasAudio, !loaded || player.duration > 0 {
                     PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
-                              timeOfDay: recording.timeOfDay(atAudio:)) { following = true }
+                              timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
             } else {
                 deleteQuestion
@@ -144,7 +141,7 @@ struct TranscriptDetail: View {
         .onChange(of: player.rate) { _, now in rate = Double(now) }
         .onChange(of: player.isPlaying) { _, now in
             if now {
-                following = true
+                following.on = true
             }
         }
         .animation(Motion.expand, value: confirmingDelete)
@@ -327,70 +324,13 @@ struct TranscriptDetail: View {
     // MARK: Text
 
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
-        ScrollView {
-            TranscriptText(layout: layout, paragraphs: paragraphs, segments: result.segments, language: recording.language,
-                           stamp: RowStamp(), set: set) { paragraph in
-                row(paragraph, of: result)
-                    // While a speaker's menu is open, their own lines stand out.
-                    .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
-                    .animation(Motion.fade, value: openSpeaker)
-            }
-        }
-        .findsPlaces(of: navigation.transcriptSearch, in: result, found: $found) { line in
-            // Going to a place the search found is the user's own move, like scrolling there: playback
-            // doesn't take the text back from it.
-            following = false
-            if let place = layout.find(line) {
-                scroll(to: place)
-            }
-        }
-        .scrollPosition($position)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall in
-            if let place = layout.size(tall) {
-                set(place)
-            }
-        }
-        .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
-            let now = layout.show(visible)
-            if now.byHand {
-                following = false
-            }
-            if let place = now.place {
-                set(place)
-            }
-        }
-        .onScrollPhaseChange { _, phase in
-            if layout.moves(phase) {
-                following = false
-            }
-        }
-        .background {
-            LineTracker(cursor: cursor) { line in
-                let clicked = line == clickedLine
-                clickedLine = nil
-                if following, !clicked, let line, let place = layout.aim(at: line) {
-                    scroll(to: place)
-                }
-            }
-        }
-    }
-
-    /// Moves the text to a place, told by how far down the text it is: the one way the text is
-    /// scrolled, to the line being played and to one the search found, near or far. `TextLayout` knows
-    /// where every line is before its paragraph is drawn.
-    private func scroll(to place: CGFloat) {
-        layout.head(to: place)
-        withAnimation(Motion.scroll) {
-            position.scrollTo(y: place)
-        }
-    }
-
-    /// Puts the text somewhere at once.
-    private func set(_ place: CGFloat) {
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) {
-            position.scrollTo(y: place)
+        TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
+                       found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
+                       stamp: RowStamp()) { paragraph in
+            row(paragraph, of: result)
+                // While a speaker's menu is open, their own lines stand out.
+                .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
+                .animation(Motion.fade, value: openSpeaker)
         }
     }
 }
@@ -420,8 +360,8 @@ extension TranscriptDetail {
 
     private func play(line: Int, of result: MeetingResult) {
         saveEdit()
-        following = true
-        clickedLine = line
+        following.on = true
+        following.clicked = line
         player.play(from: result.segments[line].start)
     }
 

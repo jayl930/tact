@@ -63,6 +63,7 @@ import Testing
         #expect(Motion.cycleSeconds == 0.35)
         #expect(Motion.menuOutSeconds == 0.15)
         #expect(Motion.foldSeconds == 0.35)
+        #expect(Motion.scrollSeconds == 0.25)
         #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor"])
     }
 
@@ -170,6 +171,7 @@ import Testing
         #expect(Motion.foldSeconds == 1.4)
         #expect(Motion.cycleSeconds == 1.4)
         #expect(Motion.menuOutSeconds == 0.6)
+        #expect(Motion.scrollSeconds == 1)
         #expect(Motion.savedFor == .milliseconds(4_800))
         // Real time, not motion.
         #expect(Motion.spinnerDelay == .milliseconds(300))

@@ -3,54 +3,179 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// A transcript's text, for its scroll view: the paragraphs near what is in sight, with room over and
+/// A transcript's text in its scroll view: the paragraphs near what is in sight, with room over and
 /// under them as tall as all the others (`TextLayout`). As the text is scrolled, paragraphs come and go
 /// at the edges of that, and the ones that stay are left as they are.
+///
+/// It scrolls itself to the line being played while `following` is on, and to the places the list's
+/// search finds. Everything about where the text is belongs to this view and is new with it. The page
+/// keeps only how far down the text was (`TextPlace`): the text starts there when it comes back
+/// after the summary was shown in its place.
 struct TranscriptText<Row: View>: View {
-    let layout: TextLayout
-    let paragraphs: [TranscriptParagraph]
-    let segments: [Segment]
-    let language: String
-    /// A new one each time the page around the text is drawn again. Only then are the paragraphs that
-    /// stay made again, as all of them are in a stack that holds them itself.
-    let stamp: RowStamp
-    /// Puts the text somewhere at once, without moving it there.
-    let set: @MainActor (CGFloat) -> Void
-    @ViewBuilder let row: (TranscriptParagraph) -> Row
+    private let paragraphs: [TranscriptParagraph]
+    private let result: MeetingResult
+    private let language: String
+    private let search: String
+    @Binding private var found: FoundPlaces
+    private let cursor: TranscriptCursor
+    private let following: TextFollowing
+    private let editing: TranscriptParagraph.ID?
+    private let stamp: RowStamp
+    private let row: (TranscriptParagraph) -> Row
+    @State private var layout: TextLayout
+    @State private var position: ScrollPosition
+
+    /// - Parameters:
+    ///   - search: What the list is searched for. `found` gets every place the transcript says it.
+    ///   - place: Where the text was when it was last shown. It starts there.
+    ///   - editing: The paragraph being corrected. It stays drawn wherever the text is scrolled to:
+    ///     made again, its text box would have lost the caret and what can be undone.
+    ///   - stamp: A new one each time the page around the text is drawn again. Only then are the
+    ///     paragraphs that stay made again, as all of them are in a stack that holds them itself.
+    init(paragraphs: [TranscriptParagraph], result: MeetingResult, language: String, search: String,
+         found: Binding<FoundPlaces>, cursor: TranscriptCursor, following: TextFollowing, place: TextPlace,
+         editing: TranscriptParagraph.ID?, stamp: RowStamp, @ViewBuilder row: @escaping (TranscriptParagraph) -> Row) {
+        self.paragraphs = paragraphs
+        self.result = result
+        self.language = language
+        self.search = search
+        _found = found
+        self.cursor = cursor
+        self.following = following
+        self.editing = editing
+        self.stamp = stamp
+        self.row = row
+        // Only the first of these is kept, for as long as the text is shown.
+        _layout = State(initialValue: TextLayout(place: place))
+        _position = State(initialValue: place.top.map { ScrollPosition(x: 0, y: $0) } ?? ScrollPosition())
+    }
 
     var body: some View {
-        let shown = layout.rows(of: paragraphs, in: segments, language: language)
-        VStack(alignment: .leading, spacing: 0) {
-            // As wide as the column the paragraphs are in, which their heights are told for.
-            Color.clear
-                .frame(height: shown.over)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                    if let place = layout.fit(width, set: set) {
-                        set(place)
+        let shown = layout.rows(of: paragraphs, in: result.segments, language: language, keeping: editing, stamp: stamp)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // As wide as the column the paragraphs are in, which their heights are told for.
+                Color.clear
+                    .frame(height: shown.over)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { act(layout.fit($0)) }
+                    .accessibilityHidden(true)
+                ForEach(pieces(shown)) { piece in
+                    if let paragraph = piece.paragraph {
+                        RowSlot(id: paragraph.id, stamp: stamp) { row(paragraph) }
+                            .equatable()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                act(layout.measured(paragraph.id, as: height))
+                            }
+                            .padding(.bottom, TextLayout.gap)
+                    } else {
+                        Color.clear
+                            .frame(height: shown.between)
+                            .accessibilityHidden(true)
                     }
                 }
-                .accessibilityHidden(true)
-            ForEach(paragraphs[shown.rows]) { paragraph in
-                RowSlot(id: paragraph.id, stamp: stamp) { row(paragraph) }
-                    .equatable()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if let place = layout.measured(paragraph.id, as: height) {
-                            set(place)
-                        }
-                    }
-                    .padding(.bottom, TextLayout.gap)
+                Color.clear
+                    .frame(height: shown.under)
+                    .accessibilityHidden(true)
             }
-            Color.clear
-                .frame(height: shown.under)
-                .accessibilityHidden(true)
+            .padding(.horizontal, TextLayout.margin)
         }
-        .padding(.horizontal, TextLayout.margin)
-        .onDisappear { layout.leave() }
+        .findsPlaces(of: search, in: result, found: $found) { line in
+            // Going to a place the search found is the user's own move, like scrolling there: playback
+            // doesn't take the text back from it.
+            following.on = false
+            act(layout.find(line))
+        }
+        .scrollPosition($position)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { act(layout.size($0)) }
+        .onScrollGeometryChange(for: TextSight.self) { geometry in
+            TextSight(rect: geometry.visibleRect, length: geometry.contentSize.height)
+        } action: { _, sight in
+            moved(layout.show(sight))
+        }
+        .onScrollPhaseChange { _, phase in
+            // The user moves the text: playback no longer takes it along.
+            if layout.moves(phase) {
+                following.on = false
+            }
+        }
+        // A transcript that changed was drawn for where its text belongs now.
+        .onChange(of: layout.reads) { act(layout.settled()) }
+        .task(id: layout.width) {
+            try? await Task.sleep(for: TextLayout.settle)
+            if !Task.isCancelled {
+                act(layout.refit())
+            }
+        }
+        .background {
+            LineTracker(cursor: cursor) { played($0) }
+        }
+    }
+
+    /// The paragraphs that are drawn, in order, with the room between a kept one and the others.
+    private func pieces(_ shown: RowWindow) -> [Piece] {
+        let near = paragraphs[shown.rows].map { Piece(paragraph: $0) }
+        guard let kept = shown.kept else {
+            return near
+        }
+        let row = Piece(paragraph: paragraphs[kept])
+        let room = Piece(paragraph: nil)
+        return kept < shown.rows.lowerBound ? [row, room] + near : near + [room, row]
+    }
+
+    /// Playback got to another line.
+    private func played(_ line: Int?) {
+        let clicked = line != nil && line == following.clicked
+        following.clicked = nil
+        if clicked {
+            // The sentence is in view, so the text stays: also when it was on its way elsewhere.
+            act(layout.stay())
+        } else if following.on, let line {
+            act(layout.aim(at: line))
+        }
+    }
+
+    /// The scroll view said where the text is.
+    private func moved(_ said: (arrived: Bool, ask: TextLayout.Ask?)) {
+        if said.arrived, following.on, let line = cursor.line {
+            // Paragraphs drawn on the way may have turned out other heights than they were told:
+            // the line is looked for once more from where the text came to rest.
+            act(layout.aim(at: line))
+        }
+        act(said.ask)
+    }
+
+    /// Does what `TextLayout` asks for: the one place where the text is put or sent somewhere, to the
+    /// line being played and to one the search found, near or far. The layout knows where every line
+    /// is before its paragraph is drawn.
+    private func act(_ ask: TextLayout.Ask?) {
+        guard let ask else {
+            return
+        }
+        switch ask {
+        case .put(let place):
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                position.scrollTo(y: place)
+            }
+        case .glide(let place):
+            withAnimation(Motion.scroll) {
+                position.scrollTo(y: place)
+            }
+        }
     }
 }
 
 /// Stands for one drawing of the page around a transcript's text.
 final class RowStamp: Sendable {}
+
+/// A paragraph that is drawn, or with no paragraph the room between a kept one and the others.
+private struct Piece: Identifiable {
+    let paragraph: TranscriptParagraph?
+
+    /// The paragraph's own, so that it stays the same view when it is kept and the others move on.
+    var id: Int { paragraph?.id ?? .min }
+}
 
 /// One paragraph of the text. The same as the one it takes the place of unless the page around the
 /// text was drawn again since: other paragraphs coming and going don't make it again.
