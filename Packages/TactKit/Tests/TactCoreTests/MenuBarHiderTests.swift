@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 @testable import TactCore
 
@@ -24,23 +23,22 @@ private final class FakeMenuBar: MenuBarSetting, @unchecked Sendable {
     }
 }
 
-/// A class, so that each test can take its settings away again when it ends. A suite of `UserDefaults`
-/// is a file in the home folder's Library/Preferences, and every run left three more of them there.
-@Suite final class MenuBarHiderTests {
-    private let name = "MenuBarHiderTests-\(UUID().uuidString)"
-    private let defaults: UserDefaults
+/// The hider's note, kept in memory. With a settings suite of their own, the tests left three files
+/// in the home folder's Library/Preferences on every run.
+private final class MemoryNotes: MenuBarNoteStore, @unchecked Sendable {
+    private var values: [String: Bool] = [:]
 
-    init() {
-        defaults = UserDefaults(suiteName: name) ?? .standard
-    }
+    func bool(forKey key: String) -> Bool { values[key] ?? false }
+    func set(_ value: Bool, forKey key: String) { values[key] = value }
+    func removeObject(forKey key: String) { values[key] = nil }
+}
 
-    deinit {
-        defaults.removePersistentDomain(forName: name)
-    }
+@Suite struct MenuBarHiderTests {
+    private let notes = MemoryNotes()
 
     @Test func hidesThenRestores() throws {
         let bar = FakeMenuBar(on: false)
-        let hider = MenuBarHider(setting: bar, defaults: defaults)
+        let hider = MenuBarHider(setting: bar, notes: notes)
         try hider.hide()
         #expect(bar.on)
         try hider.restore()
@@ -51,7 +49,7 @@ private final class FakeMenuBar: MenuBarSetting, @unchecked Sendable {
 
     @Test func leavesAnAlreadyHiddenMenuBarAlone() throws {
         let bar = FakeMenuBar(on: true)
-        let hider = MenuBarHider(setting: bar, defaults: defaults)
+        let hider = MenuBarHider(setting: bar, notes: notes)
         try hider.hide()
         try hider.restore()
         #expect(bar.on)
@@ -60,14 +58,14 @@ private final class FakeMenuBar: MenuBarSetting, @unchecked Sendable {
 
     @Test func restoresAfterACrash() throws {
         let bar = FakeMenuBar(on: false)
-        try MenuBarHider(setting: bar, defaults: defaults).hide()
-        try MenuBarHider(setting: bar, defaults: defaults).restore()
+        try MenuBarHider(setting: bar, notes: notes).hide()
+        try MenuBarHider(setting: bar, notes: notes).restore()
         #expect(!bar.on)
     }
 
     @Test func retriesARestoreThatFailed() throws {
         let bar = FakeMenuBar(on: false)
-        let hider = MenuBarHider(setting: bar, defaults: defaults)
+        let hider = MenuBarHider(setting: bar, notes: notes)
         try hider.hide()
         bar.denied = true
         #expect(throws: FakeMenuBar.Denied.self) { try hider.restore() }
@@ -79,7 +77,7 @@ private final class FakeMenuBar: MenuBarSetting, @unchecked Sendable {
     @Test func changesNothingWithoutPermission() throws {
         let bar = FakeMenuBar(on: false)
         bar.denied = true
-        let hider = MenuBarHider(setting: bar, defaults: defaults)
+        let hider = MenuBarHider(setting: bar, notes: notes)
         #expect(throws: FakeMenuBar.Denied.self) { try hider.hide() }
         bar.denied = false
         try hider.restore()
