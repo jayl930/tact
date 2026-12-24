@@ -30,6 +30,8 @@ final class MainWindowController {
             let closed = (notification.object as? NSWindow).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 if let self, let window = self.window, closed == ObjectIdentifier(window) {
+                    // Closing the window over the intro is one more way to be done with it.
+                    self.navigation.showsIntro = false
                     self.letGoSoon()
                 }
             }

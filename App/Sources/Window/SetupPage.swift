@@ -15,7 +15,7 @@ struct SetupPage: View {
     var body: some View {
         if showsIntro {
             SetupIntro(ready: models.isReady(modelID: chosen.id), skip: skip, finish: finish) { introStatus }
-                .padding(EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28))
+                .padding(IntroMetrics.margins)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .onAppear { settings.introStarted = true }
         } else {
