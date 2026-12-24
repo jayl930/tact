@@ -4,11 +4,13 @@ import TactCore
 
 /// The cards for while the models download: allowing the microphone and system audio, recording from the
 /// menu bar, where a meeting is saved, teaching a voice, summaries, and where Tact is once it is ready.
-/// Everything else is in the guide on the website.
+/// Everything else is in the guide on the website. `IntroAgain` shows them later too.
 struct SetupIntro<Status: View>: View {
     @Environment(RecordingAccess.self) private var access
     /// Everything is installed, so the last card can open the window.
     let ready: Bool
+    /// Opened again from the sidebar: nothing to skip, and no download below.
+    var again = false
     let skip: () -> Void
     let finish: () -> Void
     /// How far the download is; stays below the cards.
@@ -25,14 +27,16 @@ struct SetupIntro<Status: View>: View {
             }
             .frame(maxHeight: IntroMetrics.height)
             controls.padding(.top, 18)
-            // The last card has its own button for this. The line keeps its room, so nothing above moves.
-            VStack(spacing: 0) {
-                Hairline().padding(.top, 18).padding(.bottom, Space.standard)
-                status()
+            if !again {
+                // The last card has its own button for this. The line keeps its room, so nothing above moves.
+                VStack(spacing: 0) {
+                    Hairline().padding(.top, 18).padding(.bottom, Space.standard)
+                    status()
+                }
+                .opacity(finishes ? 0 : 1)
+                .allowsHitTesting(!finishes)
+                .accessibilityHidden(finishes)
             }
-            .opacity(finishes ? 0 : 1)
-            .allowsHitTesting(!finishes)
-            .accessibilityHidden(finishes)
         }
         .frame(width: IntroMetrics.width)
     }
@@ -41,13 +45,13 @@ struct SetupIntro<Status: View>: View {
 
     @ViewBuilder private var page: some View {
         switch card {
-        case .access: SetupAccess()
+        case .access: SetupAccess(again: again)
         case .controls: IntroControls()
         case .choices: IntroChoices()
         case .saving: IntroSaving()
         case .voices: IntroVoices()
         case .plugins: IntroPlugins()
-        case .ready: IntroReady(ready: ready)
+        case .ready: IntroReady(ready: ready, again: again)
         }
     }
 
@@ -66,14 +70,14 @@ struct SetupIntro<Status: View>: View {
                 // A quiet button's text lines up with the card's edge.
                 if let previous = card.previous {
                     ActionButton(tr("Back", "이전"), kind: .quiet) { show(previous) }.padding(.leading, -Space.medium)
-                } else {
+                } else if !again {
                     ActionButton(tr("Skip", "건너뛰기"), kind: .quiet, action: skip).padding(.leading, -Space.medium)
                 }
                 Spacer()
                 if let next = card.next {
-                    ActionButton(tr("Next", "다음"), kind: card == .access && allowed ? .primary : .secondary) { show(next) }
+                    ActionButton(tr("Next", "다음"), kind: card == .access && allowed && !again ? .primary : .secondary) { show(next) }
                 } else if ready {
-                    ActionButton(tr("Get started", "시작하기"), kind: .primary, action: finish)
+                    ActionButton(again ? tr("Done", "완료") : tr("Get started", "시작하기"), kind: .primary, action: finish)
                 }
             }
         }
@@ -100,6 +104,8 @@ enum IntroMetrics {
     static let width: CGFloat = 524
     /// Every card has this much room, so the buttons under it stay where they are.
     static let height: CGFloat = 430
+    /// Around the cards in the window's panel.
+    static let margins = EdgeInsets(top: 40, leading: 28, bottom: 28, trailing: 28)
 }
 
 // MARK: Parts of a card
@@ -290,13 +296,16 @@ private struct IntroFolder: View {
 /// The last card: where Tact is from now on, the shortcut, and the guide.
 private struct IntroReady: View {
     let ready: Bool
+    let again: Bool
 
     private var title: String {
-        ready ? tr("Tact is ready", "이제 Tact를 쓸 수 있어요") : tr("Only the setup is left", "이제 준비만 끝나면 돼요")
+        again ? tr("Tact is in the menu bar", "Tact는 메뉴 막대에 있어요")
+            : ready ? tr("Tact is ready", "이제 Tact를 쓸 수 있어요") : tr("Only the setup is left", "이제 준비만 끝나면 돼요")
     }
 
     private var note: String {
-        ready ? tr("Try a short recording first to see how it works.", "먼저 짧게 녹음해 보면 어떻게 되는지 바로 알 수 있어요.")
+        again ? tr("Start a recording from there at any time.", "언제든 여기서 녹음을 시작하세요.")
+            : ready ? tr("Try a short recording first to see how it works.", "먼저 짧게 녹음해 보면 어떻게 되는지 바로 알 수 있어요.")
             : tr("You can start as soon as it’s done.", "끝나는 대로 바로 시작할 수 있어요.")
     }
 

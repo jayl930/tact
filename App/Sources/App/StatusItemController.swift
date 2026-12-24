@@ -225,7 +225,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         closePopover()
     }
 
-    /// Arrow keys and trackpad swipes switch meetings; Esc closes an explanation or the people picker, then the popover.
+    /// Arrow keys and trackpad swipes switch meetings; Esc closes the people picker, then the popover.
     private func startMonitors() {
         stopMonitors()
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -242,9 +242,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                     return true
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
-                    if self.popoverModel.explaining != nil {
-                        self.popoverModel.explaining = nil
-                    } else if self.popoverModel.pickerShown {
+                    if self.popoverModel.pickerShown {
                         withAnimation(Motion.fold) { self.popoverModel.pickerShown = false }
                     } else {
                         self.closePopover()

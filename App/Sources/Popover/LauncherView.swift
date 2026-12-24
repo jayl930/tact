@@ -120,7 +120,6 @@ struct LauncherView: View {
             bottomRow
                 .zIndex(1)
         }
-        .explanationHost()
         .onAppear {
             saved = recorder.lastSaved
             silent = recorder.micSilent && recording
@@ -351,8 +350,6 @@ struct LauncherView: View {
             }
             .buttonStyle(.plain)
             .onHover { hoveringTiming = $0 }
-            .overlay { TimingMark(title: settings.timing.title) }
-            .explained(.timing)
             // Nothing to transcribe with yet.
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
@@ -442,7 +439,6 @@ struct HoverIconButton: View {
 /// A tile that steps to the next value in a short list on click, wrapping around.
 struct Tile: View {
     @Environment(PopoverModel.self) private var model
-    @Environment(AppSettings.self) private var settings
     @Environment(\.appActions) private var actions
     let kind: PopoverModel.TileKind
     let label: String
@@ -462,12 +458,6 @@ struct Tile: View {
                 actions.addFolder()
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if let about = kind.explanation, settings.showsExplanations {
-                ExplanationMark(about: about) { model.explaining = about }
-            }
-        }
-        .explained(kind.explanation)
         .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : tr("Add folder", "폴더 추가"))
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)
