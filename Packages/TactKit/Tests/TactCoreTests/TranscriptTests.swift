@@ -187,6 +187,57 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(Transcript.line(startingAt: 2.5, nth: 0, in: withSilence) == 2)
     }
 
+    @Test func aLinkLeadsBackToItsLine() throws {
+        let segments = [line(0, 1, "a"), line(1.5, 2, "b"), line(2.25, 3, "c")]
+        for index in segments.indices {
+            let link = try #require(Transcript.link(to: index, in: segments))
+            #expect(Transcript.line(of: link, in: segments) == index)
+        }
+        // A line the transcript doesn't have.
+        #expect(Transcript.link(to: 3, in: segments) == nil)
+        #expect(Transcript.link(to: -1, in: segments) == nil)
+    }
+
+    /// The links were drawn before a correction took out the second line, and are clicked after it.
+    @Test func aLinkStillLeadsToItsSentenceWhenALineBeforeItIsTakenOut() throws {
+        let before = [line(0, 1, "a"), line(1, 2, "b"), line(2, 3, "c"), line(3, 4, "d")]
+        let after = [line(0, 1, "a"), line(2, 3, "c"), line(3, 4, "d")]
+        let second = try #require(Transcript.link(to: 1, in: before))
+        let third = try #require(Transcript.link(to: 2, in: before))
+        let fourth = try #require(Transcript.link(to: 3, in: before))
+        #expect(Transcript.line(of: third, in: after) == 1)
+        #expect(Transcript.line(of: fourth, in: after) == 2)
+        // The one that was taken out leads to the next one that is left.
+        #expect(Transcript.line(of: second, in: after) == 1)
+    }
+
+    /// Lines 1 and 2 start at the same moment, each on their own track.
+    @Test func linksToLinesThatStartTogetherAreToldApart() throws {
+        let before = [line(0, 1, "a"), line(5, 6, "b"), line(5, 6, "c", speaker: 1), line(6, 7, "d")]
+        let first = try #require(Transcript.link(to: 1, in: before))
+        let second = try #require(Transcript.link(to: 2, in: before))
+        #expect(first != second)
+        #expect(Transcript.line(of: first, in: before) == 1)
+        #expect(Transcript.line(of: second, in: before) == 2)
+        // The line before them is taken out.
+        let after = [line(5, 6, "b"), line(5, 6, "c", speaker: 1), line(6, 7, "d")]
+        #expect(Transcript.line(of: first, in: after) == 0)
+        #expect(Transcript.line(of: second, in: after) == 1)
+    }
+
+    /// Among them a link with only the line's number, as they were before.
+    @Test func anotherLinkLeadsNowhere() throws {
+        let segments = [line(0, 1, "a"), line(1, 2, "b")]
+        let others = ["https://example.com/0/0", "tact://line/5", "tact://line/x/0", "tact://line/0/0/0", "tact://line/0/"]
+        for other in others {
+            let link = try #require(URL(string: other))
+            #expect(Transcript.line(of: link, in: segments) == nil)
+        }
+        // The bit pattern of 0 is 0, so this is the first line's.
+        let link = try #require(URL(string: "tact://line/0/0"))
+        #expect(Transcript.line(of: link, in: segments) == 0)
+    }
+
     @Test func editKeepsTheTimesOfUntouchedWords() {
         let before = result([line(0, 3, "배포 이슈 볼게요.", words: [0, 1, 2]), line(4, 6, "엘엘엠 모델 좋아요.", words: [4, 5, 5.5])])
         let after = Transcript.edit(before, lines: [0, 1], text: "배포 이슈 먼저 볼게요. LLM\n모델 좋아요.", language: "ko")

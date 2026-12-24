@@ -124,6 +124,36 @@ public enum Transcript {
         return Transcript.line(startingAt: old[line].start, nth: nth(of: line, in: old), in: segments)
     }
 
+    /// A link to a line, for the sentence it is drawn as. It says when the line starts, and which of the
+    /// lines that start then it is, not the line's number: the click on it can also save a correction that
+    /// takes out a line before it, and the number it was drawn with is then another line's. Nil for a line
+    /// the transcript doesn't have.
+    public static func link(to line: Int, in segments: [Segment]) -> URL? {
+        guard segments.indices.contains(line) else {
+            return nil
+        }
+        return URL(string: "\(linkStart)\(segments[line].start.bitPattern)/\(nth(of: line, in: segments))")
+    }
+
+    /// The line that a link made by `link(to:in:)` leads to in the transcript as it is now. It is looked up
+    /// with `line(startingAt:nth:in:)`, so a line that was taken out leads to the next one that is left.
+    /// Nil for any other link.
+    public static func line(of link: URL, in segments: [Segment]) -> Int? {
+        let text = link.absoluteString
+        guard text.hasPrefix(linkStart) else {
+            return nil
+        }
+        let parts = text.dropFirst(linkStart.count).split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let bits = UInt64(parts[0]), let nth = Int(parts[1]) else {
+            return nil
+        }
+        return line(startingAt: Double(bitPattern: bits), nth: nth, in: segments)
+    }
+
+    /// What a link to a line starts with. The moment the line starts follows as its bit pattern, which says
+    /// it exactly, then which of the lines that start then it is.
+    private static let linkStart = "tact://line/"
+
     /// Where among the paragraphs the one is that a line is in. Nil for a line that is in none, as
     /// one without words is.
     public static func paragraph(of line: Int, in paragraphs: [TranscriptParagraph]) -> Int? {

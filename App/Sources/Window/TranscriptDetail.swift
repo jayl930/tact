@@ -329,9 +329,12 @@ struct TranscriptDetail: View {
                        found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
                        stamp: RowStamp()) { paragraph in
             row(paragraph, of: result)
-                // While a speaker's menu is open, their own lines stand out.
-                .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
-                .animation(Motion.fade, value: openSpeaker)
+                // While a speaker's menu is open, their own lines stand out. Only the dimming fades: with the
+                // animation on the whole paragraph, the paragraphs also slid to their new places when a
+                // speaker was named, while the text around them was put there at once.
+                .animation(Motion.fade) { content in
+                    content.opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
+                }
         }
     }
 }

@@ -72,8 +72,11 @@ struct ParagraphView: View {
                         .lineSpacing(Self.lineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        // The link says when its sentence starts. It is looked up in the transcript this
+                        // paragraph was drawn from, so a click that began before a correction was saved
+                        // plays the sentence that was clicked.
                         .environment(\.openURL, OpenURLAction { url in
-                            if let line = Int(url.lastPathComponent) {
+                            if let line = Transcript.line(of: url, in: result.segments) {
                                 play(line)
                             }
                             return .handled
@@ -231,12 +234,13 @@ struct ParagraphView: View {
         return text.customAttribute(PlayHighlight(word: word))
     }
 
-    /// Part of a sentence, linked to the sentence's time.
+    /// Part of a sentence, linked to the sentence's time. The link does not carry the line's number,
+    /// because a correction that takes a line out gives every later line another one.
     private func piece(_ string: String, line: Int, color: Color) -> Text {
         var part = AttributedString(string)
         part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = color
         if canPlay {
-            part.link = URL(string: "tact://line/\(line)")
+            part.link = Transcript.link(to: line, in: result.segments)
         }
         return Text(part)
     }

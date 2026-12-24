@@ -132,13 +132,18 @@ struct TranscriptText<Row: View>: View {
 
     /// The paragraphs that are drawn, in order, with the room between a kept one and the others.
     private func pieces(_ shown: RowWindow) -> [Piece] {
-        let near = paragraphs[shown.rows].map { Piece(paragraph: $0) }
+        let near = paragraphs[shown.rows].map { piece($0) }
         guard let kept = shown.kept else {
             return near
         }
-        let row = Piece(paragraph: paragraphs[kept])
-        let room = Piece(paragraph: nil)
+        let row = piece(paragraphs[kept])
+        let room = Piece(paragraph: nil, id: Piece.Mark(start: -.infinity, nth: 0))
         return kept < shown.rows.lowerBound ? [row, room] + near : near + [room, row]
+    }
+
+    /// A paragraph to draw, known by its first line's start.
+    private func piece(_ paragraph: TranscriptParagraph) -> Piece {
+        Piece(paragraph: paragraph, id: Piece.Mark(start: paragraph.start, nth: Transcript.nth(of: paragraph.id, in: result.segments)))
     }
 
     /// Playback got to another line.
@@ -197,10 +202,18 @@ final class RowStamp: Sendable {}
 
 /// A paragraph that is drawn, or with no paragraph the room between a kept one and the others.
 private struct Piece: Identifiable {
-    let paragraph: TranscriptParagraph?
+    /// When a paragraph starts, and which of the lines that start at that moment its first one is.
+    struct Mark: Hashable {
+        var start: Double
+        var nth: Int
+    }
 
-    /// The paragraph's own, so that it stays the same view when it is kept and the others move on.
-    var id: Int { paragraph?.id ?? .min }
+    let paragraph: TranscriptParagraph?
+    /// The paragraph's own, so that it stays the same view when it is kept and the others move on. Not
+    /// its number: a correction that takes a line out gives every later paragraph another one. Made
+    /// again for that between a click's press and its release, a paragraph would lose the click. The
+    /// room's is one that no paragraph has.
+    let id: Mark
 }
 
 /// One paragraph of the text. The same as the one it takes the place of unless the page around the
