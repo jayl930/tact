@@ -24,8 +24,19 @@ private final class FakeMenuBar: MenuBarSetting, @unchecked Sendable {
     }
 }
 
-@Suite struct MenuBarHiderTests {
-    private let defaults = UserDefaults(suiteName: "MenuBarHiderTests-\(UUID().uuidString)") ?? .standard
+/// A class, so that each test can take its settings away again when it ends. A suite of `UserDefaults`
+/// is a file in the home folder's Library/Preferences, and every run left three more of them there.
+@Suite final class MenuBarHiderTests {
+    private let name = "MenuBarHiderTests-\(UUID().uuidString)"
+    private let defaults: UserDefaults
+
+    init() {
+        defaults = UserDefaults(suiteName: name) ?? .standard
+    }
+
+    deinit {
+        defaults.removePersistentDomain(forName: name)
+    }
 
     @Test func hidesThenRestores() throws {
         let bar = FakeMenuBar(on: false)
