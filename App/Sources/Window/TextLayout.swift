@@ -429,7 +429,7 @@ final class TextLayout {
     /// The text area is this tall. The scroll view says so too, with what is in sight, but when it first does is its own matter, and a new
     /// text with no size to start from (`last`) draws nothing until it knows how much of it is in sight (`begin`).
     func size(_ tall: CGFloat) -> Ask? {
-        // Before the guard: the scroll view may have said the same height first (`show`), and a text that came back keeps nothing there.
+        // Before the guard: `show` may have set the same height already, and it remembers nothing.
         Self.remember(width: width, height: tall)
         guard abs(tall - visible.height) > 0.5 else {
             return nil

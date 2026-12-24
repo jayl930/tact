@@ -10,10 +10,12 @@ import TactEngineKit
 /// once, and not again each time the text comes back after the summary was shown in its place.
 ///
 /// Telling all the heights of a very long transcript takes a third of a second, which opening it must
-/// not wait for. So only the heights that the text's place goes by are told at once, and none for a
-/// new text, which is at its start. The others are told away from the main thread, and a guess stands
-/// in for each until it is in: `TextLayout` then puts the text where what is at the top of what is in
-/// sight stays there (`TextLayout.told`).
+/// not wait for. So opening tells none of them on the main thread: a new text is at its start, and each
+/// paragraph it draws says its own height. Later, the few paragraphs around the text's place are told at
+/// once when the transcript has changed, when the text comes back, and when the column has another width
+/// and the text is not at its start. So are a few changed ones (`few`). All the others are told away from
+/// the main thread, with a guess standing in for each until it is in: `TextLayout` then puts the text
+/// where what is at the top of what is in sight stays there (`TextLayout.told`).
 ///
 /// A height goes by the text and the column's width alone. So when the transcript changes, every text
 /// that was told already keeps its height, whichever paragraph it is in by then.
@@ -377,8 +379,8 @@ final class TextHeights {
             return false
         }
         let rate = toldBytes > 0 ? toldTall / CGFloat(toldBytes) : sampled()
-        // With nothing to go by, each is as tall as a paragraph of one line.
-        let least = rate > 0 ? ParagraphView.avatar : ParagraphView.height(of: "", width: column)
+        // No paragraph is shorter than one line of text, which is also the guess with nothing to go by.
+        let least = ParagraphView.height(of: "x", width: column)
         for paragraph in unknown {
             let bytes = known[paragraph.id]?.text.utf8.count ?? 0
             known[paragraph.id]?.told = max(least, ParagraphView.nameLine + rate * CGFloat(bytes))
@@ -395,10 +397,12 @@ final class TextHeights {
         var sample = ""
         var left = Self.sample
         for paragraph in paragraphs {
-            guard left > 0 else {
+            // One of the characters that are left is the space between two texts.
+            let room = sample.isEmpty ? left : left - 1
+            guard room > 0 else {
                 break
             }
-            let piece = (known[paragraph.id]?.text ?? "").prefix(left)
+            let piece = (known[paragraph.id]?.text ?? "").prefix(room)
             guard !piece.isEmpty else {
                 continue
             }
@@ -406,7 +410,7 @@ final class TextHeights {
                 sample.append(" ")
             }
             sample.append(contentsOf: piece)
-            left -= piece.count
+            left = room - piece.count
         }
         let bytes = sample.utf8.count
         guard bytes > 0 else {
