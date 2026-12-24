@@ -41,8 +41,8 @@ final class TextLayout {
     @ObservationIgnored private var sentFrom: TextSight?
     /// The line being played, when the text could not be sent to it yet (`aim`): it is brought into view once it can be.
     @ObservationIgnored private var missed: Int?
-    /// Counted up for every transcript taken in, and when heights that were guesses are in. The text
-    /// looks at it after it was drawn, and then asks `settled` where to put itself.
+    /// Counted up for every transcript taken in, and each time heights change with the text held in its place (`holding`). The text looks at
+    /// it after it was drawn, and then asks `settled` where to put itself.
     @ObservationIgnored private(set) var reads = 0
     @ObservationIgnored private var settling: CGFloat?
     /// Where the page has the text to be, written here as the text moves.
@@ -261,12 +261,12 @@ final class TextLayout {
         return ids
     }
 
-    /// What is in sight, where the text was last put: the scroll view says so a moment later. When it
-    /// says nothing for longer than that, the text is where it last said.
+    /// What is in sight, where the text was last put: the scroll view says so a moment later. When it says nothing for longer than that, the text
+    /// is where it last said. Put further down than it goes, as when its paragraphs turned out shorter since, it is at its end.
     private var sight: CGRect {
         var sight = visible
         if let asked, ContinuousClock.now < askedUntil {
-            sight.origin.y = asked
+            sight.origin.y = table.stop(asked, visible: sight.height)
         }
         return sight
     }
@@ -449,7 +449,7 @@ final class TextLayout {
         begin()
         let place = sight.rect.minY
         if let asked, resumed != nil || abs(place - asked) <= 0.5 || abs(place - askedFrom) > 0.5 || now >= askedUntil {
-            // It is there, or the scroll view has moved it since, or has had its time. Said to be where it was before, it has yet to be put there.
+            // It has just come back, is there, was moved by the scroll view since, or had its time. Where it was before, it has yet to be put there.
             self.asked = nil
         }
         var ask: Ask?
