@@ -150,7 +150,8 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
 
     // MARK: On the queue
 
-    /// Stops what plays and has the engine running. False when it can't start, or when nothing is open.
+    /// Stops what plays and has the engine ready for another sound. False when it can't start, or when
+    /// nothing is open.
     private func makeReady() -> Bool {
         guard let graph, !tracks.isEmpty else {
             return false
@@ -158,9 +159,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         for track in tracks {
             track.node.stop()
         }
-        graph.clear()
-        // An engine that runs is left running, so that a seek doesn't wait for the device again.
-        return graph.engine.isRunning || (try? graph.engine.start()) != nil
+        return graph.startAnew()
     }
 
     /// Starts every track that has something left at `seconds`. All start at one moment that is a little
@@ -217,11 +216,15 @@ struct PlaybackGraph: @unchecked Sendable {
         speed.bypass = rate == 1
     }
 
-    /// Lets go of what the units still hold of a sound that was stopped. A mixer keeps the last samples of
-    /// what it brings to another sample rate, and the speed its last few milliseconds. In an engine that
-    /// goes on running they would come out just before the next sound, as a tick.
-    func clear() {
+    /// Starts the engine with nothing left in it of a sound before. False when it can't start.
+    ///
+    /// Also when it runs, for a seek, although the device then starts again. A mixer brings what it is given
+    /// to its own sample rate and keeps the last samples of that. In an engine that goes on running they come
+    /// out just before the next sound, as a tick, and no `reset` takes them out, only a stop.
+    func startAnew() -> Bool {
+        engine.stop()
         engine.reset()
+        return (try? engine.start()) != nil
     }
 }
 

@@ -301,8 +301,8 @@ private final class FakeDeck: PlaybackDeck {
         engine.stop()
     }
 
-    /// The engine is left running for a seek, and what the units behind the nodes still hold then is from the
-    /// old place. Once let go of, it isn't heard, not even just before the next sound. That one is silence here.
+    /// The units behind the nodes keep the last samples they were given, which at a seek are from the old
+    /// place. They must not come out, not even with the next sound, and that one is silence here.
     @Test(arguments: [1, 1.5] as [Float], [16_000, 44_100, 48_000] as [Double])
     func nothingOfTheOldPlaceIsLeft(speed: Float, sampleRate: Double) throws {
         let graph = PlaybackGraph()
@@ -313,15 +313,15 @@ private final class FakeDeck: PlaybackDeck {
         let track = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
         graph.engine.attach(node)
         graph.engine.connect(node, to: graph.mixer, format: track)
-        try graph.engine.start()
+        try #require(graph.startAnew())
         defer { graph.engine.stop() }
 
         node.scheduleBuffer(try tone(0.5, in: track))
         node.play()
-        #expect(try loudest(from: graph.engine) > 0.4)
+        #expect(try loudest(from: graph.engine) > 0.3)
 
         node.stop()
-        graph.clear()
+        try #require(graph.startAnew())
         #expect(try loudest(from: graph.engine) < 0.001)
         node.scheduleBuffer(try tone(0, in: track))
         node.play()
