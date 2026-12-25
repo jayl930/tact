@@ -301,6 +301,60 @@ private final class FakeDeck: PlaybackDeck {
         engine.stop()
     }
 
+    /// The engine is left running for a seek, and what the units behind the nodes still hold then is from the
+    /// old place. Once let go of, it isn't heard, not even just before the next sound. That one is silence here.
+    @Test(arguments: [1, 1.5] as [Float], [16_000, 44_100, 48_000] as [Double])
+    func nothingOfTheOldPlaceIsLeft(speed: Float, sampleRate: Double) throws {
+        let graph = PlaybackGraph()
+        let output = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        try graph.engine.enableManualRenderingMode(.offline, format: output, maximumFrameCount: 512)
+        graph.setRate(speed)
+        let node = AVAudioPlayerNode()
+        let track = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
+        graph.engine.attach(node)
+        graph.engine.connect(node, to: graph.mixer, format: track)
+        try graph.engine.start()
+        defer { graph.engine.stop() }
+
+        node.scheduleBuffer(try tone(0.5, in: track))
+        node.play()
+        #expect(try loudest(from: graph.engine) > 0.4)
+
+        node.stop()
+        graph.clear()
+        #expect(try loudest(from: graph.engine) < 0.001)
+        node.scheduleBuffer(try tone(0, in: track))
+        node.play()
+        #expect(try loudest(from: graph.engine) < 0.001)
+    }
+
+    /// A second of 440 Hz.
+    private func tone(_ volume: Float, in format: AVAudioFormat) throws -> AVAudioPCMBuffer {
+        let count = AVAudioFrameCount(format.sampleRate)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count))
+        buffer.frameLength = count
+        let samples = try #require(buffer.floatChannelData)[0]
+        for frame in 0..<Int(count) {
+            samples[frame] = volume * Float(sin(2 * .pi * 440 * Double(frame) / format.sampleRate))
+        }
+        return buffer
+    }
+
+    /// The loudest sample of the next 0.4 s.
+    private func loudest(from engine: AVAudioEngine) throws -> Float {
+        let frames = engine.manualRenderingMaximumFrameCount
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: frames))
+        var loudest: Float = 0
+        for _ in 0..<40 {
+            try #require(engine.renderOffline(frames, to: buffer) == .success)
+            let samples = try #require(buffer.floatChannelData)[0]
+            for frame in 0..<Int(buffer.frameLength) {
+                loudest = max(loudest, abs(samples[frame]))
+            }
+        }
+        return loudest
+    }
+
     /// As far ahead as the deck starts its nodes.
     private var soon: AVAudioTime {
         AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05))

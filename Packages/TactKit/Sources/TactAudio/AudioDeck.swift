@@ -52,7 +52,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
 
     /// Made by the first `open` and kept for the next one. Not made in `init`: SwiftUI may make a player, and
     /// a deck with it, every time a view is rebuilt. Only touched on `queue`, like the two below.
-    private var graph: Graph?
+    private var graph: PlaybackGraph?
     private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
     private var observer: (any NSObjectProtocol)?
 
@@ -69,7 +69,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
 
     @MainActor func open(_ tracks: OpenedTracks, rate: Float, changed: @escaping @MainActor @Sendable () -> Void) {
         Self.queue.async { [self] in
-            let graph = self.graph ?? Graph()
+            let graph = self.graph ?? PlaybackGraph()
             self.graph = graph
             graph.setRate(rate)
             for file in tracks.files {
@@ -158,8 +158,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         for track in tracks {
             track.node.stop()
         }
-        // What the unit still holds is from the place before.
-        graph.speed.reset()
+        graph.clear()
         // An engine that runs is left running, so that a seek doesn't wait for the device again.
         return graph.engine.isRunning || (try? graph.engine.start()) != nil
     }
@@ -200,7 +199,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
 }
 
 /// What every recording is played through. Safe to hand over, because only the deck's queue uses it.
-private struct Graph: @unchecked Sendable {
+struct PlaybackGraph: @unchecked Sendable {
     let engine = AVAudioEngine()
     let mixer = AVAudioMixerNode()
     let speed = AVAudioUnitTimePitch()
@@ -217,6 +216,13 @@ private struct Graph: @unchecked Sendable {
         // Changing the speed without the pitch takes work even when there is nothing to change.
         speed.bypass = rate == 1
     }
+
+    /// Lets go of what the units still hold of a sound that was stopped. A mixer keeps the last samples of
+    /// what it brings to another sample rate, and the speed its last few milliseconds. In an engine that
+    /// goes on running they would come out just before the next sound, as a tick.
+    func clear() {
+        engine.reset()
+    }
 }
 
 /// The nodes of one sound, for telling how far it is. Safe to hand over, because the main actor only reads
@@ -226,7 +232,7 @@ private struct PlayingNodes: @unchecked Sendable {
 
     func played() -> Double? {
         nodes.compactMap { node -> Double? in
-            // Until the first render the time has nothing to say, and asking with such a one is an error.
+            // Until the first render the time has nothing to say.
             guard let now = node.lastRenderTime, now.isSampleTimeValid, let time = node.playerTime(forNodeTime: now) else {
                 return nil
             }
