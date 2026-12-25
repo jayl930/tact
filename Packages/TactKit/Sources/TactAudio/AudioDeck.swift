@@ -223,7 +223,6 @@ struct PlaybackGraph: @unchecked Sendable {
     /// out just before the next sound, as a tick, and no `reset` takes them out, only a stop.
     func startAnew() -> Bool {
         engine.stop()
-        engine.reset()
         return (try? engine.start()) != nil
     }
 }
