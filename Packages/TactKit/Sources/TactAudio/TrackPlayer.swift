@@ -1,12 +1,18 @@
-@preconcurrency import AVFoundation
+import AVFoundation
 import Foundation
 import Observation
 
 /// Plays back a recording: its tracks together, from any point, at any speed.
 /// It reads the tracks the way the engine did, so a transcript's times land where they should.
+///
+/// The audio graph is not here but in an `AudioDeck`, on a queue of its own. Starting the output device and
+/// the nodes takes 40 to 70 ms with the Mac's own speakers, and on the main actor nothing on screen could
+/// move in that time, not even the Play button. So what views read changes at once, and the sound follows
+/// when the device is ready.
 @MainActor
 @Observable
 public final class TrackPlayer {
+    /// True from the press on, a moment before there is sound.
     public private(set) var isPlaying = false
     /// Seconds from the start. While playing it changes once a second, and at once on a seek, so a view that
     /// shows it isn't drawn 20 times a second; `position(at:)` is exact, and `follow` tells every step.
@@ -17,10 +23,11 @@ public final class TrackPlayer {
     public private(set) var duration: Double = 0
     public private(set) var rate: Float = 1
 
-    @ObservationIgnored private let engine = AVAudioEngine()
-    @ObservationIgnored private let mixer = AVAudioMixerNode()
-    @ObservationIgnored private let speed = AVAudioUnitTimePitch()
-    @ObservationIgnored private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
+    private let deck: any PlaybackDeck
+    /// What plays. Nil until the deck has said that it is about to start.
+    @ObservationIgnored private var sound: PlayingSound?
+    /// Counted up whenever the sound is let go of, so that an answer that is too late is known by its number.
+    @ObservationIgnored private var round = 0
     /// Where playback was last read to be.
     @ObservationIgnored private var place: Double = 0 {
         didSet {
@@ -35,25 +42,18 @@ public final class TrackPlayer {
     /// A straight line through playback for views drawn on every frame: the place at `anchorAt`. The
     /// nodes' clock moves in render-sized jumps, so it is only re-anchored when it drifts away.
     @ObservationIgnored private var anchor: Double = 0
-    @ObservationIgnored private var anchorAt = ContinuousClock.now
+    /// Nil until the sound starts. The line stands still until then, or the bar would run ahead of the sound.
+    @ObservationIgnored private var anchorAt: ContinuousClock.Instant?
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    @ObservationIgnored private var outputChanges: Task<Void, Never>?
-    @ObservationIgnored private var wired = false
 
     /// Cheap: SwiftUI may make a player every time a view is rebuilt. The audio graph, which
-    /// reaches the output device, is only set up by the first `load`.
-    public init() {}
+    /// reaches the output device, is only set up once `load` has opened a track.
+    public convenience init() {
+        self.init(deck: AudioDeck())
+    }
 
-    private func wire() {
-        guard !wired else {
-            return
-        }
-        wired = true
-        engine.attach(mixer)
-        engine.attach(speed)
-        engine.connect(mixer, to: speed, format: nil)
-        engine.connect(speed, to: engine.mainMixerNode, format: nil)
-        speed.bypass = rate == 1
+    init(deck: any PlaybackDeck) {
+        self.deck = deck
     }
 
     /// Calls `follower` with the place now, then 20 times a second while playing and whenever it is moved.
@@ -67,88 +67,76 @@ public final class TrackPlayer {
         followers[name] = nil
     }
 
-    private struct Opened: @unchecked Sendable {
-        var files: [AVAudioFile]
-        var duration: Double
-    }
-
     /// Opens the tracks off the main thread; finding the length of a long one takes a moment.
     /// Tracks that can't be read are left out.
     public func load(_ urls: [URL]) async {
-        wire()
         unload()
         let opened = await Task.detached(priority: .userInitiated) {
             let files = urls.compactMap { try? AVAudioFile(forReading: $0) }.filter { $0.length > 0 }
             let duration = files.map { Double($0.length) / $0.processingFormat.sampleRate }.max() ?? 0
-            return Opened(files: files, duration: duration)
+            return OpenedTracks(files: files, duration: duration)
         }.value
         guard !Task.isCancelled, !opened.files.isEmpty else {
             return
         }
-        for file in opened.files {
-            let node = AVAudioPlayerNode()
-            engine.attach(node)
-            engine.connect(node, to: mixer, format: file.processingFormat)
-            tracks.append((file, node))
-        }
-        duration = opened.duration
         // Headphones unplugged, or another output picked: the engine has stopped, so say so.
-        let changes = NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine)
-            .map { _ in () }
-        outputChanges = Task { [weak self] in
-            for await _ in changes {
-                self?.pause()
-            }
-        }
+        deck.open(opened, rate: rate) { [weak self] in self?.pause() }
+        duration = opened.duration
     }
 
     /// Stops and lets go of the files.
     public func unload() {
         halt()
-        outputChanges?.cancel()
-        outputChanges = nil
-        for track in tracks {
-            engine.detach(track.node)
-        }
-        tracks = []
+        deck.close()
         position = 0
         duration = 0
     }
 
+    /// From where it is, or from the start when it stands at the end.
     public func play() {
-        play(from: position)
+        play(from: position < duration ? position : 0)
     }
 
     public func play(from seconds: Double) {
         guard duration > 0 else {
             return
         }
-        halt()
-        position = min(max(0, seconds), duration)
-        origin = position
-        // Sound starts 50 ms from now (below), so nothing should move before then.
-        anchor = position
-        anchorAt = .now.advanced(by: .milliseconds(50))
-        do {
-            try engine.start()
-        } catch {
+        guard seconds < duration else {
+            // Nothing is left to play there.
+            finish()
             return
         }
-        // A shared start a moment ahead keeps the tracks in step.
-        let start = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05))
-        for track in tracks {
-            let first = AVAudioFramePosition(position * track.file.processingFormat.sampleRate)
-            let count = track.file.length - first
-            guard count > 0 else {
-                continue
-            }
-            track.node.scheduleSegment(track.file, startingFrame: first, frameCount: AVAudioFrameCount(count), at: nil)
-            track.node.play(at: start)
+        letGo()
+        position = max(0, seconds)
+        origin = position
+        // Nothing should move before the sound does, and only the deck can say when that is.
+        anchor = position
+        anchorAt = nil
+        // On a seek it stays true all the way, and what shows it isn't drawn again.
+        if !isPlaying {
+            isPlaying = true
         }
-        isPlaying = true
+        let round = self.round
+        deck.play(from: position) { [weak self] sound in
+            self?.started(sound, in: round)
+        }
+    }
+
+    /// The deck's answer to a `play`: the sound that is about to start, or nil when it can't.
+    private func started(_ sound: PlayingSound?, in round: Int) {
+        // The deck leaves out what is outdated, but an answer may have been on its way here already.
+        guard round == self.round else {
+            return
+        }
+        guard let sound else {
+            isPlaying = false
+            return
+        }
+        self.sound = sound
+        anchorAt = sound.start
         ticker = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.tick()
+            while let self, !Task.isCancelled {
+                self.tick()
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -164,6 +152,9 @@ public final class TrackPlayer {
     }
 
     private func line(at now: ContinuousClock.Instant) -> Double {
+        guard let anchorAt else {
+            return anchor
+        }
         let since = now - anchorAt
         let seconds = Double(since.components.seconds) + Double(since.components.attoseconds) / 1e18
         return anchor + max(0, seconds) * Double(rate)
@@ -186,38 +177,39 @@ public final class TrackPlayer {
     }
 
     public func setRate(_ rate: Float) {
-        if isPlaying {
-            anchor = line(at: .now)
-            anchorAt = .now
+        // The line goes on from where it is. One that waits for the sound keeps waiting.
+        if isPlaying, let anchorAt {
+            let now = ContinuousClock.now
+            anchor = line(at: now)
+            self.anchorAt = max(now, anchorAt)
         }
         self.rate = rate
-        speed.rate = rate
-        // Changing the speed without the pitch takes work even when there is nothing to change.
-        speed.bypass = rate == 1
+        deck.setRate(rate)
     }
 
     private func halt() {
+        letGo()
+        isPlaying = false
+        deck.stop()
+    }
+
+    /// Lets go of what plays, and of an answer that is still to come.
+    private func letGo() {
         ticker?.cancel()
         ticker = nil
-        for track in tracks {
-            track.node.stop()
-        }
-        engine.stop()
-        isPlaying = false
+        sound = nil
+        round += 1
+    }
+
+    /// Stops and goes back to the start.
+    private func finish() {
+        halt()
+        position = 0
     }
 
     /// Reads where playback is. At the end it stops and goes back to the start.
     private func tick() {
-        guard isPlaying else {
-            return
-        }
-        let played = tracks.compactMap { track -> Double? in
-            guard let now = track.node.lastRenderTime, let time = track.node.playerTime(forNodeTime: now) else {
-                return nil
-            }
-            return Double(time.sampleTime) / time.sampleRate
-        }.max()
-        guard let played else {
+        guard isPlaying, let played = sound?.played() else {
             return
         }
         place = min(max(origin, origin + played), duration)
@@ -227,8 +219,7 @@ public final class TrackPlayer {
             anchorAt = now
         }
         if place >= duration {
-            halt()
-            position = 0
+            finish()
         } else if Int(place) != Int(position) {
             position = place
         }

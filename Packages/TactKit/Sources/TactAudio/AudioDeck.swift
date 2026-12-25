@@ -1,0 +1,232 @@
+@preconcurrency import AVFoundation
+import os
+
+/// What a `TrackPlayer` needs of the audio graph. The player asks and goes on, so the main actor never
+/// waits here. A protocol, so that tests can put in a deck of their own, which needs no sound output.
+///
+/// The functions are on the main actor one by one, and not the protocol as a whole. Otherwise `AudioDeck`
+/// would be on the main actor with everything it has, and its state belongs to its queue.
+protocol PlaybackDeck: AnyObject, Sendable {
+    /// Takes the tracks that are played together. `changed` is called when the output device went away
+    /// under the engine, which has stopped by itself then.
+    @MainActor func open(_ tracks: OpenedTracks, rate: Float, changed: @escaping @MainActor @Sendable () -> Void)
+    /// Stops and lets go of the tracks.
+    @MainActor func close()
+    /// Plays every track from `seconds`. `started` is told once the sound is about to start, or gets nil
+    /// when it can't. Not called at all when another `play`, `stop` or `close` was asked for in the meantime.
+    @MainActor func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void)
+    @MainActor func stop()
+    @MainActor func setRate(_ rate: Float)
+}
+
+/// A recording's tracks, open for reading. Safe to hand over: whoever opened the files is done with them,
+/// and from then on only the deck's queue uses them.
+struct OpenedTracks: @unchecked Sendable {
+    var files: [AVAudioFile]
+    /// Of the longest track, in seconds.
+    var duration: Double
+}
+
+/// A sound that is about to start, or has started.
+struct PlayingSound: Sendable {
+    /// When its first moment plays.
+    let start: ContinuousClock.Instant
+    /// The seconds played since then by the nodes' own clock, or nil while that can't be told.
+    let played: @Sendable () -> Double?
+}
+
+/// The audio graph behind a `TrackPlayer`: a node for every track, all into one mixer, then the speed, then
+/// the output. With the Mac's own speakers, making the first one after a launch takes 35 to 55 ms, starting
+/// the output device 30 to 50, and stopping it up to 13. So the graph is only touched on a queue of its own,
+/// in the order things were asked for.
+final class AudioDeck: PlaybackDeck, @unchecked Sendable {
+    /// One for all decks: the recording that is left has stopped before the next one starts.
+    private static let queue = DispatchQueue(label: "Kryptic.Tact.playback", qos: .userInitiated)
+
+    /// The number of the last `play`, `stop` or `close`. Each takes the next number when it is asked for, and
+    /// a `play` or `stop` that is no longer the last when its turn comes is left out. An arrow key held down
+    /// asks for thirty places a second, and only the last of them is worth starting. And a pause pressed
+    /// while the device starts must not be followed by sound.
+    private let lastRequest = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Made by the first `open` and kept for the next one. Not made in `init`: SwiftUI may make a player, and
+    /// a deck with it, every time a view is rebuilt. Only touched on `queue`, like the two below.
+    private var graph: Graph?
+    private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
+    private var observer: (any NSObjectProtocol)?
+
+    /// Whatever is asked for holds the deck until it is done, so the queue no longer uses what is read here.
+    deinit {
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        // It may still play. Stopping waits for the device, and the deck may be let go of on the main actor.
+        if let graph {
+            Self.queue.async { graph.engine.stop() }
+        }
+    }
+
+    @MainActor func open(_ tracks: OpenedTracks, rate: Float, changed: @escaping @MainActor @Sendable () -> Void) {
+        Self.queue.async { [self] in
+            let graph = self.graph ?? Graph()
+            self.graph = graph
+            graph.setRate(rate)
+            for file in tracks.files {
+                let node = AVAudioPlayerNode()
+                graph.engine.attach(node)
+                graph.engine.connect(node, to: graph.mixer, format: file.processingFormat)
+                self.tracks.append((file, node))
+            }
+            observer = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange,
+                object: graph.engine,
+                queue: nil
+            ) { _ in
+                // Called on a queue of the engine's own, where letting go of the engine can hang. So this
+                // holds on to neither the engine nor the deck, and only passes the news on.
+                Task { @MainActor in changed() }
+            }
+        }
+    }
+
+    @MainActor func close() {
+        takeNumber()
+        Self.queue.async { [self] in
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observer = nil
+            halt()
+            for track in tracks {
+                graph?.engine.detach(track.node)
+            }
+            tracks = []
+        }
+    }
+
+    @MainActor func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
+        let request = takeNumber()
+        Self.queue.async { [self] in
+            guard isLast(request) else {
+                return
+            }
+            let ready = makeReady()
+            // Looked at again: a pause or another place may have been asked for while the device started.
+            guard isLast(request) else {
+                return
+            }
+            let sound = ready ? start(from: seconds) : nil
+            Task { @MainActor in started(sound) }
+        }
+    }
+
+    @MainActor func stop() {
+        let request = takeNumber()
+        Self.queue.async { [self] in
+            guard isLast(request) else {
+                return
+            }
+            halt()
+        }
+    }
+
+    /// Before the first `open` there is no graph, and nothing to do: the speed comes with the tracks.
+    @MainActor func setRate(_ rate: Float) {
+        Self.queue.async { [self] in graph?.setRate(rate) }
+    }
+
+    @discardableResult
+    @MainActor private func takeNumber() -> Int {
+        lastRequest.withLock { number in
+            number += 1
+            return number
+        }
+    }
+
+    private func isLast(_ request: Int) -> Bool {
+        lastRequest.withLock { $0 == request }
+    }
+
+    // MARK: On the queue
+
+    /// Stops what plays and has the engine running. False when it can't start, or when nothing is open.
+    private func makeReady() -> Bool {
+        guard let graph, !tracks.isEmpty else {
+            return false
+        }
+        for track in tracks {
+            track.node.stop()
+        }
+        // What the unit still holds is from the place before.
+        graph.speed.reset()
+        // An engine that runs is left running, so that a seek doesn't wait for the device again.
+        return graph.engine.isRunning || (try? graph.engine.start()) != nil
+    }
+
+    /// Starts every track that has something left at `seconds`. All start at one moment that is a little
+    /// ahead, which keeps them in step.
+    private func start(from seconds: Double) -> PlayingSound {
+        var nodes: [AVAudioPlayerNode] = []
+        for track in tracks {
+            let first = AVAudioFramePosition(seconds * track.file.processingFormat.sampleRate)
+            let count = track.file.length - first
+            guard count > 0 else {
+                continue
+            }
+            track.node.scheduleSegment(track.file, startingFrame: first, frameCount: AVAudioFrameCount(count), at: nil)
+            nodes.append(track.node)
+        }
+        // The same moment on two clocks: the nodes go by the first, and what is drawn goes by the second.
+        let ahead = 0.05
+        let time = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: ahead))
+        let start = ContinuousClock.now.advanced(by: .seconds(ahead))
+        for node in nodes {
+            node.play(at: time)
+        }
+        let playing = PlayingNodes(nodes: nodes)
+        return PlayingSound(start: start, played: { playing.played() })
+    }
+
+    /// The engine stops as well as the nodes: one that runs keeps the output device on.
+    private func halt() {
+        for track in tracks {
+            track.node.stop()
+        }
+        graph?.engine.stop()
+    }
+}
+
+/// What every recording is played through. Safe to hand over, because only the deck's queue uses it.
+private struct Graph: @unchecked Sendable {
+    let engine = AVAudioEngine()
+    let mixer = AVAudioMixerNode()
+    let speed = AVAudioUnitTimePitch()
+
+    init() {
+        engine.attach(mixer)
+        engine.attach(speed)
+        engine.connect(mixer, to: speed, format: nil)
+        engine.connect(speed, to: engine.mainMixerNode, format: nil)
+    }
+
+    func setRate(_ rate: Float) {
+        speed.rate = rate
+        // Changing the speed without the pitch takes work even when there is nothing to change.
+        speed.bypass = rate == 1
+    }
+}
+
+/// The nodes of one sound, for telling how far it is. Safe to hand over, because the main actor only reads
+/// their clock, and only between the deck's answer and its own next request, when the queue leaves them alone.
+private struct PlayingNodes: @unchecked Sendable {
+    let nodes: [AVAudioPlayerNode]
+
+    func played() -> Double? {
+        nodes.compactMap { node -> Double? in
+            guard let now = node.lastRenderTime, let time = node.playerTime(forNodeTime: now) else {
+                return nil
+            }
+            return Double(time.sampleTime) / time.sampleRate
+        }.max()
+    }
+}
