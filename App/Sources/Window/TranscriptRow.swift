@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 import TactCore
@@ -18,6 +19,8 @@ struct TranscriptRow: View {
     @Environment(\.rowsShowDate) private var dated
     /// Where a search was found in it: how often, and a line that says it.
     var match: TextMatch?
+    /// How tall the row is: `height`, or `height(showing:)` with a match.
+    var tall = Self.height
     /// At the end instead of its length: which of its files the row is.
     var trailing: String?
     let pick: () -> Void
@@ -27,18 +30,23 @@ struct TranscriptRow: View {
     /// A group's heading over the rows ("어제", "11월"), which stays at the top as they scroll.
     static let headingHeight: CGFloat = 36
 
-    /// Where a row starts in a list of these groups: each heading and row has its fixed height.
-    static func top(of id: Recording.ID, in groups: [TranscriptGroup]) -> CGFloat? {
-        var top: CGFloat = 0
-        for group in groups {
-            top += headingHeight
-            if let index = group.recordings.firstIndex(where: { $0.id == id }) {
-                return top + CGFloat(index) * height
-            }
-            top += CGFloat(group.recordings.count) * height
+    /// How tall a row is that shows where a search was found in it: `height`, and that line on one or two
+    /// lines. Told from the text, so the list is as long as it will be before its rows are drawn.
+    nonisolated static func height(showing match: TextMatch) -> CGFloat {
+        let line = match.before + match.found + match.after
+        // Not even the narrowest letters get this many on one line.
+        guard line.utf16.count <= 100 else {
+            return foundHeight + foundLine
         }
-        return nil
+        let font = NSFont.systemFont(ofSize: TextRole.small.size)
+        let width = (line as NSString).size(withAttributes: [.font: font]).width
+        let room = Metrics.list - 2 * (Metrics.listInset - 8) - 2 * 10
+        return width > room ? foundHeight + foundLine : foundHeight
     }
+
+    /// A row with one line of what was found, and what a second line adds.
+    nonisolated private static let foundHeight: CGFloat = 68
+    nonisolated private static let foundLine: CGFloat = 14
 
     /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
     private var failed: Bool {
@@ -74,9 +82,8 @@ struct TranscriptRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, match == nil ? 0 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: Self.height)
+            .frame(height: tall)
         }
         // The list draws the line (`rowRules()`), under its highlight.
         .anchorPreference(key: RowRules.self, value: .bounds) { ruled ? [RowRule(id: recording.id, bounds: $0)] : [] }

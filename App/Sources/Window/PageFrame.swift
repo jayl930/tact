@@ -316,20 +316,3 @@ struct HoverRow<Content: View>: View {
         .zIndex(selected ? -1 : 0)
     }
 }
-
-/// A row's background: the picked one's, which moves from row to row, or the pointer's.
-struct RowBackground: View {
-    let selected: Bool
-    let hovering: Bool
-    let color: Color
-    let radius: CGFloat
-
-    var body: some View {
-        if selected {
-            SelectionBackground(color, radius: radius)
-                .transition(.identity)
-        } else {
-            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
-        }
-    }
-}

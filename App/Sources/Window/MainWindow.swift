@@ -68,6 +68,8 @@ final class Navigation {
     /// shows its results at once instead of an empty list while it looks again.
     var transcriptQuery = ""
     var transcriptsSaying: [UUID: TextMatch] = [:]
+    /// How tall the rows of those are, which show the line that says it.
+    var sayingHeights: [UUID: CGFloat] = [:]
     var meetingList = ListMemory()
     var peopleList = ListMemory()
     var groupList = ListMemory()
