@@ -63,7 +63,7 @@ struct TranscriptRow: View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    RowName(recording.title, picked: selected)
+                    RowName(recording.title)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if status == nil, recording.end != nil {

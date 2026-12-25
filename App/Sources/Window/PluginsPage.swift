@@ -90,7 +90,7 @@ struct PluginsPage: View {
             HStack(spacing: 10) {
                 PluginMark(name: plugin.name, kind: plugin.kind)
                 VStack(alignment: .leading, spacing: 3) {
-                    RowName(plugin.name, picked: on).lineLimit(1)
+                    RowName(plugin.name).lineLimit(1)
                     Text("\(plugin.kind.title) · \(runner.tests[plugin.id] == .running ? tr("Testing", "테스트 중") : plugin.state)")
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)

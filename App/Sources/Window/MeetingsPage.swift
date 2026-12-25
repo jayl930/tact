@@ -170,7 +170,7 @@ struct MeetingsPage: View {
             selection = meeting.id
             added = nil
         } content: {
-            MeetingRow(meeting: meeting, subtitle: subtitle(meeting), picked: on, movable: movable, dragging: drag != nil)
+            MeetingRow(meeting: meeting, subtitle: subtitle(meeting), movable: movable, dragging: drag != nil)
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -307,7 +307,6 @@ private struct RowDrop {
 private struct MeetingRow: View {
     let meeting: Meeting
     let subtitle: String
-    let picked: Bool
     let movable: Bool
     let dragging: Bool
     @State private var hovering = false
@@ -316,7 +315,7 @@ private struct MeetingRow: View {
         HStack(spacing: 8) {
             Grip().opacity(movable && (hovering || dragging) ? 1 : 0)
             VStack(alignment: .leading, spacing: 3) {
-                RowName(meeting.name, picked: picked).lineLimit(1)
+                RowName(meeting.name).lineLimit(1)
                 Text(subtitle).textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)

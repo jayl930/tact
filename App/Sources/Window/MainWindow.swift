@@ -442,7 +442,7 @@ private struct FavoriteRow: View {
                     .onLeave(rename)
                     .accessibilityLabel(tr("Name", "이름"))
             } else {
-                RowName(favorite.name, picked: selected)
+                RowName(favorite.name)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -521,7 +521,7 @@ struct SidebarRow: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .frame(width: 16)
-                RowName(title, picked: selected).updateDot(update)
+                RowName(title).updateDot(update)
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")
