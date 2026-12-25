@@ -9,7 +9,6 @@ struct GlossaryEditor: View {
     /// Goes up each time + in the page's header is pressed.
     let addRequest: Int
     @State private var adding = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

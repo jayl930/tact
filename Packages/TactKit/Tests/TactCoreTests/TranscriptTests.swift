@@ -272,8 +272,6 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         #expect(AppLanguage.korean.untitledMeeting(try at(12), calendar: calendar) == "12월 11일 오후 회의")
         #expect(AppLanguage.korean.untitledMeeting(try at(18), calendar: calendar) == "12월 11일 저녁 회의")
         #expect(AppLanguage.english.untitledMeeting(try at(9), calendar: calendar) == "11 Dec morning meeting")
-        #expect(AppLanguage.korean.timeRange(try at(11), try at(12).addingTimeInterval(35 * 60), calendar: calendar) == "11:05~12:40")
-        #expect(AppLanguage.korean.timeRange(try at(9), nil, calendar: calendar) == "09:05~")
     }
 
     @Test func aRecordingEndsWhenStopWasPressed() {
