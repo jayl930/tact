@@ -135,8 +135,8 @@ struct MeetingMenu: View {
     @State private var query = ""
 
     /// Rows the list shows before it scrolls: room for every meeting up to seven, and for the "no match"
-    /// line at least.
-    private var rows: CGFloat { CGFloat(min(max(library.meetings.count, 2), 7)) }
+    /// line at least. With more than seven, half a row follows, so the cut one says that the list scrolls.
+    private var rows: CGFloat { library.meetings.count > 7 ? 7.5 : CGFloat(max(library.meetings.count, 2)) }
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 

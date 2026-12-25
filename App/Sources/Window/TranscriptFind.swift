@@ -24,7 +24,8 @@ struct FilterPanel: View {
     @Environment(Navigation.self) private var navigation
     let height: CGFloat
 
-    static let height: CGFloat = 320
+    /// Ends the lists about half way through a row, so the cut one says that they scroll.
+    static let height: CGFloat = 328
 
     var body: some View {
         @Bindable var navigation = navigation

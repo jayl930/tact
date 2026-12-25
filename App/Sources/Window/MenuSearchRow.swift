@@ -19,7 +19,11 @@ struct MenuSearchRow: View {
     var submit: (() -> Void)?
     /// Something was typed, or the field was clicked.
     @State private var used = false
+    /// The keyboard is on its way back to the field after a click beside it.
+    @State private var returning = false
     @FocusState private var focused: Bool
+
+    private var caretShown: Bool { caretAtOnce || used || !text.isEmpty }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -35,10 +39,13 @@ struct MenuSearchRow: View {
                 .textFieldStyle(.plain)
                 .textRole(.body)
                 .takesKeyboard($focused)
-                .caret(caretAtOnce || used || !text.isEmpty)
+                .tint(caretShown ? nil : Color.clear)
                 .onSubmit { submit?() }
                 .frame(maxHeight: .infinity)
-                .background { ClickWatcher { used = true }.accessibilityHidden(true) }
+                .background {
+                    ClickWatcher(caretShown: caretShown, atEnd: returning && focused) { used = true }
+                        .accessibilityHidden(true)
+                }
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -57,27 +64,34 @@ struct MenuSearchRow: View {
         .padding(.horizontal, inset)
         .frame(height: Metrics.control)
         .onChange(of: text) { used = true }
+        .onChange(of: focused) {
+            if focused {
+                returning = false
+            }
+        }
     }
 
-    /// A click beside the field takes the keyboard from it, so the symbol and the × give it back.
+    /// A click beside the field takes the keyboard from it, so the symbol and the × give it back. Only after
+    /// the click, when the window has taken it, and from false, as true again changes nothing. SwiftUI needs
+    /// a turn in between to see the two.
     private func takeKeyboard() {
         used = true
-        focused = true
+        returning = true
+        Task {
+            focused = false
+            await Task.yield()
+            focused = true
+        }
     }
 }
 
-private extension View {
-    /// Shows or hides a field's caret, which SwiftUI draws in the tint. The one place that does: if the
-    /// tint doesn't reach the caret, `insertionPointColor` of the window's field editor goes here.
-    func caret(_ shown: Bool) -> some View {
-        let color: Color? = shown ? nil : Color.clear
-        return tint(color)
-    }
-}
-
-/// Tells of a click on the view it lies behind, and leaves the click to that view. AppKit handles the
-/// clicks in a text field, so a gesture on the field can miss them.
+/// Tells of a click on the field it lies behind, and leaves the click to that field. AppKit handles the
+/// clicks in a text field, so a gesture on the field can miss them. It also brings the caret back while
+/// the field is typed in: SwiftUI gives the caret its tint only when typing starts.
 private struct ClickWatcher: NSViewRepresentable {
+    let caretShown: Bool
+    /// The field has just got the keyboard back, to go on typing where its text ends.
+    let atEnd: Bool
     let action: () -> Void
 
     func makeNSView(context: Context) -> Watcher {
@@ -88,6 +102,15 @@ private struct ClickWatcher: NSViewRepresentable {
 
     func updateNSView(_ view: Watcher, context: Context) {
         view.action = action
+        if caretShown, !view.caretShown {
+            view.showCaret()
+        }
+        view.caretShown = caretShown
+        // In the same update as AppKit selects all of the text, so no key comes in between.
+        if atEnd, !view.atEnd {
+            view.editor?.moveToEndOfDocument(nil)
+        }
+        view.atEnd = atEnd
     }
 
     static func dismantleNSView(_ view: Watcher, coordinator: ()) {
@@ -96,6 +119,8 @@ private struct ClickWatcher: NSViewRepresentable {
 
     final class Watcher: NSView {
         var action: (() -> Void)?
+        var caretShown = false
+        var atEnd = false
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -110,8 +135,25 @@ private struct ClickWatcher: NSViewRepresentable {
                     return event
                 }
                 action?()
+                // After the click, which may have started the typing.
+                Task { [weak self] in self?.showCaret() }
                 return event
             }
+        }
+
+        /// The window's fields share one text view to type in: that one, only while it is in this field. It
+        /// reaches a little past the field and scrolls with long text, but the middle of what shows of it doesn't.
+        var editor: NSTextView? {
+            guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor else {
+                return nil
+            }
+            let shown = editor.convert(editor.visibleRect, to: self)
+            return bounds.contains(NSPoint(x: shown.midX, y: shown.midY)) ? editor : nil
+        }
+
+        func showCaret() {
+            editor?.insertionPointColor = .textInsertionPointColor
+            editor?.updateInsertionPointStateAndRestartTimer(true)
         }
 
         func stop() {
