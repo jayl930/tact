@@ -27,18 +27,20 @@ public struct Highlight<ID: Hashable & Sendable, Content: View>: View {
 
 /// A row's background in such a list: the picked row's, which slides from row to row, or the pointer's.
 ///
-/// A row picked with the pointer on it is filled already, and stays filled until the highlight has come.
-/// The pointer's shade, which looks the same, used to fade while the highlight was still on its way: the
-/// row went empty for a moment and was filled again.
+/// A row under the pointer looks as filled as the picked one, and stays so while the highlight comes to it
+/// or leaves it. The pointer's shade used to fade while the highlight was still on its way: the row went
+/// empty for a moment and was filled again. While the highlight moves, such a row is filled in its color:
+/// that covers it, where the pointer's see-through shade on top of it would be darker than either.
 public struct RowBackground: View {
     let selected: Bool
     let hovering: Bool
     let color: Color
     let radius: CGFloat
-    /// The pointer was on the row when it was picked. It counts until the highlight has come.
+    /// The highlight has come to rest since the row was picked (true) or another one was (false). Nil
+    /// while it moves.
+    @State private var rested: Bool?
+    /// The pointer was on the row when it was picked.
     @State private var held = false
-    /// The highlight has come, and lies under the row.
-    @State private var arrived = false
     /// When the pointer last left the row.
     @State private var left = Date.distantPast
 
@@ -47,13 +49,14 @@ public struct RowBackground: View {
         self.hovering = hovering
         self.color = color
         self.radius = radius
+        _rested = State(initialValue: selected)
     }
 
     public var body: some View {
         RoundedRectangle(cornerRadius: radius)
             .fill(fill)
-            // The pointer's shade deepens into the highlight's color as the press lets go. A row that is
-            // no longer picked is empty in that same frame: the highlight leaves from there.
+            // The pointer's shade deepens into the highlight's color as the press lets go. When another
+            // row is picked, nothing here is left to fade.
             .transaction(value: selected) { $0.animation = selected ? Motion.press(false) : nil }
             .background {
                 if selected {
@@ -68,26 +71,26 @@ public struct RowBackground: View {
             }
             .onChange(of: selected) { _, now in
                 held = now && pointed
-                arrived = false
+                rested = nil
             }
             .task(id: selected) {
-                guard selected else {
-                    return
-                }
                 try? await Task.sleep(for: .seconds(Motion.selectionSettles))
-                // The highlight is as large and has the same color, so letting go of the fill shows nothing.
-                if !Task.isCancelled {
-                    arrived = true
+                if !Task.isCancelled, rested != selected {
+                    withAnimation(Motion.unhover) { rested = selected }
                 }
             }
     }
 
     private var fill: Color {
-        guard selected else {
-            return hovering ? Palette.rowHover : .clear
+        // The states follow a pick one update later. Until then the values themselves say it.
+        let moving = rested != selected
+        if selected {
+            return moving && (held || pointed) ? color : .clear
         }
-        // `held` follows the pick one update later: until then the pointer itself says it.
-        return !arrived && (held || pointed) ? color : .clear
+        guard hovering else {
+            return .clear
+        }
+        return moving ? color : Palette.rowHover
     }
 
     /// The pointer is on the row, or has just left it. A click shows only once the page has changed, and a
