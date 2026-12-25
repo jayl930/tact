@@ -139,14 +139,7 @@ struct GalleryRow: View {
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: Metrics.row)
-                .background {
-                    if selected {
-                        SelectionBackground(color, radius: Radius.row)
-                            .transition(.identity)
-                    } else {
-                        RoundedRectangle(cornerRadius: Radius.row).fill(hovering ? Palette.rowHover : .clear)
-                    }
-                }
+                .background { RowBackground(selected: selected, hovering: hovering, color: color, radius: Radius.row) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: Radius.row))

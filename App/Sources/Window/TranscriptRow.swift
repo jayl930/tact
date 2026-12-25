@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 import TactCore
@@ -18,6 +19,8 @@ struct TranscriptRow: View {
     @Environment(\.rowsShowDate) private var dated
     /// Where a search was found in it: how often, and a line that says it.
     var match: TextMatch?
+    /// How tall the row is: `height`, or `height(showing:)` with a match.
+    var tall = Self.height
     /// At the end instead of its length: which of its files the row is.
     var trailing: String?
     let pick: () -> Void
@@ -27,18 +30,28 @@ struct TranscriptRow: View {
     /// A group's heading over the rows ("어제", "11월"), which stays at the top as they scroll.
     static let headingHeight: CGFloat = 36
 
-    /// Where a row starts in a list of these groups: each heading and row has its fixed height.
-    static func top(of id: Recording.ID, in groups: [TranscriptGroup]) -> CGFloat? {
-        var top: CGFloat = 0
-        for group in groups {
-            top += headingHeight
-            if let index = group.recordings.firstIndex(where: { $0.id == id }) {
-                return top + CGFloat(index) * height
-            }
-            top += CGFloat(group.recordings.count) * height
+    /// How tall a row is that shows where a search was found in it: `height`, and that line on one or two
+    /// lines. Told from the text, so the list is as long as it will be before its rows are drawn.
+    nonisolated static func height(showing match: TextMatch, in room: CGFloat) -> CGFloat {
+        let line = match.before + match.found + match.after
+        // Not even the narrowest letters get this many on one line.
+        guard line.utf16.count <= 100 else {
+            return foundHeight + foundLine
         }
-        return nil
+        let font = NSFont.systemFont(ofSize: TextRole.small.size)
+        let width = (line as NSString).size(withAttributes: [.font: font]).width
+        return width > room ? foundHeight + foundLine : foundHeight
     }
+
+    /// How wide a row's text can be. A scroll bar that always shows takes its part of the list.
+    static var textRoom: CGFloat {
+        let bar = NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return Metrics.list - 2 * (Metrics.listInset - 8) - 2 * 10 - bar
+    }
+
+    /// A row with one line of what was found, and what a second line adds.
+    nonisolated private static let foundHeight: CGFloat = 68
+    nonisolated private static let foundLine: CGFloat = 14
 
     /// Failed, or done with an error to show: the file wasn't saved, or transcribing again failed.
     private var failed: Bool {
@@ -50,7 +63,7 @@ struct TranscriptRow: View {
         HoverRow(radius: 7, selected: selected, action: pick) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    RowName(recording.title, picked: selected)
+                    RowName(recording.title)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if status == nil, recording.end != nil {
@@ -74,9 +87,8 @@ struct TranscriptRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, match == nil ? 0 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: Self.height)
+            .frame(height: tall)
         }
         // The list draws the line (`rowRules()`), under its highlight.
         .anchorPreference(key: RowRules.self, value: .bounds) { ruled ? [RowRule(id: recording.id, bounds: $0)] : [] }
@@ -147,35 +159,4 @@ extension View {
             }
         }
     }
-}
-
-/// Which rows have a line over them: every row but a group's first, the picked one and the one after it,
-/// whose line would run along the highlight.
-struct RowLines {
-    private var bare: Set<Recording.ID> = []
-
-    init(_ groups: [TranscriptGroup], lit: Recording.ID?) {
-        for group in groups {
-            if let first = group.recordings.first {
-                bare.insert(first.id)
-            }
-            if let lit, let index = group.recordings.firstIndex(where: { $0.id == lit }) {
-                bare.insert(lit)
-                if index + 1 < group.recordings.count {
-                    bare.insert(group.recordings[index + 1].id)
-                }
-            }
-        }
-    }
-
-    func ruled(_ id: Recording.ID) -> Bool {
-        !bare.contains(id)
-    }
-}
-
-/// What part of the list is on screen, in the list's own coordinates. Kept out of SwiftUI's sight: it
-/// changes on every frame of a scroll, which must not redraw the page.
-@MainActor
-final class ListViewport {
-    var visible: CGRect = .zero
 }

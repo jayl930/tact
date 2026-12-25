@@ -22,6 +22,8 @@ struct TranscriptsPage: View {
         get { navigation.transcriptsSaying }
         nonmutating set { navigation.transcriptsSaying = newValue }
     }
+    /// Whether rows show where the search was found in them.
+    private var showsMatches: Bool { !query.isEmpty && !search.isEmpty }
     /// The search the suggestions were put away for, by Return or a pick.
     @State private var settled: String?
     /// The transcript the list opened by itself as the search narrowed it: not a pick, so it leaves the
@@ -29,6 +31,9 @@ struct TranscriptsPage: View {
     @State private var followed: UUID?
     @Namespace private var selectionSpace
     @State private var viewport = ListViewport()
+    @State private var position = ScrollPosition()
+    /// The picked row was brought into sight when the page opened.
+    @State private var revealed = false
 
     var body: some View {
         let shown = filtered
@@ -68,13 +73,18 @@ struct TranscriptsPage: View {
         .task(id: Search(text: search, transcripts: library.recordings.count { $0.status == .done })) {
             let text = search.trimmingCharacters(in: .whitespaces)
             var found: [UUID: TextMatch] = [:]
+            var heights: [UUID: CGFloat] = [:]
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
-                found = (try? await library.transcripts(saying: text)) ?? [:]
+                let matches = (try? await library.transcripts(saying: text)) ?? [:]
+                found = matches
+                let room = TranscriptRow.textRoom
+                heights = await Task.detached { matches.mapValues { TranscriptRow.height(showing: $0, in: room) } }.value
             }
             if !Task.isCancelled {
                 query = text
                 said = found
+                navigation.sayingHeights = heights
             }
         }
     }
@@ -190,64 +200,41 @@ struct TranscriptsPage: View {
                     .transition(Motion.revealIn)
             }
             // Narrowed to some days, it goes day by day; otherwise the last days, then months.
-            let groups = TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil)
-            ScrollViewReader { scroll in
-                ScrollView {
-                    Highlight(selected) { lit in
-                        rows(groups, lit: lit, shown: shown)
-                    }
-                }
-                .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
-                    viewport.visible = rect
-                }
-                // An upload is listed under the day it was recorded, which may be far down.
-                .onChange(of: selected, initial: true) { _, id in
-                    if let id {
-                        reveal(id, in: groups, with: scroll)
-                    }
+            let layout = TranscriptLayout(TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil),
+                                          tall: showsMatches ? navigation.sayingHeights : [:])
+            ScrollView {
+                Highlight(selected) { lit in
+                    rows(layout, lit: lit, shown: shown)
                 }
             }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { _, rect in
+                viewport.visible = rect
+                // Its size is known now: the picked row can be shown.
+                if !revealed {
+                    reveal(selected, in: layout)
+                }
+            }
+            // An upload is listed under the day it was recorded, which may be far down.
+            .onChange(of: selected) { _, id in reveal(id, in: layout) }
         }
     }
 
-    /// Scrolls a picked row into view when it isn't: one above, or under the heading that stays at the
-    /// top, stops just below that heading; one below stops at the bottom. Rows are all one height unless a
-    /// search shows lines under them, so where one is can be counted; else the list finds it.
-    private func reveal(_ id: Recording.ID, in groups: [TranscriptGroup], with scroll: ScrollViewProxy) {
-        let key = TranscriptRowKey(recording: id, dated: groups.first { $0.recordings.contains { $0.id == id } }?.rowsShowDate ?? false)
+    /// Scrolls a picked row into view when it isn't.
+    private func reveal(_ id: Recording.ID?, in layout: TranscriptLayout) {
         let visible = viewport.visible
-        let room = visible.height - TranscriptRow.height
-        guard query.isEmpty, room > TranscriptRow.headingHeight, let top = TranscriptRow.top(of: id, in: groups) else {
-            scroll.scrollTo(key)
+        guard visible.height > 0 else {
             return
         }
-        if top < visible.minY + TranscriptRow.headingHeight {
-            scroll.scrollTo(key, anchor: UnitPoint(x: 0, y: TranscriptRow.headingHeight / room))
-        } else if top + TranscriptRow.height > visible.maxY {
-            scroll.scrollTo(key)
-        }
-    }
-
-    /// A group's heading; an earlier month's says how many it holds.
-    private func heading(_ group: TranscriptGroup) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(group.title(.current)).textRole(.secondary, emphasized: true)
-            Spacer()
-            if group.showsCount {
-                Text(tr("\(group.recordings.count)", "\(group.recordings.count)개"))
-                    .textRole(.small)
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.secondary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
-        .frame(height: TranscriptRow.headingHeight, alignment: .bottom)
-        // Stuck at the top, it covers what scrolls under it. In its own place it is clear: a covered
-        // heading cut the highlight in two as it slid from one day's row to the next's.
-        .background {
-            Palette.background.visualEffect { cover, place in
-                cover.opacity(place.frame(in: .scrollView).minY < 0.5 ? 1 : 0)
+        revealed = true
+        if let id, let (row, group) = layout.place(of: id),
+           let place = layout.heights.reveal(row, in: group, from: visible.minY, visible: visible.height) {
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                position.scrollTo(y: place)
+                // The rows there are made in the same update, not once the list has moved.
+                viewport.visible.origin.y = place
             }
         }
     }
@@ -293,34 +280,11 @@ struct TranscriptsPage: View {
         }
     }
 
-    private func rows(_ groups: [TranscriptGroup], lit: UUID?, shown: [Recording]) -> some View {
-        let lines = RowLines(groups, lit: lit)
-        // A group's heading stays at the top while its rows scroll under it, so a row deep
-        // in a month still has the month over it.
-        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-            ForEach(groups) { group in
-                Section {
-                    ForEach(group.recordings) { recording in
-                        TranscriptRow(recording: recording, selected: recording.id == lit,
-                                      ruled: lines.ruled(recording.id),
-                                      match: query.isEmpty || search.isEmpty ? nil : said[recording.id]) {
-                            navigation.transcript = recording.id
-                        }
-                        // Rows that leave go at once and new ones fade in, so old and new
-                        // never sit on top of each other while the list changes.
-                        .transition(Motion.rowArrival)
-                        // The list keeps a row as it was when it moves under a day's heading, date
-                        // and all, unless it is told it is another row.
-                        .id(TranscriptRowKey(recording: recording.id, dated: group.rowsShowDate))
-                    }
-                    .environment(\.rowsShowDate, group.rowsShowDate)
-                } header: {
-                    heading(group)
-                }
-            }
+    private func rows(_ layout: TranscriptLayout, lit: UUID?, shown: [Recording]) -> some View {
+        TranscriptRows(layout: layout, viewport: viewport, lit: lit, matches: showsMatches ? said : [:]) {
+            navigation.transcript = $0
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, 12)
         .selectionHost(selectionSpace)
         .rowRules()
         // A new filter or search swaps the list at once. Animated, the rows that stay slid over the ones
@@ -405,11 +369,6 @@ struct FilterChip: View {
         .frame(height: 22)
         .background(Palette.tile, in: Capsule())
     }
-}
-
-private struct TranscriptRowKey: Hashable {
-    let recording: Recording.ID
-    let dated: Bool
 }
 
 extension Recording {

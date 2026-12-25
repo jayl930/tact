@@ -68,6 +68,8 @@ final class Navigation {
     /// shows its results at once instead of an empty list while it looks again.
     var transcriptQuery = ""
     var transcriptsSaying: [UUID: TextMatch] = [:]
+    /// How tall the rows of those are, which show the line that says it.
+    var sayingHeights: [UUID: CGFloat] = [:]
     var meetingList = ListMemory()
     var peopleList = ListMemory()
     var groupList = ListMemory()
@@ -440,7 +442,7 @@ private struct FavoriteRow: View {
                     .onLeave(rename)
                     .accessibilityLabel(tr("Name", "이름"))
             } else {
-                RowName(favorite.name, picked: selected)
+                RowName(favorite.name)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -519,7 +521,7 @@ struct SidebarRow: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .frame(width: 16)
-                RowName(title, picked: selected).updateDot(update)
+                RowName(title).updateDot(update)
                 Spacer()
                 if let count, count > 0 {
                     Text("\(count)")

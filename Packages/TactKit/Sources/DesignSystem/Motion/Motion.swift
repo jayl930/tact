@@ -25,6 +25,9 @@ public enum Motion {
     /// A picked row's background moving to the next one picked, in the sidebar and the lists. The
     /// detail beside a list changes at once: a fade there made a big detail draw again on every frame.
     public static var selection: Animation { Timing.selection.animation }
+    /// When `selection` has surely come to rest: a spring settles a little after its time, and after
+    /// twice as long what is left of its way is far under a pixel.
+    static var selectionSettles: TimeInterval { Timing.selection.playedSeconds * 2 }
     /// A segmented control's thumb moving to the choice. Quicker than a list's highlight: the list's
     /// spring took 21 frames here, most of it a slow settle on a short way.
     public static var segment: Animation { Timing.segment.animation }

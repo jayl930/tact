@@ -119,7 +119,7 @@ struct PickRow<Icon: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    RowName(title, picked: selected).lineLimit(1).updateDot(update)
+                    RowName(title).lineLimit(1).updateDot(update)
                     if let subtitle {
                         Text(subtitle)
                             .textRole(.small)
@@ -231,46 +231,21 @@ extension View {
     }
 }
 
-/// A row's name in a list or the sidebar: medium while picked (semibold read too heavy). The weight
-/// changes at once while the highlight slides: a weight that fades leaves two copies of the name
-/// half-drawn, and the row being left went 20 % dimmer for a moment, which read as a flicker. Heavier
-/// letters are wider, so the picked name is drawn a little tighter to keep the width of the regular
-/// name: otherwise it grows to the right when picked and its letters seem to jump.
+/// A row's name in a list or the sidebar. It looks the same picked or not: the highlight says which row
+/// is picked. In a heavier weight its letters moved with every pick, however well their width was kept.
 struct RowName: View {
     let text: String
-    let picked: Bool
 
-    init(_ text: String, picked: Bool) {
+    init(_ text: String) {
         self.text = text
-        self.picked = picked
     }
 
     var body: some View {
         Text(text)
-            .font(.system(size: TextRole.body.size, weight: picked ? .medium : .regular))
-            .tracking(picked ? NameWidth.squeeze(text) : 0)
-            // The weight swaps at once, but the name still moves with its row: dropping the whole
-            // animation left names behind while their avatars slid, after a delete.
+            .textRole(.body)
+            // Another name is there at once, but still moves with its row: dropping the whole animation
+            // left names behind while their avatars slid, after a delete.
             .contentTransition(.identity)
-    }
-}
-
-/// How much tighter each letter of a medium name is drawn so it is as wide as the regular one.
-@MainActor
-private enum NameWidth {
-    private static var known: [String: CGFloat] = [:]
-
-    static func squeeze(_ text: String) -> CGFloat {
-        if let value = known[text] { return value }
-        let size = TextRole.body.size
-        func width(_ weight: NSFont.Weight) -> CGFloat {
-            let font = NSFont.systemFont(ofSize: size, weight: weight)
-            return NSAttributedString(string: text, attributes: [.font: font]).size().width
-        }
-        let value = min(0, (width(.regular) - width(.medium)) / CGFloat(max(text.count, 1)))
-        if known.count > 1_000 { known.removeAll() }
-        known[text] = value
-        return value
     }
 }
 
@@ -314,22 +289,5 @@ struct HoverRow<Content: View>: View {
         .tracksHover($hovering)
         // Under the other rows, so the highlight doesn't cover the names it slides past.
         .zIndex(selected ? -1 : 0)
-    }
-}
-
-/// A row's background: the picked one's, which moves from row to row, or the pointer's.
-struct RowBackground: View {
-    let selected: Bool
-    let hovering: Bool
-    let color: Color
-    let radius: CGFloat
-
-    var body: some View {
-        if selected {
-            SelectionBackground(color, radius: radius)
-                .transition(.identity)
-        } else {
-            RoundedRectangle(cornerRadius: radius).fill(hovering ? Palette.rowHover : .clear)
-        }
     }
 }
