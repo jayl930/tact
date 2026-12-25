@@ -250,15 +250,14 @@ final class VoiceTeacher {
     }
 
     /// Starts a file at a place in it. Called away from the main actor: the output device takes a moment to
-    /// start, and nothing on screen would move in that time. Nil when the file can't be read, and when the
-    /// task was cancelled in the meantime: then nothing plays.
+    /// start, and nothing on screen would move in that time. Nil when nothing plays: the file can't be read,
+    /// the device doesn't start, or the task was cancelled in the meantime.
     private nonisolated static func sound(of file: URL, from start: Double) -> Sound? {
         guard let player = try? AVAudioPlayer(contentsOf: file), !Task.isCancelled else {
             return nil
         }
         player.currentTime = start
-        player.play()
-        guard !Task.isCancelled else {
+        guard player.play(), !Task.isCancelled else {
             player.stop()
             return nil
         }
