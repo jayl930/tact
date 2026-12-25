@@ -221,9 +221,14 @@ final class VoiceTeacher {
         let file = URL(fileURLWithPath: voice.audioPath)
         let range = part.range
         playStop = Task { [weak self] in
-            let sound = await Self.sound(of: file, from: range.start)
+            let start = Task.detached(priority: .userInitiated) { Self.sound(of: file, from: range.start) }
+            // A stop, or another part picked, reaches it while it starts.
+            let sound = await withTaskCancellationHandler {
+                await start.value
+            } onCancel: {
+                start.cancel()
+            }
             guard !Task.isCancelled else {
-                // Stopped, or another part was picked, while it started.
                 sound?.player.stop()
                 return
             }
@@ -244,17 +249,20 @@ final class VoiceTeacher {
         let player: AVAudioPlayer
     }
 
-    /// Starts a file at a place in it, away from the main actor: the output device takes a moment to start,
-    /// and nothing on screen would move in that time. Nil when the file can't be read.
-    private nonisolated static func sound(of file: URL, from start: Double) async -> Sound? {
-        await Task.detached(priority: .userInitiated) {
-            guard let player = try? AVAudioPlayer(contentsOf: file) else {
-                return nil
-            }
-            player.currentTime = start
-            player.play()
-            return Sound(player: player)
-        }.value
+    /// Starts a file at a place in it. Called away from the main actor: the output device takes a moment to
+    /// start, and nothing on screen would move in that time. Nil when the file can't be read, and when the
+    /// task was cancelled in the meantime: then nothing plays.
+    private nonisolated static func sound(of file: URL, from start: Double) -> Sound? {
+        guard let player = try? AVAudioPlayer(contentsOf: file), !Task.isCancelled else {
+            return nil
+        }
+        player.currentTime = start
+        player.play()
+        guard !Task.isCancelled else {
+            player.stop()
+            return nil
+        }
+        return Sound(player: player)
     }
 
     func stopPlaying() {
