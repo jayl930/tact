@@ -55,9 +55,10 @@ public struct RowBackground: View {
     public var body: some View {
         RoundedRectangle(cornerRadius: radius)
             .fill(fill)
-            // The pointer's shade deepens into the highlight's color as the press lets go. When another
-            // row is picked, nothing here is left to fade.
-            .transaction(value: selected) { $0.animation = selected ? Motion.press(false) : nil }
+            // The pointer's shade turns into the highlight's color, and hides the press behind it, before
+            // the highlight can come from the next row: half see-through on top of it, it was darker. When
+            // another row is picked, nothing here is left to fade.
+            .transaction(value: selected) { $0.animation = selected ? Motion.press(true) : nil }
             .background {
                 if selected {
                     SelectionBackground(color, radius: radius)
