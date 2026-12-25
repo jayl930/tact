@@ -75,7 +75,8 @@ struct TranscriptsPage: View {
                 try? await Task.sleep(for: .milliseconds(150))
                 let matches = (try? await library.transcripts(saying: text)) ?? [:]
                 found = matches
-                heights = await Task.detached { matches.mapValues(TranscriptRow.height(showing:)) }.value
+                let room = TranscriptRow.textRoom
+                heights = await Task.detached { matches.mapValues { TranscriptRow.height(showing: $0, in: room) } }.value
             }
             if !Task.isCancelled {
                 query = text
@@ -354,6 +355,8 @@ struct TranscriptsPage: View {
                     .frame(height: rowsHeight, alignment: .top)
                     .environment(\.rowsShowDate, group.rowsShowDate)
                 }
+                // A group comes and goes as its rows do.
+                .transition(Motion.rowArrival)
             }
         }
         .padding(.horizontal, 8)

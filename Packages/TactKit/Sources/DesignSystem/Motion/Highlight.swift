@@ -32,16 +32,18 @@ public struct Highlight<ID: Hashable & Sendable, Content: View>: View {
 
 /// A row's background in such a list: the picked row's, which slides from row to row, or the pointer's.
 ///
-/// A row picked with the pointer on it is filled already, in nearly the highlight's own color. It stays
-/// filled until the highlight has come: the pointer's shade used to fade while the highlight was still on
-/// its way, and the row went empty for a moment and was filled again.
+/// A row picked with the pointer on it is filled already, and stays filled until the highlight has come.
+/// The pointer's shade, which looks the same, used to fade while the highlight was still on its way: the
+/// row went empty for a moment and was filled again.
 public struct RowBackground: View {
     let selected: Bool
     let hovering: Bool
     let color: Color
     let radius: CGFloat
-    /// The row was under the pointer when it was picked, and the highlight is still on its way.
+    /// The row was under the pointer when it was picked. It counts until the highlight has come.
     @State private var held = false
+    /// The highlight has come, and lies under the row.
+    @State private var arrived = false
 
     public init(selected: Bool, hovering: Bool, color: Color, radius: CGFloat) {
         self.selected = selected
@@ -53,23 +55,27 @@ public struct RowBackground: View {
     public var body: some View {
         RoundedRectangle(cornerRadius: radius)
             .fill(fill)
-            // The pointer's shade turns into the highlight's color, and back, in the frame of the pick.
-            .transaction(value: selected) { $0.animation = nil }
+            // The pointer's shade deepens into the highlight's color as the press lets go. A row that is
+            // no longer picked is empty in that same frame: the highlight leaves from there.
+            .transaction(value: selected) { $0.animation = selected ? Motion.press(false) : nil }
             .background {
                 if selected {
                     SelectionBackground(color, radius: radius)
                         .transition(.identity)
                 }
             }
-            .onChange(of: selected) { _, now in held = now && hovering }
-            // Then the highlight lies under it, as large and in the same color, so letting go shows nothing.
-            .task(id: held) {
-                guard held else {
+            .onChange(of: selected) { _, now in
+                held = now && hovering
+                arrived = false
+            }
+            .task(id: selected) {
+                guard selected else {
                     return
                 }
                 try? await Task.sleep(for: .seconds(Motion.selectionSettles))
+                // The highlight is as large and has the same color, so letting go of the fill shows nothing.
                 if !Task.isCancelled {
-                    held = false
+                    arrived = true
                 }
             }
     }
@@ -79,6 +85,6 @@ public struct RowBackground: View {
             return hovering ? Palette.rowHover : .clear
         }
         // `held` follows the pick one update later: until then the pointer itself says it.
-        return held || hovering ? color : .clear
+        return !arrived && (held || hovering) ? color : .clear
     }
 }

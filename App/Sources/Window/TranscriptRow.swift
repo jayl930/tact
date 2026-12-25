@@ -32,7 +32,7 @@ struct TranscriptRow: View {
 
     /// How tall a row is that shows where a search was found in it: `height`, and that line on one or two
     /// lines. Told from the text, so the list is as long as it will be before its rows are drawn.
-    nonisolated static func height(showing match: TextMatch) -> CGFloat {
+    nonisolated static func height(showing match: TextMatch, in room: CGFloat) -> CGFloat {
         let line = match.before + match.found + match.after
         // Not even the narrowest letters get this many on one line.
         guard line.utf16.count <= 100 else {
@@ -40,8 +40,13 @@ struct TranscriptRow: View {
         }
         let font = NSFont.systemFont(ofSize: TextRole.small.size)
         let width = (line as NSString).size(withAttributes: [.font: font]).width
-        let room = Metrics.list - 2 * (Metrics.listInset - 8) - 2 * 10
         return width > room ? foundHeight + foundLine : foundHeight
+    }
+
+    /// How wide a row's text can be. A scroll bar that always shows takes its part of the list.
+    static var textRoom: CGFloat {
+        let bar = NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return Metrics.list - 2 * (Metrics.listInset - 8) - 2 * 10 - bar
     }
 
     /// A row with one line of what was found, and what a second line adds.
