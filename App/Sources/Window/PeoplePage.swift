@@ -417,7 +417,7 @@ private struct PersonDetail: View {
         }
     }
 
-    /// Avatar, name, and the buttons beside it, which shrink to icons before the name is cut.
+    /// Avatar, name, and the buttons beside it.
     private var header: some View {
         HStack(spacing: Space.medium) {
             Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.titleAvatar, ring: .clear)
@@ -436,26 +436,21 @@ private struct PersonDetail: View {
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirmingDelete ? 0.5 : 1)
-                .fadesIn()
+                buttons
+                    .opacity(confirmingDelete ? 0.5 : 1)
+                    .fadesIn()
             }
         }
     }
 
-    /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
-    /// the name never pushes them out.
-    private func buttons(compact: Bool) -> some View {
-        Group {
-            HStack(spacing: 6) {
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                if !person.isMe {
-                    ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                        confirmingDelete = true
-                    }
+    /// Change name and Delete beside the name: quiet icons, like a transcript's ⋯. The name never
+    /// pushes them out.
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", kind: .quiet, iconOnly: true) { renaming = true }
+            if !person.isMe {
+                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .quiet, iconOnly: true) {
+                    confirmingDelete = true
                 }
             }
         }

@@ -97,28 +97,23 @@ struct GroupDetail: View {
                     .lineLimit(1)
                     .opacity(confirmingDelete ? 0.5 : 1)
                 Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirmingDelete ? 0.5 : 1)
-                .fadesIn()
+                buttons
+                    .opacity(confirmingDelete ? 0.5 : 1)
+                    .fadesIn()
             }
         }
     }
 
-    /// Change name and Delete beside the name. `compact` keeps only their icons, for a narrow window;
-    /// the name never pushes them out.
-    private func buttons(compact: Bool) -> some View {
-        Group {
-            HStack(spacing: 6) {
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) {
-                    confirmingDelete = false
-                    renaming = true
-                }
-                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                    confirmingDelete = true
-                }
+    /// Change name and Delete beside the name: quiet icons, like a transcript's ⋯. The name never
+    /// pushes them out.
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", kind: .quiet, iconOnly: true) {
+                confirmingDelete = false
+                renaming = true
+            }
+            ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .quiet, iconOnly: true) {
+                confirmingDelete = true
             }
         }
         .fixedSize()
