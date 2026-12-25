@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import TactAudio
 import TactCore
 import TactEngineKit
 
@@ -14,7 +15,9 @@ struct ParagraphView: View {
     let name: String
     let number: Int
     let cursor: TranscriptCursor
-    let playing: Bool
+    /// Handed on to the text (`SpokenText`), like the cursor. What they say is not asked for here: every
+    /// paragraph would be made again when playback starts, stops or gets to another line.
+    let player: TrackPlayer
     let canPlay: Bool
     let canEdit: Bool
     /// The text being corrected, while it is.
@@ -67,7 +70,7 @@ struct ParagraphView: View {
                 if let draft {
                     editor(draft)
                 } else {
-                    SpokenText(text: transcript, cursor: cursor, isPlayed: cursor.line.map { paragraph.lines.contains($0) } ?? false)
+                    SpokenText(sentences: sentences, cursor: cursor, player: player)
                         .textRole(.transcript)
                         .lineSpacing(Self.lineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,145 +177,9 @@ struct ParagraphView: View {
         return max(avatar, nameLine + lines.height.rounded(.up))
     }
 
-    /// Every sentence is a link to its time. While playing, what is still to come is dimmed, and the
-    /// sentence being played and its word are marked for `HighlightRenderer`.
-    private var transcript: Text {
-        let gap = Transcript.separator(language: recording.language)
-        var text = Text(verbatim: "")
-        for line in paragraph.lines {
-            let upcoming = playing && line > (cursor.line ?? -1)
-            let color = upcoming ? Palette.upcoming : Palette.text
-            var sentence: Text
-            let marked = marks[line] ?? []
-            if cursor.line == line || !marked.isEmpty {
-                sentence = Text(verbatim: "")
-                for (index, word) in Transcript.words(of: result.segments[line], language: recording.language).enumerated() {
-                    if index > 0 {
-                        sentence = Text("\(sentence)\(mark(piece(gap, line: line, color: color), word: nil, in: line))")
-                    }
-                    let part = mark(piece(word.text, line: line, color: color), word: index, in: line)
-                        .customAttribute(WordMark(on: marked.contains(index)))
-                    sentence = Text("\(sentence)\(part)")
-                }
-            } else {
-                sentence = searched(result.segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines), line: line, color: color)
-            }
-            if line != paragraph.lines.first {
-                text = Text("\(text)\(Text(verbatim: gap))")
-            }
-            text = Text("\(text)\(sentence)")
-        }
-        return text
-    }
-
-    /// A sentence with the words the list is searched for marked, each time it says them.
-    private func searched(_ string: String, line: Int, color: Color) -> Text {
-        guard let found else {
-            return piece(string, line: line, color: color)
-        }
-        let ranges = TextMatch.ranges(of: found.text, in: string)
-        guard !ranges.isEmpty else {
-            return piece(string, line: line, color: color)
-        }
-        var text = Text(verbatim: "")
-        var start = string.startIndex
-        for (nth, range) in ranges.enumerated() {
-            let hit = piece(String(string[range]), line: line, color: color)
-                .customAttribute(FoundHighlight(current: found.current == FoundPlaces.Place(line: line, nth: nth)))
-            text = Text("\(text)\(piece(String(string[start..<range.lowerBound]), line: line, color: color))\(hit)")
-            start = range.upperBound
-        }
-        return Text("\(text)\(piece(String(string[start...]), line: line, color: color))")
-    }
-
-    /// In the sentence being played, every piece is marked, and each word with its place: the text stays the
-    /// same from word to word.
-    private func mark(_ text: Text, word: Int?, in line: Int) -> Text {
-        guard cursor.line == line else {
-            return text
-        }
-        return text.customAttribute(PlayHighlight(word: word))
-    }
-
-    /// Part of a sentence, linked to the sentence's time. The link does not carry the line's number,
-    /// because a correction that takes a line out gives every later line another one.
-    private func piece(_ string: String, line: Int, color: Color) -> Text {
-        var part = AttributedString(string)
-        part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = color
-        if canPlay {
-            part.link = Transcript.link(to: line, in: result.segments)
-        }
-        return Text(part)
-    }
-}
-
-/// A paragraph's text with the word being said marked. A view of its own, so a new word only draws it again;
-/// making the text of a long paragraph and laying it out for each word was much of what playing cost.
-private struct SpokenText: View {
-    let text: Text
-    let cursor: TranscriptCursor
-    /// The sentence being played is in it.
-    let isPlayed: Bool
-
-    var body: some View {
-        text.textRenderer(HighlightRenderer(sentence: Palette.sentence, word: Palette.word, found: Palette.found,
-                                            current: Palette.foundCurrent, playing: isPlayed ? cursor.word : nil))
-    }
-}
-
-/// Marks the sentence being played, and in it each word by its place.
-struct PlayHighlight: TextAttribute {
-    let word: Int?
-}
-
-/// Marks a word Replace all would change.
-struct WordMark: TextAttribute {
-    let on: Bool
-}
-
-/// Draws the highlight behind the sentence being played, with the same room above and below its text
-/// on every line it wraps to. A background color in the text itself also covers the line spacing under
-/// it, which left more room below than above.
-struct HighlightRenderer: TextRenderer {
-    let sentence: Color
-    let word: Color
-    /// Behind words a search found, and around the one being looked at.
-    var found: Color = .clear
-    var current: Color = .clear
-    /// The place in its sentence of the word being said.
-    var playing: Int?
-
-    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        for line in layout {
-            var marked: CGRect?
-            var words: [CGRect] = []
-            for run in line {
-                if let hit = run[FoundHighlight.self] {
-                    let bounds = RoundedRectangle(cornerRadius: 3).path(in: run.typographicBounds.rect.insetBy(dx: -1, dy: -2))
-                    context.fill(bounds, with: .color(found))
-                    if hit.current {
-                        context.stroke(bounds, with: .color(current), lineWidth: 1.5)
-                    }
-                }
-                if run[WordMark.self]?.on == true {
-                    words.append(run.typographicBounds.rect)
-                }
-                guard let mark = run[PlayHighlight.self] else {
-                    continue
-                }
-                let bounds = run.typographicBounds.rect
-                marked = marked.map { $0.union(bounds) } ?? bounds
-                if let word = mark.word, word == playing {
-                    words.append(bounds)
-                }
-            }
-            if let marked {
-                context.fill(RoundedRectangle(cornerRadius: 5).path(in: marked.insetBy(dx: -2, dy: -3)), with: .color(sentence))
-            }
-            for bounds in words {
-                context.fill(RoundedRectangle(cornerRadius: 4).path(in: bounds.insetBy(dx: -1, dy: -1)), with: .color(word))
-            }
-            context.draw(line)
-        }
+    /// What the text says, and what is marked in it.
+    private var sentences: Sentences {
+        Sentences(lines: paragraph.lines, segments: result.segments, language: recording.language, links: canPlay,
+                  marks: marks, found: found)
     }
 }

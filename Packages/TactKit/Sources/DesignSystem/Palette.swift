@@ -39,8 +39,9 @@ public enum Palette {
     /// Behind the sentence being played, and the word within it.
     public static let sentence = translucent(light: 0.06, dark: 0.09)
     public static let word = translucent(light: 0.14, dark: 0.22)
-    /// Text that hasn't been played yet.
-    public static let upcoming = dynamic(light: 0x111113, dark: 0xF5F5F6).opacity(0.5)
+    /// How strongly text that hasn't been played yet is drawn. Not a color: with one of its own, the text
+    /// would be another text at Play, and be laid out again.
+    public static let upcoming = 0.5
     /// The player's track: what is left, and a wash over what was played.
     public static let track = translucent(light: 0.07, dark: 0.08)
     public static let played = translucent(light: 0.3, dark: 0.35)
