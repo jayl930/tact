@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import os
+import TactAudioObjC
 
 /// What a `TrackPlayer` needs of the audio graph. The player asks and goes on, so the main actor never
 /// waits here. A protocol, so that tests can put in a deck of their own, which needs no sound output.
@@ -164,8 +165,8 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
     }
 
     /// Starts every track that has something left at `seconds`. All start at one moment that is a little
-    /// ahead, which keeps them in step.
-    private func start(from seconds: Double) -> PlayingSound {
+    /// ahead, which keeps them in step. Nil when one can't start, and then none plays.
+    private func start(from seconds: Double) -> PlayingSound? {
         var nodes: [AVAudioPlayerNode] = []
         for track in tracks {
             let first = AVAudioFramePosition(seconds * track.file.processingFormat.sampleRate)
@@ -173,7 +174,8 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
             guard count > 0 else {
                 continue
             }
-            track.node.scheduleSegment(track.file, startingFrame: first, frameCount: AVAudioFrameCount(count), at: nil)
+            // The count has 32 bits, which is a day at 48 kHz.
+            track.node.scheduleSegment(track.file, startingFrame: first, frameCount: AVAudioFrameCount(clamping: count), at: nil)
             nodes.append(track.node)
         }
         // The same moment on two clocks: the nodes go by the first, and what is drawn goes by the second.
@@ -181,7 +183,10 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         let time = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: ahead))
         let start = ContinuousClock.now.advanced(by: .seconds(ahead))
         for node in nodes {
-            node.play(at: time)
+            guard startNode(node, at: time) else {
+                halt()
+                return nil
+            }
         }
         let playing = PlayingNodes(nodes: nodes)
         return PlayingSound(start: start, played: { playing.played() })
@@ -223,7 +228,8 @@ private struct PlayingNodes: @unchecked Sendable {
 
     func played() -> Double? {
         nodes.compactMap { node -> Double? in
-            guard let now = node.lastRenderTime, let time = node.playerTime(forNodeTime: now) else {
+            // Until the first render the time has nothing to say, and asking with such a one is an error.
+            guard let now = node.lastRenderTime, now.isSampleTimeValid, let time = node.playerTime(forNodeTime: now) else {
                 return nil
             }
             return Double(time.sampleTime) / time.sampleRate

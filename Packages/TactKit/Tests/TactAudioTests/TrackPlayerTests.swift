@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import os
+import TactAudioObjC
 import Testing
 @testable import TactAudio
 
@@ -46,8 +47,8 @@ private final class FakeDeck: PlaybackDeck {
     }
 }
 
-/// What views read changes at the press, and what moves waits for the sound. No test waits for time to pass:
-/// a sound starts at `start`, and the bar is asked where it is so long before or after that.
+/// What views read changes at the press, and what moves waits for the sound. No test counts on how much time
+/// passes: a sound starts at `start`, and the bar is asked where it is so long before or after that.
 @MainActor
 @Suite struct TrackPlayerTests {
     private let deck = FakeDeck()
@@ -65,6 +66,20 @@ private final class FakeDeck: PlaybackDeck {
         try #require(player.duration == 4)
         deck.calls = []
         return player
+    }
+
+    /// Waits until the player, which looks at the nodes' clock by itself while it plays, says it is there.
+    private func wait(for player: TrackPlayer, toReach place: Double) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var waits = true
+            player.follow("wait") { now in
+                if waits, now == place {
+                    waits = false
+                    continuation.resume()
+                }
+            }
+        }
+        player.unfollow("wait")
     }
 
     private func openSilence(in player: TrackPlayer) async throws {
@@ -134,6 +149,14 @@ private final class FakeDeck: PlaybackDeck {
         #expect(player.position(at: start + .seconds(1)) == 3)
     }
 
+    @Test func aLateNoDoesNotStopTheNewerSound() async throws {
+        let player = try await opened()
+        player.play(from: 1)
+        player.play(from: 2)
+        deck.answers[0](nil)
+        #expect(player.isPlaying)
+    }
+
     @Test func aSoundThatCannotStartLeavesThePlayerPaused() async throws {
         let player = try await opened()
         player.play(from: 2)
@@ -189,6 +212,16 @@ private final class FakeDeck: PlaybackDeck {
         #expect(player.position == 0)
     }
 
+    @Test(.timeLimit(.minutes(1))) func atTheEndItStopsByItself() async throws {
+        let player = try await opened()
+        player.play(from: 3)
+        deck.answers[0](sound(played: 1))
+        await wait(for: player, toReach: 0)
+        #expect(!player.isPlaying)
+        #expect(player.position == 0)
+        #expect(deck.calls == [.play(from: 3), .stop])
+    }
+
     @Test func aNewSpeedMovesNothingBeforeTheSoundStarts() async throws {
         let player = try await opened()
         player.play(from: 1)
@@ -208,12 +241,13 @@ private final class FakeDeck: PlaybackDeck {
         let player = try await opened()
         player.play(from: 1)
         deck.answers[0](PlayingSound(start: ContinuousClock.now - .seconds(0.5), played: { nil }))
-        // The player takes the time itself when the speed changes, so the two are a moment apart.
         let now = ContinuousClock.now
         let place = player.position(at: now)
         player.setRate(2)
-        #expect(abs(player.position(at: now) - place) < 0.1)
-        #expect(abs(player.position(at: now + .seconds(1)) - (place + 2)) < 0.1)
+        // The player takes the time itself when the speed changes, so the two are this much apart at most.
+        let apart = (ContinuousClock.now - now) / Duration.seconds(1) + 0.001
+        #expect(abs(player.position(at: now) - place) < apart)
+        #expect(abs(player.position(at: now + .seconds(1)) - (place + 2)) < apart)
     }
 
     /// The player bar's speed is remembered, and set before the audio is open.
@@ -232,14 +266,24 @@ private final class FakeDeck: PlaybackDeck {
         #expect(heard == [0, 2])
     }
 
-    @Test func aChangedOutputDevicePauses() async throws {
+    /// The engine has stopped by then, and its nodes no longer say how much they have played.
+    @Test(.timeLimit(.minutes(1))) func aChangedOutputDevicePausesWhereItWas() async throws {
         let player = try await opened()
+        let played = OSAllocatedUnfairLock<Double?>(initialState: 0.5)
         player.play(from: 1)
-        deck.answers[0](sound(played: 0.5))
+        deck.answers[0](PlayingSound(start: start, played: { played.withLock { $0 } }))
+        await wait(for: player, toReach: 1.5)
+        played.withLock { $0 = nil }
         deck.changed?()
         #expect(!player.isPlaying)
         #expect(player.position == 1.5)
         #expect(deck.calls == [.play(from: 1), .stop])
+    }
+
+    /// A node that is attached to no engine can't play, like one whose engine has just stopped. AVFAudio
+    /// raises an exception for both, and uncaught it would end the tests here.
+    @Test func aNodeThatCannotStartSaysSo() {
+        #expect(!startNode(AVAudioPlayerNode(), at: AVAudioTime(hostTime: mach_absolute_time())))
     }
 
     @Test func filesThatCannotBeReadLeaveNothingToPlay() async throws {

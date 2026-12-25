@@ -21,8 +21,10 @@ let package = Package(
             name: "TactCore",
             dependencies: ["TactEngineKit", .product(name: "GRDB", package: "GRDB.swift")]
         ),
-        // Mic + system audio capture and track writing. Does not know about TactCore.
-        .target(name: "TactAudio"),
+        // Mic + system audio capture, track writing and playback. Does not know about TactCore.
+        .target(name: "TactAudio", dependencies: ["TactAudioObjC"]),
+        // The one audio call that has to be made in Objective-C, where its exception can be caught.
+        .target(name: "TactAudioObjC"),
         // Colors, spacing, motion and small views shared by popover and window.
         .target(name: "DesignSystem"),
         // QA harness (scripts/qa): queue files into a scratch library and dump the results.
@@ -32,7 +34,7 @@ let package = Package(
         ),
         .testTarget(name: "TactEngineKitTests", dependencies: ["TactEngineKit"]),
         .testTarget(name: "TactCoreTests", dependencies: ["TactCore"]),
-        .testTarget(name: "TactAudioTests", dependencies: ["TactAudio"]),
+        .testTarget(name: "TactAudioTests", dependencies: ["TactAudio", "TactAudioObjC"]),
         .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem"]),
     ]
 )
