@@ -50,10 +50,8 @@ struct PagePanel<Content: View, Footer: View>: View {
             footer()
         }
         .frame(maxWidth: width)
-        .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.card))
         .clipShape(RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+        .menuSurface(Palette.background)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .background {

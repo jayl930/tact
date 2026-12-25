@@ -89,7 +89,6 @@ struct SpeakerMenu: View {
     @State private var query = ""
     /// Typing the name of someone new.
     @State private var naming = false
-    @FocusState private var focused: Bool
 
     private var person: Person? { speaker.personID.flatMap(library.person) }
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -112,66 +111,83 @@ struct SpeakerMenu: View {
 
     // MARK: Who it is
 
+    /// The search and the new name are two fields, so the new one takes the keyboard as it appears.
     @ViewBuilder
     private var people: some View {
-        HStack(spacing: 6) {
-            Image(systemName: naming ? "person" : "magnifyingglass")
-                .font(.system(size: 10))
-                .foregroundStyle(Palette.secondary)
-            TextField(hint: naming ? tr("Name", "이름") : tr("Who is this?", "참석자 검색"), text: $query)
-                .textFieldStyle(.plain)
-                .textRole(.secondary)
-                .takesKeyboard($focused)
-                .onSubmit(submit)
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
-        .padding(.bottom, naming ? 0 : 4)
-        if !naming {
+        if naming {
+            MenuSearchRow(hint: tr("Name", "이름"), text: $query, symbol: "person", caretAtOnce: true, submit: submit)
+        } else {
             let matches = matches
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(matches) { candidate in
-                        let current = candidate.id == person?.id
-                        MenuRow(title: candidate.name, trailing: current ? "checkmark" : nil) {
-                            pick(current ? nil : candidate.id)
-                        } icon: {
-                            Avatar(initial: candidate.initial, color: Palette.person(candidate.colorIndex), size: 18, ring: .clear)
+            let taken = library.person(named: typed) != nil
+            MenuSearchRow(hint: tr("Who is this?", "참석자 검색"), text: $query, submit: submit)
+            MenuDivider()
+            Group {
+                if matches.isEmpty {
+                    Text(typed.isEmpty ? tr("No one else to pick", "더 고를 사람이 없어요") : tr("No one by that name yet", "아직 없는 이름이에요"))
+                        .textRole(.secondary)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(matches) { candidate in
+                                row(candidate, first: candidate.id == matches.first?.id)
+                            }
                         }
-                        .help(current ? tr("Click to make this an unknown speaker again", "클릭하면 다시 모르는 참석자로 표시해요") : "")
-                        .accessibilityAddTraits(current ? .isSelected : [])
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(matches.count) * Metrics.control, 210, max(60, height - 80)))
-            if !matches.isEmpty, library.person(named: typed) == nil {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 2).padding(.vertical, 4)
-            }
-            if library.person(named: typed) == nil {
-                let newPerson = typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\"")
-                MenuRow(title: newPerson, muted: true, stays: typed.isEmpty) {
-                    if typed.isEmpty {
-                        naming = true
-                        focused = true
-                    } else {
-                        addPerson()
-                    }
-                } icon: {
-                    Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18)
-                }
+            // With no one new to add, the list takes the room of that row and its divider.
+            .frame(height: listHeight + (taken ? Metrics.control + Space.tight * 2 + 1 : 0))
+            if !taken {
+                MenuDivider()
+                newPersonRow(lit: !typed.isEmpty && matches.isEmpty)
             }
         }
     }
 
-    /// People who aren't another speaker here. Searching finds those too, for a voice that was split in two.
-    private var matches: [Person] {
-        if typed.isEmpty {
-            let others = Set(result.speakers.filter { $0.index != speaker.index }.compactMap(\.personID))
-            return library.peopleByRecentMeeting.filter { !others.contains($0.id) }
+    /// Room for everyone there is to pick, two rows at least. It stays while typing, so the menu doesn't
+    /// jump. The 84 is what is around the list: the search, the new person, two dividers and the padding.
+    private var listHeight: CGFloat {
+        min(CGFloat(max(candidates.count, 2)) * Metrics.control, 210, max(60, height - 84))
+    }
+
+    private func row(_ candidate: Person, first: Bool) -> some View {
+        let current = candidate.id == person?.id
+        return MenuRow(title: candidate.name, trailing: current ? "checkmark" : nil, typed: typed, lit: first && !typed.isEmpty) {
+            pick(current ? nil : candidate.id)
+        } icon: {
+            Avatar(initial: candidate.initial, color: Palette.person(candidate.colorIndex), size: 18, ring: .clear)
         }
-        return library.peopleByRecentMeeting.filter { $0.name.localizedCaseInsensitiveContains(typed) }
+        .help(current ? tr("Click to make this an unknown speaker again", "클릭하면 다시 모르는 참석자로 표시해요") : "")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    private func newPersonRow(lit: Bool) -> some View {
+        let title = typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\"")
+        return MenuRow(title: title, muted: typed.isEmpty, stays: typed.isEmpty, lit: lit) {
+            if typed.isEmpty {
+                naming = true
+            } else {
+                addPerson()
+            }
+        } icon: {
+            Image(systemName: "plus").font(.system(size: 10, weight: .medium)).frame(width: 18)
+        }
+    }
+
+    /// Who there is to pick with nothing typed: who it is now, then everyone who isn't another speaker
+    /// here, by their last meeting.
+    private var candidates: [Person] {
+        let others = Set(result.speakers.filter { $0.index != speaker.index }.compactMap(\.personID))
+        let people = library.peopleByRecentMeeting
+        return people.filter { $0.id == person?.id } + people.filter { $0.id != person?.id && !others.contains($0.id) }
+    }
+
+    /// Searching finds the other speakers too, for a voice that was split in two.
+    private var matches: [Person] {
+        typed.isEmpty ? candidates : library.peopleByRecentMeeting.filter { $0.name.localizedCaseInsensitiveContains(typed) }
     }
 
     /// Return picks the first match, or adds the name when nobody has it.

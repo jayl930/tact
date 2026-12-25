@@ -28,6 +28,11 @@ public enum Palette {
     public static let faint = translucent(light: 0.025, dark: 0.04)
     /// A floating menu over the page.
     public static let menu = dynamic(light: 0xFFFFFF, dark: 0x2A2A2F)
+    /// A segmented control inside a menu: its track, and the choice raised on it.
+    public static let menuTrack = dynamic(light: 0xF2F2F4, dark: 0x1C1C1F)
+    public static let menuThumb = dynamic(light: 0xFFFFFF, dark: 0x3A3A40)
+    /// Behind the days between the two picked in a menu's calendar.
+    public static let menuBand = dynamic(light: 0xF2F2F4, dark: 0x3A3A40)
     /// Something that failed, in the transcript list.
     public static let failed = dynamic(light: 0xB3403A, dark: 0xE5847F)
     /// Behind words a search found.

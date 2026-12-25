@@ -133,7 +133,6 @@ struct MeetingMenu: View {
     let current: Meeting.ID?
     let pick: (Meeting.ID?) -> Void
     @State private var query = ""
-    @FocusState private var focused: Bool
 
     /// Rows the list shows before it scrolls: room for every meeting up to seven, and for the "no match"
     /// line at least.
@@ -148,25 +147,14 @@ struct MeetingMenu: View {
     var body: some View {
         let found = matches
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Palette.secondary)
-                TextField(hint: tr("Search meetings", "회의 검색"), text: $query)
-                    .textFieldStyle(.plain)
-                    .textRole(.secondary)
-                    .takesKeyboard($focused)
-                    .onSubmit {
-                        if let first = found.first {
-                            closeMenu?()
-                            pick(first.id)
-                        }
-                    }
+            MenuSearchRow(hint: tr("Search meetings", "회의 검색"), text: $query) {
+                // Not before anything is typed: Return would move the transcript to whichever is first.
+                if !typed.isEmpty, let first = found.first {
+                    closeMenu?()
+                    pick(first.id)
+                }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 6))
-            .padding(.bottom, 4)
+            MenuDivider()
             Group {
                 if found.isEmpty {
                     Text(tr("No matching meetings", "일치하는 회의가 없어요"))
@@ -177,7 +165,12 @@ struct MeetingMenu: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             ForEach(found) { meeting in
-                                MenuRow(meeting.name, trailing: meeting.id == current ? "checkmark" : nil) { pick(meeting.id) }
+                                MenuRow(title: meeting.name, trailing: meeting.id == current ? "checkmark" : nil, typed: typed,
+                                        lit: !typed.isEmpty && meeting.id == found.first?.id) {
+                                    pick(meeting.id)
+                                } icon: {
+                                    Image(systemName: "calendar").textRole(.small).frame(width: 18)
+                                }
                             }
                         }
                     }
@@ -186,7 +179,11 @@ struct MeetingMenu: View {
             }
             .frame(height: rows * Metrics.control)
             MenuDivider()
-            MenuRow(tr("No meeting", "회의 없음"), muted: true, trailing: current == nil ? "checkmark" : nil) { pick(nil) }
+            MenuRow(title: tr("No meeting", "회의 없음"), muted: true, trailing: current == nil ? "checkmark" : nil) {
+                pick(nil)
+            } icon: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(width: 18)
+            }
         }
         .padding(5)
     }
