@@ -5,26 +5,6 @@ import TactAudio
 import TactCore
 import TactEngineKit
 
-/// Where playback is in the transcript. The word moves several times a second: a view that asks only for
-/// the line isn't drawn again for it, and the page around the text asks for neither.
-@MainActor
-@Observable
-final class TranscriptCursor {
-    /// Nil until something was played.
-    private(set) var line: Int?
-    /// Position of the word within the line.
-    private(set) var word = 0
-
-    func move(to line: Int?, word: Int = 0) {
-        if self.line != line {
-            self.line = line
-        }
-        if self.word != word {
-            self.word = word
-        }
-    }
-}
-
 struct TranscriptDetail: View {
     @Environment(Library.self) private var library
     @Environment(Deletions.self) private var deletions
@@ -48,13 +28,10 @@ struct TranscriptDetail: View {
     @State private var confirmingDelete = false
     @State private var confirmingAgain = false
     @State private var renaming = false
-    /// The text scrolls along with playback, until the user scrolls it themselves.
-    @State private var following = true
-    @State private var position = ScrollPosition(idType: TranscriptParagraph.ID.self)
-    /// Where the text is scrolled to and where its paragraphs are on screen, kept without redrawing.
-    @State private var layout = TextLayout()
-    /// A sentence that was clicked is in view already, so the text stays where it is.
-    @State private var clickedLine: Int?
+    /// The text scrolls along with playback, until the user moves it themselves.
+    @State private var following = TextFollowing()
+    /// Where the text is scrolled to: it is there again after the summary was shown in its place.
+    @State private var place = TextPlace()
     /// True once the player has looked at the audio, which may be gone from the disk.
     @State private var loaded = false
     @State private var found = FoundPlaces()
@@ -69,8 +46,9 @@ struct TranscriptDetail: View {
                     _ = try? queue.rename(recording.id, to: title, languageName: languageName)
                 }
                 Spacer(minLength: Space.small)
-                // It searches the conversation, so it leaves while the summary shows.
-                if !summaryShown {
+                // It searches the conversation, so it leaves while the summary shows. Without speech there
+                // is nothing to search, and no text to tell it that the places it knew are gone.
+                if !summaryShown, recording.result.map(Transcript.hasSpeech) == true {
                     FindBar(found: $found)
                 }
                 moreMenu
@@ -109,9 +87,9 @@ struct TranscriptDetail: View {
                 } else {
                     text(result, paragraphs: paragraphs)
                 }
-                if !summaryShown, hasAudio, !loaded || player.duration > 0 {
+                if !summaryShown, canPlay {
                     PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
-                              timeOfDay: recording.timeOfDay(atAudio:)) { following = true }
+                              timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
             } else {
                 deleteQuestion
@@ -145,7 +123,11 @@ struct TranscriptDetail: View {
             saveEdit()
             player.pause()
         }
-        .onDisappear { player.unload() }
+        .onDisappear {
+            player.unload()
+            // Shown again, the page opens its audio again, and its sentences are links from the start.
+            loaded = false
+        }
         .onChange(of: canEdit) {
             // The transcript is about to be replaced.
             saveEdit()
@@ -164,7 +146,7 @@ struct TranscriptDetail: View {
         .onChange(of: player.rate) { _, now in rate = Double(now) }
         .onChange(of: player.isPlaying) { _, now in
             if now {
-                following = true
+                following.on = true
             }
         }
         .animation(Motion.expand, value: confirmingDelete)
@@ -179,6 +161,13 @@ struct TranscriptDetail: View {
 
     /// Being recorded, its files are still growing.
     private var hasAudio: Bool { !recording.audioDeleted && recording.status != .recording }
+
+    /// Whether the recording can be played. It is taken to be so while its audio is being opened, and
+    /// only once that has failed is it not. So the player bar is there from the start, and every
+    /// sentence is a link from the start: made links only when the audio was open, the whole text was
+    /// laid out and drawn a second time, a moment after it was first made. A recording whose audio
+    /// turns out to be missing pays that instead: its links and its bar go a moment after they came.
+    private var canPlay: Bool { hasAudio && (!loaded || player.duration > 0) }
 
     /// Not while it is transcribed again: the text and the speakers are about to change.
     private var canEdit: Bool { recording.status != .queued && recording.status != .processing }
@@ -347,88 +336,18 @@ struct TranscriptDetail: View {
     // MARK: Text
 
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(paragraphs) { paragraph in
-                        let speaker = result.speakers.first { $0.index == paragraph.speaker }
-                        VStack(alignment: .leading, spacing: 2) {
-                            ParagraphView(
-                                recording: recording,
-                                result: result,
-                                paragraph: paragraph,
-                                person: speaker?.personID.flatMap(library.person),
-                                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
-                                number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
-                                cursor: cursor,
-                                playing: player.isPlaying,
-                                canPlay: player.duration > 0,
-                                canEdit: canEdit,
-                                draft: editing?.id == paragraph.id ? $draft : nil,
-                                marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
-                                found: found.mark,
-                                play: { play(line: $0, of: result) },
-                                edit: { startEditing(paragraph, in: result) },
-                                save: saveEdit,
-                                cancel: { editing = nil }
-                            )
-                            offerLine(under: paragraph)
-                        }
-                        .id(paragraph.id)
-                        // While a speaker's menu is open, their own lines stand out.
-                        .opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TextLayout.space)) } action: { frame in
-                            layout.frames[paragraph.id] = frame
-                        }
-                        .onDisappear { layout.frames[paragraph.id] = nil }
-                    }
+        TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
+                       found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
+                       offered: offered, stamp: RowStamp()) { paragraph in
+            row(paragraph, of: result)
+                // While a speaker's menu is open, their own lines stand out. Only the dimming fades: with the
+                // animation on the whole paragraph, the paragraphs also slid to their new places when a
+                // speaker was named, while the text around them was put there at once.
+                .animation(Motion.fade) { content in
+                    content.opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
                 }
-                .animation(Motion.fade, value: openSpeaker)
-                .padding(EdgeInsets(top: 18, leading: 24, bottom: 24, trailing: 24))
-            }
-            .coordinateSpace(.named(TextLayout.space))
-            .findsPlaces(of: navigation.transcriptSearch, in: result, paragraphs: paragraphs, found: $found, scroll: scroll)
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { _, visible in
-                layout.visible = visible
-            }
-            .onScrollPhaseChange { _, phase in
-                if phase == .tracking || phase == .interacting {
-                    following = false
-                }
-            }
-            .background {
-                LineTracker(cursor: cursor) { line in
-                    let clicked = line == clickedLine
-                    clickedLine = nil
-                    if following, !clicked, let line, let paragraph = paragraphs.first(where: { $0.lines.contains(line) }) {
-                        follow(line, in: paragraph, of: result, scroll: scroll)
-                    }
-                }
-            }
         }
     }
-
-    /// Scrolls only when the line being played leaves the middle of the text (30 to 70 % of its
-    /// height), and then brings it up to 30 %, so reading isn't interrupted by every sentence.
-    private func follow(_ line: Int, in paragraph: TranscriptParagraph, of result: MeetingResult, scroll: ScrollViewProxy) {
-        let height = layout.visible.height
-        guard let frame = layout.frames[paragraph.id], height > 0 else {
-            // Not laid out yet: far from what is on screen.
-            withAnimation(Motion.scroll) {
-                scroll.scrollTo(paragraph.id, anchor: TextLayout.anchor(of: line, in: paragraph, of: result))
-            }
-            return
-        }
-        let lineY = frame.minY + frame.height * TextLayout.fraction(of: line, in: paragraph, of: result)
-        guard lineY < height * 0.3 || lineY > height * 0.7 else {
-            return
-        }
-        withAnimation(Motion.scroll) {
-            position.scrollTo(x: 0, y: max(0, layout.visible.minY + lineY - height * 0.3))
-        }
-    }
-
 }
 
 extension TranscriptDetail {
@@ -436,8 +355,18 @@ extension TranscriptDetail {
         saveEdit()
         offer = nil
         player.pause()
-        draft = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
-        editing = paragraph
+        // Saving the correction before this one may have taken out a line over this paragraph. Its lines
+        // then have other numbers than this click knows, so it is known again by when it starts.
+        guard let now = library.recording(recording.id)?.result,
+              let line = Transcript.line(paragraph.id, of: result.segments, in: now.segments) else {
+            return
+        }
+        let paragraphs = Transcript.paragraphs(now)
+        guard let row = Transcript.paragraph(of: line, in: paragraphs) else {
+            return
+        }
+        draft = Transcript.text(of: paragraphs[row], in: now.segments, language: recording.language)
+        editing = paragraphs[row]
     }
 
     private func saveEdit() {
@@ -456,15 +385,59 @@ extension TranscriptDetail {
 
     private func play(line: Int, of result: MeetingResult) {
         saveEdit()
-        following = true
-        clickedLine = line
-        player.play(from: result.segments[line].start)
+        // A sentence is a link before the audio is open (`canPlay`). Nothing plays then, so there is
+        // nothing to follow, and no clicked line to remember.
+        guard player.duration > 0 else {
+            return
+        }
+        following.on = true
+        let start = result.segments[line].start
+        // Saving a correction may have taken out a line before this one, which then has another number:
+        // that is the one playback says.
+        let lines = library.recording(recording.id)?.result?.segments ?? result.segments
+        following.clicked = Transcript.line(line, of: result.segments, in: lines) ?? line
+        player.play(from: start)
+    }
+
+    /// A paragraph, and under it the offer to remember a word that was corrected in it.
+    private func row(_ paragraph: TranscriptParagraph, of result: MeetingResult) -> some View {
+        let speaker = result.speakers.first { $0.index == paragraph.speaker }
+        return VStack(alignment: .leading, spacing: 2) {
+            ParagraphView(
+                recording: recording,
+                result: result,
+                paragraph: paragraph,
+                person: speaker?.personID.flatMap(library.person),
+                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
+                number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
+                cursor: cursor,
+                playing: player.isPlaying,
+                canPlay: canPlay,
+                canEdit: canEdit,
+                draft: editing?.id == paragraph.id ? $draft : nil,
+                marks: showsPlaces ? offer?.marks(in: paragraph.lines) ?? [:] : [:],
+                found: found.mark,
+                play: { play(line: $0, of: result) },
+                edit: { startEditing(paragraph, in: result) },
+                save: saveEdit,
+                cancel: { editing = nil }
+            )
+            offerLine(under: paragraph)
+        }
     }
 
     // MARK: Glossary
 
+    /// The paragraph that has the offer under it, while one is shown.
+    private var offered: TranscriptParagraph.ID? {
+        guard let offer, offer.recordingID == recording.id, editing == nil else {
+            return nil
+        }
+        return offer.paragraphID
+    }
+
     @ViewBuilder private func offerLine(under paragraph: TranscriptParagraph) -> some View {
-        if let offer, offer.recordingID == recording.id, offer.paragraphID == paragraph.id, editing == nil {
+        if let offer, offered == paragraph.id {
             GlossaryOfferLine(offer: offer, showsPlaces: $showsPlaces) {
                 self.offer?.remember(in: settings)
             } replace: {
@@ -536,38 +509,5 @@ private struct UnfinishedTranscript: View {
         default:
             return recording.statusText(queue, paused: recorder.isPaused) ?? ""
         }
-    }
-}
-
-/// Turns the playing time into a line and word.
-private struct CursorTracker: View {
-    let player: TrackPlayer
-    let segments: [Segment]
-    let language: String
-    let cursor: TranscriptCursor
-
-    var body: some View {
-        Color.clear
-            .onChange(of: segments, initial: true) {
-                player.follow("cursor") { [segments, language, cursor] now in
-                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
-                        cursor.move(to: nil)
-                        return
-                    }
-                    let words = Transcript.words(of: segments[line], language: language)
-                    cursor.move(to: line, word: words.lastIndex { $0.start <= now } ?? 0)
-                }
-            }
-            .onDisappear { player.unfollow("cursor") }
-    }
-}
-
-/// Tells when playback gets to another line, without drawing the text again for it.
-private struct LineTracker: View {
-    let cursor: TranscriptCursor
-    let moved: (Int?) -> Void
-
-    var body: some View {
-        Color.clear.onChange(of: cursor.line) { _, line in moved(line) }
     }
 }

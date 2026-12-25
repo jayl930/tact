@@ -29,10 +29,21 @@ struct ParagraphView: View {
     let cancel: () -> Void
     @State private var hovering = false
     @FocusState private var focused: Bool
+    /// The avatar's size, and the room beside it. Like the rest that a paragraph's height is told from,
+    /// they are read away from the main thread too.
+    nonisolated static let avatar: CGFloat = 26
+    private nonisolated static let beside: CGFloat = 14
+    /// How much narrower than the column the text's lines are.
+    nonisolated static var aside: CGFloat { avatar + beside }
+    /// Room between the text's lines.
+    private nonisolated static let lineSpacing: CGFloat = 7
+    /// What the name's line adds to the height of the text's lines: it is 24 high and drawn 6 into the
+    /// room around it, with 4 under it.
+    nonisolated static let nameLine: CGFloat = 22
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            SpeakerAvatar(person: person, number: number, size: 26)
+        HStack(alignment: .top, spacing: Self.beside) {
+            SpeakerAvatar(person: person, number: number, size: Self.avatar)
             VStack(alignment: .leading, spacing: 4) {
                 // The play and edit buttons sit at the end of this line, clear of the text below.
                 HStack(spacing: 8) {
@@ -58,11 +69,14 @@ struct ParagraphView: View {
                 } else {
                     SpokenText(text: transcript, cursor: cursor, isPlayed: cursor.line.map { paragraph.lines.contains($0) } ?? false)
                         .textRole(.transcript)
-                        .lineSpacing(7)
+                        .lineSpacing(Self.lineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        // The link says when its sentence starts. It is looked up in the transcript this
+                        // paragraph was drawn from, so a click that began before a correction was saved
+                        // plays the sentence that was clicked.
                         .environment(\.openURL, OpenURLAction { url in
-                            if let line = Int(url.lastPathComponent) {
+                            if let line = Transcript.line(of: url, in: result.segments) {
                                 play(line)
                             }
                             return .handled
@@ -105,14 +119,14 @@ struct ParagraphView: View {
     private func editor(_ text: Binding<String>) -> some View {
         Text(text.wrappedValue + " ")
             .textRole(.transcript)
-            .lineSpacing(7)
+            .lineSpacing(Self.lineSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .hidden()
             .overlay {
                 TextEditor(text: text)
                     .textRole(.transcript)
-                    .lineSpacing(7)
+                    .lineSpacing(Self.lineSpacing)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(true)
                     // TextEditor insets its text by 5 pt; take that back so nothing shifts.
@@ -140,6 +154,24 @@ struct ParagraphView: View {
 
     private var plain: String {
         Transcript.text(of: paragraph, in: result.segments, language: recording.language)
+    }
+
+    /// How tall a paragraph with this text is in a column this wide, told without laying it out: its
+    /// text in the same font and width, measured by AppKit, under the name's line. The transcript's
+    /// length and every paragraph's place in it are told by this before the paragraphs are drawn
+    /// (`TextHeights`), and a paragraph that turns out another height when it is drawn says so there.
+    ///
+    /// It is called away from the main thread too, for several texts at once: measuring a string is safe
+    /// there, and gave the same heights as on the main thread when the two were compared.
+    nonisolated static func height(of text: String, width: CGFloat) -> CGFloat {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = lineSpacing
+        style.lineBreakStrategy = .standard
+        let font = NSFont.systemFont(ofSize: TextRole.transcript.size)
+        let column = CGSize(width: max(1, width - aside), height: .greatestFiniteMagnitude)
+        let lines = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+            .boundingRect(with: column, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        return max(avatar, nameLine + lines.height.rounded(.up))
     }
 
     /// Every sentence is a link to its time. While playing, what is still to come is dimmed, and the
@@ -202,12 +234,13 @@ struct ParagraphView: View {
         return text.customAttribute(PlayHighlight(word: word))
     }
 
-    /// Part of a sentence, linked to the sentence's time.
+    /// Part of a sentence, linked to the sentence's time. The link does not carry the line's number,
+    /// because a correction that takes a line out gives every later line another one.
     private func piece(_ string: String, line: Int, color: Color) -> Text {
         var part = AttributedString(string)
         part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = color
         if canPlay {
-            part.link = URL(string: "tact://line/\(line)")
+            part.link = Transcript.link(to: line, in: result.segments)
         }
         return Text(part)
     }

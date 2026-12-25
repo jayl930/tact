@@ -55,6 +55,8 @@ public enum Motion {
     public static var cycleSeconds: TimeInterval { Timing.cycle.playedSeconds }
     /// Scrolling to a place Tact picked: the line being played, a search match.
     @MainActor public static var scroll: Animation? { Timing.scroll.movement }
+    /// How long `scroll` plays: a list that was sent somewhere is on its way for that long (`ScrollCourse`).
+    public static var scrollSeconds: TimeInterval { Timing.scroll.playedSeconds }
     /// A whole state of a page or box swapped for another (Upload before and after a file), and a
     /// part dimmed while another is looked at.
     public static var fade: Animation { Timing.fade.animation }

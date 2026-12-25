@@ -79,6 +79,113 @@ public enum Transcript {
         segments.indices.last { segments[$0].start <= time && !trimmed(segments[$0]).isEmpty }
     }
 
+    /// Which of the lines that start at the same moment as it a line is: 0 for the first of them, as nearly
+    /// every line is. Two people can start at once, each on their own track, and when they start does not
+    /// tell their lines apart. Their order does: it stays when lines before them are taken out. 0 too for
+    /// a line the transcript doesn't have.
+    public static func nth(of line: Int, in segments: [Segment]) -> Int {
+        guard segments.indices.contains(line) else {
+            return 0
+        }
+        // Lines are in the order of their starts, so those that start together are next to each other.
+        // Only they are looked at: this is asked each time the text scrolls.
+        var first = line
+        while first > 0, segments[first - 1].start == segments[line].start {
+            first -= 1
+        }
+        return line - first
+    }
+
+    /// The line that starts at `start`, and of several that start then the `nth`, counted from 0. With
+    /// fewer of them than that, as after a correction took one out, the last. When none starts then, the
+    /// next one with words. A correction may have taken the line out, and the paragraph it began then
+    /// starts with the next line. The line before it is in the paragraph above, or earlier in its own.
+    /// The same goes for a recording that was transcribed again, whose lines start elsewhere. With no
+    /// line after that time, the one being said then.
+    public static func line(startingAt start: Double, nth: Int, in segments: [Segment]) -> Int? {
+        let same = segments.indices.filter { segments[$0].start == start }
+        guard !same.isEmpty else {
+            let next = segments.indices.first { segments[$0].start > start && !trimmed(segments[$0]).isEmpty }
+            return next ?? line(at: start, in: segments)
+        }
+        return same[min(max(nth, 0), same.count - 1)]
+    }
+
+    /// The number that a line of the transcript as it was has in the transcript as it is now. Lines are
+    /// numbered by where they are among the lines, and a correction that leaves one without words takes
+    /// it out, so every later one gets another number. A line is known again by when it starts, and by
+    /// which of the lines that start then it is. A line that a correction took out leads to the next one
+    /// that is left. Nil for a line the transcript didn't have.
+    /// - Parameter old: The lines of the transcript as it was.
+    public static func line(_ line: Int, of old: [Segment], in segments: [Segment]) -> Int? {
+        guard old.indices.contains(line) else {
+            return nil
+        }
+        return Transcript.line(startingAt: old[line].start, nth: nth(of: line, in: old), in: segments)
+    }
+
+    /// A link to a line, for the sentence it is drawn as. It says when the line starts, and which of the
+    /// lines that start then it is, not the line's number: the click on it can also save a correction that
+    /// takes out a line before it, and the number it was drawn with is then another line's. Nil for a line
+    /// the transcript doesn't have.
+    public static func link(to line: Int, in segments: [Segment]) -> URL? {
+        guard segments.indices.contains(line) else {
+            return nil
+        }
+        return URL(string: "\(linkStart)\(segments[line].start.bitPattern)/\(nth(of: line, in: segments))")
+    }
+
+    /// The line that a link made by `link(to:in:)` leads to in the transcript as it is now. It is looked up
+    /// with `line(startingAt:nth:in:)`, so a line that was taken out leads to the next one that is left.
+    /// Nil for any other link.
+    public static func line(of link: URL, in segments: [Segment]) -> Int? {
+        let text = link.absoluteString
+        guard text.hasPrefix(linkStart) else {
+            return nil
+        }
+        let parts = text.dropFirst(linkStart.count).split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let bits = UInt64(parts[0]), let nth = Int(parts[1]) else {
+            return nil
+        }
+        return line(startingAt: Double(bitPattern: bits), nth: nth, in: segments)
+    }
+
+    /// What a link to a line starts with. The moment the line starts follows as its bit pattern, which says
+    /// it exactly, then which of the lines that start then it is.
+    private static let linkStart = "tact://line/"
+
+    /// Where among the paragraphs the one is that a line is in. Nil for a line that is in none, as
+    /// one without words is.
+    public static func paragraph(of line: Int, in paragraphs: [TranscriptParagraph]) -> Int? {
+        // The paragraphs that start at or before the line: they are in the order of their lines.
+        var low = 0
+        var high = paragraphs.count
+        while low < high {
+            let middle = (low + high) / 2
+            if paragraphs[middle].id <= line {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low > 0 && paragraphs[low - 1].lines.contains(line) ? low - 1 : nil
+    }
+
+    /// How much of a paragraph's text comes before a line of it, from 0 for its first line up to 1:
+    /// how far down the paragraph the line starts, give or take where its lines wrap.
+    public static func share(before line: Int, in paragraph: TranscriptParagraph, of segments: [Segment]) -> Double {
+        var before = 0
+        var total = 0
+        for index in paragraph.lines {
+            let count = segments[index].text.count
+            total += count
+            if index < line {
+                before += count
+            }
+        }
+        return total > 0 ? Double(before) / Double(total) : 0
+    }
+
     /// Replaces the text of some lines (a paragraph) with the user's correction. Words they left alone
     /// keep their line and time; new words take those of the words they replace. Empty text changes nothing.
     public static func edit(_ result: MeetingResult, lines: [Int], text: String, language: String) -> MeetingResult {

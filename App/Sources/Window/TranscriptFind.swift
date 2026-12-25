@@ -447,40 +447,10 @@ struct SearchSuggestions: View {
 
 // MARK: Places in a transcript
 
-/// Every place the search is said in the open transcript, in order, and the one being looked at.
-struct FoundPlaces: Equatable {
-    struct Place: Equatable {
-        /// The line, and which time in that line.
-        let line: Int
-        let nth: Int
-    }
-
-    var text = ""
-    var places: [Place] = []
-    var current = 0
-
+extension FoundPlaces {
     /// What a paragraph marks: the words wherever they are said, and the place being looked at.
     var mark: FoundMark? {
         places.isEmpty ? nil : FoundMark(text: text, current: places[min(current, places.count - 1)])
-    }
-
-    /// Lines are read trimmed, as a paragraph shows them.
-    init(_ text: String = "", in result: MeetingResult? = nil) {
-        self.text = text
-        guard !text.isEmpty, let result else {
-            return
-        }
-        for (line, segment) in result.segments.enumerated() {
-            let count = TextMatch.ranges(of: text, in: segment.text.trimmingCharacters(in: .whitespacesAndNewlines)).count
-            places += (0..<count).map { Place(line: line, nth: $0) }
-        }
-    }
-
-    mutating func step(_ offset: Int) {
-        guard !places.isEmpty else {
-            return
-        }
-        current = (current + offset + places.count) % places.count
     }
 }
 
@@ -528,10 +498,14 @@ struct FindBar: View {
 }
 
 extension View {
-    /// Finds the list's search in the transcript, and brings the place being looked at into view:
-    /// the first one when the transcript opens.
-    func findsPlaces(of search: String, in result: MeetingResult, paragraphs: [TranscriptParagraph],
-                     found: Binding<FoundPlaces>, scroll: ScrollViewProxy) -> some View {
+    /// Finds the list's search in the transcript. The text is brought to the place being looked at when
+    /// the search is new, when a transcript is opened, and when the user steps, also when there is only
+    /// one place: stepping brings it back into view. Nothing else moves the text: not text that comes
+    /// back after the summary, and not a transcript that changed, in view or while its text was away.
+    /// What `found` holds tells these apart, since the page keeps it while the text is away.
+    /// `scroll` brings a line into view.
+    func findsPlaces(of search: String, in result: MeetingResult, found: Binding<FoundPlaces>,
+                     scroll: @escaping (Int) -> Void) -> some View {
         let text = search.trimmingCharacters(in: .whitespaces)
         let lines = result.segments.map(\.text)
         let show = {
@@ -539,29 +513,45 @@ extension View {
             guard !places.isEmpty else {
                 return
             }
-            let place = places[min(found.wrappedValue.current, places.count - 1)]
-            if let paragraph = paragraphs.first(where: { $0.lines.contains(place.line) }) {
-                withAnimation(Motion.scroll) {
-                    scroll.scrollTo(paragraph.id, anchor: .center)
-                }
-            }
+            scroll(places[min(found.wrappedValue.current, places.count - 1)].line)
         }
         let key = FindKey(text: text, lines: lines)
         return onChange(of: key, initial: true) { old, new in
-            // The place being looked at stays when the page is left and opened again, or a line is
-            // edited: only a new search or another transcript starts from the first place.
-            let edited = old != new && old.text == new.text && old.lines.count == new.lines.count
             if old.text != new.text {
                 FindKey.spots.removeAll()
             }
+            let had = found.wrappedValue
             var next = FoundPlaces(text, in: result)
-            let kept = edited ? found.wrappedValue.current : FindKey.spots[new.hashValue]
-            next.current = min(kept ?? 0, max(next.places.count - 1, 0))
-            found.wrappedValue = next
-            show()
+            guard next.text == had.text else {
+                // A new search, or a transcript that is opened while the list is searched: from the place
+                // last looked at there, or the first.
+                next.start(after: had, at: FindKey.spots[new.hashValue]?.current ?? 0)
+                if !next.places.isEmpty {
+                    // The text is brought there now, so a place saved as not shown yet no longer is.
+                    FindKey.spots[new.hashValue] = next.spot
+                }
+                found.wrappedValue = next
+                show()
+                return
+            }
+            // The page has this search already, and a page shows one recording. Either nothing changed, as
+            // when the text comes back after the summary, or this transcript did: a line was corrected, a
+            // word replaced everywhere, or the recording transcribed again, in view or while the text was
+            // away. The user did not ask to go anywhere: the same place is looked at, and the text stays.
+            // A word replaced everywhere leaves no place to keep. When that is undone, the lines are as
+            // they were, and the place last looked at in them is looked at again. If the text was not
+            // brought to it then, it still counts as not shown.
+            next.keep(had, else: FindKey.spots[new.hashValue])
+            if next != had {
+                found.wrappedValue = next
+            }
+            if !next.places.isEmpty {
+                // Saved under the lines as they are now, to be found again when the page is left and opened.
+                FindKey.spots[new.hashValue] = next.spot
+            }
         }
-        .onChange(of: found.wrappedValue.current) {
-            FindKey.spots[key.hashValue] = found.wrappedValue.current
+        .onChange(of: found.wrappedValue.steps) {
+            FindKey.spots[key.hashValue] = found.wrappedValue.spot
             show()
         }
     }
@@ -571,6 +561,7 @@ private struct FindKey: Hashable {
     let text: String
     let lines: [String]
 
-    /// The place last looked at, by search and transcript (as their hash), for as long as Tact runs.
-    @MainActor static var spots: [Int: Int] = [:]
+    /// The place last looked at, and whether it had not been shown yet, by search and transcript (as
+    /// their hash), for as long as Tact runs.
+    @MainActor static var spots: [Int: FoundPlaces.Spot] = [:]
 }
