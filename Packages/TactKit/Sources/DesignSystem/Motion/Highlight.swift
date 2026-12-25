@@ -2,27 +2,22 @@ import SwiftUI
 
 /// Where a list's highlight is: the picked row, one turn of the run loop later. A pick first swaps the
 /// detail, which can take a few frames to lay out; a slide started in that same update lost those
-/// frames and jumped. Started after it, the slide has every frame. It slides to any row: a list that
-/// slid only to rows nearby read as sliding some of the time.
+/// frames and jumped. Started after it, the slide has every frame. It slides to any row in sight: a list
+/// that slid only to rows nearby read as sliding some of the time.
 public struct Highlight<ID: Hashable & Sendable, Content: View>: View {
     let picked: ID?
     @ViewBuilder let content: (ID?) -> Content
     @State private var lit: ID?
-    /// False until the first pick: the highlight is on `picked` itself.
-    @State private var following = false
 
     public init(_ picked: ID?, @ViewBuilder content: @escaping (ID?) -> Content) {
         self.picked = picked
         self.content = content
+        _lit = State(initialValue: picked)
     }
 
     public var body: some View {
-        content(following ? lit : picked)
-            .onChange(of: picked) { old, new in
-                if !following {
-                    lit = old
-                    following = true
-                }
+        content(lit)
+            .onChange(of: picked) { _, new in
                 Task {
                     withAnimation(Motion.selection) { lit = new }
                 }
@@ -40,10 +35,12 @@ public struct RowBackground: View {
     let hovering: Bool
     let color: Color
     let radius: CGFloat
-    /// The row was under the pointer when it was picked. It counts until the highlight has come.
+    /// The pointer was on the row when it was picked. It counts until the highlight has come.
     @State private var held = false
     /// The highlight has come, and lies under the row.
     @State private var arrived = false
+    /// When the pointer last left the row.
+    @State private var left = Date.distantPast
 
     public init(selected: Bool, hovering: Bool, color: Color, radius: CGFloat) {
         self.selected = selected
@@ -64,8 +61,13 @@ public struct RowBackground: View {
                         .transition(.identity)
                 }
             }
+            .onChange(of: hovering) { _, now in
+                if !now {
+                    left = Date()
+                }
+            }
             .onChange(of: selected) { _, now in
-                held = now && hovering
+                held = now && pointed
                 arrived = false
             }
             .task(id: selected) {
@@ -85,6 +87,10 @@ public struct RowBackground: View {
             return hovering ? Palette.rowHover : .clear
         }
         // `held` follows the pick one update later: until then the pointer itself says it.
-        return !arrived && (held || hovering) ? color : .clear
+        return !arrived && (held || pointed) ? color : .clear
     }
+
+    /// The pointer is on the row, or has just left it. A click shows only once the page has changed, and a
+    /// quick hand is somewhere else by then.
+    private var pointed: Bool { hovering || Date().timeIntervalSince(left) < 0.3 }
 }

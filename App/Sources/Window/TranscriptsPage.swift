@@ -229,7 +229,13 @@ struct TranscriptsPage: View {
         revealed = true
         if let id, let (row, group) = layout.place(of: id),
            let place = layout.heights.reveal(row, in: group, from: visible.minY, visible: visible.height) {
-            position.scrollTo(y: place)
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                position.scrollTo(y: place)
+                // The rows there are made in the same update, not once the list has moved.
+                viewport.visible.origin.y = place
+            }
         }
     }
 

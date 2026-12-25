@@ -15,7 +15,10 @@ struct TranscriptRows: View {
 
     var body: some View {
         let heights = layout.heights
-        let slices = heights.slices(from: viewport.near.lowerBound, to: viewport.near.upperBound)
+        // A list that just got shorter is scrolled back only after this: its end is drawn meanwhile.
+        let near = viewport.near
+        let start = min(near.lowerBound, heights.total - (near.upperBound - near.lowerBound))
+        let slices = heights.slices(from: start, to: near.upperBound)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(slices.map { Part(slice: $0, group: layout.groups[$0.group]) }) { part in
                 group(part, heights: heights.groups[part.slice.group])
