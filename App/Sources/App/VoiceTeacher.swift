@@ -213,21 +213,55 @@ final class VoiceTeacher {
         let id = PartID(voice: voice.id, part: part.id)
         let wasPlaying = playing == id
         stopPlaying()
-        guard !wasPlaying, let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: voice.audioPath)) else {
+        guard !wasPlaying else {
             return
         }
-        player.currentTime = part.range.start
-        player.play()
-        self.player = player
+        // Shown at once. The sound follows when the output device is ready.
         playing = id
-        let seconds = part.range.duration
+        let file = URL(fileURLWithPath: voice.audioPath)
+        let range = part.range
         playStop = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            let start = Task.detached(priority: .userInitiated) { Self.sound(of: file, from: range.start) }
+            // A stop, or another part picked, reaches it while it starts.
+            let sound = await withTaskCancellationHandler {
+                await start.value
+            } onCancel: {
+                start.cancel()
+            }
+            guard !Task.isCancelled else {
+                sound?.player.stop()
+                return
+            }
+            if let sound {
+                self?.player = sound.player
+                try? await Task.sleep(for: .seconds(range.duration))
+            }
             guard !Task.isCancelled else {
                 return
             }
             self?.stopPlaying()
         }
+    }
+
+    /// A player that plays. Safe to hand over: whoever started it is done with it, and from then on only the
+    /// main actor uses it.
+    private struct Sound: @unchecked Sendable {
+        let player: AVAudioPlayer
+    }
+
+    /// Starts a file at a place in it. Called away from the main actor: the output device takes a moment to
+    /// start, and nothing on screen would move in that time. Nil when nothing plays: the file can't be read,
+    /// the device doesn't start, or the task was cancelled in the meantime.
+    private nonisolated static func sound(of file: URL, from start: Double) -> Sound? {
+        guard let player = try? AVAudioPlayer(contentsOf: file), !Task.isCancelled else {
+            return nil
+        }
+        player.currentTime = start
+        guard player.play(), !Task.isCancelled else {
+            player.stop()
+            return nil
+        }
+        return Sound(player: player)
     }
 
     func stopPlaying() {

@@ -34,7 +34,6 @@ struct PlayerBar: View {
     /// Remembered in the defaults. Kept as state, not @AppStorage: a defaults change reaches the view
     /// outside the click's animation, so the transcript above jumped to its new height in one frame.
     @State private var showsLanes = UserDefaults.standard.bool(forKey: "playerLanes")
-    @Environment(\.reducesMotion) private var reduced
 
     private static let button: CGFloat = 30
     private static let avatar: CGFloat = 12
@@ -246,6 +245,7 @@ struct PlayerBar: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .foregroundStyle(speaking ? Palette.text : Palette.secondary)
+                            .animation(Motion.swap, value: speaking)
                     }
                     .frame(width: columns.left, alignment: .leading)
                     track(lane, speaking: speaking)
@@ -257,7 +257,6 @@ struct PlayerBar: View {
                 .accessibilityLabel("\(lane.name), \(AppLanguage.current.length(lane.talk))")
             }
         }
-        .animation(reduced ? nil : Motion.swap, value: speaking)
         .padding(.top, Space.medium)
     }
 
@@ -266,8 +265,10 @@ struct PlayerBar: View {
         GeometryReader { space in
             ZStack(alignment: .leading) {
                 Stretches(places: lane.stretches, duration: duration, color: Palette.off).equatable()
+                // Only this fades, not the line over it: that one goes with the bar below.
                 Stretches(places: lane.stretches, duration: duration, color: Palette.text).equatable()
                     .opacity(speaking ? 1 : 0)
+                    .animation(Motion.swap, value: speaking)
                 TimelineView(moving(across: space.size.width)) { timeline in
                     let now = dragged ?? player.position(at: timeline.date.continuous)
                     Rectangle()

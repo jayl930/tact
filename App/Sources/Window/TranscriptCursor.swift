@@ -55,6 +55,21 @@ final class TextFollowing {
     var clicked: Int?
 }
 
+/// Tells when playback starts. A view of its own, so that the page around it isn't made again at Play and
+/// Pause, and every paragraph with it.
+struct PlayTracker: View {
+    let player: TrackPlayer
+    let started: () -> Void
+
+    var body: some View {
+        Color.clear.onChange(of: player.isPlaying) { _, now in
+            if now {
+                started()
+            }
+        }
+    }
+}
+
 /// Tells when playback gets to another line, without drawing the text again for it.
 struct LineTracker: View {
     let cursor: TranscriptCursor

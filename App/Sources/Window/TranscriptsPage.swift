@@ -180,12 +180,14 @@ struct TranscriptsPage: View {
             }
             searchAndFilter(shown)
             if shown.isEmpty, !library.recordings.isEmpty {
-                // Said where the list is, under the search that emptied it.
+                // Said where the list is, under the search that emptied it. Gone at once, like the count: the
+                // rows are back in that same frame, and while it faded it said this over them.
                 Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
+                    .transition(Motion.revealIn)
             }
             // Narrowed to some days, it goes day by day; otherwise the last days, then months.
             let groups = TranscriptGroup.groups(shown, byDay: navigation.filter.days != nil)

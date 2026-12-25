@@ -9,7 +9,8 @@
   - `TactEngineKit`: job and result types, `Transcriber`/`Diarizer` protocols, the pure pipeline, the
     XPC contract and client.
   - `TactCore`: GRDB library, queue policy, recording state machine, Markdown rendering, retention.
-  - `TactAudio`: microphone and system audio capture, track writers. Must not import `TactCore`.
+  - `TactAudio`: microphone and system audio capture, track writers, playback. Must not import `TactCore`.
+    `TactAudioObjC` is the one call of it that is made in Objective-C, to catch its exception.
   - `DesignSystem`: colors, metrics, motion and small shared views.
 - `Gallery/` is the motion gallery: a small app that shows every timing and every moving part of
   `DesignSystem` at any speed, with Reduce Motion on or off. It uses `DesignSystem` only and is never

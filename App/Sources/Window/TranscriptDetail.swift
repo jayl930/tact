@@ -109,6 +109,7 @@ struct TranscriptDetail: View {
             if let segments = recording.result?.segments {
                 CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
             }
+            PlayTracker(player: player) { following.on = true }
         }
         .task(id: hasAudio) {
             if hasAudio {
@@ -144,11 +145,6 @@ struct TranscriptDetail: View {
             player.pause()
         }
         .onChange(of: player.rate) { _, now in rate = Double(now) }
-        .onChange(of: player.isPlaying) { _, now in
-            if now {
-                following.on = true
-            }
-        }
         .animation(Motion.expand, value: confirmingDelete)
         .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
@@ -411,7 +407,7 @@ extension TranscriptDetail {
                 name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
                 number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
                 cursor: cursor,
-                playing: player.isPlaying,
+                player: player,
                 canPlay: canPlay,
                 canEdit: canEdit,
                 draft: editing?.id == paragraph.id ? $draft : nil,
