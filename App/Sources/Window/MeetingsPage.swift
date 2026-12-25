@@ -424,7 +424,7 @@ struct MeetingEditor: View {
                   "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
     }
 
-    /// The name, and the buttons beside it, which shrink to icons before the name is cut.
+    /// The name, and the buttons beside it. The transcripts link gets shorter before the name is cut.
     private var header: some View {
         HStack(spacing: 6) {
             EditableTitle(name: meeting.name, size: TextRole.title.size, editing: $renaming, lines: 3, refuses: { name in
@@ -438,9 +438,8 @@ struct MeetingEditor: View {
             if !renaming {
                 Spacer(minLength: 8)
                 ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                    buttons(compact: true, countOnly: true)
+                    buttons(countOnly: false)
+                    buttons(countOnly: true)
                 }
                 .opacity(confirmingDelete ? 0.5 : 1)
                 .fadesIn()
@@ -449,25 +448,23 @@ struct MeetingEditor: View {
         .frame(minHeight: 28)
     }
 
-    /// The transcripts link, Change name and Delete. `compact` keeps only the icons of the last two,
-    /// for a narrow window; `countOnly` shortens the link to an icon and the number, so a long name
-    /// still shows whole.
-    private func buttons(compact: Bool, countOnly: Bool = false) -> some View {
-        Group {
-            HStack(spacing: 6) {
-                let count = transcriptCount
-                if count > 0 {
-                    ActionButton(countOnly ? "\(count)" : AppLanguage.transcripts(count),
-                                 systemImage: countOnly ? "doc.text" : nil, kind: .quiet) {
-                        navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                        navigation.page = .transcripts
-                    }
-                    .help(countOnly ? AppLanguage.transcripts(count) : "")
+    /// The transcripts link, then Change name and Delete as quiet icons, like a transcript's ⋯.
+    /// `countOnly` shortens the link to an icon and the number, so a long name still shows whole in a
+    /// narrow window.
+    private func buttons(countOnly: Bool) -> some View {
+        HStack(spacing: 4) {
+            let count = transcriptCount
+            if count > 0 {
+                ActionButton(countOnly ? "\(count)" : AppLanguage.transcripts(count),
+                             systemImage: countOnly ? "doc.text" : nil, kind: .quiet) {
+                    navigation.filter = TranscriptFilter(meetingID: meeting.id)
+                    navigation.page = .transcripts
                 }
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                    confirmingDelete = true
-                }
+                .help(countOnly ? AppLanguage.transcripts(count) : "")
+            }
+            ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", kind: .quiet, iconOnly: true) { renaming = true }
+            ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .quiet, iconOnly: true) {
+                confirmingDelete = true
             }
         }
         .fixedSize()

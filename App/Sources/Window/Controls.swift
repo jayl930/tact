@@ -108,13 +108,12 @@ struct EditableTitle: View {
 enum ButtonKind {
     /// The one main step on a screen: Save, Transcribe, an empty page's first step.
     case primary
-    /// Every other button: Change name, Download, Allow…, + Add.
+    /// Every other button: Locate…, Download, Allow…, + Add.
     case secondary
-    /// Text or an icon that gets a background on hover: Cancel, Filter, Add to favorites, ⋯.
+    /// Text or an icon that gets a background on hover: Cancel, Filter, ⋯, and Change name and Delete
+    /// in a page's header.
     case quiet
-    /// The first step of deleting, in the warning color.
-    case danger
-    /// The red Delete that confirms it.
+    /// The red Delete that confirms deleting.
     case destructive
 }
 
@@ -167,7 +166,7 @@ struct ActionStyle: ButtonStyle {
         private var weight: Font.Weight {
             switch kind {
             case .primary, .destructive: .semibold
-            case .secondary, .danger: .medium
+            case .secondary: .medium
             case .quiet: .regular
             }
         }
@@ -177,7 +176,6 @@ struct ActionStyle: ButtonStyle {
             case .primary: Palette.buttonForeground
             case .secondary: Palette.text
             case .quiet: hot ? Palette.text : Palette.secondary
-            case .danger: Palette.warning
             // On the light red of dark mode, white is hard to read.
             case .destructive: scheme == .dark ? Palette.buttonForeground : .white
             }
@@ -186,7 +184,7 @@ struct ActionStyle: ButtonStyle {
         private var background: Color {
             switch kind {
             case .primary: Palette.buttonBackground.opacity(hot ? 0.88 : 1)
-            case .secondary, .danger: hot ? Palette.control : Palette.tile
+            case .secondary: hot ? Palette.control : Palette.tile
             case .quiet: hot ? Palette.rowHover : .clear
             case .destructive: Palette.failed.opacity(hot ? 0.88 : 1)
             }
@@ -195,7 +193,7 @@ struct ActionStyle: ButtonStyle {
 }
 
 /// A button of one of the `ButtonKind`s, with a title, an icon, or both. `iconOnly` keeps the icon and
-/// moves the title to the tooltip and VoiceOver: a bare icon, or a header button in a narrow window.
+/// moves the title to the tooltip and VoiceOver: for a bare icon, like those in a page's header.
 struct ActionButton: View {
     let title: String
     var systemImage: String?

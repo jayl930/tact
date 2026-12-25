@@ -75,7 +75,7 @@ struct PluginDetail: View {
 
     // MARK: Header
 
-    /// Mark, name, its switch, and the buttons, which shrink to icons before the name is cut.
+    /// Mark, name, its switch, and the buttons.
     private var header: some View {
         HStack(spacing: 6) {
             PluginMark(name: plugin.name, kind: plugin.kind, size: Metrics.titleAvatar)
@@ -87,26 +87,23 @@ struct PluginDetail: View {
             .opacity(confirmingDelete ? 0.5 : 1)
             if !renaming {
                 Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirmingDelete ? 0.5 : 1)
-                .fadesIn()
+                buttons
+                    .opacity(confirmingDelete ? 0.5 : 1)
+                    .fadesIn()
             }
         }
         .frame(minHeight: 28)
     }
 
-    private func buttons(compact: Bool) -> some View {
-        Group {
-            HStack(spacing: 6) {
-                useSwitch
-                    .padding(.trailing, 6)
-                ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", iconOnly: compact) { renaming = true }
-                ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .danger, iconOnly: compact) {
-                    confirmingDelete = true
-                }
+    /// The switch stays in sight, as it shows whether the plugin is in use. Change name and Delete are
+    /// quiet icons, like a transcript's ⋯.
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            useSwitch
+                .padding(.trailing, 6)
+            ActionButton(tr("Change name", "이름 변경"), systemImage: "pencil", kind: .quiet, iconOnly: true) { renaming = true }
+            ActionButton(tr("Delete", "삭제"), systemImage: "trash", kind: .quiet, iconOnly: true) {
+                confirmingDelete = true
             }
         }
         .fixedSize()

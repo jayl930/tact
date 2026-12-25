@@ -135,11 +135,8 @@ private struct FolderDetail: View {
                     .layoutPriority(1)
                     .opacity(confirming ? 0.5 : 1)
                 Spacer(minLength: 8)
-                ViewThatFits(in: .horizontal) {
-                    buttons(compact: false)
-                    buttons(compact: true)
-                }
-                .opacity(confirming ? 0.5 : 1)
+                buttons
+                    .opacity(confirming ? 0.5 : 1)
             }
             if confirming {
                 InlineConfirm(question: removeQuestion, confirmTitle: tr("Remove", "제거"),
@@ -214,17 +211,18 @@ private struct FolderDetail: View {
         ].compactMap(\.self).joined(separator: ", ")
     }
 
-    /// Show in Finder, or Locate… for a folder that moved, and Remove. `compact` keeps only icons.
-    private func buttons(compact: Bool) -> some View {
-        HStack(spacing: 6) {
+    /// Show in Finder and Remove, as quiet icons like a transcript's ⋯. For a folder that moved,
+    /// Locate… comes first and keeps its text, since it is what fixes it.
+    private var buttons: some View {
+        HStack(spacing: 4) {
             if missing {
                 ActionButton(tr("Locate…", "위치 찾기…"), action: locate)
             } else {
-                ActionButton(tr("Show in Finder", "Finder에서 보기"), systemImage: "arrow.up.forward.app", iconOnly: compact) {
+                ActionButton(tr("Show in Finder", "Finder에서 보기"), systemImage: "arrow.up.forward.app", kind: .quiet, iconOnly: true) {
                     NSWorkspace.shared.activateFileViewerSelecting([folder.url])
                 }
             }
-            ActionButton(tr("Remove from list", "목록에서 제거"), systemImage: "minus.circle", kind: .danger, iconOnly: compact) {
+            ActionButton(tr("Remove from list", "목록에서 제거"), systemImage: "minus.circle", kind: .quiet, iconOnly: true) {
                 confirming = true
             }
         }
