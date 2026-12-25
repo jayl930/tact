@@ -165,7 +165,7 @@ private final class FakeDeck: PlaybackDeck {
         #expect(player.position == 2)
     }
 
-    /// The device keeps running, and what shows `isPlaying` isn't told of a change that is none.
+    /// What shows `isPlaying` isn't told of a change that is none.
     @Test func aSeekWhilePlayingDoesNotStopInBetween() async throws {
         let player = try await opened()
         player.play(from: 1)

@@ -245,6 +245,7 @@ struct PlayerBar: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .foregroundStyle(speaking ? Palette.text : Palette.secondary)
+                            .animation(Motion.swap, value: speaking)
                     }
                     .frame(width: columns.left, alignment: .leading)
                     track(lane, speaking: speaking)
@@ -256,7 +257,6 @@ struct PlayerBar: View {
                 .accessibilityLabel("\(lane.name), \(AppLanguage.current.length(lane.talk))")
             }
         }
-        .animation(Motion.swap, value: speaking)
         .padding(.top, Space.medium)
     }
 
@@ -265,8 +265,10 @@ struct PlayerBar: View {
         GeometryReader { space in
             ZStack(alignment: .leading) {
                 Stretches(places: lane.stretches, duration: duration, color: Palette.off).equatable()
+                // Only this fades, not the line over it: that one goes with the bar below.
                 Stretches(places: lane.stretches, duration: duration, color: Palette.text).equatable()
                     .opacity(speaking ? 1 : 0)
+                    .animation(Motion.swap, value: speaking)
                 TimelineView(moving(across: space.size.width)) { timeline in
                     let now = dragged ?? player.position(at: timeline.date.continuous)
                     Rectangle()
