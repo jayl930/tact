@@ -165,7 +165,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
     }
 
     /// Starts every track that has something left at `seconds`. All start at one moment that is a little
-    /// ahead, which keeps them in step. Nil when one can't start, and then none plays.
+    /// ahead, which keeps them in step. Nil when one can't start or none has anything left: then none plays.
     private func start(from seconds: Double) -> PlayingSound? {
         var nodes: [AVAudioPlayerNode] = []
         for track in tracks {
@@ -182,11 +182,9 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         let ahead = 0.05
         let time = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: ahead))
         let start = ContinuousClock.now.advanced(by: .seconds(ahead))
-        for node in nodes {
-            guard startNode(node, at: time) else {
-                halt()
-                return nil
-            }
+        guard !nodes.isEmpty, nodes.allSatisfy({ startNode($0, at: time) }) else {
+            halt()
+            return nil
         }
         let playing = PlayingNodes(nodes: nodes)
         return PlayingSound(start: start, played: { playing.played() })

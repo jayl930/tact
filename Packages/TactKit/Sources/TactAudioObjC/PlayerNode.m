@@ -3,7 +3,8 @@
 BOOL TactStartNode(AVAudioPlayerNode *node, AVAudioTime *time) {
     @try {
         [node playAtTime:time];
-        return YES;
+        // True from here on, also when the time is still to come.
+        return node.isPlaying;
     } @catch (NSException *exception) {
         return NO;
     }

@@ -280,10 +280,30 @@ private final class FakeDeck: PlaybackDeck {
         #expect(deck.calls == [.play(from: 1), .stop])
     }
 
-    /// A node that is attached to no engine can't play, like one whose engine has just stopped. AVFAudio
-    /// raises an exception for both, and uncaught it would end the tests here.
-    @Test func aNodeThatCannotStartSaysSo() {
-        #expect(!startNode(AVAudioPlayerNode(), at: AVAudioTime(hostTime: mach_absolute_time())))
+    /// AVFAudio raises an exception for a node that is attached to no engine. Uncaught, it would end the tests.
+    @Test func aNodeWithoutAnEngineDoesNotStart() {
+        #expect(!startNode(AVAudioPlayerNode(), at: soon))
+    }
+
+    /// The deck can't look early enough whether its engine still runs. This engine renders into memory, so no
+    /// output device is needed.
+    @Test(arguments: [true, false]) func aNodeStartsWhenItsEngineRuns(runs: Bool) throws {
+        let engine = AVAudioEngine()
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+        let node = AVAudioPlayerNode()
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        if runs {
+            try engine.start()
+        }
+        #expect(startNode(node, at: soon) == runs)
+        engine.stop()
+    }
+
+    /// As far ahead as the deck starts its nodes.
+    private var soon: AVAudioTime {
+        AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05))
     }
 
     @Test func filesThatCannotBeReadLeaveNothingToPlay() async throws {
