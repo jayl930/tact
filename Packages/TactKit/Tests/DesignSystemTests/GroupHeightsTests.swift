@@ -7,7 +7,7 @@ struct GroupHeightsTests {
     private let list = GroupHeights([[50, 50], [32], [50, 50, 56]], heading: 36, trail: 12)
 
     @Test func theListIsAsLongAsItsHeadingsAndRows() {
-        #expect(list.total == 136 + 68 + 192 + 12)
+        #expect(list.total == CGFloat(136 + 68 + 192 + 12))
         #expect(list.top(of: 0, in: 0) == 36)
         #expect(list.top(of: 1, in: 0) == 86)
         #expect(list.top(of: 0, in: 1) == 172)
