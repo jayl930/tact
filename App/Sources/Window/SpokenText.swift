@@ -12,8 +12,10 @@ import TactEngineKit
 /// is still to come had a color of its own in the text, every text in sight was laid out again at each press,
 /// which was most of the 50 ms or so that the main thread was held for (measured).
 struct SpokenText: View {
-    /// What the paragraph says. The line being played is filled in here.
+    /// What the paragraph says. The sentence being played is filled in here.
     let sentences: Sentences
+    /// Every sentence's line in the transcript.
+    let lines: [Int]
     let cursor: TranscriptCursor
     let player: TrackPlayer
 
@@ -21,12 +23,13 @@ struct SpokenText: View {
         let line = cursor.line
         var text = sentences
         // The texts of the other paragraphs aren't told which line it is, so they stay as they are.
-        text.played = line.flatMap { sentences.lines.contains($0) ? $0 : nil }
-        let upcoming = Upcoming(of: sentences.lines, played: line, playing: player.isPlaying)
+        text.played = line.flatMap { lines.firstIndex(of: $0) }
+        // From this sentence on, the paragraph is still to come. Nil when nothing in it is.
+        let upcoming = player.isPlaying ? lines.firstIndex { $0 > line ?? -1 } : nil
         // A paragraph that is still to come from its first word to its last is dimmed as one picture, which
         // doesn't even draw its text again. At Play that is nearly every paragraph in sight. Not with words
         // marked in it, because what is behind them keeps its full strength.
-        let asOne = upcoming == .everything && sentences.marks.isEmpty && sentences.found == nil
+        let asOne = upcoming == 0 && !sentences.marksWords
         return text
             .equatable()
             // The renderer reaches the text through the environment, so it can stay outside the view that
@@ -39,148 +42,121 @@ struct SpokenText: View {
                 current: Palette.foundCurrent,
                 // Asked for only where the played line is: the word moves several times a second.
                 playing: text.played == nil ? nil : cursor.word,
-                upcoming: asOne ? .nothing : upcoming
+                upcoming: asOne ? nil : upcoming
             ))
             .opacity(asOne ? Palette.upcoming : 1)
+            // The renderer takes over in one frame, so this may not ease. It would when the pointer comes or
+            // goes in the same moment, which eases all that changes in the paragraph then.
+            .animation(nil, value: asOne)
     }
 }
 
-/// What a paragraph says, as one text. Every sentence is a link to its time and is marked with its line's
-/// number, by which `HighlightRenderer` knows the ones that are still to come. The sentence being played is
-/// made word by word, each word marked with its place.
+/// A sentence as a paragraph's text shows it.
+struct Sentence: Equatable {
+    /// Its place in the paragraph, counted from 0.
+    let place: Int
+    let segment: Segment
+    /// What a click on it opens, to play it. Nil while there is nothing to play.
+    let link: URL?
+    /// The places in it of words to mark: where Replace all would write a corrected word.
+    let marks: Set<Int>
+    /// Which of the words that a search found in it is the one being looked at. Nil when none of them is.
+    let current: Int?
+}
+
+/// What a paragraph says, as one text. Every sentence is a link to its time and is marked with its place, by
+/// which `HighlightRenderer` knows the ones that are still to come. The sentence being played is made word by
+/// word, each word marked with its place.
 ///
 /// Making this text and laying it out is what costs the most in a paragraph. So it compares what it is made
 /// from, and stays as it is when only something else changes: the pointer comes or goes, playback starts or
-/// stops, or it gets to another line in another paragraph.
+/// stops, or it gets to another line in another paragraph. A line's number in the transcript is not in here.
+/// A correction that takes a line out gives every later line another number, and all the texts after it would
+/// be made again, right between press and release when it is the click on a sentence that saves it.
 struct Sentences: View, Equatable {
-    /// The paragraph's lines.
-    let lines: [Int]
-    /// The whole transcript's. Only those of the paragraph's lines are shown and compared.
-    let segments: [Segment]
+    let all: [Sentence]
     let language: String
-    /// Whether a click on a sentence plays it.
-    let links: Bool
-    /// Words to mark, by line and place in the line: where Replace all would write a corrected word.
-    let marks: [Int: Set<Int>]
     /// What the list is searched for, wherever this paragraph says it.
-    let found: FoundMark?
-    /// The line being played, when it is one of these. Only that sentence is made word by word, since that
-    /// makes a text heavier.
+    let found: String?
+    /// The place of the sentence being played, when it is one of these. Only that one is made word by word,
+    /// since that makes a text heavier.
     var played: Int?
 
-    /// A link says when its line starts and which of the lines that start then it is, so that is compared too.
-    nonisolated static func == (old: Sentences, new: Sentences) -> Bool {
-        guard old.lines == new.lines, old.language == new.language, old.links == new.links, old.marks == new.marks,
-              old.found == new.found, old.played == new.played else {
-            return false
-        }
-        return old.lines.allSatisfy { line in
-            old.segments[line] == new.segments[line]
-                && Transcript.nth(of: line, in: old.segments) == Transcript.nth(of: line, in: new.segments)
-        }
+    /// Whether anything may be drawn behind words in it, other than for the sentence being played.
+    var marksWords: Bool {
+        found != nil || all.contains { !$0.marks.isEmpty }
     }
 
     var body: some View {
-        let gap = Transcript.separator(language: language)
         var text = Text(verbatim: "")
-        for line in lines {
-            var sentence: Text
-            let marked = marks[line] ?? []
-            if line == played || !marked.isEmpty {
-                sentence = Text(verbatim: "")
-                for (index, word) in Transcript.words(of: segments[line], language: language).enumerated() {
-                    if index > 0 {
-                        sentence = Text("\(sentence)\(mark(piece(gap, line: line), word: nil, in: line))")
-                    }
-                    let part = mark(piece(word.text, line: line), word: index, in: line)
-                        .customAttribute(WordMark(on: marked.contains(index)))
-                    sentence = Text("\(sentence)\(part)")
-                }
-            } else {
-                sentence = searched(segments[line].text.trimmingCharacters(in: .whitespacesAndNewlines), line: line)
-            }
-            if line != lines.first {
+        for sentence in all {
+            if sentence.place > 0 {
                 text = Text("\(text)\(Text(verbatim: gap))")
             }
-            text = Text("\(text)\(sentence)")
+            let said = sentence.place == played || !sentence.marks.isEmpty ? byWord(sentence) : searched(sentence)
+            text = Text("\(text)\(said)")
+        }
+        return text
+    }
+
+    /// What goes between two sentences or words.
+    private var gap: String { Transcript.separator(language: language) }
+
+    /// A sentence made word by word.
+    private func byWord(_ sentence: Sentence) -> Text {
+        var text = Text(verbatim: "")
+        for (index, word) in Transcript.words(of: sentence.segment, language: language).enumerated() {
+            if index > 0 {
+                text = Text("\(text)\(mark(piece(gap, of: sentence), word: nil, in: sentence))")
+            }
+            let part = mark(piece(word.text, of: sentence), word: index, in: sentence)
+                .customAttribute(WordMark(on: sentence.marks.contains(index)))
+            text = Text("\(text)\(part)")
         }
         return text
     }
 
     /// A sentence with the words the list is searched for marked, each time it says them.
-    private func searched(_ string: String, line: Int) -> Text {
-        guard let found else {
-            return piece(string, line: line)
-        }
-        let ranges = TextMatch.ranges(of: found.text, in: string)
+    private func searched(_ sentence: Sentence) -> Text {
+        let string = sentence.segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ranges = found.map { TextMatch.ranges(of: $0, in: string) } ?? []
         guard !ranges.isEmpty else {
-            return piece(string, line: line)
+            return piece(string, of: sentence)
         }
         var text = Text(verbatim: "")
         var start = string.startIndex
         for (nth, range) in ranges.enumerated() {
-            let hit = piece(String(string[range]), line: line)
-                .customAttribute(FoundHighlight(current: found.current == FoundPlaces.Place(line: line, nth: nth)))
-            text = Text("\(text)\(piece(String(string[start..<range.lowerBound]), line: line))\(hit)")
+            let hit = piece(String(string[range]), of: sentence)
+                .customAttribute(FoundHighlight(current: nth == sentence.current))
+            text = Text("\(text)\(piece(String(string[start..<range.lowerBound]), of: sentence))\(hit)")
             start = range.upperBound
         }
-        return Text("\(text)\(piece(String(string[start...]), line: line))")
+        return Text("\(text)\(piece(String(string[start...]), of: sentence))")
     }
 
     /// In the sentence being played, every piece is marked, and each word with its place: the text stays the
     /// same from word to word.
-    private func mark(_ text: Text, word: Int?, in line: Int) -> Text {
-        guard line == played else {
+    private func mark(_ text: Text, word: Int?, in sentence: Sentence) -> Text {
+        guard sentence.place == played else {
             return text
         }
         return text.customAttribute(PlayHighlight(word: word))
     }
 
-    /// Part of a sentence, linked to the sentence's time. The link does not carry the line's number,
-    /// because a correction that takes a line out gives every later line another one. The mark does: with
-    /// other numbers the text is made again.
-    private func piece(_ string: String, line: Int) -> Text {
+    /// Part of a sentence, linked to the sentence's time.
+    private func piece(_ string: String, of sentence: Sentence) -> Text {
         var part = AttributedString(string)
         // A link that has no color of its own is drawn in the accent color.
         part[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Palette.text
-        if links {
-            part.link = Transcript.link(to: line, in: segments)
-        }
-        return Text(part).customAttribute(SentenceMark(line: line))
+        part.link = sentence.link
+        return Text(part).customAttribute(SentenceMark(place: sentence.place))
     }
 }
 
-/// Which of a paragraph's sentences are still to come while the recording plays.
-///
-/// It says no more than what matters to that paragraph. So for most paragraphs it stays the same as playback
-/// goes from line to line, and only the ones it changes for are drawn again.
-enum Upcoming: Equatable {
-    /// Nothing plays, or playback has got to the paragraph's last line or past it.
-    case nothing
-    /// Playback has yet to get to the paragraph.
-    case everything
-    /// The sentences after this line. It is the one being played, and in the paragraph.
-    case after(Int)
-
-    /// - Parameters:
-    ///   - lines: The paragraph's lines.
-    ///   - played: The line being played, in whichever paragraph it is. Nil before the first one.
-    init(of lines: [Int], played: Int?, playing: Bool) {
-        let played = played ?? -1
-        if !playing || lines.allSatisfy({ $0 <= played }) {
-            self = .nothing
-        } else if lines.allSatisfy({ $0 > played }) {
-            self = .everything
-        } else {
-            self = .after(played)
-        }
-    }
-}
-
-/// Marks every sentence with its line's number, whether anything plays or not. Marked only while it plays,
-/// the text would change at Play and be laid out again.
+/// Marks every sentence with its place in the paragraph, whether anything plays or not. Marked only while it
+/// plays, the text would change at Play and be laid out again.
 struct SentenceMark: TextAttribute {
-    let line: Int
+    let place: Int
 }
 
 /// Marks the sentence being played, and in it each word by its place.
@@ -207,7 +183,8 @@ struct HighlightRenderer: TextRenderer, Equatable {
     var current: Color = .clear
     /// The place in its sentence of the word being said.
     var playing: Int?
-    var upcoming = Upcoming.nothing
+    /// The place of the first sentence that is still to come. Nil when none is.
+    var upcoming: Int?
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
@@ -246,29 +223,24 @@ struct HighlightRenderer: TextRenderer, Equatable {
     /// Draws a line's letters over what was drawn behind them. Only they are dimmed: a word that a search
     /// found keeps its background as it is, also in a sentence that is still to come.
     private func drawLetters(of line: Text.Layout.Line, in context: inout GraphicsContext) {
+        let places = upcoming == nil ? [] : line.compactMap { $0[SentenceMark.self]?.place }
+        guard let upcoming, let first = places.min(), let last = places.max(), last >= upcoming else {
+            context.draw(line)
+            return
+        }
         // A copy draws to the same place. What is changed in it doesn't reach the one it was made from.
         var dim = context
         dim.opacity *= Palette.upcoming
-        switch upcoming {
-        case .nothing:
-            context.draw(line)
-        case .everything:
+        guard first < upcoming else {
             dim.draw(line)
-        case .after(let played):
-            let sentences = line.compactMap { $0[SentenceMark.self]?.line }
-            if let first = sentences.min(), first > played {
-                dim.draw(line)
-            } else if let last = sentences.max(), last > played {
-                // The played sentence, or one before it, ends on this line, and one that is to come begins.
-                for run in line {
-                    if let mark = run[SentenceMark.self], mark.line > played {
-                        dim.draw(run)
-                    } else {
-                        context.draw(run)
-                    }
-                }
+            return
+        }
+        // On this line the sentence being played ends, and one that is still to come begins.
+        for run in line {
+            if let place = run[SentenceMark.self]?.place, place >= upcoming {
+                dim.draw(run)
             } else {
-                context.draw(line)
+                context.draw(run)
             }
         }
     }

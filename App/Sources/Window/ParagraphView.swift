@@ -70,7 +70,7 @@ struct ParagraphView: View {
                 if let draft {
                     editor(draft)
                 } else {
-                    SpokenText(sentences: sentences, cursor: cursor, player: player)
+                    SpokenText(sentences: sentences, lines: paragraph.lines, cursor: cursor, player: player)
                         .textRole(.transcript)
                         .lineSpacing(Self.lineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,7 +179,15 @@ struct ParagraphView: View {
 
     /// What the text says, and what is marked in it.
     private var sentences: Sentences {
-        Sentences(lines: paragraph.lines, segments: result.segments, language: recording.language, links: canPlay,
-                  marks: marks, found: found)
+        let all = paragraph.lines.enumerated().map { place, line in
+            Sentence(
+                place: place,
+                segment: result.segments[line],
+                link: canPlay ? Transcript.link(to: line, in: result.segments) : nil,
+                marks: marks[line] ?? [],
+                current: found?.current.line == line ? found?.current.nth : nil
+            )
+        }
+        return Sentences(all: all, language: recording.language, found: found?.text)
     }
 }
