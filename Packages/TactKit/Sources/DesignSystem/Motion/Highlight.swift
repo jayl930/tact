@@ -74,8 +74,12 @@ public struct RowBackground: View {
                 rested = nil
             }
             .task(id: selected) {
+                // Nothing moves for a row that has just been made.
+                guard rested != selected else {
+                    return
+                }
                 try? await Task.sleep(for: .seconds(Motion.selectionSettles))
-                if !Task.isCancelled, rested != selected {
+                if !Task.isCancelled {
                     withAnimation(Motion.unhover) { rested = selected }
                 }
             }
