@@ -36,13 +36,11 @@ struct SpokenText: View {
             // compares. That is why the text isn't laid out again for a new one: it finds the text as it was,
             // and only draws it.
             .textRenderer(HighlightRenderer(
-                sentence: Palette.sentence,
-                word: Palette.word,
-                found: Palette.found,
-                current: Palette.foundCurrent,
+                played: text.played,
                 // Asked for only where the played line is: the word moves several times a second.
-                playing: text.played == nil ? nil : cursor.word,
-                upcoming: asOne ? nil : upcoming
+                word: text.played == nil ? nil : cursor.word,
+                upcoming: asOne ? nil : upcoming,
+                marksWords: sentences.marksWords
             ))
             .opacity(asOne ? Palette.upcoming : 1)
             // The renderer takes over in one frame, so this may not ease. It would when the pointer comes or
@@ -65,8 +63,8 @@ struct Sentence: Equatable {
 }
 
 /// What a paragraph says, as one text. Every sentence is a link to its time and is marked with its place, by
-/// which `HighlightRenderer` knows the ones that are still to come. The sentence being played is made word by
-/// word, each word marked with its place.
+/// which `HighlightRenderer` knows the one being played and those that are still to come. The one being played
+/// is made word by word, each word marked with its place.
 ///
 /// Making this text and laying it out is what costs the most in a paragraph. So it compares what it is made
 /// from, and stays as it is when only something else changes: the pointer comes or goes, playback starts or
@@ -82,7 +80,7 @@ struct Sentences: View, Equatable {
     /// since that makes a text heavier.
     var played: Int?
 
-    /// Whether anything may be drawn behind words in it, other than for the sentence being played.
+    /// Whether anything may be drawn behind words in it besides the sentence being played and its word.
     var marksWords: Bool {
         found != nil || all.contains { !$0.marks.isEmpty }
     }
@@ -105,12 +103,12 @@ struct Sentences: View, Equatable {
     /// A sentence made word by word.
     private func byWord(_ sentence: Sentence) -> Text {
         var text = Text(verbatim: "")
-        for (index, word) in Transcript.words(of: sentence.segment, language: language).enumerated() {
-            if index > 0 {
-                text = Text("\(text)\(mark(piece(gap, of: sentence), word: nil, in: sentence))")
+        for (place, word) in Transcript.words(of: sentence.segment, language: language).enumerated() {
+            if place > 0 {
+                text = Text("\(text)\(piece(gap, of: sentence))")
             }
-            let part = mark(piece(word.text, of: sentence), word: index, in: sentence)
-                .customAttribute(WordMark(on: sentence.marks.contains(index)))
+            let part = piece(word.text, of: sentence)
+                .customAttribute(WordMark(place: place, isMarked: sentence.marks.contains(place)))
             text = Text("\(text)\(part)")
         }
         return text
@@ -134,15 +132,6 @@ struct Sentences: View, Equatable {
         return Text("\(text)\(piece(String(string[start...]), of: sentence))")
     }
 
-    /// In the sentence being played, every piece is marked, and each word with its place: the text stays the
-    /// same from word to word.
-    private func mark(_ text: Text, word: Int?, in sentence: Sentence) -> Text {
-        guard sentence.place == played else {
-            return text
-        }
-        return text.customAttribute(PlayHighlight(word: word))
-    }
-
     /// Part of a sentence, linked to the sentence's time.
     private func piece(_ string: String, of sentence: Sentence) -> Text {
         var part = AttributedString(string)
@@ -153,20 +142,18 @@ struct Sentences: View, Equatable {
     }
 }
 
-/// Marks every sentence with its place in the paragraph, whether anything plays or not. Marked only while it
-/// plays, the text would change at Play and be laid out again.
+/// Marks all of a sentence with its place in the paragraph, whether anything plays or not. Marked only while
+/// it plays, the text would change at Play and be laid out again.
 struct SentenceMark: TextAttribute {
     let place: Int
 }
 
-/// Marks the sentence being played, and in it each word by its place.
-struct PlayHighlight: TextAttribute {
-    let word: Int?
-}
-
-/// Marks a word Replace all would change.
+/// Marks a word with its place in the sentence, in one that is made word by word. So the text stays the same
+/// from word to word.
 struct WordMark: TextAttribute {
-    let on: Bool
+    let place: Int
+    /// Replace all would change it.
+    let isMarked: Bool
 }
 
 /// Draws the highlight behind the sentence being played, with the same room above and below its text
@@ -176,72 +163,90 @@ struct WordMark: TextAttribute {
 /// Every text in sight gets a new one for each line that is played. They can be compared, so that a text
 /// isn't drawn again for one that draws the same.
 struct HighlightRenderer: TextRenderer, Equatable {
-    let sentence: Color
-    let word: Color
-    /// Behind words a search found, and around the one being looked at.
-    var found: Color = .clear
-    var current: Color = .clear
-    /// The place in its sentence of the word being said.
-    var playing: Int?
+    /// The place of the sentence being played, and in it that of the word being said.
+    var played: Int?
+    var word: Int?
     /// The place of the first sentence that is still to come. Nil when none is.
     var upcoming: Int?
+    /// Whether to look for words that a search found, and for those that Replace all would change.
+    var marksWords = false
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        // Nearly every text, nearly always.
+        guard played != nil || upcoming != nil || marksWords else {
+            for line in layout {
+                context.draw(line)
+            }
+            return
+        }
+        // Draws to the same place. What is changed in a copy doesn't reach the one it was made from.
+        var dim = context
+        dim.opacity *= Palette.upcoming
         for line in layout {
-            var marked: CGRect?
-            var words: [CGRect] = []
-            for run in line {
-                if let hit = run[FoundHighlight.self] {
-                    let bounds = RoundedRectangle(cornerRadius: 3).path(in: run.typographicBounds.rect.insetBy(dx: -1, dy: -2))
-                    context.fill(bounds, with: .color(found))
-                    if hit.current {
-                        context.stroke(bounds, with: .color(current), lineWidth: 1.5)
-                    }
-                }
-                if run[WordMark.self]?.on == true {
-                    words.append(run.typographicBounds.rect)
-                }
-                guard let mark = run[PlayHighlight.self] else {
-                    continue
-                }
-                let bounds = run.typographicBounds.rect
-                marked = marked.map { $0.union(bounds) } ?? bounds
-                if let word = mark.word, word == playing {
-                    words.append(bounds)
+            // Which sentence every run belongs to. Asked for once: a long paragraph has hundreds of runs, and
+            // it is drawn again for every word that is said. Nil for what goes between two sentences.
+            let places = line.map { $0[SentenceMark.self]?.place }
+            drawMarks(on: line, of: places, in: context)
+            // Only the letters are dimmed. A word that a search found keeps what is behind it as it is, also in
+            // a sentence that is still to come.
+            let sentences = places.compactMap(\.self)
+            guard let upcoming, let first = sentences.min(), let last = sentences.max(), last >= upcoming else {
+                context.draw(line)
+                continue
+            }
+            guard first < upcoming else {
+                dim.draw(line)
+                continue
+            }
+            // The sentence being played ends on this line, and one that is still to come begins.
+            for (run, place) in zip(line, places) {
+                if let place, place >= upcoming {
+                    dim.draw(run)
+                } else {
+                    context.draw(run)
                 }
             }
-            if let marked {
-                context.fill(RoundedRectangle(cornerRadius: 5).path(in: marked.insetBy(dx: -2, dy: -3)), with: .color(sentence))
-            }
-            for bounds in words {
-                context.fill(RoundedRectangle(cornerRadius: 4).path(in: bounds.insetBy(dx: -1, dy: -1)), with: .color(word))
-            }
-            drawLetters(of: line, in: &context)
         }
     }
 
-    /// Draws a line's letters over what was drawn behind them. Only they are dimmed: a word that a search
-    /// found keeps its background as it is, also in a sentence that is still to come.
-    private func drawLetters(of line: Text.Layout.Line, in context: inout GraphicsContext) {
-        let places = upcoming == nil ? [] : line.compactMap { $0[SentenceMark.self]?.place }
-        guard let upcoming, let first = places.min(), let last = places.max(), last >= upcoming else {
-            context.draw(line)
-            return
-        }
-        // A copy draws to the same place. What is changed in it doesn't reach the one it was made from.
-        var dim = context
-        dim.opacity *= Palette.upcoming
-        guard first < upcoming else {
-            dim.draw(line)
-            return
-        }
-        // On this line the sentence being played ends, and one that is still to come begins.
-        for run in line {
-            if let place = run[SentenceMark.self]?.place, place >= upcoming {
-                dim.draw(run)
-            } else {
-                context.draw(run)
+    /// Draws what is behind a line's letters: the words that a search found, then the sentence being played,
+    /// then the word being said and those that Replace all would change.
+    private func drawMarks(on line: Text.Layout.Line, of places: [Int?], in context: GraphicsContext) {
+        var sentence: CGRect?
+        var words: [CGRect] = []
+        for (run, place) in zip(line, places) {
+            let isPlayed = place != nil && place == played
+            guard isPlayed || marksWords else {
+                continue
             }
+            let bounds = run.typographicBounds.rect
+            if isPlayed {
+                sentence = sentence?.union(bounds) ?? bounds
+            }
+            if let mark = run[WordMark.self] {
+                if mark.isMarked {
+                    words.append(bounds)
+                }
+                // A marked word that is being said gets it twice, so it stands out among the others.
+                if isPlayed, mark.place == word {
+                    words.append(bounds)
+                }
+            }
+            if let hit = run[FoundHighlight.self] {
+                let box = RoundedRectangle(cornerRadius: 3).path(in: bounds.insetBy(dx: -1, dy: -2))
+                context.fill(box, with: .color(Palette.found))
+                if hit.current {
+                    context.stroke(box, with: .color(Palette.foundCurrent), lineWidth: 1.5)
+                }
+            }
+        }
+        if let sentence {
+            let box = RoundedRectangle(cornerRadius: 5).path(in: sentence.insetBy(dx: -2, dy: -3))
+            context.fill(box, with: .color(Palette.sentence))
+        }
+        for bounds in words {
+            let box = RoundedRectangle(cornerRadius: 4).path(in: bounds.insetBy(dx: -1, dy: -1))
+            context.fill(box, with: .color(Palette.word))
         }
     }
 }
