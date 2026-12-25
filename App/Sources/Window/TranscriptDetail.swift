@@ -96,7 +96,7 @@ struct TranscriptDetail: View {
                 UnfinishedTranscript(recording: recording)
             }
         }
-        .floatingMenu(width: 208, close: { openSpeaker = nil }, content: { height in
+        .floatingMenu(width: 220, close: { openSpeaker = nil }, content: { height in
             if let result = recording.result, let speaker = result.speakers.first(where: { $0.index == openSpeaker }) {
                 SpeakerMenu(recording: recording, result: result, speaker: speaker, height: height) { person in
                     openSpeaker = nil

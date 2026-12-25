@@ -24,13 +24,14 @@ struct FilterPanel: View {
     @Environment(Navigation.self) private var navigation
     let height: CGFloat
 
-    static let height: CGFloat = 320
+    /// Ends the lists about half way through a row, so the cut one says that they scroll.
+    static let height: CGFloat = 328
 
     var body: some View {
         @Bindable var navigation = navigation
         VStack(spacing: Space.small) {
-            Segmented(selection: $navigation.filterTab, options: FilterTab.allCases, track: Palette.background,
-                      thumb: Palette.control, fills: true) { $0.title }
+            Segmented(selection: $navigation.filterTab, options: FilterTab.allCases, track: Palette.menuTrack,
+                      thumb: Palette.menuThumb, fills: true) { $0.title }
             switch navigation.filterTab {
             case .days: DaysPicker()
             case .people: PeoplePick(filter: $navigation.filter)
@@ -99,7 +100,9 @@ private struct DaysPicker: View {
                 }
             }
             Spacer(minLength: 0)
-            footer
+            if let picked {
+                footer(picked)
+            }
         }
         .onAppear {
             if let picked {
@@ -168,8 +171,8 @@ private struct DaysPicker: View {
     private func band(_ day: Date, inside: Bool) -> some View {
         if inside, let picked, picked.first != picked.last {
             HStack(spacing: 0) {
-                (picked.first == day ? Color.clear : Palette.control)
-                (picked.last == day ? Color.clear : Palette.control)
+                (picked.first == day ? Color.clear : Palette.menuBand)
+                (picked.last == day ? Color.clear : Palette.menuBand)
             }
             .frame(height: 28)
         }
@@ -186,20 +189,17 @@ private struct DaysPicker: View {
         }
     }
 
-    private var footer: some View {
+    /// The days picked, and a way to clear them. It takes the empty space under the calendar, which stays
+    /// where it is.
+    private func footer(_ picked: DayRange) -> some View {
         VStack(spacing: Space.small) {
             Hairline()
             HStack(spacing: Space.tight) {
-                if let picked {
-                    Text(AppLanguage.current.days(picked)).textRole(.secondary, emphasized: true)
-                    Spacer(minLength: 0)
-                    ActionButton(tr("Clear", "지우기"), kind: .quiet, size: Metrics.smallControl) {
-                        navigation.filter.days = nil
-                        started = nil
-                    }
-                } else {
-                    Text(AppLanguage.current.month(month)).textRole(.secondary, emphasized: true)
-                    Spacer(minLength: 0)
+                Text(AppLanguage.current.days(picked)).textRole(.secondary, emphasized: true)
+                Spacer(minLength: 0)
+                ActionButton(tr("Clear", "지우기"), kind: .quiet, size: Metrics.smallControl) {
+                    navigation.filter.days = nil
+                    started = nil
                 }
             }
             .lineLimit(1)
@@ -252,7 +252,8 @@ struct MeetingPick: View {
         let counts = Dictionary(grouping: library.recordings.compactMap(\.meetingID)) { $0 }.mapValues(\.count)
         let items = library.meetings.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0) }
         let picked = filter.meetingID
-        return PickList(items: items, prompt: tr("Search meetings", "회의 검색"), picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
+        return PickList(items: items, prompt: tr("Search meetings", "회의 검색"), symbol: "calendar",
+                        picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
             filter.meetingID = picked == id ? nil : id
         }
     }
@@ -267,7 +268,8 @@ struct FolderPick: View {
         let counts = Dictionary(grouping: library.recordings.flatMap(\.folderIDs)) { $0 }.mapValues(\.count)
         let items = library.folders.map { PickItem(id: $0.id, name: $0.name, count: counts[$0.id] ?? 0) }
         let picked = filter.folderID
-        return PickList(items: items, prompt: tr("Search folders", "폴더 검색"), picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
+        return PickList(items: items, prompt: tr("Search folders", "폴더 검색"), symbol: "folder",
+                        picked: Set([picked].compactMap { $0 }), roomy: roomy) { id in
             filter.folderID = picked == id ? nil : id
         }
     }
@@ -278,28 +280,26 @@ struct FolderPick: View {
 private struct PickList: View {
     let items: [PickItem]
     let prompt: String
+    /// Before each name that isn't a person's, who have their avatar.
+    var symbol = "person"
     let picked: Set<UUID>
     /// Taller rows, for a panel with the room.
     let roomy: Bool
     let toggle: (UUID) -> Void
     @State private var query = ""
-    @FocusState private var focused: Bool
+
+    /// Where the names start, in the rows and in the search over them.
+    private var slot: CGFloat { roomy ? Metrics.rowAvatar : 18 }
+    private var inset: CGFloat { roomy ? 10 : Space.small }
 
     var body: some View {
         let typed = query.trimmingCharacters(in: .whitespaces)
         let shown = items
             .filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
             .sorted { ($0.count, $1.name) > ($1.count, $0.name) }
-        VStack(alignment: .leading, spacing: Space.tight) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").textRole(.small).foregroundStyle(Palette.secondary).accessibilityHidden(true)
-                TextField(hint: prompt, text: $query).textFieldStyle(.plain).textRole(.secondary)
-                    .takesKeyboard($focused)
-            }
-            .padding(.horizontal, Space.small)
-            .frame(height: 26)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.small))
-            .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder(focused ? Palette.outline : Palette.hairline))
+        VStack(alignment: .leading, spacing: 0) {
+            MenuSearchRow(hint: prompt, text: $query, slot: slot, inset: inset)
+            MenuDivider()
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { item in
@@ -319,30 +319,24 @@ private struct PickList: View {
     private func row(_ item: PickItem, typed: String) -> some View {
         let on = picked.contains(item.id)
         return HoverRow(radius: Radius.small, selected: false) { toggle(item.id) } content: {
-            HStack(spacing: Space.small) {
+            HStack(spacing: 9) {
                 if let person = item.person {
-                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: roomy ? Metrics.rowAvatar : 18, ring: .clear)
+                    Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: slot, ring: .clear)
+                } else {
+                    Image(systemName: symbol).textRole(.small).foregroundStyle(Palette.secondary).frame(width: slot)
+                        .accessibilityHidden(true)
                 }
-                Text(Self.marked(item.name, typed)).textRole(.body).lineLimit(1)
+                Text(item.name.marking(typed)).textRole(.body).lineLimit(1)
                 Spacer(minLength: Space.tight)
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(on ? Palette.text : .clear)
                     .frame(width: 12)
             }
-            .padding(.horizontal, roomy ? 10 : 6)
+            .padding(.horizontal, inset)
             .frame(height: roomy ? Metrics.row : Metrics.control)
         }
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// The name with what was typed in bold.
-    static func marked(_ name: String, _ typed: String) -> AttributedString {
-        var text = AttributedString(name)
-        if !typed.isEmpty, let range = text.range(of: typed, options: .caseInsensitive) {
-            text[range].inlinePresentationIntent = .stronglyEmphasized
-        }
-        return text
     }
 }
 
@@ -397,7 +391,7 @@ struct SearchSuggestions: View {
                     HStack(spacing: Space.small) {
                         Text(kind(item.kind)).textRole(.small).foregroundStyle(Palette.secondary)
                             .frame(width: Self.labelWidth, alignment: .leading)
-                        Text(PickList.marked(item.name, typed)).textRole(.body).lineLimit(1)
+                        Text(item.name.marking(typed)).textRole(.body).lineLimit(1)
                         Spacer(minLength: Space.tight)
                         Text("\(item.count)").textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
                     }
@@ -417,9 +411,7 @@ struct SearchSuggestions: View {
         }
         .padding(Space.tight)
         .frame(width: Metrics.list - Metrics.listInset * 2, alignment: .leading)
-        .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+        .menuSurface()
     }
 
     private func heading(_ text: String) -> some View {

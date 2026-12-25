@@ -27,7 +27,8 @@ struct FavoritePanel: View {
                 }
             }
             .padding(Space.medium)
-            .frame(height: min(344, max(180, room - 104)), alignment: .top)
+            // Ends the list about half way through a row, so the cut one says that it scrolls.
+            .frame(height: min(332, max(180, room - 104)), alignment: .top)
         } footer: {
             Hairline()
             VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +47,6 @@ struct FavoritePanel: View {
                         .accessibilityLabel(tr("Name", "이름"))
                     ActionButton(tr("Add", "추가"), kind: .primary, size: 30, action: add)
                         .disabled(filter.isEmpty || alreadyThere)
-                        .opacity(filter.isEmpty || alreadyThere ? 0.4 : 1)
                 }
             }
             .padding(Space.medium)

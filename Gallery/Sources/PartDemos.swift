@@ -153,10 +153,8 @@ struct MenuDemo: View {
             }
         }
         .padding(4)
-        .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay { RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline) }
-        // The shadow of the app's menus.
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+        // The surface of the app's menus.
+        .menuSurface()
     }
 }
 
@@ -274,9 +272,7 @@ struct AppearingDemo: View {
                             .foregroundStyle(Palette.text)
                             .padding(Space.medium)
                             .frame(width: 220, height: 72, alignment: .topLeading)
-                            .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
-                            .overlay { RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline) }
-                            .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+                            .menuSurface()
                             .transition(Motion.dropdown)
                     }
                 }

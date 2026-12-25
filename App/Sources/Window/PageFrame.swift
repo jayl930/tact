@@ -266,15 +266,18 @@ extension View {
 struct HoverRow<Content: View>: View {
     let radius: CGFloat
     let selected: Bool
+    /// Shaded as under the pointer without it, like the row Return picks. The same shade, not one more.
+    let lit: Bool
     let action: () -> Void
     /// Built when the row is, not in `body`: SwiftUI can take two closures for the same one and keep
     /// showing the old content (a row moved under a day's heading kept its date).
     let content: Content
     @State private var hovering = false
 
-    init(radius: CGFloat, selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    init(radius: CGFloat, selected: Bool, lit: Bool = false, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.radius = radius
         self.selected = selected
+        self.lit = lit
         self.action = action
         self.content = content()
     }
@@ -282,7 +285,7 @@ struct HoverRow<Content: View>: View {
     var body: some View {
         Button(action: action) {
             content
-                .background { RowBackground(selected: selected, hovering: hovering, color: Palette.tile, radius: radius) }
+                .background { RowBackground(selected: selected, hovering: hovering || lit, color: Palette.tile, radius: radius) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(RowPressStyle(radius: radius))

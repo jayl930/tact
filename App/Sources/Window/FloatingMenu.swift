@@ -141,9 +141,7 @@ struct MenuPanel<Content: View>: View {
         }
         .padding(padded ? Space.tight : 0)
         .frame(width: width, alignment: .leading)
-        .background(Palette.menu, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Palette.hairline))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+        .menuSurface()
         .environment(\.closeMenu, close)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
@@ -174,6 +172,17 @@ private struct MenuAnchorKey: PreferenceKey {
     }
 }
 
+extension String {
+    /// This name with the letters that were typed to find it marked, like the words found in a transcript.
+    func marking(_ typed: String) -> AttributedString {
+        var text = AttributedString(self)
+        if !typed.isEmpty, let range = text.range(of: typed, options: .caseInsensitive) {
+            text[range].swiftUI.backgroundColor = Palette.found
+        }
+        return text
+    }
+}
+
 /// One line of a menu. Picking it closes the menu it is in.
 struct MenuRow<Icon: View>: View {
     let title: String
@@ -186,13 +195,17 @@ struct MenuRow<Icon: View>: View {
     var stays = false
     /// Delete and the like, in the warning color.
     var danger = false
+    /// What was typed to find it, marked in its title.
+    var typed = ""
+    /// Shaded as under the pointer: the row Return picks.
+    var lit = false
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
     @Environment(\.closeMenu) private var closeMenu
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        HoverRow(radius: 6, selected: false) {
+        HoverRow(radius: 6, selected: false, lit: lit) {
             if !stays, trailing != "chevron.right" {
                 closeMenu?()
             }
@@ -200,7 +213,7 @@ struct MenuRow<Icon: View>: View {
         } content: {
             HStack(spacing: 9) {
                 icon().foregroundStyle(Palette.secondary)
-                Text(title)
+                Text(title.marking(typed))
                     .textRole(.body)
                     .foregroundStyle(danger ? Palette.warning : muted || !enabled ? Palette.secondary : Palette.text)
                     .lineLimit(1)
