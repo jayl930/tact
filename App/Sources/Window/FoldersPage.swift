@@ -35,8 +35,8 @@ struct FoldersPage: View {
                     addButton
                 }
                 EmptyState(title: tr("No folders yet", "아직 폴더가 없어요"),
-                           note: tr("Add a folder to also save transcripts or summaries as Markdown files.",
-                                    "폴더를 추가하면 회의록이나 요약을 Markdown 파일로도 저장할 수 있어요.")) {
+                           note: tr("Add a folder to also save transcripts and summaries as Markdown files.",
+                                    "폴더를 추가하면 대화와 요약을 Markdown 파일로도 저장할 수 있어요.")) {
                     ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
                 }
             }
@@ -151,7 +151,7 @@ private struct FolderDetail: View {
                     DetailSection(title: tr("Location", "위치"), rule: false) {
                         VStack(spacing: 0) {
                             info(tr("Path", "경로"), missing ? tr("Can’t find this folder. It may have been moved or renamed.",
-                                                                "폴더를 찾을 수 없어요. 옮겨졌거나 이름이 바뀌었을 수 있어요.") : path,
+                                                                "폴더를 찾을 수 없어요. 이동되었거나 이름이 변경되었을 수 있어요.") : path,
                                  warning: missing, first: true, help: missing ? nil : fullPath)
                             info(tr("Files", "파일"), Self.contents(files.map(\.kind)))
                         }
@@ -197,7 +197,7 @@ private struct FolderDetail: View {
         let summaries = kinds.count { $0 == .summary }
         let transcripts = kinds.count - summaries
         let parts = [
-            transcripts == 0 ? nil : AppLanguage.transcripts(transcripts),
+            transcripts == 0 ? nil : tr(transcripts == 1 ? "1 transcript" : "\(transcripts) transcripts", "대화 \(transcripts)개"),
             summaries == 0 ? nil : tr(summaries == 1 ? "1 summary" : "\(summaries) summaries", "요약 \(summaries)개"),
         ].compactMap(\.self)
         return parts.isEmpty ? tr("Empty", "비어 있음") : parts.joined(separator: ", ")
@@ -268,13 +268,13 @@ private struct FolderDetail: View {
             || settings.summaryFolderID == folder.id && settings.makesSummaries(in: library)
         let savers = [
             count == 0 ? nil : tr(count == 1 ? "1 meeting" : "\(count) meetings", "회의 \(count)개"),
-            isDefault ? tr("recordings without a meeting", "회의를 고르지 않은 녹음") : nil,
+            isDefault ? tr("unassigned notes", "회의 미지정 기록") : nil,
         ].compactMap(\.self)
         guard !savers.isEmpty else {
-            return tr("Remove \(folder.name) from Tact? Its files stay.", "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요.")
+            return tr("Remove \(folder.name) from Tact? Your files won't be deleted.", "\(folder.name) 폴더를 목록에서 제거할까요? 저장된 파일은 삭제되지 않아요.")
         }
-        return tr("Remove \(folder.name) from Tact? Its files stay, and \(savers.joined(separator: " and ")) will save in Tact.",
-                  "\(folder.name) 폴더를 목록에서 제거할까요? 파일은 그대로 남아요. \(savers.joined(separator: "와 "))\(isDefault ? "은" : "는") 앞으로 Tact에 저장돼요.")
+        return tr("Remove \(folder.name) from Tact? Your files stay, and \(savers.joined(separator: " and ")) will save in Tact.",
+                  "\(folder.name) 폴더를 목록에서 제거할까요? 저장된 파일은 유지되며, \(savers.joined(separator: "와 "))\(isDefault ? "은" : "는") 앞으로 Tact 내부에 저장돼요.")
     }
 
     /// A folder that was moved or renamed: point Tact at where it is now.
@@ -326,7 +326,7 @@ enum FolderChooser {
 extension FileKind {
     @MainActor var name: String {
         switch self {
-        case .transcript: tr("Transcript", "회의록")
+        case .transcript: tr("Transcript", "대화")
         case .summary: tr("Summary", "요약")
         }
     }

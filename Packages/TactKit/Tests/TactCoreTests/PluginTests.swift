@@ -5,19 +5,19 @@ import Testing
 @Suite struct PluginTemplateTests {
     @Test func showsValuesByNameAndReadsEitherLanguage() {
         let stored = "제목: {{title}}\n{{transcript}}"
-        #expect(PluginTemplate.shown(stored, in: .korean) == "제목: [제목]\n[회의록 글]")
+        #expect(PluginTemplate.shown(stored, in: .korean) == "제목: [제목]\n[대화 내용]")
         #expect(PluginTemplate.shown(stored, in: .english) == "제목: [Title]\n[Transcript]")
         #expect(PluginTemplate.stored("제목: [제목]\n[Transcript] [메모]") == "제목: {{title}}\n{{transcript}} [메모]")
         // The text to send is a value only in a body.
-        #expect(PluginTemplate.stored("[보낼 글]") == "[보낼 글]")
-        #expect(PluginTemplate.stored("{ \"text\": [보낼 글] }", body: true) == "{ \"text\": {{text}} }")
-        #expect(PluginTemplate.shown(PluginTemplate.standardBody, in: .english, body: true) == "{ \"text\": [Text to send] }")
+        #expect(PluginTemplate.stored("[전송 내용]") == "[전송 내용]")
+        #expect(PluginTemplate.stored("{ \"text\": [전송 내용] }", body: true) == "{ \"text\": {{text}} }")
+        #expect(PluginTemplate.shown(PluginTemplate.standardBody, in: .english, body: true) == "{ \"text\": [Content to send] }")
     }
 
     @Test func findsTheValuesToDraw() {
-        let shown = "[제목] 그리고 [참석자], [없는 값]"
+        let shown = "[제목] 그리고 [참여자], [없는 값]"
         let found = PluginTemplate.valueRanges(in: shown, language: .korean).map { String(shown[$0]) }
-        #expect(found == ["[제목]", "[참석자]"])
+        #expect(found == ["[제목]", "[참여자]"])
     }
 
     @Test func fillsOnceSoATranscriptIsNotFilledAgain() {
@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func standardTextNamesItsLinesInTheLanguage() {
-        #expect(PluginTemplate.standardText(.korean) == "제목: {{title}}\n참석자: {{attendees}}\n날짜: {{date}}\n회의록:\n{{transcript}}")
+        #expect(PluginTemplate.standardText(.korean) == "제목: {{title}}\n참여자: {{attendees}}\n날짜: {{date}}\n대화:\n{{transcript}}")
         #expect(PluginTemplate.standardText(.english).hasPrefix("Title: {{title}}\nAttendees: {{attendees}}"))
     }
 
@@ -106,7 +106,7 @@ import Testing
         let sent = try #require(request.httpBody)
         let json = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
         let input = try #require((json["inputs"] as? [String: String])?["input"])
-        #expect(input.hasPrefix("제목: 주간 회의 (샘플)\n참석자: 민지, 준호\n날짜: 2026-01-05\n회의록:\n민지: "))
+        #expect(input.hasPrefix("제목: 주간 회의 (샘플)\n참여자: 민지, 준호\n날짜: 2026-01-05\n대화:\n민지: "))
     }
 
     @Test func plainHTTPIsOnlyForThisMac() {

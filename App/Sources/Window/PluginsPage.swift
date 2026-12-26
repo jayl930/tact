@@ -140,17 +140,17 @@ extension Plugin.Kind {
     @MainActor var note: String {
         switch self {
         case .api:
-            tr("Connects any summary API: you set its address, its headers and what is sent.",
-               "주소, 헤더, 보낼 글을 직접 정해서 어떤 요약 API든 연결해요.")
+            tr("Connect any summary API by configuring the URL, headers, and request body.",
+               "URL, 헤더, 요청 본문을 직접 설정해 원하는 요약 API를 연결해요.")
         case .codex:
-            tr("Summarizes with the Codex you are signed in to on this Mac. No API key needed.",
-               "Mac에 로그인해 둔 Codex로 요약해요. API 키는 필요 없어요.")
+            tr("Summarizes using your signed-in Codex on this Mac. No API key needed.",
+               "이 Mac에 로그인된 Codex로 요약해요. 별도 API 키가 필요 없어요.")
         case .claude:
-            tr("Summarizes with your Claude Code on this Mac. No API key needed.",
-               "Mac에 있는 Claude Code로 요약해요. API 키는 필요 없어요.")
+            tr("Summarizes using Claude Code on this Mac. No API key needed.",
+               "이 Mac에 설치된 Claude Code로 요약해요. 별도 API 키가 필요 없어요.")
         case .alli:
-            tr("Summarizes with an Alli app. Just enter the server and API key, then pick the app.",
-               "Alli 앱으로 요약해요. 서버 주소와 API 키를 넣고 앱을 골라요.")
+            tr("Summarizes with an Alli app. Enter your server URL and API key, then choose an app.",
+               "Alli 앱으로 요약해요. 서버 주소와 API 키를 입력한 뒤 앱을 선택해 주세요.")
         }
     }
 
@@ -182,10 +182,10 @@ extension Plugin.Kind {
     /// sends it to another computer.
     @MainActor var sendsTo: String {
         switch self {
-        case .api: tr("Outside server", "외부 서버")
+        case .api: tr("External server", "외부 서버")
         case .codex: CLITool.codex.company
         case .claude: CLITool.claude.company
-        case .alli: tr("Outside server", "외부 서버")
+        case .alli: tr("External server", "외부 서버")
         }
     }
 }
@@ -238,11 +238,11 @@ private struct FirstPlugin: View {
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(tr("Get a summary of your transcripts", "회의록을 요약으로 받아 보세요"))
+                    Text(tr("Summarize your transcripts automatically", "대화 내용을 자동으로 요약해 보세요"))
                         .font(.system(size: 15, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(tr("Add a service and it writes the summary. Nothing is sent until you add one.",
-                            "연결할 서비스를 추가하면 요약을 만들어요. 추가하기 전에는 아무것도 보내지 않아요."))
+                    Text(tr("Connect a service to generate summaries. Nothing leaves your Mac until you do.",
+                            "요약에 쓸 서비스를 연결해 주세요. 연결하기 전까지는 어떤 내용도 외부로 전송되지 않아요."))
                         .textRole(.secondary)
                         .lineSpacing(2)
                         .foregroundStyle(Palette.secondary)
@@ -314,11 +314,11 @@ private struct PluginKinds: View {
         let info = runner.info(tool)
         return Group {
             if let install = info.install, !info.finding {
-                Label(install.version.map { tr("Found · \($0)", "찾았어요 · \($0)") } ?? tr("Found", "찾았어요"), systemImage: "checkmark")
+                Label(install.version.map { tr("Detected · \($0)", "감지됨 · \($0)") } ?? tr("Detected", "감지됨"), systemImage: "checkmark")
             } else if info.searched, !info.finding {
-                Text(tr("Not found on this Mac", "이 Mac에서 찾지 못했어요"))
+                Text(tr("Not found on this Mac", "이 Mac에서 감지되지 않았어요"))
             } else {
-                Text(tr("Looking…", "찾는 중…"))
+                Text(tr("Detecting…", "감지 중…"))
             }
         }
         .textRole(.small)

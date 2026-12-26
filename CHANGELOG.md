@@ -24,5 +24,6 @@ The first release.
 - Favorites: keep a meeting, a person or both in the sidebar, under a name of your own.
 - A short intro while the models download: the recorder part by part, how in-person, online and hybrid differ, where meetings are saved, voices and summaries. The ? beside Settings opens it again. The guide on the website is one click away, there and in Settings and the Help menu.
 - With the Mac's Reduce Motion setting on, lists, panels and the popover don't slide or grow: they are in place at once, and what opens only fades in.
-- In English and Korean.
+- Recordings are listed under Notes, each with its summary and its transcript.
+- In English and Korean, error messages and the choices for when to transcribe included.
 - Needs macOS 15 and Apple Silicon. The models are downloaded once (about 2.0 GB for the Neural Engine, or 2.3 GB for the GPU).

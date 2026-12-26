@@ -16,12 +16,12 @@ public enum PluginValue: String, CaseIterable, Sendable {
     /// What it is called in the text box and its menu.
     public func name(_ language: AppLanguage) -> String {
         switch self {
-        case .transcript: language.pick("Transcript", "회의록 글")
-        case .timedTranscript: language.pick("Transcript with times", "회의록 글 (시간 포함)")
+        case .transcript: language.pick("Transcript", "대화 내용")
+        case .timedTranscript: language.pick("Transcript with timestamps", "대화 내용 (시간 포함)")
         case .title: language.pick("Title", "제목")
         case .date: language.pick("Date", "날짜")
         case .time: language.pick("Start~end", "시작~종료")
-        case .attendees: language.pick("Attendees", "참석자")
+        case .attendees: language.pick("Attendees", "참여자")
         case .language: language.pick("Language", "언어")
         case .meeting: language.pick("Meeting name", "회의 이름")
         case .terms: language.pick("Glossary", "단어장")
@@ -36,16 +36,16 @@ public enum PluginTemplate {
     public static let text = "text"
 
     public static func textName(_ language: AppLanguage) -> String {
-        language.pick("Text to send", "보낼 글")
+        language.pick("Content to send", "전송 내용")
     }
 
     /// What a new connection sends: the meeting's title, attendees, date and transcript, in the app's language.
     public static func standardText(_ language: AppLanguage) -> String {
         [
             language.pick("Title", "제목") + ": {{title}}",
-            language.pick("Attendees", "참석자") + ": {{attendees}}",
+            language.pick("Attendees", "참여자") + ": {{attendees}}",
             language.pick("Date", "날짜") + ": {{date}}",
-            language.pick("Transcript", "회의록") + ":",
+            language.pick("Transcript", "대화") + ":",
             "{{transcript}}",
         ].joined(separator: "\n")
     }

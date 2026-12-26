@@ -17,7 +17,7 @@ enum Page: CaseIterable, Identifiable {
     @MainActor var title: String {
         switch self {
         case .upload: tr("Upload", "업로드")
-        case .transcripts: tr("Transcripts", "회의록")
+        case .transcripts: tr("Notes", "기록")
         case .meetings: tr("Meetings", "회의")
         case .people: tr("People", "사람")
         case .folders: tr("Folders", "폴더")
@@ -117,7 +117,7 @@ final class Navigation {
     /// What ⌘N makes on the page showing, for the File menu. Settings makes nothing.
     var newTitle: String {
         switch page {
-        case .upload, .transcripts: tr("New Transcript…", "새 회의록…")
+        case .upload, .transcripts: tr("New Note…", "새 기록…")
         case .meetings: tr("New Meeting", "새 회의")
         case .people where showsGroups: tr("New Group", "새 그룹")
         case .people: tr("New Person", "새 사람")
@@ -308,8 +308,8 @@ struct Sidebar: View {
 
             favoritesHeader
             if !quiet, library.favorites.isEmpty {
-                Text(tr("Click + to keep a meeting or person here and open its transcripts at once.",
-                        "+를 눌러 회의나 사람을 추가하면 회의록을 여기서 바로 볼 수 있어요."))
+                Text(tr("Click + to pin a meeting or person here for quick access.",
+                        "+를 눌러 자주 찾는 회의나 사람을 고정해 두세요."))
                     .textRole(.small)
                     .lineSpacing(2)
                     .foregroundStyle(Palette.secondary)

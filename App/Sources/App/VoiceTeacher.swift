@@ -90,7 +90,7 @@ final class VoiceTeacher {
         let names = library.names
         let label = { (index: Int) -> String in
             guard let speaker = result.speakers.first(where: { $0.index == index }) else {
-                return tr("Speaker", "참석자")
+                return tr("Speaker", "참여자")
             }
             return TranscriptRenderer.label(for: speaker, in: result, names: names, language: .current)
         }

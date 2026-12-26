@@ -223,13 +223,13 @@ private struct IntroSaving: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        IntroPage(title: tr("Everything is saved in Tact", "회의록은 Tact에 저장돼요"),
-                  note: tr("You don’t have to set anything up. Add a folder if you also want files.",
-                           "따로 정할 건 없어요. 파일로도 받고 싶을 때만 폴더를 추가하세요.")) {
+        IntroPage(title: tr("Everything is saved in Tact", "모든 기록은 Tact에 저장돼요"),
+                  note: tr("Saved in Tact by default. Add a folder only if you also want Markdown files.",
+                           "기본으로 Tact에 저장돼요. 별도 파일로도 남기고 싶을 때만 폴더를 추가해 주세요.")) {
             Hairline()
             IntroRow(icon: "doc.text", title: SavePlace.tactName,
-                     note: tr("Transcripts and summaries are always here.\nRead them, search them, and play them back.",
-                              "회의록과 요약은 항상 여기에 있어요.\n읽고, 검색하고, 다시 들을 수 있어요.")) {
+                     note: tr("Transcripts and summaries stay right here.\nRead, search, and play them back anytime.",
+                              "대화와 요약은 항상 여기에 있어요.\n읽고, 검색하고, 다시 들을 수 있어요.")) {
                 Text(tr("Always", "항상"))
                     .textRole(.body)
                     .foregroundStyle(Palette.secondary)
@@ -237,14 +237,14 @@ private struct IntroSaving: View {
             }
             Hairline()
             IntroRow(icon: "folder", title: tr("Folder", "폴더"),
-                     note: tr("Also saved as Markdown files, to hand to AI tools\nor open in other apps. Each meeting can have its own.",
-                              "Markdown 파일로도 저장해요.\nAI에 넘기거나 다른 앱에서 볼 때 좋아요.")) {
+                     note: tr("Also saves as Markdown files—easy to use with\nAI tools or other apps. Each meeting can have its own folder.",
+                              "Markdown 파일로도 저장해요.\nAI 도구에 넘기거나 다른 앱에서 열기 좋아요.")) {
                 IntroFolder()
             }
             Hairline()
             IntroRow(icon: "waveform", title: tr("Keep audio", "오디오 보관"),
-                     note: tr("Deleted after this long. Transcripts always stay.",
-                              "이 기간이 지나면 녹음만 지워요.\n회의록은 계속 남아요.")) {
+                     note: tr("Audio is deleted after this period.\nNotes and transcripts always stay.",
+                              "이 기간이 지나면 오디오만 삭제돼요.\n텍스트 기록은 계속 남아요.")) {
                 PopUpValue(label: tr("Keep audio", "오디오 보관"), value: settings.keepRecordings.title, width: 140) {
                     ForEach(AppSettings.KeepRecordings.allCases, id: \.self) { time in
                         MenuRow(time.title, trailing: time == settings.keepRecordings ? "checkmark" : nil) {
@@ -304,8 +304,8 @@ private struct IntroReady: View {
     }
 
     private var note: String {
-        again ? tr("Start a recording from there at any time.", "언제든 여기서 녹음을 시작하세요.")
-            : ready ? tr("Try a short recording first to see how it works.", "먼저 짧게 녹음해 보면 어떻게 되는지 바로 알 수 있어요.")
+        again ? tr("Start a recording from the menu bar anytime.", "언제든 메뉴 막대에서 녹음을 시작해 보세요.")
+            : ready ? tr("Try a quick recording to see how Tact works.", "짧게 한 번 녹음해 보면 작동 방식을 바로 확인할 수 있어요.")
             : tr("You can start as soon as it’s done.", "끝나는 대로 바로 시작할 수 있어요.")
     }
 
@@ -322,7 +322,7 @@ private struct IntroReady: View {
             }
             Hairline()
             IntroRow(icon: "doc.text", title: tr("Guide", "가이드"),
-                     note: tr("Everything you just read, and more, on the website.", "방금 본 내용과 더 자세한 사용법이 웹사이트에 있어요."),
+                     note: tr("Find everything you just saw—and more—in the online guide.", "방금 본 내용과 자세한 사용법은 웹사이트 가이드에서 볼 수 있어요."),
                      padding: Space.standard) {
                 ActionButton(tr("Open the guide", "가이드 보기"), action: Guide.open)
             }

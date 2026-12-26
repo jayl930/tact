@@ -3,7 +3,7 @@ import SwiftUI
 import TactCore
 
 /// What a transcript's file is called, as one row like the settings above it: the name it makes, then a
-/// pop-up of common forms with what each reads. "Make your own…" opens the pieces under the row; a form
+/// pop-up of common forms with what each reads. "Custom…" opens the pieces under the row; a form
 /// that is none of the common ones keeps them open.
 struct FileNameRow: View {
     @Binding var template: FileNameTemplate
@@ -68,7 +68,7 @@ struct FileNameRow: View {
     }
 
     private var picker: some View {
-        PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Your own", "직접 만들기") : title(template), width: 420) {
+        PopUpValue(label: tr("File name", "파일 이름"), value: custom ? tr("Custom", "사용자 지정") : title(template), width: 420) {
             ForEach(Self.forms, id: \.stored) { form in
                 MenuRow(title(form), detail: fileName(form), trailing: !custom && form == template ? "checkmark" : nil) {
                     withAnimation(Motion.expand) {
@@ -78,7 +78,7 @@ struct FileNameRow: View {
                 }
             }
             MenuDivider()
-            MenuRow(tr("Make your own…", "직접 만들기…"), trailing: custom ? "checkmark" : nil) {
+            MenuRow(tr("Custom…", "사용자 지정…"), trailing: custom ? "checkmark" : nil) {
                 withAnimation(Motion.expand) { making = true }
             }
         }
@@ -130,11 +130,11 @@ private struct FileNamePieces: View {
                     .frame(width: 96, height: Metrics.smallControl)
                     .focused($typingPiece)
                     .onSubmit(addTyped)
-                    .accessibilityLabel(tr("Words to add to the file name", "파일 이름에 넣을 글자"))
+                    .accessibilityLabel(tr("Custom text for file name", "파일 이름에 포함할 텍스트"))
             }
             Text(verbatim: ".md").textRole(.secondary).foregroundStyle(Palette.secondary)
             Button { adding.toggle() } label: {
-                Label(tr("Piece", "조각"), systemImage: "plus")
+                Label(tr("Token", "항목"), systemImage: "plus")
                     .textRole(.small)
                     .labelStyle(TightLabel())
                     .padding(.horizontal, 8)
@@ -157,7 +157,7 @@ private struct FileNamePieces: View {
                     }
                 }
             }
-            .accessibilityLabel(tr("Add a piece", "조각 넣기"))
+            .accessibilityLabel(tr("Add token", "항목 추가"))
         }
         .padding(6)
         .frame(minHeight: 36)
@@ -220,7 +220,7 @@ private struct PickedPiece: View {
             }
             .buttonStyle(.pressable)
             .opacity(hovering ? 1 : 0)
-            .accessibilityLabel(tr("Remove \(title)", "\(title) 빼기"))
+            .accessibilityLabel(tr("Remove \(title)", "\(title) 제거"))
         }
         .padding(.leading, 9)
         .padding(.trailing, 4)

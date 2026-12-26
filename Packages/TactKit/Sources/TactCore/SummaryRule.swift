@@ -28,8 +28,8 @@ public enum SummaryWait: String, Codable, Sendable, CaseIterable {
 
     public func title(_ language: AppLanguage) -> String {
         switch self {
-        case .titleAndNames: language.pick("Title and attendees’ names", "제목과 참석자 이름")
-        case .names: language.pick("Attendees’ names only", "참석자 이름만")
+        case .titleAndNames: language.pick("Title and attendees’ names", "제목과 참여자 이름")
+        case .names: language.pick("Attendees’ names only", "참여자 이름만")
         case .title: language.pick("Title only", "제목만")
         }
     }

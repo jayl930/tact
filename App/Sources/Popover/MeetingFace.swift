@@ -80,8 +80,8 @@ struct MeetingFace: View {
             // Its line is a little taller than the name's place.
             .frame(height: 24)
             .padding(.vertical, -2)
-            .help(tr("Name this meeting, or leave it empty for one like \"11 Dec morning meeting\".",
-                     "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\"처럼 저장돼요."))
+            .help(tr("Name this meeting, or leave blank to use a default like \"11 Dec morning meeting\".",
+                     "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\" 형식으로 저장돼요."))
         } else {
             Text(draft.title)
                 .font(.system(size: 17, weight: .semibold))
@@ -97,9 +97,9 @@ struct MeetingFace: View {
         HStack(spacing: 8) {
             Button { model.togglePicker() } label: { people }
                 .buttonStyle(.plain)
-                .help(meeting == nil ? "" : tr("Change who is in this meeting. The meeting keeps the change.",
-                                               "이 회의의 참석자를 바꿔요. 바꾼 내용은 회의에 저장돼요."))
-                .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
+                .help(meeting == nil ? "" : tr("Edit attendees for this meeting. Changes are saved to the meeting.",
+                                               "참여자를 변경하면 이 회의 설정에도 저장돼요."))
+                .accessibilityHint(tr("Choose meeting attendees", "회의 참여자 선택"))
                 .modifier(MeetingSteps())
             Spacer(minLength: 0)
             if shape == .picking {
@@ -219,8 +219,8 @@ private struct SettingButton: View {
 
     private func tooltip(changed: Bool) -> String {
         let always = label + "\n" + hint
-        return changed ? always + "\n" + tr("For this recording only. The meeting keeps its own.",
-                                          "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : always
+        return changed ? always + "\n" + tr("Applies to this recording only. Your meeting defaults won't change.",
+                                          "이번 녹음에만 적용돼요. 기본 회의 설정은 바뀌지 않아요.") : always
     }
 
     private var hint: String {
@@ -228,7 +228,7 @@ private struct SettingButton: View {
         case .mode: tr("Click for the next mode", "눌러서 다음 방식으로 변경")
         case .language: tr("Click for the next language", "눌러서 다음 언어로 변경")
         // A long folder name is cut off on the button.
-        case .folder: value + (count > 1 ? tr(" · Click for the next place", " · 눌러서 다음 위치로 변경")
+        case .folder: value + (count > 1 ? tr(" · Click for the next folder", " · 눌러서 다음 위치로 변경")
                                    : tr(" · Click to add a folder", " · 눌러서 폴더 추가"))
         }
     }

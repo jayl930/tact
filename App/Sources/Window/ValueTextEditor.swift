@@ -71,7 +71,7 @@ struct ValueTextEditor: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.string = PluginTemplate.shown(stored, in: language, body: json)
-        view.setAccessibilityLabel(label ?? (json ? tr("What is sent", "주고받는 모양") : PluginTemplate.textName(language)))
+        view.setAccessibilityLabel(label ?? (json ? tr("Request body", "요청 본문") : PluginTemplate.textName(language)))
         context.coordinator.style(view)
         inserter?.view = view
         return scroll

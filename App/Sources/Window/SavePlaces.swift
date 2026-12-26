@@ -121,7 +121,7 @@ struct PlaceChip: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(missing ? tr("Can’t find the file", "파일을 찾을 수 없어요") : tr("Change where it is saved", "저장 위치 바꾸기"))
+        .help(missing ? tr("Can’t find the file", "파일을 찾을 수 없어요") : tr("Change save location", "저장 위치 변경"))
         .accessibilityValue(missing ? tr("Can’t find the file", "파일을 찾을 수 없어요") : "")
         .accessibilityLabel(tr("Save to: \(title)", "저장 위치: \(title)"))
         .tactMenu(isPresented: $open, width: 200) { height in
@@ -194,8 +194,8 @@ struct MeetingPlaces: View {
         let summaries = hasSummaries ? library.folder(meeting.summaryRule?.folderID) : nil
         DetailSection(title: tr("Save to", "저장 위치")) {
             VStack(spacing: 0) {
-                SettingRow(title: tr("Transcript", "회의록"), first: true) {
-                    PlacePopUp(label: tr("Save transcripts to", "회의록 저장 위치"), folderID: transcripts?.id) { place in
+                SettingRow(title: tr("Transcript", "대화"), first: true) {
+                    PlacePopUp(label: tr("Save transcripts to", "대화 저장 위치"), folderID: transcripts?.id) { place in
                         change { $0.folderID = place.folderID }
                         earlierTranscripts = earlier(.transcript, in: place)
                     }
@@ -204,8 +204,8 @@ struct MeetingPlaces: View {
                 if let earlierTranscripts {
                     let (count, folder) = (earlierTranscripts.ids.count, earlierTranscripts.folder.name)
                     question(earlierTranscripts,
-                             tr("Save the \(AppLanguage.transcripts(count)) so far to \(folder) too?",
-                                "지금까지 만든 회의록 \(count)개도 \(folder) 폴더에 저장할까요?"),
+                             tr("Save \(count == 1 ? "1 existing transcript" : "\(count) existing transcripts") to \(folder) as well?",
+                                "기존 대화 \(count)개도 \(folder) 폴더에 저장할까요?"),
                              close: { self.earlierTranscripts = nil }, save: { [queue] in
                                  queue.save($0, in: $1, languageName: Languages.name($2))
                              })
@@ -225,8 +225,8 @@ struct MeetingPlaces: View {
                 if let earlierSummaries {
                     let (count, folder) = (earlierSummaries.ids.count, earlierSummaries.folder.name)
                     question(earlierSummaries,
-                             tr("Save the \(count == 1 ? "1 summary" : "\(count) summaries") so far to \(folder) too?",
-                                "지금까지 만든 요약 \(count)개도 \(folder) 폴더에 저장할까요?"),
+                             tr("Save \(count == 1 ? "1 existing summary" : "\(count) existing summaries") to \(folder) as well?",
+                                "기존 요약 \(count)개도 \(folder) 폴더에 저장할까요?"),
                              close: { self.earlierSummaries = nil }, save: { [summarizer] in
                                  summarizer.save($0, in: $1, languageName: Languages.name($2))
                              })
