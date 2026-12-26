@@ -56,10 +56,14 @@ public struct LiveSight: Equatable, Sendable {
 
     /// Whether the text goes on following what is said, after it went from one sight to another. Only the
     /// user ever moves it back up, and that holds it there until they return to the end. Text that grew or
-    /// was shortened moves things too, and says nothing.
-    public static func follows(_ follows: Bool, from old: LiveSight, to new: LiveSight) -> Bool {
+    /// was shortened moves things too, and says nothing. Nor does anything while it rolls up for a new line
+    /// (`isRolling`): when another line comes meanwhile, the way there starts again from a little further up.
+    public static func follows(_ follows: Bool, from old: LiveSight, to new: LiveSight, isRolling: Bool = false) -> Bool {
         if new.isAtEnd {
             return true
+        }
+        guard !isRolling else {
+            return follows
         }
         let isSameText = old.length == new.length && old.height == new.height
         return isSameText && new.top < old.top - 0.5 ? false : follows

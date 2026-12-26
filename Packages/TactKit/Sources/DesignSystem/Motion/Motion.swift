@@ -116,6 +116,8 @@ public enum Motion {
     @MainActor public static var grip: Animation? { Timing.grip.movement }
     /// Live text rolling up for a new line.
     @MainActor public static var roll: Animation? { Timing.roll.movement }
+    /// How long `roll` takes: until then the text isn't where it goes yet.
+    public static var rollSeconds: TimeInterval { Timing.roll.playedSeconds }
     /// A line of live text coming in, and stepping back once another is the newest.
     public static var line: Animation { Timing.line.animation }
     /// How long someone talks without new text before three dots say that it is on its way. Real time.

@@ -75,6 +75,12 @@ import TactEngineKit
         #expect(!LiveSight.follows(true, from: sight(817, 1_023), to: sight(790, 1_023)))
     }
 
+    /// Two lines came one right after the other, as the app reports it.
+    @Test func aSecondLineOnTheWayIsNoScroll() {
+        #expect(LiveSight.follows(true, from: sight(51, 257), to: sight(37, 257), isRolling: true))
+        #expect(!LiveSight.follows(false, from: sight(51, 280), to: sight(37, 280), isRolling: true))
+    }
+
     @Test func scrolledBackItStaysUntilItsEndIsInSight() {
         let back = sight(300, 1_000)
         #expect(!LiveSight.follows(false, from: back, to: sight(300, 1_023)))

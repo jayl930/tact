@@ -43,6 +43,10 @@ struct LiveTextView: View {
     @Environment(RecorderController.self) private var recorder
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var follows = true
+    /// The text is rolling up for a new line.
+    @State private var isRolling = false
+    /// Another line came meanwhile.
+    @State private var rollsAgain = false
     /// The first line drawn, see `LiveLook.start`.
     @State private var start = 0
     /// It has waited for long enough to show the dots.
@@ -89,7 +93,7 @@ struct LiveTextView: View {
         .onScrollGeometryChange(for: LiveSight.self) { geometry in
             LiveSight(top: geometry.visibleRect.minY, height: geometry.visibleRect.height, length: geometry.contentSize.height)
         } action: { old, new in
-            follows = LiveSight.follows(follows, from: old, to: new)
+            follows = LiveSight.follows(follows, from: old, to: new, isRolling: isRolling)
         }
         .frame(height: Self.height)
         // Old lines fade away under the top.
@@ -112,7 +116,7 @@ struct LiveTextView: View {
         .onChange(of: live.lines) { keep() }
         .onChange(of: tail) {
             if follows {
-                withAnimation(Motion.roll) { position.scrollTo(edge: .bottom) }
+                roll()
             }
         }
         .task(id: wait) { await waitForText() }
@@ -149,6 +153,26 @@ struct LiveTextView: View {
     private func keep() {
         if isRecording {
             kept = (live.lines, knowsSides)
+        }
+    }
+
+    /// Rolls up to the end, and once more for what came on the way there.
+    private func roll() {
+        guard !isRolling else {
+            rollsAgain = true
+            return
+        }
+        isRolling = true
+        withAnimation(Motion.roll) { position.scrollTo(edge: .bottom) }
+        Task {
+            if Motion.roll != nil {
+                try? await Task.sleep(for: .seconds(Motion.rollSeconds))
+            }
+            isRolling = false
+            if rollsAgain, follows {
+                roll()
+            }
+            rollsAgain = false
         }
     }
 
