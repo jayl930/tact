@@ -7,6 +7,9 @@ final class LiveDrawerPanel: MenuBarPanel {
         super.init()
         // It stays where it is when Mission Control moves the windows, and isn't one to switch to.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Said outright, though it is so already: until then macOS lets clicks through a see-through window
+        // by what is drawn in it, and one on the handle went to the app below.
+        ignoresMouseEvents = false
     }
 
     override var canBecomeKey: Bool { false }
