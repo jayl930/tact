@@ -139,20 +139,20 @@ extension PluginFailure {
     /// One line for the user. What the server sent stays out of it.
     @MainActor var title: String {
         switch self {
-        case .invalidAddress: tr("Check the address", "주소를 확인해 주세요")
-        case .insecureAddress: tr("The address has to start with https", "https로 시작하는 주소만 쓸 수 있어요")
-        case .invalidBody: tr("What is sent isn't JSON", "주고받는 모양이 JSON이 아니에요")
-        case .invalidResultPath: tr("Can't read where the summary is", "요약이 있는 곳을 읽을 수 없어요")
-        case .refused: tr("The key was refused", "키가 맞지 않아요")
-        case .notFound: tr("Address not found (404)", "주소를 찾을 수 없어요 (404)")
-        case .status(let code, _): tr("The server answered with an error (\(code))", "서버가 오류로 답했어요 (\(code))")
-        case .redirected: tr("It sent Tact to another server, so Tact stopped", "다른 서버로 넘기려 해서 멈췄어요")
-        case .timedOut: tr("No answer within 30 seconds", "30초 안에 답이 없어요")
+        case .invalidAddress: tr("Check the URL", "URL을 확인해 주세요")
+        case .insecureAddress: tr("The URL must start with https://", "https://로 시작하는 URL만 사용할 수 있어요")
+        case .invalidBody: tr("Request body isn't valid JSON", "요청 본문이 올바른 JSON 형식이 아니에요")
+        case .invalidResultPath: tr("Invalid response path", "지정한 응답 경로를 읽을 수 없어요")
+        case .refused: tr("API key was rejected", "API 키가 올바르지 않아요")
+        case .notFound: tr("URL not found (404)", "URL을 찾을 수 없어요 (404)")
+        case .status(let code, _): tr("Server returned an error (\(code))", "서버 오류가 발생했어요 (\(code))")
+        case .redirected: tr("Blocked redirect to another server", "다른 서버로 리디렉션되어 중단했어요")
+        case .timedOut: tr("Timed out after 30 seconds", "30초 동안 응답이 없어요")
         case .network: tr("Couldn't connect", "연결하지 못했어요")
-        case .noSummary: tr("It answered, but there is no summary there", "답은 왔지만 요약 글을 못 찾았어요")
+        case .noSummary: tr("Response received, but no summary found", "응답에서 요약 내용을 찾지 못했어요")
         case .invalidAppID: tr("Check the app ID", "앱 ID를 확인해 주세요")
-        case .invalidAgentEmail: tr("Enter the account email", "계정 이메일을 넣어 주세요")
-        case .invalidInputs: tr("The app doesn't take these variables", "앱이 받는 변수 이름이 아니에요")
+        case .invalidAgentEmail: tr("Enter the account email", "계정 이메일을 입력해 주세요")
+        case .invalidInputs: tr("App doesn't accept these variable names", "앱에서 지원하지 않는 변수 이름이에요")
         case .cli(let tool, let failure): failure.title(tool)
         }
     }
@@ -174,20 +174,20 @@ extension CLIFailure {
         return switch self {
         case .missing: tr("Can't find \(name)", "\(name)를 찾지 못했어요")
         case .signedOut: tr("\(name) isn't signed in", "\(name)에 로그인되어 있지 않아요")
-        case .limit: tr("\(name)'s usage limit is reached for now", "\(name) 사용량 한도에 닿았어요")
-        case .tooLong: tr("The transcript is too long for this model", "회의록이 이 모델이 한 번에 읽기에 너무 길어요")
-        case .settings: tr("Can't use this model or effort", "이 모델이나 노력은 쓸 수 없어요")
+        case .limit: tr("\(name) usage limit reached", "\(name) 사용량 한도에 도달했어요")
+        case .tooLong: tr("Transcript exceeds this model's context limit", "이 모델이 한 번에 처리하기엔 대화 내용이 너무 길어요")
+        case .settings: tr("This model or effort level isn't supported", "선택한 모델 또는 추론 수준을 사용할 수 없어요")
         case .outdated: tr("Update \(name)", "\(name)를 업데이트해 주세요")
-        case .timedOut(let minutes): tr("No answer within \(minutes) minutes", "\(minutes)분 안에 답이 없어요")
-        case .failed: tr("\(name) stopped with an error", "\(name)가 오류로 멈췄어요")
+        case .timedOut(let minutes): tr("Timed out after \(minutes) minutes", "\(minutes)분 동안 응답이 없어요")
+        case .failed: tr("\(name) exited with an error", "\(name) 실행 중 오류가 발생했어요")
         }
     }
 
     @MainActor func detail(_ tool: CLITool) -> String? {
         switch self {
         case .settings(let said), .outdated(let said), .failed(let said): said.isEmpty ? nil : said
-        case .signedOut: tr("Run \(tool.signIn) in Terminal once, then try again.", "터미널에서 \(tool.signIn)을 한 번 한 뒤 다시 해 주세요.")
-        case .missing: tr("Install \(tool.name), or choose where it is.", "\(tool.name)를 설치하거나 있는 곳을 골라 주세요.")
+        case .signedOut: tr("Run \(tool.signIn) in Terminal once, then try again.", "터미널에서 \(tool.signIn)으로 로그인한 뒤 다시 시도해 주세요.")
+        case .missing: tr("Install \(tool.name), or choose its executable path.", "\(tool.name)를 설치하거나 실행 파일 위치를 선택해 주세요.")
         case .limit, .tooLong, .timedOut: nil
         }
     }

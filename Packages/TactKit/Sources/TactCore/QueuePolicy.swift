@@ -6,12 +6,11 @@ public enum TranscriptionTiming: String, Codable, Sendable, CaseIterable {
     case onReturn
     case manual
 
-    /// English in both languages.
-    public var title: String {
+    public func title(_ language: AppLanguage) -> String {
         switch self {
-        case .immediately: "Immediately"
-        case .onReturn: "On return"
-        case .manual: "Manual"
+        case .immediately: language.pick("Immediately", "즉시")
+        case .onReturn: language.pick("On return", "복귀 시")
+        case .manual: language.pick("Manual", "수동")
         }
     }
 }

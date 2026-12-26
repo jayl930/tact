@@ -47,7 +47,7 @@ public enum SummaryPrompt {
             language.pick("Title", "제목") + ": {{title}}",
             language.pick("Meeting", "회의 이름") + ": {{meeting}}",
             language.pick("Date", "날짜") + ": {{date}} {{time}}",
-            language.pick("Attendees", "참석자") + ": {{attendees}}",
+            language.pick("Attendees", "참여자") + ": {{attendees}}",
             language.pick("Glossary", "단어장") + ": {{terms}}",
             "<transcript>",
             "{{transcript}}",

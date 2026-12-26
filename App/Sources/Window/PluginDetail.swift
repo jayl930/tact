@@ -24,7 +24,7 @@ struct PluginDetail: View {
                 header
             }
             if confirmingDelete {
-                InlineConfirm(question: tr("Delete this plugin? Its keys are deleted too.", "이 플러그인을 삭제할까요? 저장한 키도 함께 지워져요."),
+                InlineConfirm(question: tr("Delete this plugin? Saved keys will be deleted too.", "이 플러그인을 삭제할까요? 저장된 키도 함께 삭제돼요."),
                               cancel: { confirmingDelete = false }, confirm: { runner.delete(plugin) })
                     .padding(.horizontal, Metrics.inset)
                     .padding(.bottom, Space.medium)
@@ -118,7 +118,7 @@ struct PluginDetail: View {
             .toggleStyle(PlainSwitch())
             .disabled(!tested)
             .opacity(tested ? 1 : 0.6)
-            .help(tested ? tr("Use for summaries", "요약에 사용") : tr("It has to pass the test first", "테스트를 통과해야 켤 수 있어요"))
+            .help(tested ? tr("Use for summaries", "요약에 사용") : tr("Must pass the test before enabling", "테스트를 통과해야 활성화할 수 있어요"))
     }
 
     private func change(_ edit: (inout Plugin) -> Void) {
@@ -150,15 +150,15 @@ struct PluginDetail: View {
     }
 
     private var shape: some View {
-        DetailSection(title: tr("What is sent and returned", "주고받는 모양")) {
+        DetailSection(title: tr("Request & response", "요청·응답 형식")) {
             VStack(alignment: .leading, spacing: Space.small) {
                 ValueTextEditor(stored: part(\.body), json: true, language: .current, focused: $typingBody)
                     .frame(height: 72)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
                     .focusRing(typingBody)
                 HStack(spacing: Space.medium) {
-                    Text(tr("Where the summary is", "요약이 있는 곳")).textRole(.body)
-                    PluginField(hint: tr("Empty: the whole answer", "비워 두면 답 전체가 요약이에요"), text: part(\.resultPath))
+                    Text(tr("Response path", "응답 경로")).textRole(.body)
+                    PluginField(hint: tr("Leave blank to use the full response", "비워 두면 응답 전체를 요약으로 사용해요"), text: part(\.resultPath))
                 }
                 if previewing {
                     preview
@@ -166,7 +166,7 @@ struct PluginDetail: View {
                 }
             }
         } accessory: {
-            ActionButton(previewing ? tr("Hide preview", "미리 보기 닫기") : tr("Preview what is sent", "보낼 내용 미리 보기"), kind: .quiet) {
+            ActionButton(previewing ? tr("Hide preview", "미리 보기 닫기") : tr("Preview request", "요청 미리 보기"), kind: .quiet) {
                 previewing.toggle()
             }
             // Its words change at once: fading one title into the other shows both for a moment.
@@ -177,7 +177,7 @@ struct PluginDetail: View {
     /// The request as it would go out for the made-up meeting, with the keys hidden.
     private var preview: some View {
         VStack(alignment: .leading, spacing: Space.tight) {
-            Text(tr("With the sample meeting the test sends", "테스트에 쓰는 샘플 회의로 채운 모습이에요"))
+            Text(tr("Filled with the sample meeting used for testing", "테스트용 샘플 회의가 채워진 상태예요"))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
             Text(previewText)
@@ -258,7 +258,7 @@ private struct PluginAddress: View {
                             }
                         }
                     }
-                    PluginField(hint: tr("Address, starting with https://", "https://로 시작하는 주소"), text: Binding(
+                    PluginField(hint: tr("URL starting with https://", "https://로 시작하는 URL"), text: Binding(
                         get: { plugin.connection.url },
                         set: { url in change { $0.url = url } }))
                 }
@@ -268,7 +268,7 @@ private struct PluginAddress: View {
                         .transition(Motion.reveal)
                 }
                 if !keysSaved {
-                    Text(tr("The Keychain didn't take the key, so it isn't saved.", "키체인에 키를 저장하지 못했어요."))
+                    Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.warning)
                 }
@@ -308,7 +308,7 @@ private struct PluginAddress: View {
             .frame(height: Metrics.control)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
             .focusRing(typingKey == id)
-            RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
+            RemoveButton(tr("Remove", "제거")) { rows.removeAll { $0.id == id } }
         }
     }
 
@@ -402,14 +402,14 @@ struct PluginTestBar: View {
     }
 
     private var answerTitle: String {
-        passed ? tr("Show the summary", "받은 요약 보기") : tr("Show the answer", "받은 응답 보기")
+        passed ? tr("View summary", "요약 보기") : tr("View response", "응답 보기")
     }
 
     @ViewBuilder private var status: some View {
         switch test {
         case .running:
             Spinner()
-            line(tr("Testing…", "테스트 중…"), note: tr("Sending a sample meeting", "샘플 회의를 보내고 있어요"))
+            line(tr("Testing…", "테스트 중…"), note: tr("Testing with a sample meeting", "샘플 회의로 테스트하고 있어요"))
             // They can think for a minute or more: the time so far says it is still going.
             if let start = runner.testStarted[plugin.id] {
                 TimelineView(.periodic(from: start, by: 1)) { context in
@@ -427,12 +427,12 @@ struct PluginTestBar: View {
             if let testedAt = plugin.testedAt {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.on)
                     .accessibilityHidden(true)
-                let took = runner.testTook[plugin.id].map { " · " + tr("took \(Self.seconds($0))", "\(Self.seconds($0)) 걸림") } ?? ""
+                let took = runner.testTook[plugin.id].map { " · " + tr("Took \(Self.seconds($0))", "\(Self.seconds($0)) 소요") } ?? ""
                 line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))" + took)
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
-                line(tr("Not tested", "테스트 전"), note: tr("It can make summaries once it passes the test", "테스트를 통과해야 요약에 쓸 수 있어요"))
+                line(tr("Not tested", "테스트 전"), note: tr("Must pass the test before generating summaries", "테스트를 통과해야 요약에 사용할 수 있어요"))
             }
         }
     }

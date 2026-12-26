@@ -89,7 +89,7 @@ final class PresentationMode {
         Notifier.post(
             title: tr("Presentation Mode is off", "발표 모드가 꺼졌어요"),
             body: tr("Tact couldn't change the menu bar. Allow System Events for Tact in System Settings › Privacy & Security › Automation.",
-                     "메뉴 막대를 바꾸지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Tact의 System Events를 허용해 주세요.")
+                     "메뉴 막대를 변경하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Tact의 System Events를 허용해 주세요.")
         )
     }
 }

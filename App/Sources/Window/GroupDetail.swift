@@ -20,7 +20,7 @@ struct GroupDetail: View {
                 header(members.count)
             }
             if confirmingDelete {
-                InlineConfirm(question: tr("Delete this group? The people in it stay.", "이 그룹을 삭제할까요? 그룹에 있던 사람은 그대로 남아요."),
+                InlineConfirm(question: tr("Delete this group? The people in it won't be deleted.", "이 그룹을 삭제할까요? 속해 있던 사람은 삭제되지 않아요."),
                               cancel: { confirmingDelete = false }, confirm: {
                     deletions.delete(group)
                 })
@@ -37,7 +37,7 @@ struct GroupDetail: View {
                                 Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: Metrics.rowAvatar, ring: .clear)
                                 Text(person.name).textRole(.body).lineLimit(1)
                                 Spacer()
-                                RemoveButton(tr("Remove from group", "그룹에서 빼기")) {
+                                RemoveButton(tr("Remove from group", "그룹에서 제거")) {
                                     set(group.memberIDs.filter { $0 != person.id })
                                 }
                             }
@@ -48,7 +48,7 @@ struct GroupDetail: View {
                             if adding {
                                 VoicePersonPicker(
                                     excluded: Set(group.memberIDs + library.people.filter(\.isMe).map(\.id)),
-                                    prompt: tr("Add who?", "누구를 추가할까요?"),
+                                    prompt: tr("Search people to add", "추가할 사람 검색"),
                                     closeTitle: tr("Done", "완료"),
                                     pick: { set(group.memberIDs + [$0]) },
                                     cancel: { adding = false }

@@ -117,7 +117,7 @@ struct PeoplePage: View {
                     .onAppear { selection = group.id }
             } else if library.groups.isEmpty, drafting == nil {
                 EmptyState(title: tr("No groups yet", "아직 그룹이 없어요"),
-                           note: tr("Group a team to add them all to a meeting at once.", "팀을 묶어 두면 회의에 한 번에 넣을 수 있어요.")) {
+                           note: tr("Group a team to add everyone to a meeting at once.", "팀을 그룹으로 묶어 두면 회의에 한 번에 추가할 수 있어요.")) {
                     ActionButton(tr("New group", "새 그룹"), kind: .primary) { addGroup() }
                 }
             }
@@ -374,7 +374,8 @@ private struct PersonDetail: View {
                         .padding(.leading, Metrics.titleAvatar + Space.medium)
                 }
                 if confirmingDelete {
-                    InlineConfirm(question: tr("Delete \(person.name)? Their voice goes too.", "\(person.name)님을 삭제할까요? 학습한 목소리도 함께 삭제돼요."),
+                    InlineConfirm(question: tr("Delete \(person.name)? Their learned voice will be deleted too.",
+                                               "\(person.name)님을 삭제할까요? 학습된 목소리도 함께 삭제돼요."),
                                   cancel: { confirmingDelete = false }, confirm: {
                         deletions.delete(person)
                     })
@@ -466,7 +467,7 @@ private struct PersonDetail: View {
                         GroupIcon(size: 18)
                         Text(group.name).textRole(.secondary).lineLimit(1)
                         Text("\(library.members(of: group).count)").textRole(.small).foregroundStyle(Palette.secondary)
-                        RemoveButton(tr("Remove from group", "그룹에서 빼기"), size: 18) { set(in: group, false) }
+                        RemoveButton(tr("Remove from group", "그룹에서 제거"), size: 18) { set(in: group, false) }
                     }
                     .padding(.leading, 5)
                     .padding(.trailing, 6)
@@ -513,8 +514,8 @@ private struct PersonDetail: View {
                 .frame(height: Metrics.row)
             }
             if clips.isEmpty {
-                Text(tr("Teach voices can learn their voice from a meeting or an audio file.",
-                        "목소리 학습에서 회의나 오디오 파일로 목소리를 알려 줄 수 있어요."))
+                Text(tr("Use Teach voices to learn their voice from a recording or audio file.",
+                        "목소리 학습에서 기존 기록이나 오디오 파일로 목소리를 등록할 수 있어요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)

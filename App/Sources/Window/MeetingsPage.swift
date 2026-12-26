@@ -58,8 +58,8 @@ struct MeetingsPage: View {
                     addButton
                 }
                 EmptyState(title: tr("No meetings yet", "아직 회의가 없어요"),
-                           note: tr("Save a meeting you have often, with its people and recording settings.",
-                                    "자주 하는 회의를 참석자, 녹음 설정과 함께 저장해 두세요."))
+                           note: tr("Save recurring meetings with their default attendees and recording settings.",
+                                    "자주 하는 회의의 참여자와 녹음 설정을 미리 저장해 두세요."))
             }
         } else {
             ListDetail {
@@ -419,8 +419,8 @@ struct MeetingEditor: View {
         guard count > 0 else {
             return tr("Delete this meeting?", "이 회의를 삭제할까요?")
         }
-        return tr(count == 1 ? "Delete this meeting? Its transcript stays." : "Delete this meeting? Its \(count) transcripts stay.",
-                  "이 회의를 삭제할까요? 회의록 \(count)개는 그대로 남아요.")
+        return tr(count == 1 ? "Delete this meeting? Its note stays." : "Delete this meeting? Its \(count) notes stay.",
+                  "이 회의를 삭제할까요? 저장된 기록 \(count)개는 유지돼요.")
     }
 
     /// The name, and the buttons beside it. The transcripts link gets shorter before the name is cut.
@@ -480,7 +480,7 @@ struct MeetingEditor: View {
     private var people: some View {
         let attendees = library.attendees(of: meeting)
         let ids = attendees.map(\.id)
-        return DetailSection(title: tr("Attendees", "참석자"), rule: false) {
+        return DetailSection(title: tr("Attendees", "참여자"), rule: false) {
             // The picker shows who is picked itself; a row growing above it would push it down
             // under the pointer.
             if !attendees.isEmpty, !adding {
@@ -513,7 +513,7 @@ struct MeetingEditor: View {
                 ActionButton(tr("Close", "닫기"), kind: .quiet) { showPicker(false) }
             } else {
                 ActionButton(tr("Add", "추가"), systemImage: "plus") { showPicker(true) }
-                    .accessibilityLabel(tr("Add attendees", "참석자 추가"))
+                    .accessibilityLabel(tr("Add attendees", "참여자 추가"))
             }
         }
         .animation(Motion.expand, value: adding)

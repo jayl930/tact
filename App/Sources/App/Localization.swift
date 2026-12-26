@@ -18,8 +18,9 @@ extension AppLanguage {
         tr(count == 1 ? "1 person" : "\(count) people", "\(count)명")
     }
 
+    /// A recording with all that belongs to it is a note in the app; the text alone is its transcript.
     @MainActor static func transcripts(_ count: Int) -> String {
-        tr(count == 1 ? "1 transcript" : "\(count) transcripts", "회의록 \(count)개")
+        tr(count == 1 ? "1 note" : "\(count) notes", "기록 \(count)개")
     }
 
     @MainActor static func clips(_ count: Int) -> String {
@@ -38,7 +39,8 @@ func tr(_ english: String, _ korean: String) -> String {
 /// anything else (the system's) as it is.
 @MainActor
 enum ErrorText {
-    static func show(_ message: String) -> String {
+    static func show(_ saved: String) -> String {
+        let message = renamed.reduce(saved) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
         guard AppLanguage.current == .korean else {
             return message
         }
@@ -55,6 +57,23 @@ enum ErrorText {
         show(error.localizedDescription)
     }
 
+    /// What messages said in an earlier version, where they may have been saved, and what they say now.
+    /// Also found inside a longer message, after "Couldn't transcribe again: ".
+    private static let renamed = [
+        "No speech in the chosen parts.": "No speech in the selected segments.",
+        "Couldn't learn a voice from these parts.": "Couldn't learn a voice from the selected segments.",
+        "Recording stopped: no more sound was coming in. Everything up to then is saved.":
+            "Recording stopped because no audio was detected. Everything up to that point was saved.",
+        "This library was used by a newer Tact. Download the latest version.":
+            "This library was created by a newer version of Tact. Please update Tact.",
+        "The download was damaged.": "The downloaded file was damaged.",
+        "The download could not be unpacked.": "Couldn't unpack the downloaded file.",
+        "The engine returned no result.": "The transcription engine returned no result.",
+        "The engine could not read the job: ": "The transcription engine couldn't read the job: ",
+        "No transcriber for this job.": "No transcriber available for this job.",
+        "Nothing prepares the encoder here.": "Encoder setup isn't available on this Mac.",
+    ]
+
     private static let korean = [
         "The transcription engine stopped unexpectedly.": "변환이 갑자기 중단됐어요.",
         "Cancelled.": "취소했어요.",
@@ -63,8 +82,8 @@ enum ErrorText {
         "Unexpected engine result.": "변환 결과를 읽을 수 없어요.",
         "The transcription model is not installed. Download it in Settings.": "변환 모델이 없어요. 설정에서 다운로드해 주세요.",
         "Could not load the transcription model.": "변환 모델을 불러오지 못했어요.",
-        "No speech in the chosen parts.": "선택한 부분에 말소리가 없어요.",
-        "Couldn't learn a voice from these parts.": "선택한 부분으로는 목소리를 학습할 수 없어요.",
+        "No speech in the selected segments.": "선택한 구간에 말소리가 없어요.",
+        "Couldn't learn a voice from the selected segments.": "선택한 구간으로는 목소리를 학습할 수 없어요.",
         "This audio format isn't supported.": "지원하지 않는 오디오 형식이에요.",
         "No microphone is available.": "사용할 수 있는 마이크가 없어요.",
         "Tact needs microphone access. Allow it in System Settings › Privacy & Security › Microphone.":
@@ -73,14 +92,22 @@ enum ErrorText {
             "온라인·하이브리드 회의를 녹음하려면 화면 및 시스템 오디오 녹음 권한이 필요해요. 시스템 설정 › 개인정보 보호 및 보안에서 Tact를 허용해 주세요.",
         "Could not reach the transcription engine.": "변환을 시작하지 못했어요.",
         "No display found for system audio capture.": "시스템 오디오를 녹음할 디스플레이를 찾지 못했어요.",
-        "Recording stopped: no more sound was coming in. Everything up to then is saved.":
-            "소리가 더 들어오지 않아 녹음을 멈췄어요. 그때까지 녹음한 내용은 저장했어요.",
-        "This library was used by a newer Tact. Download the latest version.":
-            "더 최신 버전의 Tact에서 사용한 데이터예요. 최신 버전을 다운로드해 주세요.",
+        "Recording stopped because no audio was detected. Everything up to that point was saved.":
+            "소리가 더 이상 들어오지 않아 녹음을 멈췄어요. 그때까지 녹음된 내용은 저장했어요.",
+        "This library was created by a newer version of Tact. Please update Tact.":
+            "더 최신 버전의 Tact에서 만든 데이터예요. 최신 버전으로 업데이트해 주세요.",
+        "The downloaded file was damaged.": "다운로드한 파일이 손상됐어요.",
+        "Couldn't unpack the downloaded file.": "다운로드한 파일의 압축을 풀지 못했어요.",
+        "The server refused the download.": "서버에서 다운로드를 거부했어요.",
+        "The transcription engine returned no result.": "변환 엔진에서 결과를 반환하지 않았어요.",
+        "The Neural Engine models are missing.": "Neural Engine 모델 파일을 찾을 수 없어요.",
+        "No transcriber available for this job.": "이 작업을 처리할 변환기가 없어요.",
+        "Encoder setup isn't available on this Mac.": "이 Mac에서는 인코더를 준비할 수 없어요.",
     ]
 
     private static let prefixes = [
         ("Recording stopped: the audio couldn't be saved. ", "오디오를 저장할 수 없어 녹음을 멈췄어요. "),
+        ("The transcription engine couldn't read the job: ", "변환 엔진이 작업을 읽지 못했어요: "),
         ("Unsupported audio format: ", "지원하지 않는 오디오 형식이에요: "),
         ("Transcription failed", "변환하지 못했어요"),
         ("Couldn't save the file: ", "파일을 저장하지 못했어요: "),

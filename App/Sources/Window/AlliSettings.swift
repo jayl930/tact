@@ -32,7 +32,7 @@ private struct AlliConnectionSection: View {
     private var alli: AlliConnection { plugin.alli }
 
     var body: some View {
-        DetailSection(title: tr("Connection", "연결"), detail: alli.host.map { tr("Sends to: \($0)", "보내는 곳: \($0)") }, rule: false) {
+        DetailSection(title: tr("Connection", "연결"), detail: alli.host.map { tr("Sends to: \($0)", "전송 대상: \($0)") }, rule: false) {
             VStack(alignment: .leading, spacing: Space.small) {
                 row(tr("Server", "서버 주소")) {
                     PluginField(hint: "https://", text: Binding(
@@ -55,18 +55,17 @@ private struct AlliConnectionSection: View {
                 }
                 .frame(height: Metrics.control)
                 if !keySaved {
-                    Text(tr("The Keychain didn't take the key, so it isn't saved.", "키체인에 키를 저장하지 못했어요."))
+                    Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.warning)
                 }
                 if !alli.agentEmail.trimmingCharacters(in: .whitespaces).isEmpty, alli.email == nil {
-                    Text(tr("This isn't an email address.", "이메일 주소 모양이 아니에요."))
+                    Text(tr("Enter a valid email address.", "올바른 이메일 주소가 아니에요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.warning)
                 }
-                Text(tr("The API key is in Alli's dashboard under Settings › General. "
-                        + "The account email is the one you sign in to that dashboard with.",
-                        "API 키는 Alli 대시보드 설정 › 일반에 있어요. 계정 이메일은 그 대시보드에 로그인하는 이메일이에요."))
+                Text(tr("Find your API key in Alli's dashboard under Settings › General, and use your dashboard login email.",
+                        "API 키는 Alli 대시보드의 설정 › 일반에서 확인할 수 있으며, 계정 이메일은 대시보드 로그인 이메일을 입력해 주세요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -134,7 +133,7 @@ private struct AlliConnectionSection: View {
                     $0.appName = ""
                 } }))
             if !key.isEmpty {
-                ActionButton(tr("Pick from the list", "목록에서 고르기"), kind: .quiet) {
+                ActionButton(tr("Choose from list", "목록에서 선택"), kind: .quiet) {
                     typingID = false
                     loadApps()
                 }
@@ -154,7 +153,7 @@ private struct AlliConnectionSection: View {
             }
             Spacer(minLength: 0)
             if key.isEmpty {
-                Text(tr("Shows after the key", "키를 넣으면 보여요"))
+                Text(tr("Enter API key to load", "API 키 입력 후 표시"))
                     .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             } else if loadingApps {
                 Spinner()
@@ -168,7 +167,7 @@ private struct AlliConnectionSection: View {
         if !alli.appName.isEmpty {
             return alli.appName
         }
-        return alli.appID.isEmpty ? tr("Choose an app", "앱 고르기") : alli.appID
+        return alli.appID.isEmpty ? tr("Choose an app", "앱 선택") : alli.appID
     }
 
     @ViewBuilder private var appChoices: some View {
@@ -176,7 +175,7 @@ private struct AlliConnectionSection: View {
             MenuRow(appsFailure.title, muted: true) {}
                 .disabled(true)
         } else if let apps, apps.isEmpty {
-            MenuRow(tr("No apps for this key", "이 키로 쓸 수 있는 앱이 없어요"), muted: true) {}
+            MenuRow(tr("No apps available for this key", "이 API 키로 사용할 수 있는 앱이 없어요"), muted: true) {}
                 .disabled(true)
         } else if let apps {
             ForEach(apps) { app in
@@ -260,8 +259,8 @@ private struct AlliVariablesSection: View {
                     line(row.id)
                         .transition(Motion.reveal)
                 }
-                Text(tr("The message goes in the app's chat; leave it empty to send none. Variables use the names the app gave them.",
-                        "메시지는 앱 대화창에 들어가요. 비워 두면 보내지 않아요. 변수 이름은 앱에서 정한 대로 적어요."))
+                Text(tr("Messages are sent to the app's chat (leave blank to skip). Use the exact variable names defined in your app.",
+                        "메시지는 앱 대화창에 전달되며 비워 두면 보내지 않아요. 변수 이름은 앱에 정의된 그대로 입력해 주세요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -319,7 +318,7 @@ private struct AlliVariablesSection: View {
                 .accessibilityHidden(true)
             AlliValueField(stored: side(\.value, of: id), label: tr("Variable value", "변수 값"))
                 .frame(maxWidth: .infinity)
-            RemoveButton(tr("Remove", "지우기")) { rows.removeAll { $0.id == id } }
+            RemoveButton(tr("Remove", "제거")) { rows.removeAll { $0.id == id } }
                 .disabled(rows.count == 1 && !plugin.alli.sendsChat)
                 .opacity(rows.count == 1 && !plugin.alli.sendsChat ? 0.3 : 1)
         }

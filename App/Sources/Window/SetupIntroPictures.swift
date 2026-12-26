@@ -24,10 +24,12 @@ private struct IntroLabel: View {
     let y: CGFloat
     let title: String
     let note: String
+    /// How far the words sit above their line, where the note takes two lines and another label follows.
+    var raised: CGFloat = 0
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Rectangle().fill(Palette.outline).frame(width: 20, height: 1).padding(.top, 8)
+            Rectangle().fill(Palette.outline).frame(width: 20, height: 1).padding(.top, 8 + raised)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textRole(.section)
                 Text(note)
@@ -38,7 +40,7 @@ private struct IntroLabel: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: 160, alignment: .leading)
         }
-        .offset(x: 326, y: y - 8)
+        .offset(x: 326, y: y - 8 - raised)
         .accessibilityElement(children: .combine)
     }
 }
@@ -93,13 +95,13 @@ private extension View {
 struct IntroControls: View {
     var body: some View {
         IntroPage(title: tr("Record from the menu bar", "메뉴 막대에서 바로 녹음해요"),
-                  note: tr("Click the Tact icon at the top of the screen to open this panel, in any app.",
-                           "어느 앱에서나 화면 위쪽의 Tact 아이콘을 누르면 이 창이 열려요.")) {
+                  note: tr("Click the Tact icon in the menu bar to open this panel from any app.",
+                           "어느 앱에서나 화면 상단의 Tact 아이콘을 누르면 이 창이 열려요.")) {
             IntroStage(height: 362) {
                 popover.offset(x: 20, y: Self.top).accessibilityHidden(true)
                 presentationMode
-                label(54, tr("Meeting", "회의"), tr("Swipe to pick, + to add.", "넘겨서 고르고, +로 추가해요."))
-                label(96, tr("People", "참석자"), tr("Pick people or a group.", "사람이나 그룹을 골라요."))
+                label(54, tr("Meeting", "회의"), tr("Swipe to switch, or click + to add.", "좌우로 넘겨 선택하고, +로 추가해요."), raised: 14)
+                label(96, tr("People", "참여자"), tr("Choose people or a group.", "사람이나 그룹을 선택해요."))
                 label(144, tr("Mode, language, save to", "방식, 언어, 저장 위치"), Self.cycles)
                 label(214, tr("Record", "녹음"), tr("⌥⇧R works too.", "⌥⇧R을 눌러도 돼요."))
                 label(261, tr("When to transcribe", "변환 시점"), Self.cycles)
@@ -112,8 +114,8 @@ struct IntroControls: View {
     private static var cycles: String { tr("Each click changes it.", "누를 때마다 바뀌어요.") }
 
     /// `y` is in the popover.
-    private func label(_ y: CGFloat, _ title: String, _ note: String) -> some View {
-        IntroLabel(y: Self.top + y, title: title, note: note)
+    private func label(_ y: CGFloat, _ title: String, _ note: String, raised: CGFloat = 0) -> some View {
+        IntroLabel(y: Self.top + y, title: title, note: note, raised: raised)
     }
 
     /// Its button is at the popover's left, so its line comes from above.
@@ -150,7 +152,7 @@ struct IntroControls: View {
             HStack {
                 Image(systemName: "square.grid.2x2").font(.system(size: 15)).frame(width: 30, height: 30).opacity(0.75)
                 Spacer()
-                Text(TranscriptionTiming.immediately.title).textRole(.secondary).foregroundStyle(Palette.secondary)
+                Text(TranscriptionTiming.immediately.title(.current)).textRole(.secondary).foregroundStyle(Palette.secondary)
                 Spacer()
                 Image(systemName: "power").font(.system(size: 14)).frame(width: 30, height: 30).opacity(0.75)
             }
@@ -208,7 +210,7 @@ struct IntroChoices: View {
     private static let modes: [MeetingMode] = [.inPerson, .online, .hybrid]
 
     var body: some View {
-        IntroPage(title: tr("Pick what fits the meeting", "회의에 맞게 골라요"),
+        IntroPage(title: tr("Pick what fits your meeting", "회의 방식에 맞게 선택해요"),
                   note: tr("Automatic tells in person from online by itself. Pick one yourself any time before recording.",
                            "자동으로 두면 대면인지 온라인인지 알아서 구분해요. 녹음하기 전에 직접 골라도 돼요.")) {
             HStack(alignment: .top, spacing: 14) {
@@ -236,7 +238,7 @@ struct IntroChoices: View {
             Text(tr("When to transcribe", "변환 시점")).font(.system(size: 14, weight: .semibold)).padding(.bottom, 8)
             ForEach(TranscriptionTiming.allCases, id: \.self) { timing in
                 HStack(spacing: 0) {
-                    Text(timing.title).fontWeight(.medium).frame(width: 96, alignment: .leading)
+                    Text(timing.title(.current)).fontWeight(.medium).frame(width: 96, alignment: .leading)
                     Text(when(timing)).foregroundStyle(Palette.secondary)
                 }
                 .textRole(.secondary)
@@ -275,17 +277,17 @@ struct IntroChoices: View {
     private func what(_ mode: MeetingMode) -> String {
         switch mode {
         case .auto: tr("In person or online, told by itself.", "대면인지 온라인인지\n알아서 구분해요.")
-        case .inPerson: tr("Everyone in one room. Records on your Mac only.", "한자리에 모였을 때.\n내 컴퓨터로만 녹음해요.")
-        case .online: tr("On Zoom or Meet. Records the other side too.", "Zoom, Meet 회의일 때.\n상대방 소리도 녹음해요.")
-        case .hybrid: tr("Some in the room, some online. Records both.", "일부만 온라인일 때.\n양쪽 소리를 다 녹음해요.")
+        case .inPerson: tr("Everyone in one room.\nRecords your microphone only.", "같은 공간에 모였을 때\n마이크로만 녹음해요.")
+        case .online: tr("On Zoom or Meet.\nRecords remote audio too.", "Zoom·Meet 등 화상 회의일 때\n상대방 소리도 함께 녹음해요.")
+        case .hybrid: tr("Some in the room, some online.\nRecords both mic and system audio.", "대면과 온라인이 섞였을 때\n마이크와 시스템 오디오를 모두 녹음해요.")
         }
     }
 
     private func when(_ timing: TranscriptionTiming) -> String {
         switch timing {
-        case .immediately: tr("As soon as you stop.", "정지하면 바로 변환해요.")
-        case .onReturn: tr("Close your Mac and go. Starts when you reopen it.", "노트북 닫고 이동하세요. 다시 열면 변환해요.")
-        case .manual: tr("Only when you press Transcribe.", "직접 누를 때만 변환해요.")
+        case .immediately: tr("Starts as soon as you stop recording.", "녹음을 멈추면 바로 변환해요.")
+        case .onReturn: tr("Close your Mac and go. Starts when you reopen it.", "MacBook을 닫고 이동해도 돼요. 다시 열면 변환을 시작해요.")
+        case .manual: tr("Starts only when you click Transcribe.", "변환 버튼을 직접 누를 때만 변환해요.")
         }
     }
 }
@@ -314,22 +316,22 @@ private struct Laptop<Content: View>: View {
 /// A transcript with a speaker's menu open on Learn voice.
 struct IntroVoices: View {
     var body: some View {
-        IntroPage(title: tr("Name a voice once", "목소리는 한 번만 알려 주세요"),
-                  note: tr("Tact tells people apart by itself. You only say who they are, the first time.",
-                           "누가 말했는지는 Tact가 나눠요. 그 사람이 누구인지만 처음에 알려 주세요.")) {
+        IntroPage(title: tr("Tag each voice once", "목소리는 한 번만 등록하세요"),
+                  note: tr("Tact separates speakers automatically—just label who's who the first time.",
+                           "누가 말했는지는 Tact가 알아서 구분해요. 처음 한 번만 누구인지 지정해 주세요.")) {
             IntroStage(height: 290) {
                 transcript.offset(x: 20, y: 20).accessibilityHidden(true)
-                IntroLabel(y: 84, title: tr("Speaker", "참석자"), note: tr("Click it and pick who it is.", "눌러서 누구인지 고르세요."))
+                IntroLabel(y: 84, title: tr("Speaker", "참여자"), note: tr("Click to assign a name.", "클릭해서 누구인지 선택해 주세요."))
                 IntroLabel(y: 149, title: tr("Learn voice", "목소리 학습"),
-                           note: tr("Click the name again and press this.", "이름을 다시 눌러\n이걸 누르세요."))
+                           note: tr("Click the name again and choose Learn voice.", "이름을 다시 눌러\n목소리 학습을 선택해 주세요."))
                 IntroLabel(y: 212, title: tr("From the next meeting", "다음 회의부터"),
-                           note: tr("The name is there by itself.", "이름이 자동으로 붙어요."))
+                           note: tr("Names appear automatically.", "이름이 자동으로 표시돼요."))
             }
             .padding(.bottom, Space.standard)
-            IntroNote(icon: "person.2", text: tr("Several people at once? Use People › Teach voices.",
-                                                 "여러 명이라면 사람 › 목소리 학습에서 한 번에 할 수 있어요."))
-            IntroNote(icon: "waveform", text: tr("Tact keeps what the voice is like, not a recording of it.",
-                                                 "목소리 녹음이 아니라 목소리의 특징만 저장해요."))
+            IntroNote(icon: "person.2", text: tr("To tag several people at once, go to People › Teach voices.",
+                                                 "여러 명을 한 번에 등록하려면 사람 › 목소리 학습을 이용해 보세요."))
+            IntroNote(icon: "waveform", text: tr("Tact stores a voice print, not an audio recording.",
+                                                 "실제 녹음이 아니라 목소리 특징만 저장해요."))
         }
     }
 
@@ -340,7 +342,7 @@ struct IntroVoices: View {
                 chip(team[0])
                 chip(team[1], open: true)
                     .overlay(alignment: .topLeading) { menu.offset(y: 31) }
-                SpeakerChip(person: nil, name: tr("Speaker 3", "참석자 3"), number: 3, open: false, action: {})
+                SpeakerChip(person: nil, name: tr("Speaker 3", "참여자 3"), number: 3, open: false, action: {})
             }
             // The open menu hangs over what follows.
             .zIndex(1)
@@ -404,8 +406,8 @@ struct IntroPlugins: View {
 
     var body: some View {
         IntroPage(title: tr("Get a summary too", "요약도 받아 보세요"),
-                  note: tr("Tact hands the transcript to a service you pick. Nothing is sent until you add one.",
-                           "고른 서비스에 회의록을 보내 요약을 받아요. 추가하기 전에는 아무것도 보내지 않아요.")) {
+                  note: tr("Sends your transcript to a service you connect. Nothing is sent until you add a plugin.",
+                           "선택한 서비스로 대화 내용을 보내 요약을 만들어요. 플러그인을 추가하기 전에는 아무것도 전송하지 않아요.")) {
             Hairline()
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(kinds, id: \.self) { kind in
@@ -427,10 +429,10 @@ struct IntroPlugins: View {
                 .font(.system(size: 14, weight: .semibold))
                 .padding(.top, 14)
                 .padding(.bottom, Space.tight)
-            example(weekly, "Codex", .whenReady, tr("Once the title and names are set.", "제목과 이름이 정해지면 요약해요."))
-            example(tr("Customer call", "고객 미팅"), "Alli", .immediately, tr("As soon as it is transcribed.", "변환이 끝나면 바로 요약해요."))
-            example(tr("Hiring sync", "채용 회의"), "Codex", .manual, tr("Only when you press Summarize.", "직접 누를 때만 요약해요."))
-            Text(tr("Add them under Plugins in the sidebar, after setup.", "시작한 뒤 사이드바 › 플러그인에서 추가해요."))
+            example(weekly, "Codex", .whenReady, tr("Summarizes once title and names are set.", "제목과 참여자 이름이 정해지면 요약해요."))
+            example(tr("Customer call", "고객 미팅"), "Alli", .immediately, tr("Summarizes as soon as transcription finishes.", "변환이 끝나면 바로 요약해요."))
+            example(tr("Hiring sync", "채용 회의"), "Codex", .manual, tr("Summarizes only when you click Summarize.", "요약 버튼을 직접 누를 때만 요약해요."))
+            Text(tr("Add plugins anytime from Plugins in the sidebar.", "설정이 끝나면 사이드바 › 플러그인에서 추가할 수 있어요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .padding(.top, 10)
@@ -439,8 +441,8 @@ struct IntroPlugins: View {
 
     private func example(_ meeting: String, _ plugin: String, _ auto: SummaryAuto, _ meaning: String) -> some View {
         HStack(spacing: 0) {
-            Text(meeting).font(.system(size: 13, weight: .medium)).frame(width: 128, alignment: .leading)
-            Text(plugin).foregroundStyle(Palette.secondary).frame(width: 80, alignment: .leading)
+            Text(meeting).font(.system(size: 13, weight: .medium)).frame(width: 104, alignment: .leading)
+            Text(plugin).foregroundStyle(Palette.secondary).frame(width: 52, alignment: .leading)
             Text(auto.title(.current)).fontWeight(.medium).frame(width: 84, alignment: .leading)
             Text(meaning).foregroundStyle(Palette.secondary)
         }

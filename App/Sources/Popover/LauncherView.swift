@@ -83,7 +83,7 @@ struct LauncherView: View {
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
             if folded, silent {
-                Text(tr("No sound from the mic. Is it muted, or the lid closed?", "마이크 소리가 없어요. 음소거나 덮개를 확인해 주세요."))
+                Text(tr("No sound from the mic. Check that it isn't muted and the lid is open.", "마이크 소리가 들어오지 않아요. 음소거 여부나 MacBook 덮개를 확인해 주세요."))
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.warning)
                     .multilineTextAlignment(.center)
@@ -243,7 +243,7 @@ struct LauncherView: View {
                     settings.timing = all[(position + 1) % all.count]
                 }
             } label: {
-                SlidingText(settings.timing.title, alignment: .center)
+                SlidingText(settings.timing.title(.current), alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
                     // Only the colour follows the pointer: an animated hover also slid the word.
@@ -258,7 +258,7 @@ struct LauncherView: View {
             .opacity(model.isSetUp ? 1 : 0)
             .allowsHitTesting(model.isSetUp)
             .help(tr("When transcription starts. Click to change.", "텍스트 변환 시점 (클릭해서 변경)"))
-            .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title)
+            .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title(.current))
             .accessibilityHint(tr("Click for the next option", "눌러서 다음 항목으로 변경"))
             Spacer()
             HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
@@ -292,9 +292,9 @@ struct PresentationToggle: View {
         }
         .buttonStyle(.pressableIcon)
         .help(isOn
-            ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
-                 "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
-            : tr("Presentation Mode: hide the menu bar while you record", "발표 모드: 녹음하는 동안 메뉴 막대 숨기기"))
+            ? tr("Presentation Mode is on. The menu bar hides while recording—move the pointer to the top of the screen or press ⌥⇧R to stop.",
+                 "발표 모드가 켜져 있어요. 녹음 중 메뉴 막대를 숨기며, 화면 맨 위로 커서를 옮기거나 ⌥⇧R을 눌러 정지할 수 있어요.")
+            : tr("Presentation Mode: hide the menu bar while recording", "발표 모드: 녹음 중 메뉴 막대 숨기기"))
         .accessibilityLabel(tr("Presentation Mode", "발표 모드"))
         .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
     }

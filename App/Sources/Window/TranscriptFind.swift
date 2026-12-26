@@ -310,7 +310,7 @@ private struct PickList: View {
             .scrollIndicators(.never)
             .overlay {
                 if shown.isEmpty {
-                    Text(tr("Nothing found", "찾는 게 없어요")).textRole(.secondary).foregroundStyle(Palette.secondary)
+                    Text(tr("No results", "결과 없음")).textRole(.secondary).foregroundStyle(Palette.secondary)
                 }
             }
         }
@@ -385,7 +385,7 @@ struct SearchSuggestions: View {
     var body: some View {
         let items = Self.suggestions(typed, library: library, filter: navigation.filter)
         VStack(alignment: .leading, spacing: 0) {
-            heading(tr("Narrow to", "거르기"))
+            heading(tr("Filter by", "필터"))
             ForEach(items) { item in
                 HoverRow(radius: Radius.small, selected: false) { pick(item) } content: {
                     HStack(spacing: Space.small) {
@@ -402,7 +402,7 @@ struct SearchSuggestions: View {
             heading(tr("Search", "검색"))
             HStack(spacing: Space.small) {
                 Text(tr("Text", "내용")).textRole(.small).foregroundStyle(Palette.secondary).frame(width: Self.labelWidth, alignment: .leading)
-                Text(tr("Mentions “\(typed)”", "“\(typed)” 들어간 회의록")).textRole(.body).lineLimit(1)
+                Text(tr("Contains “\(typed)”", "“\(typed)” 포함")).textRole(.body).lineLimit(1)
                 Spacer(minLength: Space.tight)
                 Image(systemName: "return").textRole(.small).foregroundStyle(Palette.secondary)
             }

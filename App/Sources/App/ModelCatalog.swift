@@ -362,7 +362,7 @@ final class ModelStore {
                 }
                 guard try await Self.sha256(of: temp) == file.sha256 else {
                     try? FileManager.default.removeItem(at: temp)
-                    throw EngineError.failed("The download was damaged.")
+                    throw EngineError.failed("The downloaded file was damaged.")
                 }
                 try await Task.detached(priority: .utility) { try install(temp) }.value
                 try? FileManager.default.removeItem(at: temp)
@@ -390,7 +390,7 @@ final class ModelStore {
         try ditto.run()
         ditto.waitUntilExit()
         guard ditto.terminationStatus == 0 else {
-            throw EngineError.failed("The download could not be unpacked.")
+            throw EngineError.failed("Couldn't unpack the downloaded file.")
         }
     }
 

@@ -30,6 +30,13 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         #expect(next?.id == older.id)
     }
 
+    /// The choice is saved by its raw value, so the words for it can change.
+    @Test func timingIsNamedInTheLanguageAndSavedWithoutIt() {
+        #expect(TranscriptionTiming.allCases.map { $0.title(.english) } == ["Immediately", "On return", "Manual"])
+        #expect(TranscriptionTiming.allCases.map { $0.title(.korean) } == ["즉시", "복귀 시", "수동"])
+        #expect(TranscriptionTiming.allCases.map(\.rawValue) == ["immediately", "onReturn", "manual"])
+    }
+
     @Test func retriesWithBackoffThenFails() {
         var recording = makeRecording(status: .processing)
         recording.attempts = 1

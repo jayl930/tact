@@ -80,7 +80,7 @@ struct TranscriptDetail: View {
                 if summaryShown {
                     SummaryView(recording: recording)
                 } else if paragraphs.isEmpty {
-                    Text(tr("No speech in this recording", "이 녹음에는 말소리가 없어요"))
+                    Text(tr("No speech detected in this recording", "이 녹음에는 말소리가 없어요"))
                         .textRole(.body)
                         .foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -151,7 +151,7 @@ struct TranscriptDetail: View {
             Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }
             Button(tr("Cancel", "취소"), role: .cancel) {}
         } message: {
-            Text(tr("The text you corrected in this transcript will be replaced.", "이 회의록에서 직접 수정한 내용은 사라져요."))
+            Text(tr("Any edits you made to this transcript will be replaced.", "직접 수정한 대화 내용은 덮어씌워져요."))
         }
     }
 
@@ -183,7 +183,7 @@ struct TranscriptDetail: View {
             MenuRow(tr("Rename", "이름 변경")) { renaming = true }
             if let result = recording.result {
                 MenuRow(tr("Copy text", "텍스트 복사")) { copy(result) }
-                MenuRow(tr("Export transcript…", "회의록 내보내기…")) {
+                MenuRow(tr("Export transcript…", "대화 내보내기…")) {
                     MarkdownExport.save(markdown(result), as: queue.fileName(for: recording, languageName: languageName))
                 }
                 if canSummarize, let summary = recording.summary {
@@ -248,9 +248,9 @@ struct TranscriptDetail: View {
         if let left {
             // This view is gone by now, so not a SwiftUI alert.
             let alert = NSAlert()
-            alert.messageText = tr("The Markdown file is still there", "Markdown 파일은 남아 있어요")
+            alert.messageText = tr("The Markdown file is still there", "Markdown 파일이 남아 있어요")
             alert.informativeText = tr("It couldn't be moved to the Trash. You can delete it in Finder.",
-                                       "휴지통으로 옮기지 못했어요. Finder에서 직접 삭제할 수 있어요.")
+                                       "휴지통으로 옮기지 못했어요. Finder에서 직접 삭제해 주세요.")
             alert.addButton(withTitle: tr("Show in Finder", "Finder에서 보기"))
             alert.addButton(withTitle: tr("Close", "닫기"))
             if alert.runModal() == .alertFirstButtonReturn {
@@ -294,9 +294,9 @@ struct TranscriptDetail: View {
         if confirmingDelete {
             let hasFile = recording.exportPath != nil || recording.summaryPath != nil
             InlineConfirm(question: hasFile
-                              ? tr("Delete this transcript? Its audio and Markdown file move to the Trash.",
-                                   "이 회의록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요.")
-                              : tr("Delete this transcript? Its audio moves to the Trash.", "이 회의록을 삭제할까요? 오디오는 휴지통으로 이동해요."),
+                              ? tr("Delete this note? Its audio and Markdown files will move to the Trash.",
+                                   "이 기록을 삭제할까요? 오디오와 Markdown 파일은 휴지통으로 이동해요.")
+                              : tr("Delete this note? Its audio will move to the Trash.", "이 기록을 삭제할까요? 오디오는 휴지통으로 이동해요."),
                           cancel: { confirmingDelete = false }, confirm: delete)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.bottom, Space.medium)
@@ -404,7 +404,7 @@ extension TranscriptDetail {
                 result: result,
                 paragraph: paragraph,
                 person: speaker?.personID.flatMap(library.person),
-                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참석자"),
+                name: speaker.map { label($0, in: result) } ?? tr("Speaker", "참여자"),
                 number: speaker.map { TranscriptRenderer.number(of: $0, in: result, names: library.names) } ?? 0,
                 cursor: cursor,
                 player: player,

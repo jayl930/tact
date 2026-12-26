@@ -47,21 +47,21 @@ struct CLISettings: View {
                     }
                 }
                 if info.searched, !info.finding, info.install == nil, connection.executable != nil {
-                    Text(tr("The \(tool.name) chosen for this plugin isn't there any more. Let Tact find it, or choose it again.",
-                            "이 플러그인에 고른 \(tool.name)가 더 이상 없어요. 자동으로 찾거나 다시 골라 주세요."))
+                    Text(tr("Can't find the selected \(tool.name) binary. Auto-detect it or choose another path.",
+                            "지정한 위치에서 \(tool.name)를 찾을 수 없어요. 자동 감지하거나 경로를 다시 선택해 주세요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if info.searched, !info.finding, info.install == nil || info.catalog?.signedIn == false {
-                    Text(tr("Install \(tool.name) and run \(tool.signIn) in Terminal once, then press Find again.",
-                            "\(tool.name)를 설치하고 터미널에서 \(tool.signIn)을 한 번 한 뒤 다시 찾기를 눌러 주세요."))
+                    Text(tr("Install \(tool.name), run \(tool.signIn) in Terminal, then click Detect again.",
+                            "\(tool.name)를 설치하고 터미널에서 \(tool.signIn)으로 로그인한 뒤 '다시 감지'를 눌러 주세요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } accessory: {
-            Text(tr("Sends to: \(tool.company) (your \(tool.name) account)", "보내는 곳: \(tool.company) (내 \(tool.name) 계정)"))
+            Text(tr("Sends to: \(tool.company) (your \(tool.name) account)", "전송 대상: \(tool.company) (내 \(tool.name) 계정)"))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
         }
@@ -70,7 +70,7 @@ struct CLISettings: View {
     @ViewBuilder private var location: some View {
         if info.finding {
             Spinner()
-            Text(tr("Looking…", "찾는 중…")).textRole(.secondary).foregroundStyle(Palette.secondary)
+            Text(tr("Detecting…", "감지 중…")).textRole(.secondary).foregroundStyle(Palette.secondary)
         } else if let install = info.install {
             Text(Self.shortPath(install.executable.path))
                 .font(.system(size: TextRole.small.size, design: .monospaced))
@@ -83,12 +83,12 @@ struct CLISettings: View {
                 .lineLimit(1)
                 .fixedSize()
             if connection.executable != nil {
-                ActionButton(tr("Find by itself", "자동으로 찾기"), kind: .quiet) { choose(nil) }
+                ActionButton(tr("Auto-detect", "자동 감지"), kind: .quiet) { choose(nil) }
             }
-            ActionButton(tr("Change…", "바꾸기…")) { pickFile() }
+            ActionButton(tr("Change…", "변경…")) { pickFile() }
         } else {
             // Short, so the buttons beside it fit the narrowest window; the line below says what to do.
-            Text(tr("Not found", "찾지 못함"))
+            Text(tr("Not found", "감지되지 않음"))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.warning)
                 .lineLimit(1)
@@ -96,18 +96,18 @@ struct CLISettings: View {
             // A chosen program that is gone (moved, or a new Node version under nvm) is not found again by
             // looking in the same place: going back to finding it by itself is the way out.
             if connection.executable != nil {
-                ActionButton(tr("Find by itself", "자동으로 찾기")) { choose(nil) }
+                ActionButton(tr("Auto-detect", "자동 감지")) { choose(nil) }
             } else {
-                ActionButton(tr("Find again", "다시 찾기")) {
+                ActionButton(tr("Detect again", "다시 감지")) {
                     info.refresh(preferred: nil, force: true)
                 }
             }
-            ActionButton(tr("Choose…", "직접 고르기…"), kind: .quiet) { pickFile() }
+            ActionButton(tr("Choose…", "직접 선택…"), kind: .quiet) { pickFile() }
         }
     }
 
     private func howFound(_ install: CLIInstall) -> String {
-        let how = connection.executable == nil ? tr("Found by itself", "자동으로 찾음") : tr("Chosen", "직접 고름")
+        let how = connection.executable == nil ? tr("Auto-detected", "자동 감지됨") : tr("Custom path", "직접 선택")
         return install.version.map { "\(how) · \($0)" } ?? how
     }
 
@@ -146,7 +146,7 @@ struct CLISettings: View {
                         typedModelRow
                             .transition(Motion.reveal)
                     }
-                    SettingRow(title: tr("Effort", "노력")) { effortMenu }
+                    SettingRow(title: tr("Reasoning effort", "추론 수준")) { effortMenu }
                 }
                 Text(listNote)
                     .textRole(.small)
@@ -170,11 +170,11 @@ struct CLISettings: View {
     private var listNote: String {
         switch tool {
         case .codex:
-            tr("The list comes from your Codex. Summaries don't use your ~/.codex/config.toml.",
-               "목록은 내 Codex에서 가져와요. 요약할 때는 ~/.codex/config.toml 설정을 쓰지 않아요.")
+            tr("Models are loaded from your Codex installation. Summaries ignore ~/.codex/config.toml.",
+               "모델 목록은 설치된 Codex에서 불러오며, 요약 시 ~/.codex/config.toml 설정은 적용되지 않아요.")
         case .claude:
-            tr("The list comes from your Claude Code. Summaries don't use your CLAUDE.md, hooks or MCP servers.",
-               "목록은 내 Claude Code에서 가져와요. 요약할 때는 CLAUDE.md, 훅, MCP 서버를 쓰지 않아요.")
+            tr("Models are loaded from your Claude Code installation. Summaries ignore CLAUDE.md, hooks, and MCP servers.",
+               "모델 목록은 설치된 Claude Code에서 불러오며, 요약 시 CLAUDE.md, 훅, MCP 서버는 사용하지 않아요.")
         }
     }
 
@@ -200,10 +200,10 @@ struct CLISettings: View {
             }
             // Typed by hand, or a model no longer listed.
             if let chosen, !models.contains(where: { $0.id == chosen }) {
-                MenuRow(chosen, detail: tr("Typed", "직접 입력"), trailing: "checkmark") {}
+                MenuRow(chosen, detail: tr("Custom", "직접 입력"), trailing: "checkmark") {}
             }
             MenuDivider()
-            MenuRow(tr("Type a model…", "직접 입력…")) { typedModel = chosen ?? "" }
+            MenuRow(tr("Enter model ID…", "모델명 직접 입력…")) { typedModel = chosen ?? "" }
         }
     }
 
@@ -253,7 +253,7 @@ struct CLISettings: View {
     private var effortMenu: some View {
         let chosen = connection.effort
         let efforts = self.efforts
-        return PopUpValue(label: tr("Effort", "노력"), value: effortTitle, width: 260, scrolls: true) {
+        return PopUpValue(label: tr("Reasoning effort", "추론 수준"), value: effortTitle, width: 260, scrolls: true) {
             MenuRow(tr("Model default", "모델 기본값"), detail: model?.defaultEffort.map { CLIEffort.name($0, .current) },
                     trailing: chosen == nil ? "checkmark" : nil) { setEffort(nil) }
             MenuDivider()
@@ -270,10 +270,10 @@ struct CLISettings: View {
             return nil
         }
         if effort == efforts.first {
-            return tr("Fast, uses less", "빠르고 사용량 적음")
+            return tr("Faster, lower usage", "빠름 · 사용량 적음")
         }
         if effort == efforts.last {
-            return tr("Slow, uses more", "느리고 사용량 많음")
+            return tr("Slower, higher usage", "느림 · 사용량 많음")
         }
         return nil
     }
@@ -314,7 +314,7 @@ struct CLISettings: View {
         panel.allowsMultipleSelection = false
         // nvm keeps its programs in a hidden folder.
         panel.showsHiddenFiles = true
-        panel.message = tr("Choose the \(tool.command) program", "\(tool.command) 프로그램을 골라 주세요")
+        panel.message = tr("Choose the \(tool.command) executable", "\(tool.command) 실행 파일을 선택해 주세요")
         panel.prompt = tr("Choose", "선택")
         if let install = info.install {
             panel.directoryURL = install.executable.deletingLastPathComponent()

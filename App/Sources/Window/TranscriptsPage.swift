@@ -172,7 +172,7 @@ struct TranscriptsPage: View {
         .zIndex(1)
     }
 
-    /// "회의록 5개", and where the search was found: "회의록 5개 · 10곳"
+    /// "기록 5개", and where the search was found: "기록 5개 · 10곳"
     private func count(_ shown: [Recording], searching: Bool) -> String {
         let transcripts = AppLanguage.transcripts(shown.count)
         let places = shown.reduce(0) { $0 + (said[$1.id]?.count ?? 0) }
@@ -192,7 +192,7 @@ struct TranscriptsPage: View {
             if shown.isEmpty, !library.recordings.isEmpty {
                 // Said where the list is, under the search that emptied it. Gone at once, like the count: the
                 // rows are back in that same frame, and while it faded it said this over them.
-                Text(tr("No matching transcripts", "조건에 맞는 회의록이 없어요"))
+                Text(tr("No matching notes", "조건에 맞는 기록이 없어요"))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity)
@@ -242,10 +242,10 @@ struct TranscriptsPage: View {
     /// Says where transcripts come from.
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Text(tr("No transcripts yet", "아직 회의록이 없어요"))
+            Text(tr("No notes yet", "아직 기록이 없어요"))
                 .textRole(.section)
-            Text(tr("Record from the menu bar, or upload a file. Transcripts show up here.",
-                    "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 회의록이 표시돼요."))
+            Text(tr("Record from the menu bar or upload a file to see your notes here.",
+                    "메뉴 막대에서 녹음하거나 파일을 업로드하면 여기에 기록이 쌓여요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
@@ -380,7 +380,7 @@ extension Recording {
         case .recording: return paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중")
         case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
-            return waitReason == .onReturn ? tr("Transcribes when you return", "다시 열면 변환") : tr("Not transcribed", "변환 안 됨")
+            return waitReason == .onReturn ? tr("Transcribes on return", "복귀 시 변환") : tr("Not transcribed", "변환 안 됨")
         case .processing:
             let progress = queue.current.flatMap { $0.recordingID == id ? $0.progress : nil }
             return "\(EngineProgress.Stage.transcribing.title) \(Int((progress?.fraction ?? 0) * 100))%"
@@ -389,7 +389,7 @@ extension Recording {
             guard lastError != nil else {
                 return nil
             }
-            return fileNotSaved ? tr("File not saved", "파일 저장 안 됨") : tr("Transcribing again failed", "다시 변환하지 못했어요")
+            return fileNotSaved ? tr("File not saved", "파일 저장 안 됨") : tr("Re-transcription failed", "재변환에 실패했어요")
         }
     }
 }

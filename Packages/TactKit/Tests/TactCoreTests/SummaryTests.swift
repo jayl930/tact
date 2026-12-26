@@ -129,7 +129,7 @@ private final class FakePlugin: @unchecked Sendable {
         # Standup 요약
 
         1970-01-01 00:00~00:18 · 18분 · 하이브리드 · 한국어
-        참석자: 지수, 참석자 1
+        참여자: 지수, 참여자 1
         요약: Alli
 
         ## Decisions
@@ -332,8 +332,8 @@ private final class FakePlugin: @unchecked Sendable {
 
     @Test func koreanObjectMarkerFollowsTheLastSyllable() {
         #expect(AppLanguage.objectMarker(after: "제목, 날짜") == "를")
-        #expect(AppLanguage.objectMarker(after: "날짜, 회의록 글") == "을")
-        #expect(AppLanguage.objectMarker(after: "회의록 글 (시간 포함)") == "을")
-        #expect(AppLanguage.objectMarker(after: "참석자") == "를")
+        #expect(AppLanguage.objectMarker(after: "날짜, 대화 내용") == "을")
+        #expect(AppLanguage.objectMarker(after: "대화 내용 (시간 포함)") == "을")
+        #expect(AppLanguage.objectMarker(after: "참여자") == "를")
     }
 }
