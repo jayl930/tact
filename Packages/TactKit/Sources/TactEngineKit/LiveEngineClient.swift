@@ -1,6 +1,5 @@
 import Foundation
 import os
-import Synchronization
 
 /// What live text depends on. Tests inject a fake.
 public protocol LiveEngine: Sendable {
@@ -23,7 +22,8 @@ public final class LiveEngineClient: LiveEngine {
         var onEvent: @Sendable (LiveEvent) -> Void
     }
 
-    private let session = Mutex<Session?>(nil)
+    /// Unchecked for the connection, which any thread may use.
+    private let session = OSAllocatedUnfairLock<Session?>(uncheckedState: nil)
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "LiveEngineClient")
 
     public init() {}
@@ -36,7 +36,7 @@ public final class LiveEngineClient: LiveEngine {
         }
         let id = job.id.uuidString
         let connection = makeConnection(id)
-        session.withLock { $0 = Session(id: id, connection: connection, onEvent: onEvent) }
+        session.withLockUnchecked { $0 = Session(id: id, connection: connection, onEvent: onEvent) }
         connection.resume()
         let proxy = connection.remoteObjectProxyWithErrorHandler { [weak self] _ in
             self?.lost(id)
@@ -79,12 +79,12 @@ public final class LiveEngineClient: LiveEngine {
     }
 
     private var current: (id: String, connection: NSXPCConnection)? {
-        session.withLock { $0.map { ($0.id, $0.connection) } }
+        session.withLockUnchecked { $0.map { ($0.id, $0.connection) } }
     }
 
     /// Takes the session away, so nothing more is sent to it or heard from it. `id`: only if it is this one.
     private func take(_ id: String?) -> Session? {
-        session.withLock { session in
+        session.withLockUnchecked { session in
             guard let running = session, id == nil || running.id == id else {
                 return nil
             }
@@ -102,7 +102,7 @@ public final class LiveEngineClient: LiveEngine {
             ended.connection.invalidate()
             return
         }
-        let handler = session.withLock { $0?.id == sessionID ? $0?.onEvent : nil }
+        let handler = session.withLockUnchecked { $0?.id == sessionID ? $0?.onEvent : nil }
         handler?(event)
     }
 
