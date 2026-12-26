@@ -16,8 +16,8 @@ public final class TrackWriter: @unchecked Sendable {
         public var lastSoundHostSeconds: Double?
         /// The loudest sample of the last chunk, 0...1: how loud it is right now.
         public var lastPeak: Float = 0
-        /// How much of what was written is sound that goes on, as `SoundRuns` counts it: chimes are left out.
-        public var loudSeconds: Double = 0
+        /// How much of what was written is loud.
+        public var sound = SoundAmount()
     }
 
     /// A chunk whose loudest sample is over this is loud (-66 dB).
@@ -175,7 +175,7 @@ public final class TrackWriter: @unchecked Sendable {
     private func writeBuffer(_ buffer: AVAudioPCMBuffer, isLoud: Bool = false) {
         if isLoud {
             sound.add(frames: Int64(buffer.frameLength), endingAt: timeline.framesWritten)
-            stats.loudSeconds = sound.seconds
+            stats.sound = sound.amount
         }
         do {
             try file.write(from: buffer)
@@ -216,21 +216,24 @@ public final class TrackWriter: @unchecked Sendable {
 }
 
 extension TrackWriter {
-    /// `Stats.loudSeconds` of a track that was never finished, read from its file. Counts until there are
-    /// `enough`. Nil when the file can't be read.
-    public static func loudSeconds(in url: URL, enough: Double) -> Double? {
+    /// `Stats.sound` of a track that was never finished, read from its file. Reads until there are `enough`
+    /// seconds of long sound. Nil when the file can't be read, or not to its end.
+    public static func sound(in url: URL, enough: Double) -> SoundAmount? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1_024) else {
             return nil
         }
         var sound = SoundRuns(sampleRate: file.processingFormat.sampleRate)
-        // A file cut off in the middle throws at its end: what was read up to there counts.
-        while sound.seconds < enough, file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 {
+        // One that was cut off reads up to there. A throw is damage, and what comes after it isn't known.
+        while sound.seconds < enough, file.framePosition < file.length {
+            guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 else {
+                return nil
+            }
             if buffer.peak > loudPeak {
                 sound.add(frames: Int64(buffer.frameLength), endingAt: file.framePosition)
             }
         }
-        return sound.seconds
+        return sound.amount
     }
 }
 

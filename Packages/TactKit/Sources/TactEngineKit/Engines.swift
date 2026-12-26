@@ -57,13 +57,17 @@ public struct Diarization: Sendable, Equatable {
 
 public struct Transcription: Sendable, Equatable {
     public var utterances: [Utterance]
-    /// The language it is in: the picked one, or for `SpokenLanguage.auto` what the text tells. `auto` when it
-    /// is in another than Tact offers or needs none, nil when it can be better with `LanguageChoice.ifUnclear`.
+    /// The language it is in: the picked one, or for `SpokenLanguage.auto` what its longer speech tells. `auto`
+    /// when it is in another than Tact offers or needs none, nil when it can be better with
+    /// `LanguageChoice.ifUnclear`.
     public var language: String?
+    /// When `language` is nil: what its short speech seems to be in, which is often wrong.
+    public var guess: String?
 
-    public init(utterances: [Utterance], language: String?) {
+    public init(utterances: [Utterance], language: String?, guess: String? = nil) {
         self.utterances = utterances
         self.language = language
+        self.guess = guess
     }
 }
 

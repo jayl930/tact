@@ -96,8 +96,9 @@ public struct EnginePipeline: Sendable {
     private struct TrackOutput {
         var track: Track
         var utterances: [Utterance]
-        /// As in `Transcription`.
+        /// Both as in `Transcription`.
         var language: String?
+        var guess: String?
         var diarization: Diarization
         var loudness: Loudness
         var speakersFailed: Bool
@@ -137,6 +138,7 @@ public struct EnginePipeline: Sendable {
             track: track,
             utterances: transcription.utterances,
             language: transcription.language,
+            guess: transcription.guess,
             diarization: diarization,
             loudness: Loudness(audio),
             speakersFailed: speakersFailed
@@ -144,17 +146,21 @@ public struct EnginePipeline: Sendable {
     }
 
     /// Someone who only says "네" in a call leaves too little on their track to tell its language. The other
-    /// track tells it, or else the app's language is the best guess. There is next to no speech on such a
-    /// track, so it is transcribed again.
+    /// track tells it when that one is clear, or else what was heard here, or else the app's language. Short
+    /// Korean is often missed, but not made up: a track that sounds Korean is, whatever the other one is in.
+    /// There is next to no speech on such a track, so it is transcribed again.
     private func settleUnclear(in outputs: inout [TrackOutput], job: MeetingJob, transcriber: any Transcriber) async throws {
         guard job.language == SpokenLanguage.auto else {
             return
         }
+        let korean = "ko"
         let told = outputs.compactMap(\.language).first { $0 != SpokenLanguage.auto }
-        guard let language = told ?? job.fallbackLanguage else {
-            return
-        }
+            ?? outputs.compactMap(\.guess).first { $0 == korean }
         for index in outputs.indices where outputs[index].language == nil && !outputs[index].utterances.isEmpty {
+            let guess = outputs[index].guess
+            guard let language = guess == korean ? korean : told ?? guess ?? job.fallbackLanguage else {
+                continue
+            }
             try Task.checkCancellation()
             outputs[index].utterances = try await transcriber.transcribe(
                 try loader.load(path: outputs[index].track.path),

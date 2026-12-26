@@ -57,13 +57,24 @@ private final class FakeRuns {
         #expect(mixed.output.segments.allSatisfy { $0.text != "?" })
     }
 
-    @Test func withoutLongChunksAllOfTheTextTells() {
+    @Test func withoutLongChunksTheTextIsAGuess() {
         let chunks = [0.0...1.0, 3.0...4.0]
         let fake = FakeRuns([0: ("ねえ。", "네."), 3: ("맞아요.", "맞아요.")])
-        let made = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto", ifUnclear: "en"), run: fake.run)
-        #expect(fake.passes.map(\.language) == ["auto", "ko"])
-        #expect(made.language == "ko")
-        #expect(made.output.segments.map(\.text) == ["네.", "맞아요."])
+        let heard = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto"), run: fake.run)
+        #expect(fake.passes.map(\.language) == ["auto"])
+        #expect(heard.language == nil)
+        #expect(heard.guess == "ko")
+    }
+
+    /// Enough letters for English, all of them made up.
+    @Test func manyWrongNodsAreOnlyAGuess() {
+        let chunks = (0..<10).map { Double($0) * 5...Double($0) * 5 + 0.5 }
+        let fake = FakeRuns(Dictionary(uniqueKeysWithValues: chunks.map { ($0.lowerBound, ("Ne.", "네.")) }))
+        let heard = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto"), run: fake.run)
+        #expect(heard.language == nil)
+        #expect(heard.guess == "en")
+        let settled = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto", ifUnclear: "ko"), run: fake.run)
+        #expect(settled.output.segments.allSatisfy { $0.text == "네." })
     }
 
     @Test func tooLittleTextTakesTheGuess() {
@@ -71,6 +82,7 @@ private final class FakeRuns {
         let fake = FakeRuns([0: ("ねえ。", "네."), 3: ("OK.", "?")])
         let unclear = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto"), run: fake.run)
         #expect(unclear.language == nil)
+        #expect(unclear.guess == nil)
         #expect(unclear.output.segments.map(\.text) == ["ねえ。", "OK."])
         // The long one stays as it was heard here too.
         let guessed = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto", ifUnclear: "ko"), run: fake.run)
@@ -127,23 +139,26 @@ private final class FakeRuns {
     }
 }
 
-/// A track is told apart by its file: "talk" says its language, "nods" only when it is given one.
+/// A track is told apart by its file: "talk" says its language, "nods" only when it is given one, and
+/// "many nods" sound like English, "answers" like Korean.
 private struct TwoTracks: Transcriber, AudioLoading {
     let modelID = "fake"
 
     func load(path: String) throws -> AudioSamples {
-        AudioSamples(samples: [Float](repeating: 0, count: path == "talk" ? 160_000 : 16_000))
+        let counts = ["talk": 160_000, "korean talk": 176_000, "many nods": 32_000, "answers": 48_000]
+        return AudioSamples(samples: [Float](repeating: 0, count: counts[path] ?? 16_000))
     }
 
     func transcribe(
         _ audio: AudioSamples, language: LanguageChoice, turns: [SpeakerTurn], hotwords: [String], progress: @Sendable (Double) -> Void
     ) async throws -> Transcription {
         if audio.duration > 5 {
-            return Transcription(utterances: [Utterance(start: 1, end: 9, text: "talk")], language: "en")
+            return Transcription(utterances: [Utterance(start: 1, end: 9, text: "talk")], language: audio.duration > 10.5 ? "ko" : "en")
         }
         return Transcription(
             utterances: [Utterance(start: 0, end: 1, text: "nod \(language.ifUnclear ?? "?")")],
-            language: language.code == SpokenLanguage.auto ? nil : language.code
+            language: language.code == SpokenLanguage.auto ? nil : language.code,
+            guess: audio.duration > 2.5 ? "ko" : audio.duration > 1.5 ? "en" : nil
         )
     }
 }
@@ -159,6 +174,19 @@ private struct TwoTracks: Transcriber, AudioLoading {
     @Test func theOtherTrackTellsTheLanguage() async throws {
         #expect(try await texts(["nods", "talk"]) == ["nod en", "talk"])
         #expect(try await texts(["talk", "nods"]) == ["nod en", "talk"])
+    }
+
+    @Test func aClearTrackBeatsAGuess() async throws {
+        #expect(try await texts(["many nods", "korean talk"]) == ["nod ko", "talk"])
+        #expect(try await texts(["many nods"]) == ["nod en"])
+        #expect(try await texts(["many nods", "nods"]).sorted() == ["nod en", "nod ko"])
+    }
+
+    /// Short Korean answers in an English call stay Korean, and tell it when neither track is clear.
+    @Test func koreanIsNeverHeardByMistake() async throws {
+        #expect(try await texts(["answers", "talk"], fallback: "en") == ["nod ko", "talk"])
+        // The same words on both tracks are an echo, and shown once.
+        #expect(try await texts(["many nods", "answers"], fallback: "en") == ["nod ko"])
     }
 
     @Test func aloneItTakesTheAppsLanguage() async throws {

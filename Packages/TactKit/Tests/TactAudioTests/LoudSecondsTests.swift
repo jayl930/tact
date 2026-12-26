@@ -35,16 +35,18 @@ import Testing
             writer.append(try chunk(at: Double(index) / 10, volume: (20..<60).contains(index) ? 0.2 : 0))
         }
         let stats = writer.finish(atHostSeconds: 10)
-        #expect(abs(stats.loudSeconds - 3) < 0.11)
+        #expect(abs(stats.sound.long - 3) < 0.11)
+        #expect(abs(stats.sound.all - 3) < 0.11)
         // The file says about the same, as far as it is read.
-        let read = try #require(TrackWriter.loudSeconds(in: url, enough: 60))
-        #expect(abs(read - 3) < 0.3)
-        let enough = try #require(TrackWriter.loudSeconds(in: url, enough: 1))
-        #expect(enough >= 2 && enough < 2.1)
+        let read = try #require(TrackWriter.sound(in: url, enough: 60))
+        #expect(abs(read.long - 3) < 0.3)
+        #expect(abs(read.all - 3) < 0.3)
+        let enough = try #require(TrackWriter.sound(in: url, enough: 1))
+        #expect(enough.long >= 2 && enough.long < 2.1)
     }
 
     /// Seven notification sounds of a second each, the last of them after a gap in what was captured.
-    @Test func chimesAreNotCounted() throws {
+    @Test func chimesAreNoLongSound() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try TrackWriter(url: url, name: "test")
@@ -53,11 +55,36 @@ import Testing
             writer.append(try chunk(at: Double(index) / 10, volume: index % 30 < 10 ? 0.2 : 0))
         }
         let stats = writer.finish(atHostSeconds: 20)
-        #expect(stats.loudSeconds == 0)
-        #expect(TrackWriter.loudSeconds(in: url, enough: 3) == 0)
+        #expect(stats.sound.long == 0)
+        #expect(abs(stats.sound.all - 7) < 0.11)
+        let read = try #require(TrackWriter.sound(in: url, enough: 3))
+        #expect(read.long == 0)
+        #expect(abs(read.all - 7) < 0.6)
+    }
+
+    /// What comes after the damage isn't heard, so nothing is known about it. A crash only cuts the end off.
+    @Test func aDamagedFileIsNotSilent() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, name: "test")
+        writer.start(atHostSeconds: 0)
+        for index in 0..<600 {
+            writer.append(try chunk(at: Double(index) / 10, volume: index >= 400 ? 0.2 : 0))
+        }
+        _ = writer.finish(atHostSeconds: 60)
+        let whole = try Data(contentsOf: url)
+        try whole.dropLast(100).write(to: url)
+        let cut = try #require(TrackWriter.sound(in: url, enough: 60))
+        #expect(abs(cut.all - 20) < 0.5)
+        var damaged = whole
+        let start = whole.count / 20
+        damaged.replaceSubrange(start..<start + 200, with: Data(repeating: 0x55, count: 200))
+        try damaged.write(to: url)
+        let read = TrackWriter.sound(in: url, enough: 60)
+        #expect(read == nil || (read?.all ?? 0) > 3)
     }
 
     @Test func aMissingFileTellsNothing() {
-        #expect(TrackWriter.loudSeconds(in: URL(fileURLWithPath: "/nowhere/system.aac"), enough: 3) == nil)
+        #expect(TrackWriter.sound(in: URL(fileURLWithPath: "/nowhere/system.aac"), enough: 3) == nil)
     }
 }

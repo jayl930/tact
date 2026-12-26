@@ -46,8 +46,8 @@ public final class RecordingSession: @unchecked Sendable {
         public var duration: Double
         public var micSeconds: Double
         public var systemSeconds: Double?
-        /// Seconds in which the Mac really played something; nil when that wasn't recorded.
-        public var systemLoudSeconds: Double?
+        /// How much of what the Mac played is loud; nil when that wasn't recorded.
+        public var systemSound: SoundAmount?
         public var silencePadded: Double
         /// Each pause: where in the audio it was, in seconds, and how long it lasted. The audio leaves
         /// that time out.
@@ -230,7 +230,7 @@ public final class RecordingSession: @unchecked Sendable {
             duration: micStats.secondsWritten,
             micSeconds: micStats.secondsWritten - micStats.silencePadded,
             systemSeconds: systemStats.map { $0.secondsWritten - $0.silencePadded },
-            systemLoudSeconds: systemStats?.loudSeconds,
+            systemSound: systemStats?.sound,
             silencePadded: micStats.silencePadded,
             pauses: pauses
         )

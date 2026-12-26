@@ -65,15 +65,21 @@ public enum LanguagePasses {
         }
     }
 
-    /// Transcribes each chunk once; only in a track that is too short on speech to tell its language, the
-    /// short ones twice. The result's language is as in `Transcription`.
+    /// What came out, with the languages as in `Transcription`.
+    public struct Heard: Sendable, Equatable {
+        public var output: ChunkOutput
+        public var language: String?
+        public var guess: String?
+    }
+
+    /// Transcribes each chunk once.
     public static func transcribe(
         _ chunks: [ClosedRange<Double>],
         in choice: LanguageChoice,
         run: (Pass) throws -> ChunkOutput
-    ) rethrows -> (output: ChunkOutput, language: String?) {
+    ) rethrows -> Heard {
         guard choice.code == SpokenLanguage.auto else {
-            return (try run(Pass(chunks: chunks, language: choice.code, share: 0...1)), choice.code)
+            return Heard(output: try run(Pass(chunks: chunks, language: choice.code, share: 0...1)), language: choice.code)
         }
         let long = chunks.filter { isClear(seconds($0)) }
         let short = chunks.filter { !isClear(seconds($0)) }
@@ -83,21 +89,17 @@ public enum LanguagePasses {
             output = try run(Pass(chunks: long, language: SpokenLanguage.auto, share: 0...longShare))
         }
         guard !short.isEmpty else {
-            return (output, SpokenLanguage.told(by: output.text) ?? SpokenLanguage.auto)
+            return Heard(output: output, language: SpokenLanguage.told(by: output.text) ?? SpokenLanguage.auto)
         }
-        if let told = SpokenLanguage.told(by: output.text) {
-            let rest = try run(Pass(chunks: short, language: told, share: longShare...1))
-            return (output.merged(with: rest), told)
+        let told = SpokenLanguage.told(by: output.text)
+        let language = told ?? choice.ifUnclear ?? SpokenLanguage.auto
+        output = output.merged(with: try run(Pass(chunks: short, language: language, share: longShare...1)))
+        guard told == nil, choice.ifUnclear == nil else {
+            return Heard(output: output, language: told)
         }
-        // Too little in the long ones: all of it may tell.
-        let half = (longShare + 1) / 2
-        let heard = output.merged(with: try run(Pass(chunks: short, language: SpokenLanguage.auto, share: longShare...half)))
-        let told = SpokenLanguage.told(by: heard.text)
-        guard let language = told ?? choice.ifUnclear, language != SpokenLanguage.auto else {
-            return (heard, told)
-        }
-        let rest = try run(Pass(chunks: short, language: language, share: half...1))
-        return (output.merged(with: rest), told)
+        // Ten times "네" heard as "Ne." reads as English: short chunks make a guess, no more.
+        let guess = SpokenLanguage.told(by: output.text)
+        return Heard(output: output, guess: guess == SpokenLanguage.auto ? nil : guess)
     }
 
     static func isClear(_ seconds: Double) -> Bool { seconds > clearSeconds }

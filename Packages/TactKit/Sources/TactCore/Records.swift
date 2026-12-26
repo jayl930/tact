@@ -200,7 +200,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var endedAt: Date?
     /// The length that was recorded, without pauses: a meeting from 09:39 to 10:30 can be 45 min long.
     public var duration: Double
-    /// Automatic only while it is being recorded.
+    /// Automatic only while it is being recorded. See `settleMode` and `settledMode`.
     public var mode: MeetingMode
     /// `SpokenLanguage.auto` until its first transcript tells which.
     public var language: String
@@ -367,11 +367,28 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         URL(fileURLWithPath: audioDirectory).appendingPathComponent("system." + (micFileName as NSString).pathExtension)
     }
 
-    /// Gives an automatic recording that is over its real mode. In person has no use for the system track:
-    /// it is silent, and its file can go once this is saved.
-    public mutating func settleMode(systemSeconds: Double?) {
-        mode = mode.settled(systemSeconds: systemSeconds)
-        hasSystemTrack = hasSystemTrack && mode.capturesSystemAudio
+    /// Gives an automatic recording that is over its real mode, by the seconds of sound that goes on in what
+    /// the Mac played (`long`). The system track stays unless next to nothing at all was heard on it (`all`):
+    /// someone who only answers "yes" there makes no long sound. Its file can go once this is saved. Nil when
+    /// it wasn't counted.
+    public mutating func settleMode(long: Double?, all: Double?) {
+        guard mode == .auto else {
+            return
+        }
+        mode = mode.settled(systemSeconds: long)
+        if mode == .inPerson, let all, all < MeetingMode.onlineSeconds {
+            hasSystemTrack = false
+        }
+    }
+
+    /// The mode once there is a transcript. In person has a system track only when Automatic wasn't sure: if
+    /// someone speaks on it, the meeting was online.
+    public func settledMode(in result: MeetingResult) -> MeetingMode {
+        guard mode == .inPerson, hasSystemTrack else {
+            return mode
+        }
+        let someoneSpeaks = result.segments.contains { $0.track == .system && $0.text.contains(where: \.isLetter) }
+        return someoneSpeaks ? .online : .inPerson
     }
 
     public var tracks: [Track] {
