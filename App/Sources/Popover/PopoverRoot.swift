@@ -63,22 +63,3 @@ struct PeopleAvatars: View {
         )
     }
 }
-
-struct IconButton: View {
-    let systemImage: String
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 24, height: 24)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(RoundedRectangle(cornerRadius: 6))
-        }
-        // Dips like every other icon button when pressed.
-        .buttonStyle(.pressableIcon)
-        .accessibilityLabel(label)
-    }
-}

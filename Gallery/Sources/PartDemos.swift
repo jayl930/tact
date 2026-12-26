@@ -321,7 +321,7 @@ struct PageSlideDemo: View {
     }
 }
 
-/// The popover's tile: its value slides and its dots step, and the meeting's name slides the other way too.
+/// A setting's value sliding to the next while its dots step.
 struct TilesDemo: View {
     @State private var position = 0
     @State private var direction = 1
@@ -343,16 +343,6 @@ struct TilesDemo: View {
                     .padding(8)
                     .frame(width: 92)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
-                }
-            }
-            Stage(title: tr("Another meeting", "다른 회의"), part: "MeetingSlideMotion · Motion.cycle") {
-                ZStack(alignment: .leading) {
-                    Text(values[position])
-                        .textRole(.section)
-                        .foregroundStyle(Palette.text)
-                        .frame(width: 200, alignment: .leading)
-                        .id(position)
-                        .modifier(MeetingSlideMotion(direction: direction))
                 }
             }
         }

@@ -33,6 +33,8 @@ import Testing
         #expect(Motion.expand == Animation.easeOut(duration: 0.2))
         #expect(Motion.drag == Animation.easeOut(duration: 0.15))
         #expect(Motion.cycle == Animation.smooth(duration: 0.35))
+        #expect(Motion.cards == Motion.cycle)
+        #expect(Motion.aside == Animation.easeOut(duration: 0.09))
         #expect(Motion.scroll == Animation.easeInOut(duration: 0.25))
         #expect(Motion.fade == Animation.easeInOut(duration: 0.25))
         #expect(Motion.pause == Animation.easeInOut(duration: 0.3))
@@ -44,6 +46,8 @@ import Testing
         #expect(Motion.menuOut == Animation.easeOut(duration: 0.15))
         #expect(Motion.chip == Animation.easeOut(duration: 0.2))
         #expect(Motion.fold == Animation.timingCurve(0.3, 0, 0.2, 1, duration: 0.35))
+        #expect(Motion.tradeOut == Animation.easeInOut(duration: 0.2))
+        #expect(Motion.tradeIn == Animation.easeInOut(duration: 0.2).delay(0.11))
         #expect(Motion.reorder == Animation.spring(duration: 0.42, bounce: 0.18))
         #expect(Motion.waiting == Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true))
     }
@@ -102,6 +106,8 @@ import Testing
         let fold = Motion.Timing.fold
         #expect(fold.made(at: 0.25) == Animation.timingCurve(0.3, 0, 0.2, 1, duration: 1.4))
         #expect(Motion.Timing.push.made(at: 0.5) == Animation.spring(duration: 0.6, bounce: 0))
+        // What it waits for before it starts gets longer with it.
+        #expect(Motion.Timing.tradeIn.made(at: 0.5) == Animation.easeInOut(duration: 0.4).delay(0.22))
         #expect(Motion.Timing.waiting.made(at: 0.5) == Animation.easeInOut(duration: 1.8).repeatForever(autoreverses: true))
         #expect(fold.length(at: 0.25) == 1.4)
         #expect(Motion.Wait.savedFor.length(at: 0.25) == .milliseconds(4_800))
@@ -194,10 +200,11 @@ import Testing
     @MainActor @Test func reduceMotionTakesEveryMovement() {
         Motion.Playback.reducedOverride = true
         defer { Motion.Playback.reducedOverride = nil }
-        let movements = [Motion.toggle, Motion.row, Motion.expand, Motion.drag, Motion.scroll, Motion.lift, Motion.fold, Motion.reorder]
+        let movements = [Motion.toggle, Motion.row, Motion.expand, Motion.drag, Motion.cards, Motion.aside,
+                         Motion.scroll, Motion.lift, Motion.fold, Motion.reorder]
         #expect(movements.allSatisfy { $0 == nil })
         // The table knows which rows these are.
-        #expect(Motion.Timing.allCases.filter(\.moves) == [.toggle, .row, .expand, .drag, .scroll, .lift, .fold, .reorder])
+        #expect(Motion.Timing.allCases.filter(\.moves) == [.toggle, .row, .expand, .drag, .aside, .scroll, .lift, .fold, .reorder])
         #expect(Motion.Timing.allCases.filter(\.moves).allSatisfy { $0.movement == nil })
         // The rest still plays: a fade or a color is not a movement.
         #expect(Motion.swap == Animation.easeOut(duration: 0.15))

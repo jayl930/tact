@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The tiles' little dots: which of N options is picked. The picked dot moves forward, like the tile:
+/// The little dots of a tile: which of N options is picked. The picked dot moves forward, like the value:
 /// from the last option it slides off the right end while the next one comes in from the left, round and
-/// round instead of running back to the start. After ← changed the meeting it goes round the other way,
+/// round instead of running back to the start. With `direction` −1 it goes round the other way,
 /// with the value above it.
 public struct PositionDots: View {
     let position: Int

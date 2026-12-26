@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import TactCore
 
-/// State of the quick launcher: which meeting is shown and any one-off changes to its tiles.
+/// State of the quick launcher: which meeting is shown and any one-off changes to its settings.
 @MainActor
 @Observable
 final class PopoverModel {
@@ -20,11 +20,17 @@ final class PopoverModel {
     }
 
     let app: AppModel
-    /// The saved meeting shown, or nil for "New meeting". Not its position, which changes when meetings
-    /// are reordered or deleted.
-    private var meetingID: UUID?
-    /// +1 when moving forward, −1 back: which way the meeting and its tile values slide.
-    private(set) var direction = 1
+    /// Which card is shown: a saved meeting, by its id, or "New meeting".
+    private(set) var loop: MeetingLoop
+    /// How far the cards are dragged from their place.
+    private(set) var dragged: CGFloat = 0
+    /// The pointer is dragging the cards, until its button is up: what is under it then is not clicked.
+    private(set) var isDragging = false
+    /// The cards are on their way, dragged or by themselves.
+    private(set) var isMoving = false
+    /// Counts the movements, so one that ends doesn't end the next.
+    @ObservationIgnored private var moves = 0
+    @ObservationIgnored private var lastMove = Date.distantPast
     var pickerShown = false
     /// The popover has come in: false while the panel is ordered out, so each opening starts from
     /// the same small, see-through state (PopoverRoot).
@@ -49,11 +55,11 @@ final class PopoverModel {
 
     init(app: AppModel) {
         self.app = app
-        meetingID = app.library.meetings.first?.id
+        loop = MeetingLoop(shown: app.library.meetings.first?.id)
         app.recorder.onStartFailed = { [weak self] in self?.restoreCleared() }
     }
 
-    /// Record failed to start, so the tiles show what was picked for it again, not the meeting's own.
+    /// Record failed to start, so its card shows what was picked for it again, not the meeting's own.
     private func restoreCleared() {
         guard let cleared else {
             return
@@ -67,64 +73,154 @@ final class PopoverModel {
     }
 
     private var meetings: [Meeting] { app.library.meetings }
-    /// Saved meetings, then "New meeting".
-    var count: Int { meetings.count + 1 }
-    var index: Int { meetings.firstIndex { $0.id == meetingID } ?? meetings.count }
-    var isNew: Bool { meeting == nil }
-    var meeting: Meeting? { meetings.first { $0.id == meetingID } }
+    private var meetingIDs: [Meeting.ID] { meetings.map(\.id) }
+    var hasMeetings: Bool { !meetings.isEmpty }
+    var isNew: Bool { loop.isNew(in: meetingIDs) }
+    var meeting: Meeting? { saved(loop.current(in: meetingIDs)) }
+
+    private func saved(_ id: Meeting.ID?) -> Meeting? {
+        id.flatMap { id in meetings.first { $0.id == id } }
+    }
 
     func prepare() {
         app.models.refresh()
         app.access.refresh()
-        if meetingID != nil, meeting == nil {
-            meetingID = meetings.first?.id
-        }
+        loop.settle(in: meetingIDs)
+        // Nothing is seen of what was left open: it must not fade out as the popover comes in.
+        var atOnce = Transaction()
+        atOnce.disablesAnimations = true
+        withTransaction(atOnce) { rest() }
+    }
+
+    /// The popover is gone: the next opening starts with the people picker closed.
+    func closed() {
+        isOpen = false
+        rest()
+    }
+
+    private func rest() {
         pickerShown = false
+        dragged = 0
+        isDragging = false
+        isMoving = false
     }
 
-    func move(by step: Int) {
-        show((index + step + count) % count, direction: step >= 0 ? 1 : -1)
-    }
-
-    func goToNew() {
-        show(count - 1, direction: 1)
-    }
-
-    /// Slides there, whether it came from a button, an arrow key or a swipe.
-    private func show(_ index: Int, direction: Int) {
-        slide(direction) { [self] in
-            meetingID = meetings.indices.contains(index) ? meetings[index].id : nil
-            pickerShown = false
-        }
-    }
-
-    /// Makes `change` with everything sliding `direction`. A name or value that leaves goes the way it
-    /// was last drawn with, so when the direction turns round the popover is drawn once with the new
-    /// one first; otherwise after → the old name left the wrong way on ←, over the new one.
-    private func slide(_ direction: Int, _ change: @escaping @MainActor @Sendable () -> Void) {
-        guard direction != self.direction else {
-            withAnimation(Motion.cycle, change)
+    func togglePicker() {
+        guard !app.recorder.isRecording, !isDragging else {
             return
         }
-        self.direction = direction
-        DispatchQueue.main.async {
-            withAnimation(Motion.cycle, change)
+        withAnimation(Motion.fold) { pickerShown.toggle() }
+    }
+
+    func closePicker() {
+        withAnimation(Motion.fold) { pickerShown = false }
+    }
+
+    // MARK: Cards
+
+    /// The places in the row of cards that are drawn.
+    var places: [Int] { loop.places(in: meetingIDs) }
+
+    /// The meeting whose card lies at a place.
+    func savedMeeting(at place: Int) -> Meeting? {
+        saved(loop.meeting(at: place, in: meetingIDs))
+    }
+
+    /// There is another meeting to go to, and nothing in the way of going there.
+    var canMove: Bool {
+        meetings.count > 1 && !isNew && !pickerShown && !app.recorder.isRecording
+    }
+
+    /// The next meeting, or the one before, however it was asked for. "New meeting" goes back to the
+    /// one shown before it.
+    func move(by step: Int) {
+        guard !pickerShown, !isDragging, !app.recorder.isRecording else {
+            return
+        }
+        if isNew {
+            withAnimation(Motion.fade) { loop.closeNew() }
+        } else if canMove {
+            go(by: step)
         }
     }
 
-    // MARK: Tiles
+    /// The +, and the × it turns into: "New meeting" comes in the shown card's place, and leaves it again.
+    func toggleNew() {
+        guard !app.recorder.isRecording else {
+            return
+        }
+        if pickerShown {
+            closePicker()
+        }
+        withAnimation(Motion.fade) {
+            if isNew {
+                loop.closeNew()
+            } else {
+                loop.openNew()
+            }
+        }
+    }
+
+    /// Slides the cards that many places on from where they are now; with 0 they go back to their place.
+    private func go(by step: Int) {
+        moves += 1
+        let move = moves
+        lastMove = Date()
+        // With Reduce Motion nothing is on its way: the next card is there at once.
+        isMoving = Motion.cards != nil
+        withAnimation(Motion.cards) {
+            loop.step(step, in: meetingIDs)
+            dragged = 0
+        } completion: { [weak self] in
+            if let self, move == moves {
+                isMoving = false
+            }
+        }
+    }
+
+    /// The cards follow the pointer. With Reduce Motion they stay, and the next one comes on letting go.
+    func drag(to distance: CGFloat) {
+        guard canMove else {
+            return
+        }
+        if !isDragging {
+            isDragging = true
+            moves += 1
+            isMoving = Motion.cards != nil
+        }
+        if isMoving {
+            dragged = distance
+        }
+    }
+
+    /// Let go more than 40 pt away the next card takes the place, else the same one goes back to it.
+    func drop(at distance: CGFloat) {
+        guard isDragging else {
+            return
+        }
+        go(by: abs(distance) > 40 ? (distance < 0 ? 1 : -1) : 0)
+        // A button that was under the pointer all the way hears of the same click, now or before this.
+        DispatchQueue.main.async { [weak self] in
+            self?.isDragging = false
+        }
+    }
+
+    // MARK: Settings
 
     var modes: [MeetingMode] { MeetingMode.allCases }
     var languages: [String] { Languages.supported }
     var folders: [Folder] { app.library.folders }
 
-    var draft: LaunchDraft {
-        let key = meeting?.id
-        let override = overrides[key] ?? Override()
+    /// What Record would start with.
+    var draft: LaunchDraft { launchDraft(of: meeting) }
+
+    /// The same for any card, nil for "New meeting".
+    func launchDraft(of meeting: Meeting?) -> LaunchDraft {
+        let override = overrides[meeting?.id] ?? Override()
         let mode = override.mode ?? meeting?.mode ?? .inPerson
         let language = Languages.offered(override.language ?? meeting?.language ?? languages[0])
         // One picked here, unless it was taken off the list since.
-        let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID
+        let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID(of: meeting)
         return LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? newTitleOrDefault,
@@ -141,15 +237,15 @@ final class PopoverModel {
         return typed.isEmpty ? AppLanguage.current.untitledMeeting(Date()) : typed
     }
 
-    /// Where the shown meeting is saved unless its tile was changed.
-    private var usualFolderID: Folder.ID? {
+    /// Where a meeting is saved unless that was changed on its card.
+    private func usualFolderID(of meeting: Meeting?) -> Folder.ID? {
         app.library.folder(meeting == nil ? app.settings.transcriptFolderID : meeting?.folderID)?.id
     }
 
-    /// Tact, then each folder: what a click on the third tile goes through.
+    /// Tact, then each folder: what a click on the third setting goes through.
     var places: [SavePlace] { [.tact] + folders.map { .folder($0.id) } }
 
-    /// A folder just added from the tile.
+    /// A folder just added from the card.
     func pick(_ folder: Folder) {
         overrides[meeting?.id, default: Override()].place = .folder(folder.id)
     }
@@ -170,9 +266,9 @@ final class PopoverModel {
         }
     }
 
-    /// A click on a tile: its next value, always sliding forward, round and round.
+    /// A click on a setting: its next value, always sliding forward, round and round.
     func step(_ tile: TileKind) {
-        slide(1) { [self] in cycle(tile, by: 1) }
+        withAnimation(Motion.cycle) { cycle(tile, by: 1) }
     }
 
     func cycle(_ tile: TileKind, by step: Int) {
@@ -187,21 +283,21 @@ final class PopoverModel {
         case .folder:
             let place = Self.step(places, from: SavePlace(app.library.folder(current.folderID)), by: step)
             // Back where it started is no change: a later one in Settings or the meeting counts again.
-            override.place = place == SavePlace(app.library.folder(usualFolderID)) ? nil : place
+            override.place = place == SavePlace(app.library.folder(usualFolderID(of: meeting))) ? nil : place
         }
         overrides[key] = override
     }
 
-    /// The shown meeting's tile was changed for this recording only; the meeting itself keeps its own.
-    func isChangedForNow(_ tile: TileKind) -> Bool {
+    /// A setting on this meeting's card was changed for one recording only; the meeting itself keeps its own.
+    func isChangedForNow(_ tile: TileKind, of meeting: Meeting?) -> Bool {
         guard let meeting, let override = overrides[meeting.id] else {
             return false
         }
-        let draft = draft
+        let draft = launchDraft(of: meeting)
         switch tile {
         case .mode: return override.mode != nil && draft.mode != meeting.mode
         case .language: return override.language != nil && draft.language != Languages.offered(meeting.language)
-        case .folder: return override.place != nil && draft.folderID != usualFolderID
+        case .folder: return override.place != nil && draft.folderID != usualFolderID(of: meeting)
         }
     }
 
@@ -238,6 +334,10 @@ final class PopoverModel {
             return false
         }
         asksForMicrophone = false
+        if isDragging {
+            isDragging = false
+            go(by: 0)
+        }
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
         cleared = Cleared(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees)
         recorder.start(draft)
@@ -255,9 +355,9 @@ final class PopoverModel {
         guard !app.recorder.isRecording else {
             return
         }
-        meetingID = meetings.first { $0.id == id }?.id
+        loop.show(id, in: meetingIDs)
         if draft.mode == .inPerson {
-            overrides[meetingID, default: Override()].mode = .online
+            overrides[meeting?.id, default: Override()].mode = .online
         }
         app.access.refresh()
         if app.access.systemAudio != .allowed || !toggleRecording() {
@@ -290,15 +390,20 @@ final class PopoverModel {
         }
         switch event.type {
         case .keyDown where !pickerShown:
-            switch event.keyCode {
-            case 123: move(by: -1); return true
-            case 124: move(by: 1); return true
-            default: return false
+            guard let step = [123: -1, 124: 1][event.keyCode] else {
+                return false
             }
-        case .scrollWheel:
+            // A key held down goes on card by card, not faster than they can be followed.
+            if !event.isARepeat || Date().timeIntervalSince(lastMove) > Motion.cycleSeconds / 2 {
+                move(by: step)
+            }
+            return true
+        // The people picker scrolls its own grid.
+        case .scrollWheel where !pickerShown:
             let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? -event.scrollingDeltaX : 0
             // One swipe is one meeting, however far it glides on.
-            guard abs(delta) > 8, event.momentumPhase.isEmpty, Date().timeIntervalSince(lastSwipe) > Motion.cycleSeconds else {
+            guard abs(delta) > 8, event.momentumPhase.isEmpty, !isDragging,
+                  Date().timeIntervalSince(lastSwipe) > Motion.cycleSeconds else {
                 return delta != 0
             }
             lastSwipe = Date()

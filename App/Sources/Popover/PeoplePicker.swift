@@ -12,75 +12,110 @@ struct PeoplePicker: View {
 
     @Environment(Library.self) private var library
     @Binding var ids: [UUID]
+    /// Inside the popover's card, which is its box, shows who is picked and has its own Done.
+    var inCard = false
+    /// Under People and Groups: darker or lighter than what the picker lies on.
+    var track = Palette.background
     let done: () -> Void
     @State private var tab = Tab.people
     @State private var search = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.secondary)
-                TextField(hint: tab == .people ? tr("Search people", "사람 검색") : tr("Search groups", "그룹 검색"), text: $search)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .onSubmit(pickFirst)
-                    .onExitCommand(perform: done)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
-
-            Segmented(
-                selection: $tab,
-                options: Tab.allCases,
-                track: Palette.background,
-                thumb: Palette.control,
-                height: 22,
-                fontSize: 11.5,
-                fills: true
-            ) {
-                switch $0 {
-                case .people: tr("People", "사람") + " \(people.count)"
-                case .groups: tr("Groups", "그룹") + (library.groups.isEmpty ? "" : " \(library.groups.count)")
+        Group {
+            if inCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    searchField
+                    tabs
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
+                    list
                 }
-            }
-
-            // Two rows and their names. More scroll, without a scroll bar.
-            ScrollView {
-                switch tab {
-                case .people: peopleGrid
-                case .groups: groupGrid
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    searchField
+                        .padding(.horizontal, 9)
+                        .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
+                    tabs
+                    list
+                    footer
                 }
-            }
-            .scrollIndicators(.never)
-            .frame(height: 132)
-            .padding(.horizontal, -6)
-            .id(tab)
-
-            HStack {
-                Text(hint)
-                    .font(.system(size: 11))
-                    .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Button(action: done) {
-                    Text(tr("Done", "완료"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .frame(height: 24)
-                        .foregroundStyle(Palette.buttonForeground)
-                        .background(Palette.buttonBackground, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                .padding(12)
+                .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(12)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
         // Moves as one piece: the count at the bottom would land ahead of the box.
         .geometryGroup()
         .foregroundStyle(Palette.text)
+    }
+
+    private var searchField: some View {
+        let limit = inCard && search.isEmpty ? AttendeeHint.limit(ids.count) : nil
+        return HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
+            // Beside the limit there is no room for more than the one word.
+            TextField(hint: limit == nil ? searchHint : tr("Search", "검색"), text: $search)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .onSubmit(pickFirst)
+                .onExitCommand(perform: done)
+                .accessibilityLabel(searchHint)
+            if let limit {
+                Text(limit)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .frame(height: 28)
+    }
+
+    private var searchHint: String {
+        tab == .people ? tr("Search people", "사람 검색") : tr("Search groups", "그룹 검색")
+    }
+
+    private var tabs: some View {
+        Segmented(
+            selection: $tab,
+            options: Tab.allCases,
+            track: track,
+            thumb: Palette.control,
+            height: 22,
+            fontSize: 11.5,
+            fills: true
+        ) {
+            switch $0 {
+            case .people: tr("People", "사람") + " \(people.count)"
+            case .groups: tr("Groups", "그룹") + (library.groups.isEmpty ? "" : " \(library.groups.count)")
+            }
+        }
+    }
+
+    /// Two rows and their names. More scroll, without a scroll bar.
+    private var list: some View {
+        ScrollView {
+            switch tab {
+            case .people: peopleGrid
+            case .groups: groupGrid
+            }
+        }
+        .scrollIndicators(.never)
+        .frame(height: 132)
+        .padding(.horizontal, -6)
+        .id(tab)
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(hint)
+                .font(.system(size: 11))
+                .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            DoneButton(action: done)
+        }
     }
 
     /// Everyone but the user, who is in every meeting.
@@ -218,6 +253,23 @@ struct PeoplePicker: View {
         withAnimation(Motion.reorder) {
             ids = kept + added
         }
+    }
+}
+
+/// Closes the people picker.
+struct DoneButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(tr("Done", "완료"))
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 12)
+                .frame(height: 24)
+                .foregroundStyle(Palette.buttonForeground)
+                .background(Palette.buttonBackground, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

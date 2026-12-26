@@ -6,16 +6,16 @@ import TactCore
 /// `recording` and Stop the same way back, each step when the one before has ended, so a fade and a
 /// fold never overlap. With Reduce Motion nothing folds, and Stop goes back at once.
 enum RecordPhase: Comparable {
-    /// The tiles, the arrows and the Record button.
+    /// The settings, the cards beside the shown one and the Record button.
     case ready
-    /// The tiles and arrows have faded. The box is still the button's size.
+    /// They have faded. The box is still the button's size.
     case cleared
     /// The box has grown into the recorder.
     case recording
 }
 
-/// The popover: one meeting at a time, three centred tiles and the Record button.
-/// On Record the tiles fold away and the same box grows into the recorder.
+/// The popover: the card of one meeting, with the edges of the ones beside it, and the Record button.
+/// On Record the card folds to its name and people, and the button's box grows into the recorder.
 struct LauncherView: View {
     @Environment(PopoverModel.self) private var model
     @Environment(RecorderController.self) private var recorder
@@ -30,13 +30,13 @@ struct LauncherView: View {
     /// What was recorded, kept while the recorder folds away after Stop.
     @State private var recorded: LaunchDraft?
     /// The recording just saved, shown under Record. Kept when the next recording starts (which
-    /// clears the recorder's) until the tiles fold away, so it goes in the same motion.
+    /// clears the recorder's) until the card folds, so it goes in the same motion.
     @State private var saved: UUID?
     /// The mic-silent warning, set inside the fold so the popover's height follows smoothly.
     @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
-    /// The tiles and arrows are out of sight.
+    /// The settings, the neighbours and the + are out of sight.
     private var faded: Bool { phase != .ready }
     /// The box is the recorder.
     private var folded: Bool { phase == .recording }
@@ -55,26 +55,11 @@ struct LauncherView: View {
 
     private var launcher: some View {
         VStack(alignment: .leading, spacing: 14) {
-            header
-            meetingSlide
-                .allowsHitTesting(!recording)
-            if model.pickerShown && !folded {
-                @Bindable var model = model
-                PeoplePicker(ids: $model.attendeeIDs) { withAnimation(Motion.fold) { model.pickerShown = false } }
-                    .padding(.top, -4)
-                    .opacity(faded ? 0 : 1)
-                    // Fades in as the tiles slide down off it, and out as they slide back up over it:
-                    // nothing leaves a gap for a moment.
-                    .transition(Motion.reveal)
-            }
-            // Above the people picker, so when it closes they slide up over it as it fades.
-            if !folded {
-                tiles
-                    .opacity(faded ? 0 : 1)
-                    .transition(Motion.reveal)
-                    .zIndex(1)
-            }
+            topRow
+            MeetingStrip(shown: shown, faded: faded, folded: folded, recording: recording)
             control
+                // 12 pt under the card, and 6 pt once both have folded into one block.
+                .padding(.top, folded ? -8 : -2)
                 .zIndex(1)
             if model.asksForMicrophone, !folded {
                 MicrophoneAsk()
@@ -86,7 +71,7 @@ struct LauncherView: View {
                     .opacity(faded ? 0 : 1)
                     .transition(Motion.reveal)
             }
-            // Comes and goes with the tiles, so the popover changes height once, as the recorder folds.
+            // Comes and goes with the settings, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
                     .background(Palette.background)
@@ -167,14 +152,13 @@ struct LauncherView: View {
                 withAnimation(Motion.fold) {
                     phase = .recording
                     saved = nil
+                    model.pickerShown = false
                 }
             }
         } else if Motion.fold == nil {
             // With Reduce Motion nothing folds, so Stop has no steps to take: everything is in its
-            // place at once, and the tiles fade in by themselves as they come back (`reveal`), like
-            // anything that opens in the popover then. Taking the two steps waited for that fade
-            // before the second one: a quarter of a second with an empty button and no tiles. Not in
-            // an animation either: that slid the bottom row down as the tiles' space opened.
+            // place at once. Taking the two steps left an empty button and no settings for a moment. Not
+            // in an animation either: that slid the bottom row down as the card opened.
             withAnimation(nil) {
                 phase = .ready
                 silent = false
@@ -194,119 +178,26 @@ struct LauncherView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
+    /// Presentation Mode at the left, a new meeting at the right: two bare icons, in the columns of the
+    /// bottom row's.
+    private var topRow: some View {
+        HStack(spacing: 4) {
             // Outside the parts that fade, so it can be switched during a recording too.
             PresentationToggle(isOn: presentation.isOn) { presentation.toggle() }
-            Group {
-                if folded {
-                    Text(recorder.isPaused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중"))
-                        .fontWeight(.medium)
-                        .foregroundStyle(Palette.text)
-                        // Cross-fades with the pause button, instead of cutting while that eases.
-                        .contentTransition(.opacity)
-                        .animation(Motion.swap, value: recorder.isPaused)
-                } else {
-                    Text(tr("\(model.index + 1) of \(model.count)", "\(model.index + 1) / \(model.count)"))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.secondary)
-                }
-            }
-            .font(.system(size: 11))
-            // Hidden between the two steps, so "1 of 2" and "Recording" never sit on top of each other.
-            .opacity(phase == .cleared || (alone && !folded) ? 0 : 1)
             Spacer()
-            HStack(spacing: 4) {
-                IconButton(systemImage: "chevron.left", label: tr("Previous meeting", "이전 회의")) { model.move(by: -1) }
-                IconButton(systemImage: "chevron.right", label: tr("Next meeting", "다음 회의")) { model.move(by: 1) }
-                    .padding(.trailing, 6)
-                IconButton(systemImage: "plus", label: tr("New meeting", "새 회의")) { model.goToNew() }
+            // Without a saved meeting the new one is all there is.
+            if model.hasMeetings {
+                NewMeetingButton(isOpen: model.isNew) { model.toggleNew() }
+                    .opacity(faded ? 0 : 1)
+                    .allowsHitTesting(!faded && !recording)
+                    .accessibilityHidden(faded)
             }
-            .opacity(faded || alone ? 0 : 1)
-            .allowsHitTesting(!recording && !alone)
-            .accessibilityHidden(alone)
         }
+        .frame(height: 28)
+        // The bottom row's buttons are 30 wide.
+        .padding(.horizontal, 1)
+        .padding(.top, -4)
         .padding(.bottom, -6)
-    }
-
-    /// No saved meetings: "New meeting" is all there is, so there is nothing to step through.
-    private var alone: Bool { model.count == 1 }
-
-    private var meetingSlide: some View {
-        let shown = shown
-        let locked = faded || recording
-        @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 6) {
-            if model.isNew {
-                // The same field before and during recording, so nothing swaps when Record is pressed.
-                TitleField(
-                    text: locked ? .constant(shown.title) : $model.newTitle,
-                    placeholder: tr("New meeting", "새 회의"),
-                    label: tr("Meeting name", "회의 이름"),
-                    editable: !locked
-                )
-                .frame(height: 24)
-                .help(tr("Name this meeting, or leave it empty for one like \"11 Dec morning meeting\".",
-                         "회의 이름을 입력해 주세요. 비워 두면 \"12월 11일 오전 회의\"처럼 저장돼요."))
-            } else {
-                Text(shown.title)
-                    .font(.system(size: 19, weight: .semibold))
-                    .kerning(-0.3)
-                    .lineLimit(1)
-                    .frame(height: 24)
-            }
-            // The same small button for a saved meeting: people join and leave recurring meetings.
-            Button { withAnimation(Motion.fold) { model.pickerShown.toggle() } } label: {
-                peopleRow(shown.attendeeIDs, empty: tr("Add people", "사람 추가"))
-            }
-            .buttonStyle(.plain)
-            .help(model.isNew ? "" : tr("Change who is in this meeting. The meeting keeps the change.",
-                                        "이 회의의 참석자를 바꿔요. 바꾼 내용은 회의에 저장돼요."))
-            .accessibilityHint(tr("Choose who is in this meeting", "회의에 참석하는 사람을 선택해요"))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .id(model.meeting?.id)
-        .modifier(MeetingSlideMotion(direction: model.direction))
-    }
-
-    /// Avatars (or a dashed "+" when nobody is chosen) and a short count, on one 24 pt line
-    /// that starts flush with the title.
-    private func peopleRow(_ ids: [UUID], empty: String) -> some View {
-        HStack(spacing: 8) {
-            if ids.isEmpty {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .semibold))
-                    .frame(width: 20, height: 20)
-                    .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
-            } else {
-                PeopleAvatars(ids: ids)
-            }
-            Text(peopleLabel(ids.count, empty: empty))
-                .font(.system(size: 12))
-        }
-        .foregroundStyle(Palette.secondary)
-        .frame(height: 24)
-        .contentShape(Rectangle())
-    }
-
-    private func peopleLabel(_ count: Int, empty: String) -> String {
-        switch count {
-        case 0: empty
-        default: AppLanguage.people(count)
-        }
-    }
-
-    private var tiles: some View {
-        let draft = recorder.active ?? model.draft
-        return HStack(spacing: 6) {
-            Tile(kind: .mode, label: tr("Mode", "방식"), value: draft.mode.title(.current),
-                 position: model.modes.firstIndex(of: draft.mode) ?? 0, count: model.modes.count)
-            Tile(kind: .language, label: tr("Language", "언어"), value: Languages.shown(draft.language),
-                 position: model.languages.firstIndex(of: draft.language) ?? 0, count: model.languages.count)
-            let folder = library.folder(draft.folderID)
-            Tile(kind: .folder, label: tr("Save to", "저장 위치"), value: folder?.name ?? SavePlace.tactName,
-                 position: model.places.firstIndex(of: SavePlace(folder)) ?? 0, count: model.places.count)
-        }
     }
 
     /// The Record button that becomes the recorder: the same box, filled and taller.
@@ -377,50 +268,80 @@ struct LauncherView: View {
     }
 }
 
-/// The screen icon at the top left of the popover: quiet when off, filled when on.
+/// The screen icon at the top left of the popover: a faint outline when off, solid when on. Its name is
+/// in the tooltip.
 struct PresentationToggle: View {
     let isOn: Bool
     let action: () -> Void
     @State private var hovering = false
-    @Environment(\.reducesMotion) private var reduced
 
     var body: some View {
-        // Named while on, and under the pointer: the icon alone didn't say what it does.
-        let named = isOn || hovering
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: "display")
-                    .font(.system(size: 11, weight: .medium))
-                if named {
-                    Text(tr("Presentation", "발표 모드"))
-                        .font(.system(size: 11, weight: .medium))
-                        .fixedSize()
-                        .transition(Motion.reveal)
-                }
+            ZStack {
+                ScreenIcon(filled: false)
+                    .opacity(isOn ? 0 : (hovering ? 0.8 : 0.5))
+                ScreenIcon(filled: true)
+                    .opacity(isOn ? 1 : 0)
             }
-            .foregroundStyle(isOn ? Palette.background : Palette.text)
-            .padding(.horizontal, named ? 7 : 0)
-            .frame(minWidth: 24, minHeight: 24)
-            .background(isOn ? Palette.on : (hovering ? Palette.rowHover : .clear), in: RoundedRectangle(cornerRadius: 6))
+            .frame(width: 28, height: 28)
             .contentShape(Rectangle())
-            // With Reduce Motion the button does not widen: it has room for its name at once, and
-            // the name fades in on its own.
-            .transaction(value: named) { transaction in
-                if reduced {
-                    transaction.animation = nil
-                }
-            }
+            .animation(Motion.swap, value: isOn)
+            .tracksHover($hovering)
         }
         .buttonStyle(.pressableIcon)
-        .opacity(named ? 1 : 0.75)
-        .animation(Motion.swap, value: isOn)
-        .tracksHover($hovering)
         .help(isOn
             ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
                  "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
             : tr("Presentation Mode: hide the menu bar while you record", "발표 모드: 녹음하는 동안 메뉴 막대 숨기기"))
         .accessibilityLabel(tr("Presentation Mode", "발표 모드"))
         .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
+    }
+}
+
+/// A screen on its stand, in outline or solid. Drawn, because SF Symbols has no filled one of it, and the
+/// two have to lie on each other exactly.
+private struct ScreenIcon: View {
+    let filled: Bool
+
+    var body: some View {
+        let screen = RoundedRectangle(cornerRadius: 1.6)
+        ZStack(alignment: .top) {
+            if filled {
+                screen.fill(Palette.text).frame(width: 13.4, height: 9.4)
+            } else {
+                screen.strokeBorder(Palette.text, lineWidth: 1.35).frame(width: 13.4, height: 9.4)
+            }
+            // The post and the foot.
+            Rectangle().fill(Palette.text).frame(width: 1.35, height: 2).padding(.top, 9)
+            Capsule().fill(Palette.text).frame(width: 6.4, height: 1.35).padding(.top, 10.5)
+        }
+        .frame(width: 16, height: 11.85, alignment: .top)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The + at the top right of the popover, which turns into the × that goes back from the new meeting.
+private struct NewMeetingButton: View {
+    let isOpen: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let label = isOpen ? tr("Close new meeting", "새 회의 닫기") : tr("New meeting", "새 회의")
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 15, weight: .regular))
+                // Turns around its own middle.
+                .frame(width: 28, height: 28)
+                .rotationEffect(.degrees(isOpen ? 45 : 0))
+                .animation(Motion.cards, value: isOpen)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableIcon)
+        .opacity(hovering ? 1 : 0.75)
+        .tracksHover($hovering)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
@@ -444,96 +365,5 @@ struct HoverIconButton: View {
         .tracksHover($hovering)
         .help(label)
         .accessibilityLabel(label)
-    }
-}
-
-/// A tile that steps to the next value in a short list on click, wrapping around.
-struct Tile: View {
-    @Environment(PopoverModel.self) private var model
-    @Environment(\.appActions) private var actions
-    let kind: PopoverModel.TileKind
-    let label: String
-    let value: String
-    let position: Int
-    let count: Int
-
-    var body: some View {
-        let changed = model.isChangedForNow(kind)
-        TileFace(label: label, value: value, icon: kind.icon,
-                 position: position, count: count, direction: model.direction, changed: changed,
-                 hint: changed ? hint + "\n" + tr("For this recording only. The meeting keeps its own.",
-                                                  "이번 녹음만 바뀌어요. 회의 설정은 그대로예요.") : hint) {
-            if count > 1 {
-                model.step(kind)
-            } else if kind == .folder {
-                actions.addFolder()
-            }
-        }
-        .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : tr("Add folder", "폴더 추가"))
-        .accessibilityAdjustableAction { direction in
-            model.cycle(kind, by: direction == .increment ? 1 : -1)
-        }
-    }
-
-    private var hint: String {
-        switch kind {
-        case .mode: tr("Click for the next mode", "눌러서 다음 방식으로 변경")
-        case .language: tr("Click for the next language", "눌러서 다음 언어로 변경")
-        // A long folder name is cut off in the tile.
-        case .folder: value + (count > 1 ? tr(" · Click for the next place", " · 눌러서 다음 위치로 변경")
-                                   : tr(" · Click to add a folder", " · 눌러서 폴더 추가"))
-        }
-    }
-}
-
-/// The look of a tile, centred: a small icon instead of a label, a value that slides in from the right
-/// when it changes, and position dots. The label is read out by VoiceOver and shown in the tooltip.
-struct TileFace: View {
-    let label: String
-    let value: String
-    var icon: String?
-    let position: Int
-    let count: Int
-    /// Which way a new value slides in: +1 from the right, −1 from the left (after ← changed the meeting).
-    var direction = 1
-    /// Changed for this recording only, on a saved meeting: a small dot after the icon.
-    var changed = false
-    var hint = ""
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Palette.secondary)
-                        .frame(height: 13)
-                        .overlay(alignment: .trailing) {
-                            Circle()
-                                .fill(Palette.text)
-                                .frame(width: 4, height: 4)
-                                .offset(x: 8)
-                                .opacity(changed ? 1 : 0)
-                                .animation(Motion.hover, value: changed)
-                        }
-                }
-                SlidingText(value, alignment: .center, direction: direction)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Palette.text)
-                PositionDots(position: position, count: count, direction: direction)
-                    .padding(.top, 2)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
-            // Opaque, so the people picker doesn't show through as the tiles slide over it.
-            .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .help(hint.isEmpty ? label : label + "\n" + hint)
-        .accessibilityLabel("\(label): \(value)")
     }
 }

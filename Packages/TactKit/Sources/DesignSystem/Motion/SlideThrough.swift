@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One line of text that slides in when it changes, from the right unless `direction` is −1, like the
-/// meeting slide. The old value is gone before it nears the tile's edge, and the new one shows only once
+/// One line of text that slides in when it changes, from the right unless `direction` is −1.
+/// The old value is gone before it nears the tile's edge, and the new one shows only once
 /// it is clear of it, so neither is ever seen cut off at the edge or beside the other. With Reduce
 /// Motion the new value fades in where it is and the old one is gone at once (`Motion.arrival`): fading
 /// across, the two stood on each other and neither could be read.
@@ -36,25 +36,6 @@ public struct SlidingText: View {
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .softEdges(8)
-    }
-}
-
-/// How the meeting's name and people change: the tiles' own short slide with a fast fade, behind soft
-/// edges, so the old name is gone before the new one comes and neither is ever cut off at a hard edge.
-/// It used to push the whole width inside a hard edge: both names showed at once, cut in half. With
-/// Reduce Motion the new one fades in where it is and the old one is gone at once, as in `SlidingText`.
-public struct MeetingSlideMotion: ViewModifier {
-    let direction: Int
-    @Environment(\.reducesMotion) private var reduced
-
-    public init(direction: Int) {
-        self.direction = direction
-    }
-
-    public func body(content: Content) -> some View {
-        content
-            .transition(reduced ? Motion.arrival : .slideThrough(direction))
-            .softEdges(12)
     }
 }
 

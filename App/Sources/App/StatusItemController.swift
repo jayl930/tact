@@ -133,7 +133,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         closedAt = Date()
         model.recorder.clearError()
         panel.fadeOut { [weak self] in
-            self?.popoverModel.isOpen = false
+            self?.popoverModel.closed()
             self?.onOpenChange?(false)
         }
     }
@@ -219,7 +219,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
                     if self.popoverModel.pickerShown {
-                        withAnimation(Motion.fold) { self.popoverModel.pickerShown = false }
+                        self.popoverModel.closePicker()
                     } else {
                         self.closePopover()
                     }
