@@ -205,13 +205,30 @@ struct LiveTextView: View {
         live.state == .listening && !live.speaking.isEmpty ? Wait(last: live.lines.last?.id) : nil
     }
 
-    private var hasDots: Bool { wait != nil && waited == wait }
+    /// They stay when the talking stops and give their place to the line: gone before it, the text would drop
+    /// by a line and come up again.
+    private var hasDots: Bool {
+        guard live.state == .listening, let waited else {
+            return false
+        }
+        return waited.last == live.lines.last?.id
+    }
 
     private func waitForText() async {
-        waited = nil
         guard let wait else {
+            // Not everything that is heard becomes a line.
+            if waited != nil {
+                try? await Task.sleep(for: Motion.quiet)
+                if !Task.isCancelled {
+                    waited = nil
+                }
+            }
             return
         }
+        guard waited != wait else {
+            return
+        }
+        waited = nil
         try? await Task.sleep(for: Motion.quiet)
         if !Task.isCancelled {
             waited = wait
