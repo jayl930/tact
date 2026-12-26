@@ -183,7 +183,7 @@ final class LiveSession: @unchecked Sendable {
                 return
             }
             if let another = language.secondTry(for: said.text, seconds: seconds),
-               let again = try T2Runtime.shared.transcribeLive(self.request(request.audio, language: another), cancel: ended),
+               let again = try? T2Runtime.shared.transcribeLive(self.request(request.audio, language: another), cancel: ended),
                language.takes(secondTry: again.text, seconds: seconds, on: next.track) {
                 said = again
             }
