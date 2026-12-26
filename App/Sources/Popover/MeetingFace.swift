@@ -122,6 +122,8 @@ struct MeetingFace: View {
                 Text(tr("Add people", "사람 추가"))
             } else {
                 PeopleAvatars(ids: draft.attendeeIDs, ring: meeting == nil ? Palette.background : Palette.tile)
+                    // Fades as one picture: on a card at half strength each avatar showed through the next.
+                    .compositingGroup()
                 Text(AppLanguage.people(draft.attendeeIDs.count))
             }
         }
