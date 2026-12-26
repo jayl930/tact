@@ -283,6 +283,28 @@ struct FakeDiarizer: Diarizer {
         #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
     }
 
+    /// The pairs of letters in a few English words are nearly all somewhere in a long sentence.
+    @Test func keepsAShortEnglishLineSaidOverALongOne() {
+        let remote = "Today, the only insects that cannot fold back their wings are dragonflies and mayflies."
+        let system = [Utterance(start: 932.17, end: 936.52, text: remote)]
+        let mic = [
+            Utterance(start: 933.01, end: 934.37, text: "Care to see the data.", wordStarts: [933.01, 933.3, 933.4, 933.7, 933.8]),
+            Utterance(start: 934.4, end: 935.6, text: "I hear that too.", wordStarts: [934.4, 934.5, 934.8, 935.1]),
+        ]
+        #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
+    }
+
+    /// Heard through the speakers, some of the words come out wrong.
+    @Test func dropsAnEnglishEcho() {
+        let remote = "Today, the only insects that cannot fold back their wings are dragonflies and mayflies."
+        let system = [Utterance(start: 0, end: 5, text: remote)]
+        let words = ["The", "only", "insect", "that", "can", "fold", "back", "the", "wings"]
+        let starts = words.indices.map { 0.6 + Double($0) * 0.3 }
+        let timed = Utterance(start: 0.6, end: 3.6, text: words.joined(separator: " "), wordStarts: starts)
+        let untimed = Utterance(start: 3.4, end: 5.2, text: "Our dragonflies and mayflies")
+        #expect(EchoFilter.dropEchoes(mic: [timed, untimed], system: system).isEmpty)
+    }
+
     /// The speakers' sound comes back 60 ms later, quieter and over room noise. The words may come out
     /// wrong, so only the sound gives the echo away. Someone answering in the room stays.
     @Test func dropsMicLinesThatSoundLikeTheSystemTrack() {
