@@ -35,10 +35,20 @@ import Testing
         #expect(counted([5...7]) == 2)
     }
 
+    /// Sixty answers of 1.8 s: none is long, all of it is heard.
+    @Test func shortAnswersAreHeard() {
+        var sound = SoundRuns(sampleRate: Self.rate)
+        for answer in 0..<60 {
+            sound.add(frames: Int64(1.8 * Self.rate), endingAt: Int64((Double(answer) * 10 + 1.8) * Self.rate))
+        }
+        #expect(sound.amount.long == 0)
+        #expect(abs(sound.amount.all - 108) < 0.001)
+    }
+
     @Test func nothingHeardIsNothing() {
         #expect(counted([]) == 0)
         var sound = SoundRuns(sampleRate: Self.rate)
         sound.add(frames: 0, endingAt: 10)
-        #expect(sound.seconds == 0)
+        #expect(sound.amount == SoundAmount())
     }
 }

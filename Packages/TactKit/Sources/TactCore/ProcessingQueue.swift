@@ -298,7 +298,7 @@ public final class ProcessingQueue {
         return all
     }
 
-    /// Saves the transcript, with the language it turned out to be in, then its file.
+    /// Saves the transcript, with the language and the mode it turned out to be in, then its file.
     private func finish(_ id: Recording.ID, with result: MeetingResult, languageName name: (String) -> String) throws {
         guard let before = library.recording(id) else {
             return
@@ -309,6 +309,7 @@ public final class ProcessingQueue {
         try library.update(id) {
             $0.result = result
             $0.language = language
+            $0.mode = before.settledMode(in: result)
             $0.modelUsed = result.modelID
             $0.status = .done
             $0.attempts = 0

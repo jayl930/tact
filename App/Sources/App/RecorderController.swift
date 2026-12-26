@@ -221,11 +221,11 @@ final class RecorderController {
         self.session = nil
         let summary = await session.stop()
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
-        var keepsSystemTrack = true
+        var (keepsSystemTrack, expectsSystemAudio) = (true, true)
         do {
             try library.update(id) {
-                $0.settleMode(systemSeconds: summary.systemLoudSeconds)
-                keepsSystemTrack = $0.hasSystemTrack
+                $0.settleMode(long: summary.systemSound?.long, all: summary.systemSound?.all)
+                (keepsSystemTrack, expectsSystemAudio) = ($0.hasSystemTrack, $0.mode.capturesSystemAudio)
                 $0.duration = summary.duration
                 $0.endedAt = Date()
                 $0.pauses = summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) }
@@ -233,7 +233,7 @@ final class RecorderController {
                 $0.waitReason = reason
             }
             lastSaved = id
-            // Automatic turned out to be in person: the Mac played nothing worth keeping.
+            // Automatic turned out to be in person, and the Mac played next to nothing.
             if !keepsSystemTrack {
                 try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))
             }
@@ -246,7 +246,7 @@ final class RecorderController {
             )
         }
         warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
-        if keepsSystemTrack, let seconds = summary.systemSeconds {
+        if expectsSystemAudio, let seconds = summary.systemSeconds {
             warnIfMissing(.systemAudio, seconds: seconds, of: summary.duration)
         }
         send(.stopped)

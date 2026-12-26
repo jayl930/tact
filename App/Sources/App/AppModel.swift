@@ -242,15 +242,15 @@ final class AppModel {
     }
 
     /// An automatic recording that was cut short is kept as online, since what the Mac played wasn't
-    /// counted. Counts it now: a silent one was in person, and its system track goes.
+    /// counted. Counts it now, by the same rule as Stop: a silent system track goes.
     private func settleRecovered(_ recordings: [Recording]) {
         for recording in recordings {
             let url = recording.systemURL
             Task {
-                let seconds = await Task.detached(priority: .utility) {
-                    TrackWriter.loudSeconds(in: url, enough: MeetingMode.onlineSeconds)
+                let sound = await Task.detached(priority: .utility) {
+                    TrackWriter.sound(in: url, enough: MeetingMode.onlineSeconds)
                 }.value
-                guard let seconds else {
+                guard let sound else {
                     return
                 }
                 var isSilent = false
@@ -261,7 +261,7 @@ final class AppModel {
                             return
                         }
                         $0.mode = .auto
-                        $0.settleMode(systemSeconds: seconds)
+                        $0.settleMode(long: sound.long, all: sound.all)
                         isSilent = !$0.hasSystemTrack
                     }
                 } catch {

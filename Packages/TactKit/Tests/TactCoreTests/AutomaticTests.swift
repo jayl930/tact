@@ -34,19 +34,57 @@ private func automatic(hasSystemTrack: Bool = true) -> Recording {
 
     @Test func aSilentSystemTrackIsLeftOut() {
         var inPerson = automatic()
-        inPerson.settleMode(systemSeconds: 1)
+        inPerson.settleMode(long: 0, all: 1)
         #expect(inPerson.mode == .inPerson)
         #expect(inPerson.tracks.map(\.kind) == [.mic])
         var online = automatic()
-        online.settleMode(systemSeconds: 60)
+        online.settleMode(long: 60, all: 50)
         #expect(online.mode == .online)
         #expect(online.tracks.map(\.kind) == [.mic, .system])
         // Someone picked Online and nobody spoke there: both tracks stay, as before.
         var picked = automatic()
         picked.mode = .online
-        picked.settleMode(systemSeconds: 0)
+        picked.settleMode(long: 0, all: 0)
         #expect(picked.mode == .online)
         #expect(picked.hasSystemTrack)
+    }
+
+    /// Someone on the other side who only gives short answers: nothing of theirs may be lost.
+    @Test func shortAnswersKeepTheSystemTrack() {
+        var answers = automatic()
+        answers.settleMode(long: 0, all: 108)
+        #expect(answers.mode == .inPerson)
+        #expect(answers.tracks.map(\.kind) == [.mic, .system])
+        // The gaps between words are part of long sound, not of all that is loud.
+        var gaps = automatic()
+        gaps.settleMode(long: 3.2, all: 2.4)
+        #expect(gaps.mode == .online)
+        #expect(gaps.hasSystemTrack)
+        // Not counted, so not known to be silent.
+        var unknown = automatic()
+        unknown.settleMode(long: nil, all: nil)
+        #expect(unknown.hasSystemTrack)
+    }
+
+    @Test func wordsOnTheSystemTrackMakeItOnline() {
+        func said(_ lines: [(TrackKind, String)]) -> MeetingResult {
+            MeetingResult(segments: lines.map { Segment(start: 0, end: 1, text: $0.1, speaker: 0, track: $0.0) },
+                          speakers: [], modelID: "m", embeddingModelID: "e")
+        }
+        var unsure = automatic()
+        unsure.settleMode(long: 0, all: 108)
+        #expect(unsure.settledMode(in: said([(.mic, "시작할게요."), (.system, "네.")])) == .online)
+        #expect(unsure.settledMode(in: said([(.mic, "시작할게요.")])) == .inPerson)
+        #expect(unsure.settledMode(in: said([(.mic, "시작할게요."), (.system, " ...")])) == .inPerson)
+        // A picked mode, and one that is known, stay.
+        for mode in [MeetingMode.online, .hybrid] {
+            var picked = automatic()
+            picked.mode = mode
+            #expect(picked.settledMode(in: said([])) == mode)
+        }
+        var alone = automatic(hasSystemTrack: false)
+        alone.mode = .inPerson
+        #expect(alone.settledMode(in: said([(.mic, "시작할게요.")])) == .inPerson)
     }
 
     /// It never got its stop: both tracks are kept, and it isn't automatic any more.
