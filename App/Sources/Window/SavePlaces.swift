@@ -297,7 +297,7 @@ struct MeetingPlaces: View {
         )
         let example = FileNameRow.example(title: meeting.name, mode: meeting.mode, language: meeting.language,
                                           attendees: meeting.attendeeIDs)
-        return FileNameRow(template: template, example: example, languageName: Languages.name(Languages.offered(meeting.language)),
+        return FileNameRow(template: template, example: example, languageName: Languages.example(meeting.language),
                            ofSummary: ofSummary)
     }
 }

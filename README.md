@@ -59,7 +59,8 @@ folder you choose. Runs locally on your Mac with no account, server, or audio up
 </table>
 
 - **In-person, online, and hybrid.** Online and hybrid meetings record your microphone and system
-  audio on separate tracks; hybrid mode removes echo from the remote side.
+  audio on separate tracks; hybrid mode removes echo from the remote side. Automatic, the default,
+  tells in-person from online by what the Mac plays.
 - **Playback and search.** Click any sentence to jump to its audio, rename speakers, and search
   across transcripts.
 - **Import.** Transcribe audio or video files recorded elsewhere.

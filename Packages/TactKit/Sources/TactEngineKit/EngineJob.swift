@@ -65,8 +65,10 @@ public struct Voiceprint: Codable, Sendable, Equatable {
 public struct MeetingJob: Codable, Sendable, Equatable {
     public var id: UUID
     public var tracks: [Track]
-    /// BCP-47 code, e.g. "ko", "en". One language per meeting.
+    /// BCP-47 code, e.g. "ko", "en", or `SpokenLanguage.auto`.
     public var language: String
+    /// With `auto`: the language of short parts when nothing in the meeting tells it.
+    public var fallbackLanguage: String?
     public var modelID: String
     public var modelDirectory: String
     /// The model's encoder for the Neural Engine, once macOS has prepared it. Nil runs all of it on the GPU.
@@ -81,6 +83,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         id: UUID = UUID(),
         tracks: [Track],
         language: String,
+        fallbackLanguage: String? = nil,
         modelID: String,
         modelDirectory: String,
         encoderDirectory: String? = nil,
@@ -91,6 +94,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         self.id = id
         self.tracks = tracks
         self.language = language
+        self.fallbackLanguage = fallbackLanguage
         self.modelID = modelID
         self.modelDirectory = modelDirectory
         self.encoderDirectory = encoderDirectory

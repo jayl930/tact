@@ -7,6 +7,7 @@ private struct FakeEngine: Engine {
     var fail = false
     var unreadable = false
     var text = "hello"
+    var track = TrackKind.mic
     /// Seconds to "transcribe" for, so a test can stop it midway.
     var delay: Double = 0
     /// Stopping kills it instead of ending it cleanly.
@@ -32,7 +33,7 @@ private struct FakeEngine: Engine {
             }
         }
         return .meeting(MeetingResult(
-            segments: [Segment(start: 0, end: 1, text: text, speaker: 0, track: .mic)],
+            segments: [Segment(start: 0, end: 1, text: text, speaker: 0, track: track)],
             speakers: [Speaker(index: 0, personID: nil, unknownNumber: 1, embedding: embedding, talkTime: 1)],
             modelID: "fake",
             embeddingModelID: "fake"
@@ -513,5 +514,53 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(Plugin.freeName("API connection", among: library.plugins.map(\.name)) == "API connection 3")
         try library.delete(library.plugins[0])
         #expect(Library(db: db).plugins.map(\.name) == ["API connection"])
+    }
+}
+
+extension ProcessingQueueTests {
+    /// The engine is told "auto"; everything after it gets the language that was spoken.
+    @Test func anAutomaticLanguageIsReadFromTheTranscript() async throws {
+        let (library, _) = try makeLibrary()
+        var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: SpokenLanguage.auto,
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+        recording.status = .queued
+        try library.save(recording)
+        let engine = FakeEngine(text: "오늘 회의에서는 다음 분기 예산을 먼저 이야기하고 일정을 정하겠습니다.")
+        let queue = ProcessingQueue(library: library, engine: engine) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { "<\($0)>" })
+        }
+        var named: String?
+        queue.onExport = { _, name in named = name }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(engine.jobs.value.first?.language == "auto")
+        #expect(engine.jobs.value.first?.fallbackLanguage == "en")
+        let done = try #require(library.recording(recording.id))
+        #expect(done.language == "ko")
+        #expect(named == "<ko>")
+        let path = try #require(done.exportPath)
+        #expect(try String(contentsOfFile: path, encoding: .utf8).contains("<ko>"))
+    }
+
+    /// Automatic wasn't sure, and kept what the Mac played.
+    @Test(arguments: [(TrackKind.system, MeetingMode.online, "Online"), (.mic, .inPerson, "In person")])
+    func wordsFromTheOtherSideMakeItOnline(_ track: TrackKind, _ mode: MeetingMode, _ title: String) async throws {
+        let (library, _) = try makeLibrary()
+        var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+        recording.status = .queued
+        try library.save(recording)
+        let engine = FakeEngine(track: track)
+        let queue = ProcessingQueue(library: library, engine: engine) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        #expect(engine.jobs.value.first?.tracks.map(\.kind) == [.mic, .system])
+        let done = try #require(library.recording(recording.id))
+        #expect(done.mode == mode)
+        #expect(done.hasSystemTrack)
+        let path = try #require(done.exportPath)
+        #expect(try String(contentsOfFile: path, encoding: .utf8).contains(title))
     }
 }

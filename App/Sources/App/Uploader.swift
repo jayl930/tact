@@ -102,7 +102,8 @@ final class Uploader {
                     title: draft.title,
                     meetingID: meeting?.id,
                     startedAt: file.recordedAt ?? Date(),
-                    mode: draft.mode,
+                    // Automatic has nothing to go by in a file: it is one track, like a meeting in person.
+                    mode: draft.mode.settled(systemSeconds: nil),
                     language: draft.language,
                     folderID: library.folder(draft.folderID)?.id,
                     attendeeIDs: draft.attendeeIDs,

@@ -182,8 +182,8 @@ struct IntroControls: View {
             }
             .frame(height: 28)
             HStack(spacing: 6) {
-                SettingFace(icon: PopoverModel.TileKind.mode.icon, value: MeetingMode.inPerson.title(.current))
-                SettingFace(icon: PopoverModel.TileKind.language.icon, value: tr("English", "한국어"))
+                SettingFace(icon: PopoverModel.TileKind.mode.icon, value: MeetingMode.auto.title(.current))
+                SettingFace(icon: PopoverModel.TileKind.language.icon, value: tr("Automatic", "자동"))
                 SettingFace(icon: PopoverModel.TileKind.folder.icon, value: SavePlace.tactName)
             }
             .padding(.top, 10)
@@ -202,14 +202,17 @@ struct IntroControls: View {
     }
 }
 
-/// The two choices that need a thought: how the meeting is held, and when it is transcribed.
+/// The two choices worth knowing: how the meeting is held, and when it is transcribed.
 struct IntroChoices: View {
+    /// The ones to pick by hand. Automatic is in the note: it is one of these in the end.
+    private static let modes: [MeetingMode] = [.inPerson, .online, .hybrid]
+
     var body: some View {
         IntroPage(title: tr("Pick what fits the meeting", "회의에 맞게 골라요"),
-                  note: tr("Only these two need a thought. Change them before any recording.",
-                           "녹음 창에서 이 두 가지만 알면 돼요. 녹음하기 전에 언제든 바꿀 수 있어요.")) {
+                  note: tr("Automatic detects in-person vs. online meetings for you, or pick a mode before recording.",
+                           "‘자동’으로 두면 대면·온라인 회의를 알아서 구분해요. 녹음 전에 직접 선택할 수도 있어요.")) {
             HStack(alignment: .top, spacing: 14) {
-                ForEach(MeetingMode.allCases, id: \.self) { mode in
+                ForEach(Self.modes, id: \.self) { mode in
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 9) { picture(of: mode) }
                             .frame(maxWidth: .infinity)
@@ -250,7 +253,7 @@ struct IntroChoices: View {
             people(team[0], team[1])
             Laptop(width: 54, height: 38) { MiniWave(scale: 1.2) }
             people(team[2], team[3])
-        case .online:
+        case .auto, .online:
             people(Someone.me)
             Laptop(width: 84, height: 54) { ForEach(team.dropFirst(), id: \.color) { avatar($0, 20) } }
         case .hybrid:
@@ -271,6 +274,7 @@ struct IntroChoices: View {
 
     private func what(_ mode: MeetingMode) -> String {
         switch mode {
+        case .auto: tr("In person or online, told by itself.", "대면인지 온라인인지\n알아서 구분해요.")
         case .inPerson: tr("Everyone in one room. Records on your Mac only.", "한자리에 모였을 때.\n내 컴퓨터로만 녹음해요.")
         case .online: tr("On Zoom or Meet. Records the other side too.", "Zoom, Meet 회의일 때.\n상대방 소리도 녹음해요.")
         case .hybrid: tr("Some in the room, some online. Records both.", "일부만 온라인일 때.\n양쪽 소리를 다 녹음해요.")

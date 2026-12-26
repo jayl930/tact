@@ -179,7 +179,7 @@ struct UploadPage: View {
     private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? uploader.choice.attendeeIDs }
 
     private var pickedLanguage: String {
-        [uploader.choice.language, meeting?.language].compactMap { $0 }.first(where: languages.contains) ?? languages[0]
+        Languages.offered(uploader.choice.language ?? meeting?.language ?? SpokenLanguage.auto)
     }
 
     private var folder: Folder? {
@@ -232,7 +232,7 @@ struct UploadPage: View {
             setting(tr("Language", "언어")) {
                 PopUpValue(label: tr("Language", "언어"), value: Languages.shown(pickedLanguage), plain: true) {
                     ForEach(languages, id: \.self) { code in
-                        MenuRow(Languages.name(code), trailing: code == pickedLanguage ? "checkmark" : nil) { uploader.choice.language = code }
+                        MenuRow(Languages.choice(code), trailing: code == pickedLanguage ? "checkmark" : nil) { uploader.choice.language = code }
                     }
                 }
             }
@@ -309,7 +309,7 @@ struct UploadPage: View {
         uploader.start(LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? (name.isEmpty ? AppLanguage.current.untitledMeeting(file.recordedAt ?? Date()) : name),
-            mode: meeting?.mode ?? .inPerson,
+            mode: meeting?.mode ?? .auto,
             language: pickedLanguage,
             folderID: folder?.id,
             attendeeIDs: attendees

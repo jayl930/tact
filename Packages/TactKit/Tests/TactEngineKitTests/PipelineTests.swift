@@ -16,14 +16,14 @@ struct FakeTranscriber: Transcriber {
     var seenHotwords: Box<[String]>?
     func transcribe(
         _ audio: AudioSamples,
-        language: String,
+        language: LanguageChoice,
         turns: [SpeakerTurn],
         hotwords: [String],
         progress: @Sendable (Double) -> Void
-    ) async throws -> [Utterance] {
+    ) async throws -> Transcription {
         seenTurns?.set(turns)
         seenHotwords?.set(hotwords)
-        return lines
+        return Transcription(utterances: lines, language: language.code)
     }
 }
 

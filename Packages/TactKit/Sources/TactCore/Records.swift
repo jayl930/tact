@@ -3,20 +3,41 @@ import GRDB
 import TactEngineKit
 
 public enum MeetingMode: String, Codable, Sendable, CaseIterable, DatabaseValueConvertible {
+    /// Records like Online, and becomes In person or Online once it is over, by what the Mac played. Only
+    /// a meeting, or a recording that is still running, is in this mode; see `settled`.
+    case auto
     case inPerson
     case online
     case hybrid
 
     public func title(_ language: AppLanguage) -> String {
         switch self {
+        case .auto: language.pick("Automatic", "자동")
         case .inPerson: language.pick("In person", "대면")
         case .online: language.pick("Online", "온라인")
         case .hybrid: language.pick("Hybrid", "하이브리드")
         }
     }
 
-    /// Online and Hybrid also record what the Mac plays.
+    /// All but In person also record what the Mac plays.
     public var capturesSystemAudio: Bool { self != .inPerson }
+
+    /// Without the Mac's sound these would miss the other side, so they don't start until macOS allows
+    /// it. Automatic records the microphone alone then.
+    public var needsSystemAudio: Bool { self == .online || self == .hybrid }
+
+    /// The Mac played this much in an online meeting, chimes left out.
+    public static let onlineSeconds = 3.0
+
+    /// What a recording in this mode is, once it is over: the mode that was picked, or for Automatic the
+    /// one the Mac's sound tells. `systemSeconds` is how long something went on sounding there; nil when that
+    /// wasn't recorded, as in an uploaded file.
+    public func settled(systemSeconds: Double?) -> MeetingMode {
+        guard self == .auto else {
+            return self
+        }
+        return (systemSeconds ?? 0) < Self.onlineSeconds ? .inPerson : .online
+    }
 }
 
 public struct Folder: Codable, Sendable, Identifiable, Hashable, FetchableRecord, PersistableRecord {
@@ -84,6 +105,7 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     public var name: String
     public var colorIndex: Int
     public var mode: MeetingMode
+    /// A code of `SpokenLanguage`, or `SpokenLanguage.auto`.
     public var language: String
     /// The folder its transcripts are saved in as files too; nil keeps them in Tact.
     public var folderID: UUID?
@@ -99,8 +121,8 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
         id: UUID = UUID(),
         name: String,
         colorIndex: Int,
-        mode: MeetingMode,
-        language: String,
+        mode: MeetingMode = .auto,
+        language: String = SpokenLanguage.auto,
         folderID: UUID?,
         attendeeIDs: [UUID] = [],
         position: Int
@@ -178,12 +200,14 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var endedAt: Date?
     /// The length that was recorded, without pauses: a meeting from 09:39 to 10:30 can be 45 min long.
     public var duration: Double
+    /// Automatic only while it is being recorded. See `settleMode` and `settledMode`.
     public var mode: MeetingMode
+    /// `SpokenLanguage.auto` until its first transcript tells which.
     public var language: String
     /// The folder its transcript is saved in as a file too; nil keeps it in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
-    /// Directory under Application Support holding mic.aac and, for Online/Hybrid, system.aac
+    /// Directory under Application Support holding mic.aac and, with `hasSystemTrack`, system.aac
     /// (.m4a in recordings made before the switch to crash-safe files).
     public var audioDirectory: String
     /// File name of the mic (or imported) track inside `audioDirectory`.
@@ -341,6 +365,30 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// The system track uses the mic track's file type.
     public var systemURL: URL {
         URL(fileURLWithPath: audioDirectory).appendingPathComponent("system." + (micFileName as NSString).pathExtension)
+    }
+
+    /// Gives an automatic recording that is over its real mode, by the seconds of sound that goes on in what
+    /// the Mac played (`long`). The system track stays unless next to nothing at all was heard on it (`all`):
+    /// someone who only answers "yes" there makes no long sound. Its file can go once this is saved. Nil when
+    /// it wasn't counted.
+    public mutating func settleMode(long: Double?, all: Double?) {
+        guard mode == .auto else {
+            return
+        }
+        mode = mode.settled(systemSeconds: long)
+        if mode == .inPerson, let all, all < MeetingMode.onlineSeconds {
+            hasSystemTrack = false
+        }
+    }
+
+    /// The mode once there is a transcript. In person has a system track only when Automatic wasn't sure: if
+    /// someone speaks on it, the meeting was online.
+    public func settledMode(in result: MeetingResult) -> MeetingMode {
+        guard mode == .inPerson, hasSystemTrack else {
+            return mode
+        }
+        let someoneSpeaks = result.segments.contains { $0.track == .system && $0.text.contains(where: \.isLetter) }
+        return someoneSpeaks ? .online : .inPerson
     }
 
     public var tracks: [Track] {

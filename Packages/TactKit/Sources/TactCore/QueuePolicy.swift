@@ -69,6 +69,10 @@ public enum QueuePolicy {
             copy.status = .waiting
             copy.waitReason = .manual
             copy.lastError = "Tact quit while recording."
+            // Nobody counted what the Mac played: keep its track. The app looks into the file afterwards.
+            if copy.mode == .auto {
+                copy.mode = copy.hasSystemTrack ? .online : .inPerson
+            }
             return copy
         default:
             return nil

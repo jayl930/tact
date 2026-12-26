@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import TactCore
+import TactEngineKit
 
 /// User preferences, stored in UserDefaults. Lists that belong to the library (folders, people) live in SQLite.
 @MainActor
@@ -224,10 +225,11 @@ final class AppSettings {
         NSApp.appearance = appearance.nsAppearance
     }
 
-    /// Whether the mic uses voice processing for a meeting in this mode.
+    /// Whether the mic uses voice processing for a meeting in this mode. Never in Automatic: it may turn
+    /// out to be online, where this makes the others quieter and garbles their echo.
     func usesVoiceCleanup(for mode: MeetingMode) -> Bool {
         switch (voiceCleanup, mode) {
-        case (.off, _), (_, .online): false
+        case (.off, _), (_, .online), (_, .auto): false
         case (.hybrid, .hybrid), (.inPersonAndHybrid, _): true
         case (.hybrid, _): false
         }
@@ -241,17 +243,30 @@ enum Languages {
     }
 
     /// The language as the app's own language calls it: "Korean" in the English UI, "한국어" in the Korean
-    /// one. For lists, headers and a pop-up's value; the menu that picks a language keeps `name`.
+    /// one. For lists, headers and a pop-up's value; the menu that picks a language has `choice`.
     @MainActor static func shown(_ code: String) -> String {
+        guard code != SpokenLanguage.auto else {
+            return tr("Automatic", "자동")
+        }
         let app = Locale(identifier: AppLanguage.current.rawValue)
         return app.localizedString(forLanguageCode: code)?.capitalized(with: app) ?? code
     }
 
-    /// What a meeting can be in. Cohere Transcribe 2 knows more; Tact offers these.
-    static let supported = ["ko", "en"]
+    /// In the menu that picks a language: its own name, so it is found in either UI.
+    @MainActor static func choice(_ code: String) -> String {
+        code == SpokenLanguage.auto ? shown(code) : name(code)
+    }
 
-    /// A meeting saved in a language that is no longer offered uses the first one.
+    /// What can be picked for a meeting.
+    static let supported = [SpokenLanguage.auto] + SpokenLanguage.all
+
+    /// A meeting saved in a language that is no longer offered uses the first one that is.
     static func offered(_ code: String) -> String {
-        supported.contains(code) ? code : supported[0]
+        supported.contains(code) ? code : SpokenLanguage.all[0]
+    }
+
+    /// The language's own name in an example of a file name. A real file never says "Automatic".
+    @MainActor static func example(_ code: String) -> String {
+        name(code == SpokenLanguage.auto ? AppLanguage.current.rawValue : offered(code))
     }
 }

@@ -56,8 +56,11 @@ final class RecordingAccess {
 
     func refresh() {
         microphone = Self.microphoneState
-        systemAudio = CGPreflightScreenCaptureAccess() ? .allowed : beenToSettings ? .needsReopening : .notAllowed
+        systemAudio = Self.allowsSystemAudio ? .allowed : beenToSettings ? .needsReopening : .notAllowed
     }
+
+    /// As macOS says right now. Asking this shows nothing.
+    static var allowsSystemAudio: Bool { CGPreflightScreenCaptureAccess() }
 
     private static var microphoneState: State {
         AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? .allowed : .notAllowed

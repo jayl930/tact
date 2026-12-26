@@ -109,7 +109,7 @@ func seed(home: String, manifestPath: String) throws {
             meetingID: nil,
             // One second apart, so the queue (oldest first) follows the manifest order.
             startedAt: Date().addingTimeInterval(Double(offset - manifest.items.count) - (item.daysAgo ?? 0) * 86_400),
-            mode: item.mode ?? .inPerson,
+            mode: (item.mode ?? .auto).settled(systemSeconds: nil),
             language: item.language ?? "ko",
             folderID: folder.id,
             attendeeIDs: attendees,

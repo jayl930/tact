@@ -93,11 +93,12 @@ struct FileNameRow: View {
         return ofSummary ? SummaryRenderer.fileName(forTranscript: name, language: .current) : name
     }
 
-    /// A recording of the meeting from 11:05 to 11:40 today, for the preview.
+    /// A recording of the meeting from 11:05 to 11:40 today, for the preview. Like a real one it is never
+    /// in Automatic.
     static func example(title: String, mode: MeetingMode, language: String, attendees: [UUID]) -> Recording {
         let start = Calendar.current.date(bySettingHour: 11, minute: 5, second: 0, of: Date()) ?? Date()
-        var recording = Recording(title: title, meetingID: nil, startedAt: start, mode: mode, language: language,
-                                  folderID: nil, attendeeIDs: attendees, audioDirectory: "", hasSystemTrack: false)
+        var recording = Recording(title: title, meetingID: nil, startedAt: start, mode: mode.settled(systemSeconds: nil),
+                                  language: language, folderID: nil, attendeeIDs: attendees, audioDirectory: "", hasSystemTrack: false)
         recording.duration = 35 * 60
         recording.endedAt = start.addingTimeInterval(35 * 60)
         recording.status = .done
