@@ -533,6 +533,7 @@ extension ProcessingQueueTests {
         queue.kick()
         await waitUntilIdle(queue, library: library)
         #expect(engine.jobs.value.first?.language == "auto")
+        #expect(engine.jobs.value.first?.fallbackLanguage == "en")
         let done = try #require(library.recording(recording.id))
         #expect(done.language == "ko")
         #expect(named == "<ko>")

@@ -16,11 +16,11 @@ struct T2Transcriber: Transcriber {
 
     func transcribe(
         _ audio: AudioSamples,
-        language: String,
+        language: LanguageChoice,
         turns: [SpeakerTurn],
         hotwords: [String],
         progress: @Sendable (Double) -> Void
-    ) async throws -> [Utterance] {
+    ) async throws -> Transcription {
         let flag = CancelFlag()
         let changes = TurnChunking.changePoints(turns)
         return try await withTaskCancellationHandler {
@@ -78,7 +78,7 @@ final class T2Runtime: @unchecked Sendable {
 
     struct Request {
         var audio: AudioSamples
-        var language: String
+        var language: LanguageChoice
         /// Where the diarizer heard the speaker change, in seconds.
         var speakerChanges: [Double]
         var hotwords: [String]
@@ -87,7 +87,7 @@ final class T2Runtime: @unchecked Sendable {
         var vadPath: String?
     }
 
-    func transcribe(_ request: Request, cancel: CancelFlag, progress: @Sendable (Double) -> Void) throws -> [Utterance] {
+    func transcribe(_ request: Request, cancel: CancelFlag, progress: @Sendable (Double) -> Void) throws -> Transcription {
         try lock.withLock {
             guard FileManager.default.fileExists(atPath: request.modelPath) else {
                 throw EngineError.failed("The transcription model is not installed. Download it in Settings.")
@@ -97,28 +97,46 @@ final class T2Runtime: @unchecked Sendable {
                 throw CancellationError()
             }
             guard let chunks = speechChunks(request) else {
-                return []
+                return Transcription(utterances: [], language: nil)
             }
-            let code = String(request.language.prefix { $0 != "-" && $0 != "_" }).lowercased()
             let start = ContinuousClock.now
-            let status = withoutActuallyEscaping(progress) { progress in
-                let callbacks = CallbackBox(progress: progress, cancel: cancel)
-                // The C side holds the box unretained until t2_full returns.
-                return withExtendedLifetime(callbacks) {
-                    decode(ctx, request, language: code, chunks: chunks, callbacks: callbacks)
-                }
-            }
-            if status == T2_ERR_ABORTED || cancel.isSet {
-                throw CancellationError()
-            }
-            guard status == 0 else {
-                throw EngineError.failed("Transcription failed (\(status)).")
+            let (output, language) = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
+                try run(ctx, request, pass, cancel: cancel) { progress(pass.progress($0)) }
             }
             let seconds = (ContinuousClock.now - start) / .seconds(1)
             let encoder = request.encoderPath == nil ? "GPU" : "Neural Engine"
             logger.notice("Transcribed \(request.audio.duration) s in \(seconds) s, encoder: \(encoder, privacy: .public)")
-            return utterances(ctx, joiner: ["ja", "zh"].contains(code) ? "" : " ")
+            let joiner = ["ja", "zh"].contains(Self.code(request.language.code)) ? "" : " "
+            return Transcription(utterances: output.utterances(joiner: joiner), language: language)
         }
+    }
+
+    private static func code(_ language: String) -> String {
+        String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
+    }
+
+    /// Runs the model over the chunks of one pass.
+    private func run(
+        _ ctx: OpaquePointer,
+        _ request: Request,
+        _ pass: LanguagePasses.Pass,
+        cancel: CancelFlag,
+        progress: (Double) -> Void
+    ) throws -> ChunkOutput {
+        let status = withoutActuallyEscaping(progress) { progress in
+            let callbacks = CallbackBox(progress: progress, cancel: cancel)
+            // The C side holds the box unretained until t2_full returns.
+            return withExtendedLifetime(callbacks) {
+                decode(ctx, request, language: Self.code(pass.language), chunks: pass.chunks, callbacks: callbacks)
+            }
+        }
+        if status == T2_ERR_ABORTED || cancel.isSet {
+            throw CancellationError()
+        }
+        guard status == 0 else {
+            throw EngineError.failed("Transcription failed (\(status)).")
+        }
+        return output(ctx)
     }
 
     /// Speech chunks from Silero, cut where the speaker changes; nil when there is no speech at all.
@@ -254,26 +272,24 @@ final class T2Runtime: @unchecked Sendable {
         return loaded
     }
 
-    private func utterances(_ ctx: OpaquePointer, joiner: String) -> [Utterance] {
-        let nWords = t2_full_n_words(ctx)
-        if nWords > 0 {
-            let words = (0..<nWords).map { index in
+    /// Copied out after each run: the next one replaces it.
+    private func output(_ ctx: OpaquePointer) -> ChunkOutput {
+        ChunkOutput(
+            words: (0..<t2_full_n_words(ctx)).map { index in
                 TimedWord(
                     text: String(cString: t2_full_get_word_text(ctx, index)),
                     start: t2_full_get_word_t0(ctx, index),
                     end: t2_full_get_word_t1(ctx, index),
                     chunk: Int(t2_full_get_word_segment(ctx, index))
                 )
+            },
+            segments: (0..<t2_full_n_segments(ctx)).map { index in
+                Utterance(
+                    start: t2_full_get_segment_t0(ctx, index),
+                    end: t2_full_get_segment_t1(ctx, index),
+                    text: String(cString: t2_full_get_segment_text(ctx, index)).trimmingCharacters(in: .whitespaces)
+                )
             }
-            return WordGrouping.utterances(words, joiner: joiner)
-        }
-        // No word times: one utterance per chunk.
-        return (0..<t2_full_n_segments(ctx)).compactMap { index in
-            let text = String(cString: t2_full_get_segment_text(ctx, index)).trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty else {
-                return nil
-            }
-            return Utterance(start: t2_full_get_segment_t0(ctx, index), end: t2_full_get_segment_t1(ctx, index), text: text)
-        }
+        )
     }
 }

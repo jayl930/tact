@@ -73,6 +73,7 @@ public struct EnginePipeline: Sendable {
         guard !outputs.isEmpty else {
             throw EngineError.unreadableAudio
         }
+        try await settleUnclear(in: &outputs, job: job, transcriber: transcriber)
         Self.dropEchoes(in: &outputs)
 
         let eligible = job.voiceprints.filter { print in
@@ -93,8 +94,10 @@ public struct EnginePipeline: Sendable {
 
     /// One track's transcript, with the speaker turns it was cut at.
     private struct TrackOutput {
-        var kind: TrackKind
+        var track: Track
         var utterances: [Utterance]
+        /// As in `Transcription`.
+        var language: String?
         var diarization: Diarization
         var loudness: Loudness
         var speakersFailed: Bool
@@ -124,26 +127,49 @@ public struct EnginePipeline: Sendable {
             diarization = Diarization(turns: [], embeddings: [:])
         }
         try Task.checkCancellation()
-        let utterances = try await transcriber.transcribe(
+        let transcription = try await transcriber.transcribe(
             audio,
-            language: job.language,
+            language: LanguageChoice(job.language),
             turns: diarization.turns,
             hotwords: job.hotwords
         ) { progress(.transcribing, 0.15 + 0.85 * $0) }
         return TrackOutput(
-            kind: track.kind,
-            utterances: utterances,
+            track: track,
+            utterances: transcription.utterances,
+            language: transcription.language,
             diarization: diarization,
             loudness: Loudness(audio),
             speakersFailed: speakersFailed
         )
     }
 
+    /// Someone who only says "네" in a call leaves too little on their track to tell its language. The other
+    /// track tells it, or else the app's language is the best guess. There is next to no speech on such a
+    /// track, so it is transcribed again.
+    private func settleUnclear(in outputs: inout [TrackOutput], job: MeetingJob, transcriber: any Transcriber) async throws {
+        guard job.language == SpokenLanguage.auto else {
+            return
+        }
+        let told = outputs.compactMap(\.language).first { $0 != SpokenLanguage.auto }
+        guard let language = told ?? job.fallbackLanguage else {
+            return
+        }
+        for index in outputs.indices where outputs[index].language == nil && !outputs[index].utterances.isEmpty {
+            try Task.checkCancellation()
+            outputs[index].utterances = try await transcriber.transcribe(
+                try loader.load(path: outputs[index].track.path),
+                language: LanguageChoice(job.language, ifUnclear: language),
+                turns: outputs[index].diarization.turns,
+                hotwords: job.hotwords
+            ) { _ in }.utterances
+        }
+    }
+
     /// In a hybrid meeting the room microphone also hears the remote side; those lines are already in the
     /// system track.
     private static func dropEchoes(in outputs: inout [TrackOutput]) {
-        guard let system = outputs.firstIndex(where: { $0.kind == .system }),
-              let mic = outputs.firstIndex(where: { $0.kind == .mic }) else {
+        guard let system = outputs.firstIndex(where: { $0.track.kind == .system }),
+              let mic = outputs.firstIndex(where: { $0.track.kind == .mic }) else {
             return
         }
         outputs[mic].utterances = EchoFilter.dropEchoes(
@@ -186,7 +212,7 @@ public struct EnginePipeline: Sendable {
                     end: utterance.end,
                     text: utterance.text,
                     speaker: speaker,
-                    track: output.kind,
+                    track: output.track.kind,
                     quality: SpeakerAssignment.quality(of: utterance, speaker: local, in: output.diarization.turns),
                     wordStarts: utterance.wordStarts
                 ))

@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import TactCore
+import TactEngineKit
 
 /// User preferences, stored in UserDefaults. Lists that belong to the library (folders, people) live in SQLite.
 @MainActor

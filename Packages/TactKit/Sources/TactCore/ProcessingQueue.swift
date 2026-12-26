@@ -221,6 +221,7 @@ public final class ProcessingQueue {
         let job = EngineJob.transcribeMeeting(MeetingJob(
             tracks: recording.tracks,
             language: recording.language,
+            fallbackLanguage: recording.language == SpokenLanguage.auto ? appLanguage.rawValue : nil,
             modelID: context.modelID,
             modelDirectory: context.modelDirectory,
             encoderDirectory: context.encoderDirectory,

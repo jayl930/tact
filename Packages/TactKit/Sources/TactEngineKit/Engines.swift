@@ -55,6 +55,18 @@ public struct Diarization: Sendable, Equatable {
     }
 }
 
+public struct Transcription: Sendable, Equatable {
+    public var utterances: [Utterance]
+    /// The language it is in: the picked one, or for `SpokenLanguage.auto` what the text tells. `auto` when it
+    /// is in another than Tact offers or needs none, nil when it can be better with `LanguageChoice.ifUnclear`.
+    public var language: String?
+
+    public init(utterances: [Utterance], language: String?) {
+        self.utterances = utterances
+        self.language = language
+    }
+}
+
 /// Speech to text. The real implementation (transcribe2kr.cpp + Cohere Transcribe 2, VAD, loop guard)
 /// is plugged in by the engine helper.
 public protocol Transcriber: Sendable {
@@ -63,11 +75,11 @@ public protocol Transcriber: Sendable {
     /// transcriber finds the speech itself. `hotwords`: names and terms to favour.
     func transcribe(
         _ audio: AudioSamples,
-        language: String,
+        language: LanguageChoice,
         turns: [SpeakerTurn],
         hotwords: [String],
         progress: @Sendable (Double) -> Void
-    ) async throws -> [Utterance]
+    ) async throws -> Transcription
 }
 
 /// Who spoke when, plus one voice embedding per speaker.

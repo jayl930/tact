@@ -4,6 +4,7 @@ import AVFoundation
 import Observation
 import SwiftUI
 import TactCore
+import TactEngineKit
 
 /// State of the quick launcher: which meeting is shown and any one-off changes to its settings.
 @MainActor

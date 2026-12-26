@@ -6,6 +6,7 @@ import ServiceManagement
 import SwiftUI
 import TactAudio
 import TactCore
+import TactEngineKit
 
 /// The parts of Settings, each its own row in the list.
 enum SettingsSection: CaseIterable {
