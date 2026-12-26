@@ -86,10 +86,7 @@ final class PopoverModel {
         app.models.refresh()
         app.access.refresh()
         loop.settle(in: meetingIDs)
-        // Nothing is seen of what was left open: it must not fade out as the popover comes in.
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) { rest() }
+        rest()
     }
 
     /// The popover is gone: the next opening starts with the people picker closed.
@@ -98,11 +95,16 @@ final class PopoverModel {
         rest()
     }
 
+    /// At once: nothing of what was left open may still fade as the popover comes in again.
     private func rest() {
-        pickerShown = false
-        dragged = 0
-        isDragging = false
-        isMoving = false
+        var atOnce = Transaction()
+        atOnce.disablesAnimations = true
+        withTransaction(atOnce) {
+            pickerShown = false
+            dragged = 0
+            isDragging = false
+            isMoving = false
+        }
     }
 
     func togglePicker() {
