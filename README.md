@@ -54,7 +54,7 @@ folder you choose. Runs locally on your Mac with no account, server, or audio up
 </tr>
 <tr>
 <td><b>Local transcription.</b> Transcribes an hour-long meeting in about 80 seconds on Apple Silicon.</td>
-<td><b>한국어 지원.</b> 한국어와 영어 회의 모두 화자를 구분해 회의록으로 정리해요.</td>
+<td><b>한국어 지원.</b> 한국어와 영어 회의 모두 화자를 구분해 대화를 기록으로 정리해요.</td>
 </tr>
 </table>
 
