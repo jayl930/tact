@@ -181,9 +181,7 @@ struct SettingsPage: View {
                 set: { settings.voiceCleanup = $0 ? .inPersonAndHybrid : .off }))
                 .toggleStyle(PlainSwitch())
         }
-        row(tr("System audio", "시스템 오디오"),
-            note: tr("Needed for online and hybrid meetings. Without it, Automatic records only the microphone.",
-                     "온라인·하이브리드 회의에 필요해요. 없으면 자동은 마이크만 녹음해요.")) {
+        row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
             switch access.systemAudio {
             case .allowed:
                 // Where to turn it off again.
