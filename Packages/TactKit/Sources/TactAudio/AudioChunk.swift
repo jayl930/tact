@@ -40,12 +40,17 @@ public struct AudioChunk: @unchecked Sendable {
     }
 
     /// Peak absolute sample, for silence detection.
-    public var peak: Float {
-        guard let data = buffer.floatChannelData?[0] else {
+    public var peak: Float { buffer.peak }
+}
+
+extension AVAudioPCMBuffer {
+    /// Peak absolute sample of the first channel.
+    var peak: Float {
+        guard let data = floatChannelData?[0] else {
             return 0
         }
         var peak: Float = 0
-        for i in 0..<Int(buffer.frameLength) {
+        for i in 0..<Int(frameLength) {
             peak = max(peak, abs(data[i]))
         }
         return peak

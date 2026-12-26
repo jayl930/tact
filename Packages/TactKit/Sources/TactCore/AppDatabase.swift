@@ -73,6 +73,9 @@ public enum AppDatabase {
         // No folder used to mean the first one; now it means only in Tact. Everything keeps the folder it
         // was really saved in.
         migrator.registerMigration("v17-save-places") { try settlePlaces($0, summaryFolder: summaryFolder) }
+        // The mode and the language can be "auto" from here on. What is saved stays as it is; an earlier
+        // Tact can't read the new mode, and leaves a library with this in it alone.
+        migrator.registerMigration("v18-automatic") { _ in }
         return migrator
     }
 

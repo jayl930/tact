@@ -1,19 +1,23 @@
 import Foundation
 import os
 
-/// One meeting being recorded: the mic track, and for Online/Hybrid the system track, on one shared clock.
+/// One meeting being recorded: the mic track, and for every mode but In person the system track, on one shared clock.
 /// Pause keeps the devices running and just discards audio, so resuming is instant and nothing re-prompts.
 public final class RecordingSession: @unchecked Sendable {
     public struct Options: Sendable {
         public var directory: URL
         public var capturesSystemAudio: Bool
+        /// Records the mic alone when system audio doesn't start, instead of not recording at all.
+        public var systemAudioIsOptional: Bool
         public var voiceProcessing: Bool
         /// `Microphone.id`; nil records from the Mac's default.
         public var microphoneID: String?
 
-        public init(directory: URL, capturesSystemAudio: Bool, voiceProcessing: Bool, microphoneID: String? = nil) {
+        public init(directory: URL, capturesSystemAudio: Bool, systemAudioIsOptional: Bool = false, voiceProcessing: Bool,
+                    microphoneID: String? = nil) {
             self.directory = directory
             self.capturesSystemAudio = capturesSystemAudio
+            self.systemAudioIsOptional = systemAudioIsOptional
             self.voiceProcessing = voiceProcessing
             self.microphoneID = microphoneID
         }
@@ -42,6 +46,8 @@ public final class RecordingSession: @unchecked Sendable {
         public var duration: Double
         public var micSeconds: Double
         public var systemSeconds: Double?
+        /// Seconds in which the Mac really played something; nil when that wasn't recorded.
+        public var systemLoudSeconds: Double?
         public var silencePadded: Double
         /// Each pause: where in the audio it was, in seconds, and how long it lasted. The audio leaves
         /// that time out.
@@ -68,6 +74,9 @@ public final class RecordingSession: @unchecked Sendable {
     /// The user stopped system audio from macOS's own screen recording menu: their choice for the rest
     /// of the meeting, so it isn't restarted.
     private var systemStoppedByUser = false
+    /// System audio didn't start and was optional: only the mic records. Set in `start()`, before
+    /// anything reads it.
+    private var systemMissing = false
     /// Set by `stop()`, so a late system-audio restart can't reopen the stream.
     private let stopped = OSAllocatedUnfairLock(initialState: false)
 
@@ -103,6 +112,9 @@ public final class RecordingSession: @unchecked Sendable {
     /// waited for the mic's first sound.
     public var startedAtHostSeconds: Double { startHost }
 
+    /// Whether there is a system track. Known once it has started.
+    public var recordsSystemAudio: Bool { system != nil && !systemMissing }
+
     private struct Health {
         var restarts = 0
         var nextRestart: Double = 0
@@ -133,8 +145,12 @@ public final class RecordingSession: @unchecked Sendable {
             do {
                 try await system.start()
             } catch {
-                mic.stop()
-                throw error
+                guard options.systemAudioIsOptional else {
+                    mic.stop()
+                    throw error
+                }
+                logger.error("Recording without system audio: \(error.localizedDescription, privacy: .public)")
+                systemMissing = true
             }
         }
         startWatchdog()
@@ -209,11 +225,12 @@ public final class RecordingSession: @unchecked Sendable {
             state.isPaused ? state.done + [Self.pause(from: state.pausedAt, to: end, start: start, before: state.done)] : state.done
         }
         let micStats = micWriter.finish(atHostSeconds: end)
-        let systemStats = systemWriter?.finish(atHostSeconds: end)
+        let systemStats = recordsSystemAudio ? systemWriter?.finish(atHostSeconds: end) : nil
         let summary = Summary(
             duration: micStats.secondsWritten,
             micSeconds: micStats.secondsWritten - micStats.silencePadded,
             systemSeconds: systemStats.map { $0.secondsWritten - $0.silencePadded },
+            systemLoudSeconds: systemStats?.loudSeconds,
             silencePadded: micStats.silencePadded,
             pauses: pauses
         )
@@ -275,7 +292,7 @@ public final class RecordingSession: @unchecked Sendable {
                 logger.error("Mic restart failed: \(error.localizedDescription, privacy: .public)")
             }
         }
-        if let systemWriter, !systemStoppedByUser {
+        if let systemWriter, recordsSystemAudio, !systemStoppedByUser {
             check(.systemAudio, systemWriter.currentStats, since: since, now: now) { [weak self] in
                 self?.restartSystemAudio()
             }
@@ -322,7 +339,7 @@ public final class RecordingSession: @unchecked Sendable {
 
     private func report(lost source: Source) {
         let nothingLeft = switch source {
-        case .microphone: system == nil || systemStoppedByUser || health[.systemAudio]?.lost == true
+        case .microphone: !recordsSystemAudio || systemStoppedByUser || health[.systemAudio]?.lost == true
         case .systemAudio: health[.microphone]?.lost == true
         }
         onEvent?(.sourceLost(source, nothingLeft: nothingLeft))

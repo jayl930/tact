@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Observation
+import TactAudio
 import TactCore
 import TactEngineKit
 
@@ -176,7 +177,10 @@ final class AppModel {
             }
         }
         moveOldEncoder()
+        // As they were left: the queue gives those that never got their stop a mode for now.
+        let automatic = library.recordings.filter { $0.status == .recording && $0.mode == .auto && $0.hasSystemTrack }
         try? queue.start()
+        settleRecovered(automatic)
         neuralEngine.prepare()
         models.finishNeuralEngine(modelID: settings.modelID)
         models.resumeUnfinished()
@@ -233,6 +237,39 @@ final class AppModel {
                     return
                 }
                 try? library.update(recording.id) { $0.duration = seconds }
+            }
+        }
+    }
+
+    /// An automatic recording that was cut short is kept as online, since what the Mac played wasn't
+    /// counted. Counts it now: a silent one was in person, and its system track goes.
+    private func settleRecovered(_ recordings: [Recording]) {
+        for recording in recordings {
+            let url = recording.systemURL
+            Task {
+                let seconds = await Task.detached(priority: .utility) {
+                    TrackWriter.loudSeconds(in: url, enough: MeetingMode.onlineSeconds)
+                }.value
+                guard let seconds else {
+                    return
+                }
+                var isSilent = false
+                do {
+                    try library.update(recording.id) {
+                        // Being transcribed already: its tracks stay as they are.
+                        guard $0.status == .waiting, !$0.transcribed else {
+                            return
+                        }
+                        $0.mode = .auto
+                        $0.settleMode(systemSeconds: seconds)
+                        isSilent = !$0.hasSystemTrack
+                    }
+                } catch {
+                    return
+                }
+                if isSilent {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }

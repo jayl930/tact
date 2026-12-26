@@ -175,10 +175,11 @@ struct MeetingsPage: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// "In person · Korean · 5 people". The folder is in the detail.
+    /// "In person · Korean · 5 people". The folder is in the detail. Both automatic is said once.
     private func subtitle(_ meeting: Meeting) -> String {
         let count = library.attendees(of: meeting).count
-        return [meeting.mode.title(.current), Languages.shown(Languages.offered(meeting.language)),
+        let (mode, language) = (meeting.mode.title(.current), Languages.shown(Languages.offered(meeting.language)))
+        return [mode, language == mode ? nil : language,
                 count > 0 ? AppLanguage.people(count) : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -195,8 +196,6 @@ struct MeetingsPage: View {
             let meeting = Meeting(
                 name: name,
                 colorIndex: library.meetings.count % Person.colorCount,
-                mode: .inPerson,
-                language: Languages.supported[0],
                 folderID: nil,
                 position: (library.meetings.map(\.position).max() ?? -1) + 1
             )
@@ -547,7 +546,7 @@ struct MeetingEditor: View {
                 SettingRow(title: tr("Language", "언어")) {
                     PopUpValue(label: tr("Language", "언어"), value: Languages.shown(Languages.offered(meeting.language))) {
                         ForEach(Languages.supported, id: \.self) { code in
-                            MenuRow(Languages.name(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
+                            MenuRow(Languages.choice(code), trailing: code == Languages.offered(meeting.language) ? "checkmark" : nil) {
                                 change { $0.language = code }
                             }
                         }

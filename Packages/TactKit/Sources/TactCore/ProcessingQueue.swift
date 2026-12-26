@@ -250,7 +250,7 @@ public final class ProcessingQueue {
             // Its file may have been moved while it wasn't open.
             await library.findFiles(of: id)
             meeting = matchMoved(meeting, in: id, expected: expected, named: named)
-            try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName(recording.language))
+            try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName)
         } catch is CancellationError, EngineError.cancelled {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch where Task.isCancelled {
@@ -297,12 +297,17 @@ public final class ProcessingQueue {
         return all
     }
 
-    /// Saves the transcript, then its file.
-    private func finish(_ id: Recording.ID, with result: MeetingResult, languageName: String) throws {
-        let first = library.recording(id)?.result == nil
-        defer { onChange?(id, first) }
+    /// Saves the transcript, with the language it turned out to be in, then its file.
+    private func finish(_ id: Recording.ID, with result: MeetingResult, languageName name: (String) -> String) throws {
+        guard let before = library.recording(id) else {
+            return
+        }
+        let language = SpokenLanguage.settled(before.language, in: result, fallback: appLanguage)
+        let languageName = name(language)
+        defer { onChange?(id, before.result == nil) }
         try library.update(id) {
             $0.result = result
+            $0.language = language
             $0.modelUsed = result.modelID
             $0.status = .done
             $0.attempts = 0

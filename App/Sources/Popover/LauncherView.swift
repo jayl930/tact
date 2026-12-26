@@ -129,9 +129,10 @@ struct LauncherView: View {
         recorder.active ?? (faded ? recorded : nil) ?? model.draft
     }
 
-    /// The meeting about to be recorded needs what the Mac plays, and macOS hasn't allowed that.
+    /// The meeting about to be recorded needs what the Mac plays, and macOS hasn't allowed that. Automatic
+    /// does without.
     private var asksForSystemAudio: Bool {
-        shown.mode.capturesSystemAudio && access.systemAudio != .allowed
+        shown.mode.needsSystemAudio && access.systemAudio != .allowed
     }
 
     /// Under the Record button: why it didn't work.

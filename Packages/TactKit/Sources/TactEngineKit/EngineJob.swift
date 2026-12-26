@@ -65,7 +65,7 @@ public struct Voiceprint: Codable, Sendable, Equatable {
 public struct MeetingJob: Codable, Sendable, Equatable {
     public var id: UUID
     public var tracks: [Track]
-    /// BCP-47 code, e.g. "ko", "en". One language per meeting.
+    /// BCP-47 code, e.g. "ko", "en". "auto" lets the model hear it, in each part of the audio by itself.
     public var language: String
     public var modelID: String
     public var modelDirectory: String

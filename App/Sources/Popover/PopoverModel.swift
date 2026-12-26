@@ -222,8 +222,8 @@ final class PopoverModel {
     /// The same for any card, nil for "New meeting".
     func launchDraft(of meeting: Meeting?) -> LaunchDraft {
         let override = overrides[meeting?.id] ?? Override()
-        let mode = override.mode ?? meeting?.mode ?? .inPerson
-        let language = Languages.offered(override.language ?? meeting?.language ?? languages[0])
+        let mode = override.mode ?? meeting?.mode ?? .auto
+        let language = Languages.offered(override.language ?? meeting?.language ?? SpokenLanguage.auto)
         // One picked here, unless it was taken off the list since.
         let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID(of: meeting)
         return LaunchDraft(
@@ -361,7 +361,7 @@ final class PopoverModel {
             return
         }
         loop.show(id, in: meetingIDs)
-        if draft.mode == .inPerson {
+        if !draft.mode.needsSystemAudio {
             overrides[meeting?.id, default: Override()].mode = .online
         }
         app.access.refresh()

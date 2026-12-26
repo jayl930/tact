@@ -146,7 +146,10 @@ final class RecorderController {
         do {
             session = try RecordingSession(options: .init(
                 directory: directory,
-                capturesSystemAudio: draft.mode.capturesSystemAudio,
+                // Automatic does without when macOS doesn't allow it, or it doesn't start, and says nothing.
+                capturesSystemAudio: draft.mode.needsSystemAudio
+                    || draft.mode.capturesSystemAudio && RecordingAccess.allowsSystemAudio,
+                systemAudioIsOptional: !draft.mode.needsSystemAudio,
                 voiceProcessing: settings.usesVoiceCleanup(for: draft.mode),
                 microphoneID: settings.microphoneID
             ))
@@ -172,20 +175,7 @@ final class RecorderController {
         }
         startedAt = HostClock.now
         do {
-            try library.save(Recording(
-                id: id,
-                title: draft.title,
-                meetingID: draft.meetingID,
-                // When the audio starts, before Record waited for the mic's first sound.
-                startedAt: Date(timeIntervalSinceNow: session.startedAtHostSeconds - HostClock.now),
-                mode: draft.mode,
-                language: draft.language,
-                folderID: draft.folderID,
-                attendeeIDs: draft.attendeeIDs,
-                audioDirectory: directory.path,
-                micFileName: RecordingSession.micURL(in: directory).lastPathComponent,
-                hasSystemTrack: draft.mode.capturesSystemAudio
-            ))
+            try save(draft, as: id, from: session)
         } catch {
             logger.error("Could not save the new recording: \(error.localizedDescription, privacy: .public)")
             recordingID = nil
@@ -196,6 +186,25 @@ final class RecorderController {
         }
         self.session = session
         send(.started)
+    }
+
+    /// The recording's row, there from its first second so a crash doesn't lose it.
+    private func save(_ draft: LaunchDraft, as id: UUID, from session: RecordingSession) throws {
+        let directory = directory(id)
+        try library.save(Recording(
+            id: id,
+            title: draft.title,
+            meetingID: draft.meetingID,
+            // When the audio starts, before Record waited for the mic's first sound.
+            startedAt: Date(timeIntervalSinceNow: session.startedAtHostSeconds - HostClock.now),
+            mode: draft.mode,
+            language: draft.language,
+            folderID: draft.folderID,
+            attendeeIDs: draft.attendeeIDs,
+            audioDirectory: directory.path,
+            micFileName: RecordingSession.micURL(in: directory).lastPathComponent,
+            hasSystemTrack: session.recordsSystemAudio
+        ))
     }
 
     private func stopCapture() async {
@@ -212,8 +221,11 @@ final class RecorderController {
         self.session = nil
         let summary = await session.stop()
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
+        var keepsSystemTrack = true
         do {
             try library.update(id) {
+                $0.settleMode(systemSeconds: summary.systemLoudSeconds)
+                keepsSystemTrack = $0.hasSystemTrack
                 $0.duration = summary.duration
                 $0.endedAt = Date()
                 $0.pauses = summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) }
@@ -221,6 +233,10 @@ final class RecorderController {
                 $0.waitReason = reason
             }
             lastSaved = id
+            // Automatic turned out to be in person: the Mac played nothing worth keeping.
+            if !keepsSystemTrack {
+                try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))
+            }
         } catch {
             logger.error("Could not save recording: \(error.localizedDescription, privacy: .public)")
             Notifier.post(
@@ -230,7 +246,7 @@ final class RecorderController {
             )
         }
         warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
-        if let seconds = summary.systemSeconds {
+        if keepsSystemTrack, let seconds = summary.systemSeconds {
             warnIfMissing(.systemAudio, seconds: seconds, of: summary.duration)
         }
         send(.stopped)
@@ -295,6 +311,9 @@ final class RecorderController {
                              "녹음하고 있지만 소리가 들어오지 않아요. 마이크가 음소거되어 있거나 맥북 덮개가 닫혀 있는지 확인해 주세요.")
                 )
             }
+        case .sourceSilent(.systemAudio) where active?.mode == .auto:
+            // As it should be in person.
+            break
         case .sourceSilent(.systemAudio):
             Notifier.post(
                 title: tr("System audio is silent", "시스템 오디오 소리가 들리지 않아요"),

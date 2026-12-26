@@ -1,0 +1,49 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import TactAudio
+
+@Suite struct LoudSecondsTests {
+    private static let rate = TrackWriter.sampleRate
+
+    /// A tenth of a second of a tone, or of silence.
+    private func chunk(at seconds: Double, volume: Float) throws -> AudioChunk {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 1))
+        let frames = Int(Self.rate / 10)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let samples = try #require(buffer.floatChannelData?[0])
+        let step = 2 * Float.pi * 440 / Float(Self.rate)
+        for i in 0..<frames {
+            samples[i] = volume * sinf(Float(i) * step)
+        }
+        return try #require(AudioChunk(copying: buffer, hostSeconds: seconds, mixdown: false))
+    }
+
+    /// Ten seconds with a tone from 2 s to 6 s, paused from 4 s to 5 s: three seconds of it are written.
+    @Test func countsWhatIsLoudWithoutSilenceAndPauses() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, name: "test")
+        writer.start(atHostSeconds: 0)
+        for index in 0..<100 {
+            if index == 40 {
+                writer.pause(atHostSeconds: 4)
+            } else if index == 50 {
+                writer.resume(atHostSeconds: 5)
+            }
+            writer.append(try chunk(at: Double(index) / 10, volume: (20..<60).contains(index) ? 0.2 : 0))
+        }
+        let stats = writer.finish(atHostSeconds: 10)
+        #expect(abs(stats.loudSeconds - 3) < 0.11)
+        // The file says about the same, as far as it is read.
+        let read = try #require(TrackWriter.loudSeconds(in: url, enough: 60))
+        #expect(abs(read - 3) < 0.3)
+        let enough = try #require(TrackWriter.loudSeconds(in: url, enough: 1))
+        #expect(enough >= 1 && enough < 1.1)
+    }
+
+    @Test func aMissingFileTellsNothing() {
+        #expect(TrackWriter.loudSeconds(in: URL(fileURLWithPath: "/nowhere/system.aac"), enough: 3) == nil)
+    }
+}

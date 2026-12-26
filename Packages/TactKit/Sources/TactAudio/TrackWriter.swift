@@ -16,7 +16,12 @@ public final class TrackWriter: @unchecked Sendable {
         public var lastSoundHostSeconds: Double?
         /// The loudest sample of the last chunk, 0...1: how loud it is right now.
         public var lastPeak: Float = 0
+        /// How much of what was written is loud, silence left out: a few seconds is a chime, more is a voice.
+        public var loudSeconds: Double = 0
     }
+
+    /// A chunk whose loudest sample is over this is loud (-66 dB).
+    private static let loudPeak: Float = 0.0005
 
     /// The audio can't be written any more (a full disk, say). Called once.
     public var onFailure: (@Sendable (String) -> Void)?
@@ -101,7 +106,8 @@ public final class TrackWriter: @unchecked Sendable {
         stats.lastChunkHostSeconds = chunk.hostSeconds
         let peak = chunk.peak
         stats.lastPeak = peak
-        if peak > 0.0005 {
+        let isLoud = peak > Self.loudPeak
+        if isLoud {
             stats.lastLoudHostSeconds = chunk.hostSeconds
         }
         if peak > 0.00001 {
@@ -122,7 +128,7 @@ public final class TrackWriter: @unchecked Sendable {
                 logger.info("Gap of \(Double(silence) / Self.sampleRate, format: .fixed(precision: 2)) s filled")
             }
             writeSilence(silence)
-            writeBuffer(converted)
+            writeBuffer(converted, isLoud: isLoud)
         case .trim(let overlap):
             // Small overlaps are clock jitter; only one a listener could hear is worth a line.
             if Double(overlap) / Self.sampleRate > 0.05 {
@@ -131,7 +137,7 @@ public final class TrackWriter: @unchecked Sendable {
             guard let trimmed = Self.dropFirst(overlap, of: converted) else {
                 return
             }
-            writeBuffer(trimmed)
+            writeBuffer(trimmed, isLoud: isLoud)
         }
         stats.secondsWritten = timeline.secondsWritten
     }
@@ -164,7 +170,10 @@ public final class TrackWriter: @unchecked Sendable {
         return output.frameLength > 0 ? output : nil
     }
 
-    private func writeBuffer(_ buffer: AVAudioPCMBuffer) {
+    private func writeBuffer(_ buffer: AVAudioPCMBuffer, isLoud: Bool = false) {
+        if isLoud {
+            stats.loudSeconds += Double(buffer.frameLength) / Self.sampleRate
+        }
         do {
             try file.write(from: buffer)
         } catch {
@@ -200,6 +209,25 @@ public final class TrackWriter: @unchecked Sendable {
         dst.update(from: src + frames, count: remaining)
         out.frameLength = AVAudioFrameCount(remaining)
         return out
+    }
+}
+
+extension TrackWriter {
+    /// `Stats.loudSeconds` of a track that was never finished, read from its file. Counts until there are
+    /// `enough`. Nil when the file can't be read.
+    public static func loudSeconds(in url: URL, enough: Double) -> Double? {
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1_024) else {
+            return nil
+        }
+        var seconds = 0.0
+        // A file cut off in the middle throws at its end: what was read up to there counts.
+        while seconds < enough, file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 {
+            if buffer.peak > loudPeak {
+                seconds += Double(buffer.frameLength) / file.processingFormat.sampleRate
+            }
+        }
+        return seconds
     }
 }
 
