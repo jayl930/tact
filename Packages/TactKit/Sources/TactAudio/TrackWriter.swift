@@ -25,6 +25,8 @@ public final class TrackWriter: @unchecked Sendable {
 
     /// The audio can't be written any more (a full disk, say). Called once.
     public var onFailure: (@Sendable (String) -> Void)?
+    /// Set by `listen`. Only touched on `queue`.
+    private var onWritten: (@Sendable (WrittenAudio) -> Void)?
 
     private let queue: DispatchQueue
     private let file: AVAudioFile
@@ -69,11 +71,21 @@ public final class TrackWriter: @unchecked Sendable {
     }
 
     public func pause(atHostSeconds time: Double) {
-        queue.async { self.timeline.pause(atHostSeconds: time) }
+        queue.async {
+            self.timeline.pause(atHostSeconds: time)
+            self.onWritten?(.paused)
+        }
     }
 
     public func resume(atHostSeconds time: Double) {
         queue.async { self.timeline.resume(atHostSeconds: time) }
+    }
+
+    /// Tells what goes into the file from here on, on the writer's queue: whoever listens must only pass it
+    /// on. nil stops it. Can change at any time: the change takes its place between two chunks, so capturing
+    /// never notices. Silence that fills a gap isn't told, it shows in the next start.
+    public func listen(_ onWritten: (@Sendable (WrittenAudio) -> Void)?) {
+        queue.async { self.onWritten = onWritten }
     }
 
     public func append(_ chunk: AudioChunk) {
@@ -130,6 +142,7 @@ public final class TrackWriter: @unchecked Sendable {
             }
             writeSilence(silence)
             writeBuffer(converted, isLoud: isLoud)
+            tell(converted)
         case .trim(let overlap):
             // Small overlaps are clock jitter; only one a listener could hear is worth a line.
             if Double(overlap) / Self.sampleRate > 0.05 {
@@ -139,8 +152,18 @@ public final class TrackWriter: @unchecked Sendable {
                 return
             }
             writeBuffer(trimmed, isLoud: isLoud)
+            tell(trimmed)
         }
         stats.secondsWritten = timeline.secondsWritten
+    }
+
+    /// After `timeline` placed it: the buffer ends where the track does.
+    private func tell(_ buffer: AVAudioPCMBuffer) {
+        guard let onWritten, !failed, let data = buffer.floatChannelData?[0] else {
+            return
+        }
+        let samples = Array(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength)))
+        onWritten(.samples(samples, start: timeline.secondsWritten - Double(samples.count) / Self.sampleRate))
     }
 
     private func convert(_ input: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {

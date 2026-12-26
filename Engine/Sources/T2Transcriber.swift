@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 import TactEngineKit
 import transcribe2
 
@@ -13,6 +14,8 @@ struct T2Transcriber: Transcriber {
     /// Runs the encoder on the Neural Engine; the engine goes back to the GPU by itself if that fails.
     let encoderPath: String?
     let vadPath: String?
+    /// Lets live text in between, see `MeetingJob.sharesEngine`.
+    var sharesEngine = false
 
     func transcribe(
         _ audio: AudioSamples,
@@ -32,7 +35,8 @@ struct T2Transcriber: Transcriber {
                     hotwords: hotwords,
                     modelPath: modelPath,
                     encoderPath: encoderPath,
-                    vadPath: vadPath
+                    vadPath: vadPath,
+                    sharesEngine: sharesEngine
                 ),
                 cancel: flag,
                 progress: progress
@@ -55,11 +59,15 @@ final class CancelFlag: @unchecked Sendable {
 }
 
 /// One loaded model per helper process (the helper quits when idle, which frees it).
-/// The C contexts are not thread safe, so jobs run one at a time.
+/// The C contexts are not thread safe, so everything that touches the context takes a turn first.
 final class T2Runtime: @unchecked Sendable {
     static let shared = T2Runtime()
 
-    private let lock = NSLock()
+    private let turns = EngineTurns()
+    /// Transcripts under way; one of them may be between two turns.
+    private let jobs = Mutex(0)
+    /// Guards `vad`, which finds the speech of a whole file without taking a turn.
+    private let vadLock = NSLock()
     private var context: OpaquePointer?
     private var contextPath: String?
     private var contextEncoder: String?
@@ -85,58 +93,134 @@ final class T2Runtime: @unchecked Sendable {
         var modelPath: String
         var encoderPath: String?
         var vadPath: String?
+        var sharesEngine = false
     }
 
     func transcribe(_ request: Request, cancel: CancelFlag, progress: @Sendable (Double) -> Void) throws -> Transcription {
-        try lock.withLock {
-            guard FileManager.default.fileExists(atPath: request.modelPath) else {
-                throw EngineError.failed("The transcription model is not installed. Download it in Settings.")
-            }
-            let ctx = try loadModel(request.modelPath, encoder: request.encoderPath)
-            if cancel.isSet {
-                throw CancellationError()
-            }
-            guard let chunks = speechChunks(request) else {
-                return Transcription(utterances: [], language: nil)
-            }
-            let start = ContinuousClock.now
-            let heard = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
-                try run(ctx, request, pass, cancel: cancel) { progress(pass.progress($0)) }
-            }
-            let seconds = (ContinuousClock.now - start) / .seconds(1)
-            let encoder = request.encoderPath == nil ? "GPU" : "Neural Engine"
-            logger.notice("Transcribed \(request.audio.duration) s in \(seconds) s, encoder: \(encoder, privacy: .public)")
-            let joiner = ["ja", "zh"].contains(Self.code(request.language.code)) ? "" : " "
-            return Transcription(utterances: heard.output.utterances(joiner: joiner), language: heard.language, guess: heard.guess)
+        guard FileManager.default.fileExists(atPath: request.modelPath) else {
+            throw EngineError.failed("The transcription model is not installed. Download it in Settings.")
         }
+        jobs.withLock { $0 += 1 }
+        defer { jobs.withLock { $0 -= 1 } }
+        _ = try turns.take(.job) { try loadModel(request.modelPath, encoder: request.encoderPath) }
+        if cancel.isSet {
+            throw CancellationError()
+        }
+        guard let chunks = speechChunks(request) else {
+            return Transcription(utterances: [], language: nil)
+        }
+        let start = ContinuousClock.now
+        let heard = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
+            var output = ChunkOutput()
+            var done = 0
+            for part in EngineTurns.parts(of: pass.chunks, shared: request.sharesEngine) {
+                let share = Double(part.count) / Double(max(pass.chunks.count, 1))
+                let base = Double(done) / Double(max(pass.chunks.count, 1))
+                let made = try turns.take(.job) {
+                    try run(request, chunks: Array(part), language: pass.language, cancel: cancel) {
+                        progress(pass.progress(base + share * $0))
+                    }
+                }
+                output = output.merged(with: made)
+                done += part.count
+            }
+            return output
+        }
+        let seconds = (ContinuousClock.now - start) / .seconds(1)
+        let encoder = request.encoderPath == nil ? "GPU" : "Neural Engine"
+        logger.notice("Transcribed \(request.audio.duration) s in \(seconds) s, encoder: \(encoder, privacy: .public)")
+        let utterances = heard.output.utterances(joiner: Self.joiner(request.language.code))
+        return Transcription(utterances: utterances, language: heard.language, guess: heard.guess)
+    }
+
+    /// Loads the model for live text, so the first words don't wait for it.
+    func prepareLive(_ request: Request) throws {
+        try turns.take(.live) {
+            let request = liveRequest(request)
+            _ = try loadModel(request.modelPath, encoder: request.encoderPath)
+        }
+    }
+
+    /// One piece of live text: all of it is speech. Nil when no words came out.
+    func transcribeLive(_ request: Request, cancel: CancelFlag) throws -> Utterance? {
+        let output = try turns.take(.live) {
+            try run(
+                liveRequest(request),
+                chunks: [0...request.audio.duration],
+                language: request.language.code,
+                cancel: cancel
+            ) { _ in }
+        }
+        let joiner = Self.joiner(request.language.code)
+        let lines = output.utterances(joiner: joiner)
+        guard let first = lines.first, let last = lines.last else {
+            return nil
+        }
+        return Utterance(
+            start: first.start,
+            end: last.end,
+            text: lines.map(\.text).joined(separator: joiner),
+            wordStarts: lines.allSatisfy { $0.wordStarts != nil } ? lines.flatMap { $0.wordStarts ?? [] } : nil
+        )
+    }
+
+    /// A transcript under way may use another model, picked since the recording began. Live text goes along
+    /// with that one: loading each in turn would take longer than the text.
+    private func liveRequest(_ request: Request) -> Request {
+        guard let contextPath, context != nil, jobs.withLock({ $0 }) > 0 else {
+            return request
+        }
+        var request = request
+        request.modelPath = contextPath
+        request.encoderPath = contextEncoder
+        return request
     }
 
     private static func code(_ language: String) -> String {
         String(language.prefix { $0 != "-" && $0 != "_" }).lowercased()
     }
 
-    /// Runs the model over the chunks of one pass.
+    private static func joiner(_ language: String) -> String {
+        ["ja", "zh"].contains(code(language)) ? "" : " "
+    }
+
+    /// Runs the model over some chunks, inside a turn. The engine gives up on the Neural Engine for good after
+    /// two failures or slow runs, and a model file without an encoder can't go on without it, so a context
+    /// that failed is freed and the work is tried once more with a fresh one. Without that, one slow moment
+    /// failed the meeting and every one after it, until the helper quit.
     private func run(
-        _ ctx: OpaquePointer,
         _ request: Request,
-        _ pass: LanguagePasses.Pass,
+        chunks: [ClosedRange<Double>],
+        language: String,
         cancel: CancelFlag,
         progress: (Double) -> Void
     ) throws -> ChunkOutput {
-        let status = withoutActuallyEscaping(progress) { progress in
-            let callbacks = CallbackBox(progress: progress, cancel: cancel)
-            // The C side holds the box unretained until t2_full returns.
-            return withExtendedLifetime(callbacks) {
-                decode(ctx, request, language: Self.code(pass.language), chunks: pass.chunks, callbacks: callbacks)
+        var triesLeft = 2
+        while true {
+            let ctx = try loadModel(request.modelPath, encoder: request.encoderPath)
+            if cancel.isSet {
+                throw CancellationError()
             }
+            let status = withoutActuallyEscaping(progress) { progress in
+                let callbacks = CallbackBox(progress: progress, cancel: cancel)
+                // The C side holds the box unretained until t2_full returns.
+                return withExtendedLifetime(callbacks) {
+                    decode(ctx, request, language: Self.code(language), chunks: chunks, callbacks: callbacks)
+                }
+            }
+            if status == T2_ERR_ABORTED || cancel.isSet {
+                throw CancellationError()
+            }
+            if status == 0 {
+                return output(ctx)
+            }
+            freeModel()
+            triesLeft -= 1
+            guard triesLeft > 0 else {
+                throw EngineError.failed("Transcription failed (\(status)).")
+            }
+            logger.warning("Transcription failed (\(status)); loading the model again")
         }
-        if status == T2_ERR_ABORTED || cancel.isSet {
-            throw CancellationError()
-        }
-        guard status == 0 else {
-            throw EngineError.failed("Transcription failed (\(status)).")
-        }
-        return output(ctx)
     }
 
     /// Speech chunks from Silero, cut where the speaker changes; nil when there is no speech at all.
@@ -144,6 +228,8 @@ final class T2Runtime: @unchecked Sendable {
     private func speechChunks(_ request: Request) -> [ClosedRange<Double>]? {
         let samples = request.audio.samples
         var chunks: [ClosedRange<Double>] = [0...request.audio.duration]
+        vadLock.lock()
+        defer { vadLock.unlock() }
         if let vad = loadVAD(request.vadPath) {
             var found: UnsafeMutablePointer<Double>?
             let count = samples.withUnsafeBufferPointer {
@@ -214,29 +300,30 @@ final class T2Runtime: @unchecked Sendable {
     /// Frees the model. Call before the process exits: ggml's Metal backend aborts at exit while a
     /// context is still alive.
     func unload() {
-        lock.withLock {
-            if let context {
-                t2_free(context)
-            }
+        turns.take(.job) { freeModel() }
+        vadLock.withLock {
             if let vad {
                 t2_silero_free(vad)
             }
-            context = nil
-            contextPath = nil
-            contextEncoder = nil
             vad = nil
             vadLoadedPath = nil
         }
+    }
+
+    private func freeModel() {
+        if let context {
+            t2_free(context)
+        }
+        context = nil
+        contextPath = nil
+        contextEncoder = nil
     }
 
     private func loadModel(_ path: String, encoder: String?) throws -> OpaquePointer {
         if let context, contextPath == path, contextEncoder == encoder {
             return context
         }
-        if let context {
-            t2_free(context)
-            self.context = nil
-        }
+        freeModel()
         var params = t2_context_default_params()
         let loaded = if let encoder {
             // Read while loading only.
@@ -272,7 +359,7 @@ final class T2Runtime: @unchecked Sendable {
         return loaded
     }
 
-    /// Copied out after each run: the next one replaces it.
+    /// Copied out in the turn of its run: the next one replaces it.
     private func output(_ ctx: OpaquePointer) -> ChunkOutput {
         ChunkOutput(
             words: (0..<t2_full_n_words(ctx)).map { index in

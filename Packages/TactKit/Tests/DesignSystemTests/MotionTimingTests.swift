@@ -50,6 +50,12 @@ import Testing
         #expect(Motion.tradeIn == Animation.easeInOut(duration: 0.2).delay(0.11))
         #expect(Motion.reorder == Animation.spring(duration: 0.42, bounce: 0.18))
         #expect(Motion.waiting == Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true))
+        #expect(Motion.drawer == Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.32))
+        #expect(Motion.drawerIn == Animation.easeOut(duration: 0.08))
+        #expect(Motion.drawerOut == Animation.easeOut(duration: 0.1).delay(0.18))
+        #expect(Motion.grip == Animation.easeOut(duration: 0.15))
+        #expect(Motion.roll == Animation.easeInOut(duration: 0.3))
+        #expect(Motion.line == Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.6))
     }
 
     /// The test above compares animations, so it only pins something if two that differ compare
@@ -68,7 +74,10 @@ import Testing
         #expect(Motion.menuOutSeconds == 0.15)
         #expect(Motion.foldSeconds == 0.35)
         #expect(Motion.scrollSeconds == 0.25)
-        #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor"])
+        #expect(Motion.quiet == .seconds(2))
+        #expect(Motion.drawerSeconds == 0.32)
+        #expect(Motion.drawerInSeconds == 0.08)
+        #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor", "quiet"])
     }
 
     /// The popover's panel is faded by AppKit, which takes the same curve in its own form.
@@ -201,10 +210,12 @@ import Testing
         Motion.Playback.reducedOverride = true
         defer { Motion.Playback.reducedOverride = nil }
         let movements = [Motion.toggle, Motion.row, Motion.expand, Motion.drag, Motion.cards, Motion.aside,
-                         Motion.scroll, Motion.lift, Motion.fold, Motion.reorder]
+                         Motion.scroll, Motion.lift, Motion.fold, Motion.reorder, Motion.drawer, Motion.grip, Motion.roll]
         #expect(movements.allSatisfy { $0 == nil })
         // The table knows which rows these are.
-        #expect(Motion.Timing.allCases.filter(\.moves) == [.toggle, .row, .expand, .drag, .aside, .scroll, .lift, .fold, .reorder])
+        #expect(Motion.Timing.allCases.filter(\.moves) == [
+            .toggle, .row, .expand, .drag, .aside, .scroll, .lift, .fold, .reorder, .drawer, .grip, .roll,
+        ])
         #expect(Motion.Timing.allCases.filter(\.moves).allSatisfy { $0.movement == nil })
         // The rest still plays: a fade or a color is not a movement.
         #expect(Motion.swap == Animation.easeOut(duration: 0.15))

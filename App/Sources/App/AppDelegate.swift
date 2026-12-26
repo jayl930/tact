@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindowController?
     private var hotkey: Hotkey?
     private var meetingCard: MeetingCardController?
+    private var liveDrawer: LiveDrawerController?
     /// The main window's page. The File menu names what ⌘N makes on it.
     let navigation = Navigation()
     private let updates = Updates()
@@ -76,11 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let statusItem = StatusItemController(model: model, popover: popover, updates: updates, actions: actions)
         self.statusItem = statusItem
-        let card = MeetingCardController(model: model, asker: MeetingAsker(app: model, popover: popover)) { [weak statusItem] in
-            statusItem?.iconSpot
-        }
-        statusItem.onOpenChange = { [weak card] in card?.popoverIsOpen = $0 }
-        meetingCard = card
+        makeCards(model: model, popover: popover, statusItem: statusItem)
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
         hotkey = Hotkey { [weak self] in
             if !popover.toggleRecording() {
@@ -99,6 +96,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showWindow()
             if !atLogin {
                 comeForward()
+            }
+        }
+    }
+
+    /// What floats beside the popover: the card that asks about a meeting, and the live text's drawer.
+    private func makeCards(model: AppModel, popover: PopoverModel, statusItem: StatusItemController) {
+        let card = MeetingCardController(model: model, asker: MeetingAsker(app: model, popover: popover)) { [weak statusItem] in
+            statusItem?.iconSpot
+        }
+        meetingCard = card
+        let drawer = LiveDrawerController(model: model) { [weak statusItem] in
+            statusItem?.iconSpot?.screen
+        } onUse: { [weak statusItem] in
+            statusItem?.closePopover()
+        }
+        liveDrawer = drawer
+        statusItem.onOpenChange = { [weak card, weak drawer, weak statusItem] open in
+            card?.popoverIsOpen = open
+            if open {
+                drawer?.use(statusItem?.iconSpot?.screen)
             }
         }
     }

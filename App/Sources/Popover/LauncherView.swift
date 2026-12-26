@@ -21,7 +21,6 @@ struct LauncherView: View {
     @Environment(RecorderController.self) private var recorder
     @Environment(Library.self) private var library
     @Environment(AppSettings.self) private var settings
-    @Environment(PresentationMode.self) private var presentation
     @Environment(RecordingAccess.self) private var access
     @Environment(\.appActions) private var actions
     @State private var hoveringRecord = false
@@ -180,12 +179,15 @@ struct LauncherView: View {
         }
     }
 
-    /// Presentation Mode at the left, a new meeting at the right: two bare icons, in the columns of the
-    /// bottom row's.
+    /// Presentation Mode and live text at the left, a new meeting at the right: bare icons, the outer two
+    /// in the columns of the bottom row's.
     private var topRow: some View {
         HStack(spacing: 4) {
-            // Outside the parts that fade, so it can be switched during a recording too.
-            PresentationToggle(isOn: presentation.isOn) { presentation.toggle() }
+            // Outside the parts that fade, so they can be switched during a recording too.
+            PresentationToggle(isOn: model.presentation) { model.togglePresentation() }
+            if model.offersLive {
+                LiveToggle(isOn: model.showsLive) { model.toggleLive() }
+            }
             Spacer()
             // Without a saved meeting the new one is all there is.
             if model.hasMeetings {
@@ -267,58 +269,6 @@ struct LauncherView: View {
         // Down through the popover's bottom padding too, so the closing picker never shows below it.
         .background { Palette.background.padding(.bottom, -16) }
         .padding(.top, -2)
-    }
-}
-
-/// The screen icon at the top left of the popover: a faint outline when off, solid when on. Its name is
-/// in the tooltip.
-struct PresentationToggle: View {
-    let isOn: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                ScreenIcon(filled: false)
-                    .opacity(isOn ? 0 : (hovering ? 0.8 : 0.5))
-                ScreenIcon(filled: true)
-                    .opacity(isOn ? 1 : 0)
-            }
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle())
-            .animation(Motion.swap, value: isOn)
-            .tracksHover($hovering)
-        }
-        .buttonStyle(.pressableIcon)
-        .help(isOn
-            ? tr("Presentation Mode is on. The menu bar hides while you record. To stop, move the pointer to the top of the screen or press ⌥⇧R.",
-                 "발표 모드가 켜져 있어요. 녹음하는 동안 메뉴 막대를 숨겨요. 정지하려면 화면 맨 위로 포인터를 옮기거나 ⌥⇧R을 눌러 주세요.")
-            : tr("Presentation Mode: hide the menu bar while you record", "발표 모드: 녹음하는 동안 메뉴 막대 숨기기"))
-        .accessibilityLabel(tr("Presentation Mode", "발표 모드"))
-        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
-    }
-}
-
-/// A screen on its stand, in outline or solid. Drawn, because SF Symbols has no filled one of it, and the
-/// two have to lie on each other exactly.
-struct ScreenIcon: View {
-    let filled: Bool
-
-    var body: some View {
-        let screen = RoundedRectangle(cornerRadius: 1.6)
-        ZStack(alignment: .top) {
-            if filled {
-                screen.fill(Palette.text).frame(width: 13.4, height: 9.4)
-            } else {
-                screen.strokeBorder(Palette.text, lineWidth: 1.35).frame(width: 13.4, height: 9.4)
-            }
-            // The post and the foot.
-            Rectangle().fill(Palette.text).frame(width: 1.35, height: 2).padding(.top, 9)
-            Capsule().fill(Palette.text).frame(width: 6.4, height: 1.35).padding(.top, 10.5)
-        }
-        .frame(width: 16, height: 11.85, alignment: .top)
-        .accessibilityHidden(true)
     }
 }
 

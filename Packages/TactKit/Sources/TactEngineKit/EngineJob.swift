@@ -78,6 +78,8 @@ public struct MeetingJob: Codable, Sendable, Equatable {
     public var expectedPeople: [UUID]
     /// Names and terms the transcriber should favour (the attendees' names). Only the 2B model uses them.
     public var hotwords: [String]
+    /// Transcribes in short turns, so live text of a recording that runs meanwhile gets its own in between.
+    public var sharesEngine: Bool
 
     public init(
         id: UUID = UUID(),
@@ -89,7 +91,8 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         encoderDirectory: String? = nil,
         voiceprints: [Voiceprint] = [],
         expectedPeople: [UUID] = [],
-        hotwords: [String] = []
+        hotwords: [String] = [],
+        sharesEngine: Bool = false
     ) {
         self.id = id
         self.tracks = tracks
@@ -101,6 +104,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         self.voiceprints = voiceprints
         self.expectedPeople = expectedPeople
         self.hotwords = hotwords
+        self.sharesEngine = sharesEngine
     }
 }
 

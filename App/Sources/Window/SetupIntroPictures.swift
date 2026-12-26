@@ -132,7 +132,10 @@ struct IntroControls: View {
     private var popover: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                ScreenIcon(filled: false).opacity(0.5).frame(width: 28, height: 28)
+                HStack(spacing: 4) {
+                    ScreenIcon(filled: false).opacity(0.5).frame(width: 28, height: 28)
+                    LinesIcon(filled: false).opacity(0.5).frame(width: 28, height: 28)
+                }
                 Spacer()
                 Image(systemName: "plus").font(.system(size: 15)).frame(width: 28, height: 28).opacity(0.75)
             }

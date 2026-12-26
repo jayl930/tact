@@ -10,6 +10,7 @@ extension Motion {
     public enum Timing: String, CaseIterable, Sendable {
         case hover, unhover, page, unlock, selection, segment, push, swap, toggle, row, expand, drag, cycle, aside, scroll
         case fade, pause, pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, tradeOut, tradeIn, reorder, waiting
+        case drawer, drawerIn, drawerOut, grip, roll, line
 
         private var spec: TimingSpec {
             switch self {
@@ -42,6 +43,12 @@ extension Motion {
             case .tradeIn: TimingSpec(0.2, .easeInOut, after: 0.11)
             case .reorder: TimingSpec(0.42, .spring(bounce: 0.18), moves: true)
             case .waiting: TimingSpec(0.9, .easeInOut, repeats: true)
+            case .drawer: TimingSpec(0.32, .cubic(0.2, 0.8, 0.2, 1), moves: true)
+            case .drawerIn: TimingSpec(0.08, .easeOut)
+            case .drawerOut: TimingSpec(0.1, .easeOut, after: 0.18)
+            case .grip: TimingSpec(0.15, .easeOut, moves: true)
+            case .roll: TimingSpec(0.3, .easeInOut, moves: true)
+            case .line: TimingSpec(0.6, .cubic(0.25, 0.1, 0.25, 1))
             }
         }
 
@@ -140,7 +147,7 @@ extension Motion {
     /// A time that is waited out, not played: how long something stays, or how long work may take
     /// before Tact shows that it is working.
     public enum Wait: String, CaseIterable, Sendable {
-        case spinnerDelay, savedFor
+        case spinnerDelay, savedFor, quiet
 
         public var name: String { rawValue }
 
@@ -149,6 +156,7 @@ extension Motion {
             switch self {
             case .spinnerDelay: 0.3
             case .savedFor: 1.2
+            case .quiet: 2
             }
         }
 
@@ -156,7 +164,7 @@ extension Motion {
         /// motion around it; one that measures real work does not.
         public var stretches: Bool {
             switch self {
-            case .spinnerDelay: false
+            case .spinnerDelay, .quiet: false
             case .savedFor: true
             }
         }

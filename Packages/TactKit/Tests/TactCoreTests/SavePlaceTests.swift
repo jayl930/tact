@@ -319,7 +319,8 @@ import TactEngineKit
             let rules = [nil, #"{"auto":"immediately","place":"beside"}"#, folders.last.map { #"{"place":"\#($0.id.uuidString)"}"# }]
             for (index, id) in meetings.enumerated() {
                 let own = index == 1 ? folders.last?.id : nil
-                try Meeting(id: id, name: "\(index)", colorIndex: 0, mode: .inPerson, language: "en", folderID: own, position: index).insert(db)
+                try Meeting(id: id, name: "\(index)", colorIndex: 0, mode: .inPerson, language: "en", folderID: own, position: index)
+                    .insert(db, without: ["showsLive", "presentation"])
                 try db.execute(sql: "UPDATE meeting SET summaryRule = ? WHERE id = ?", arguments: [rules[index], id])
             }
             for (row, id) in zip(rows, recordings) {

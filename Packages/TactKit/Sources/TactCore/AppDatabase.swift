@@ -10,10 +10,11 @@ public enum AppDatabase {
     }
 
     /// `summaryFolder`: the folder Settings named for summaries before v17, which meetings could follow.
-    public static func open(at url: URL, summaryFolder: UUID? = nil) throws -> DatabaseQueue {
+    /// `presentation`: Presentation Mode's one switch before v19, which every meeting starts with.
+    public static func open(at url: URL, summaryFolder: UUID? = nil, presentation: Bool = false) throws -> DatabaseQueue {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let queue = try DatabaseQueue(path: url.path)
-        let migrator = migrator(summaryFolder: summaryFolder)
+        let migrator = migrator(summaryFolder: summaryFolder, presentation: presentation)
         let (known, isNew, isCurrent) = try queue.read { db in
             try (!migrator.hasBeenSuperseded(db), migrator.appliedIdentifiers(db).isEmpty, migrator.hasCompletedMigrations(db))
         }
@@ -68,7 +69,7 @@ public enum AppDatabase {
 
     static var migrator: DatabaseMigrator { migrator() }
 
-    static func migrator(summaryFolder: UUID? = nil) -> DatabaseMigrator {
+    static func migrator(summaryFolder: UUID? = nil, presentation: Bool = false) -> DatabaseMigrator {
         var migrator = earlier
         // No folder used to mean the first one; now it means only in Tact. Everything keeps the folder it
         // was really saved in.
@@ -76,10 +77,21 @@ public enum AppDatabase {
         // The mode and the language can be "auto" from here on. What is saved stays as it is; an earlier
         // Tact can't read the new mode, and leaves a library with this in it alone.
         migrator.registerMigration("v18-automatic") { _ in }
+        // Live text and Presentation Mode are switched for each meeting. Whoever had Presentation Mode on
+        // keeps it in every meeting there is.
+        migrator.registerMigration("v19-meeting-switches") { db in
+            try db.alter(table: "meeting") { table in
+                table.add(column: "showsLive", .boolean).notNull().defaults(to: false)
+                table.add(column: "presentation", .boolean).notNull().defaults(to: false)
+            }
+            if presentation {
+                try db.execute(sql: "UPDATE meeting SET presentation = 1")
+            }
+        }
         return migrator
     }
 
-    /// v1 to v16. A new migration goes in `migrator(summaryFolder:)`.
+    /// v1 to v16. A new migration goes in `migrator(summaryFolder:presentation:)`.
     private static var earlier: DatabaseMigrator {
         // v1 is the shipped schema: change it with a new migration, never by editing v1.
         var migrator = DatabaseMigrator()

@@ -101,6 +101,25 @@ public enum Motion {
     public static var spinnerDelay: Duration { Wait.spinnerDelay.duration }
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
     public static var waiting: Animation { Timing.waiting.animation }
+    /// The live text's drawer sliding out of the screen's edge and back into it, its handle and its panel
+    /// as one piece, and the handle going to the edge it was dropped near.
+    @MainActor public static var drawer: Animation? { Timing.drawer.movement }
+    /// How long `drawer` takes and its curve, for the panel around it, which AppKit moves.
+    public static var drawerSeconds: TimeInterval { Timing.drawer.playedSeconds }
+    public static var drawerCurve: CAMediaTimingFunction? { Timing.drawer.curve.mediaTimingFunction }
+    /// The drawer's panel fading in as it starts to slide out, and fading once it is nearly back in. With
+    /// Reduce Motion the panel only fades, in and out by `drawerIn`.
+    public static var drawerIn: Animation { Timing.drawerIn.animation }
+    public static var drawerOut: Animation { Timing.drawerOut.animation }
+    public static var drawerInSeconds: TimeInterval { Timing.drawerIn.playedSeconds }
+    /// The drawer's handle growing under the pointer.
+    @MainActor public static var grip: Animation? { Timing.grip.movement }
+    /// Live text rolling up for a new line.
+    @MainActor public static var roll: Animation? { Timing.roll.movement }
+    /// A line of live text coming in, and stepping back once another is the newest.
+    public static var line: Animation { Timing.line.animation }
+    /// How long someone talks without new text before three dots say that it is on its way. Real time.
+    public static var quiet: Duration { Wait.quiet.duration }
     /// How long "Saved" stays after a change is saved.
     public static var savedFor: Duration { Wait.savedFor.duration }
 }

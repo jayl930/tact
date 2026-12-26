@@ -1,41 +1,48 @@
 import Foundation
-import Observation
 import os
 import TactCore
 
 /// Presentation Mode: while it is on, the menu bar hides for as long as Tact records.
-/// Turning it on only arms it; Record hides the menu bar and Stop brings it back.
+/// Turning it on only arms it; Record hides the menu bar and Stop brings it back. Whether it is on is
+/// each meeting's own, see `MeetingSwitches`.
 @MainActor
-@Observable
 final class PresentationMode {
-    private(set) var isOn: Bool
-    @ObservationIgnored private var recording = false
+    /// The menu bar couldn't be changed for this meeting (nil: a new one), so its switch goes off.
+    var onFailure: ((Meeting.ID?) -> Void)?
+    /// The meeting of the last change.
+    private var meetingID: Meeting.ID?
     /// Hiding was asked for since launch, so it may still be on its way.
-    @ObservationIgnored private var mayHide = false
-    @ObservationIgnored private let setting = SystemMenuBarSetting()
-    @ObservationIgnored private let hider: MenuBarHider
+    private var mayHide = false
+    /// While a failure is told, the switch going off tries nothing again.
+    private var isTelling = false
+    private let setting = SystemMenuBarSetting()
+    private let hider: MenuBarHider
     /// One change at a time and in order, so a quick Record and Stop can't end up hidden.
-    @ObservationIgnored private let work = DispatchQueue(label: "Kryptic.Tact.PresentationMode", qos: .userInitiated)
-    @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "PresentationMode")
+    private let work = DispatchQueue(label: "Kryptic.Tact.PresentationMode", qos: .userInitiated)
+    private let logger = Logger(subsystem: "Kryptic.Tact", category: "PresentationMode")
 
     init() {
-        isOn = UserDefaults.standard.bool(forKey: "presentationMode")
         hider = MenuBarHider(setting: setting)
     }
 
-    func toggle() {
-        set(!isOn)
-        if isOn && !recording {
-            // macOS asks for permission on first use. Ask now, not in the middle of a demo.
-            run { [setting] in _ = try setting.autohides() }
+    /// Hides the menu bar for the recording of a meeting, or puts it back.
+    func apply(hides: Bool, for meetingID: Meeting.ID?) {
+        guard !isTelling else {
+            return
+        }
+        self.meetingID = meetingID
+        if hides {
+            mayHide = true
+            run { [hider] in try hider.hide() }
         } else {
-            apply()
+            run { [hider] in try hider.restore() }
         }
     }
 
-    func recordingChanged(_ active: Bool) {
-        recording = active
-        apply()
+    /// macOS asks for permission on first use. Ask when the switch is turned on, not in the middle of a demo.
+    func askPermission(for meetingID: Meeting.ID?) {
+        self.meetingID = meetingID
+        run { [setting] in _ = try setting.autohides() }
     }
 
     /// Puts the menu bar back after a crash or force quit.
@@ -58,20 +65,6 @@ final class PresentationMode {
         }
     }
 
-    private func set(_ on: Bool) {
-        isOn = on
-        UserDefaults.standard.set(on, forKey: "presentationMode")
-    }
-
-    private func apply() {
-        if isOn && recording {
-            mayHide = true
-            run { [hider] in try hider.hide() }
-        } else {
-            run { [hider] in try hider.restore() }
-        }
-    }
-
     private func run(_ change: @escaping @Sendable () throws -> Void) {
         work.async { [weak self] in
             do {
@@ -85,7 +78,9 @@ final class PresentationMode {
 
     private func failed(_ message: String) {
         logger.error("Could not change the menu bar: \(message, privacy: .public)")
-        set(false)
+        isTelling = true
+        onFailure?(meetingID)
+        isTelling = false
         Notifier.post(
             title: tr("Presentation Mode is off", "발표 모드가 꺼졌어요"),
             body: tr("Tact couldn't change the menu bar. Allow System Events for Tact in System Settings › Privacy & Security › Automation.",

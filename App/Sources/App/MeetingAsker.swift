@@ -31,7 +31,7 @@ final class MeetingAsker {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let recorder: RecorderController
-    @ObservationIgnored private let presentation: PresentationMode
+    @ObservationIgnored private let switches: MeetingSwitches
     @ObservationIgnored private let popover: PopoverModel
     @ObservationIgnored private let watcher = MicrophoneWatcher()
     @ObservationIgnored private var isWatching = false
@@ -44,7 +44,7 @@ final class MeetingAsker {
         settings = app.settings
         library = app.library
         recorder = app.recorder
-        presentation = app.presentation
+        switches = app.switches
         self.popover = popover
         settings.onAsksToRecordChange = { [weak self] in self?.follow() }
         app.onRecordingChange = { [weak self] active in self?.recordingChanged(active) }
@@ -121,8 +121,20 @@ final class MeetingAsker {
 
     // MARK: Asking
 
-    /// Nothing to ask before Tact can record, nor while the screen is being shown to others.
-    private var canAskToRecord: Bool { popover.isSetUp && !presentation.isOn }
+    /// Nothing to ask before Tact can record, nor about a meeting whose screen is shown to others. That is
+    /// decided as the card comes: a meeting picked on it doesn't take it away.
+    private var canAskToRecord: Bool {
+        guard popover.isSetUp else {
+            return false
+        }
+        return isAsking && shown == prompts.prompt || !switches.presentation(in: guessedMeetingID)
+    }
+
+    /// The saved meeting that is usually held about now.
+    private var guessedMeetingID: Meeting.ID? {
+        let guess = MeetingGuess.meetingID(at: Date(), in: library.recordings)
+        return library.meetings.first { $0.id == guess }?.id
+    }
 
     /// Shows what the rules say now, and comes back when they have something new to say.
     private func settle() {
@@ -150,8 +162,7 @@ final class MeetingAsker {
     private func prepare(_ prompt: MeetingPrompts.Prompt) {
         switch prompt {
         case .started:
-            let guess = MeetingGuess.meetingID(at: Date(), in: library.recordings)
-            meetingID = library.meetings.first { $0.id == guess }?.id
+            meetingID = guessedMeetingID
         case .ended:
             endedTitle = recorder.active?.title ?? ""
             stoppedAt = nil

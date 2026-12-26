@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+@testable import TactEngineKit
+
+@Suite struct LivePieceCutterTests {
+    private static let window = LivePieceCutter.window
+
+    /// Seconds as whole windows of 32 ms.
+    private func windows(_ seconds: Double) -> Int { Int((seconds * 16_000 / Double(Self.window)).rounded()) }
+
+    /// Feeds stretches of (probability, seconds), one window at a time, each sample telling its own position.
+    private func feed(_ cutter: inout LivePieceCutter, _ parts: [(Float, Double)], from first: Int = 0) -> [LivePiece] {
+        var at = first
+        return parts.flatMap { probability, seconds in
+            (0..<windows(seconds)).flatMap { _ -> [LivePiece] in
+                let samples = (at..<(at + Self.window)).map(Float.init)
+                at += Self.window
+                return cutter.add(samples, probabilities: [probability])
+            }
+        }
+    }
+
+    @Test func aPauseEndsAPieceWithALittleRoomAroundIt() throws {
+        var cutter = LivePieceCutter()
+        let pieces = feed(&cutter, [(0, 1.6), (0.9, 3.2), (0, 0.8)])
+        let piece = try #require(pieces.first)
+        #expect(pieces.count == 1)
+        #expect(abs(piece.start - 1.35) < 0.001)
+        #expect(abs(piece.duration - 3.7) < 0.001)
+        // The audio is what lies there, not something beside it.
+        #expect(piece.samples.first == Float(Int(piece.start * 16_000)))
+        #expect(piece.samples.last == Float(Int((piece.start + piece.duration) * 16_000) - 1))
+        #expect(!cutter.isSpeaking)
+    }
+
+    @Test func aPieceIsReadyAsSoonAsThePauseIsLongEnough() {
+        var cutter = LivePieceCutter()
+        #expect(feed(&cutter, [(0.9, 3.2), (0, 0.48)]).isEmpty)
+        #expect(cutter.isSpeaking)
+        #expect(feed(&cutter, [(0, 0.032)]).count == 1)
+    }
+
+    @Test func aShortDipAndAnUncertainStretchDontCut() {
+        var cutter = LivePieceCutter()
+        #expect(feed(&cutter, [(0.9, 1.6), (0, 0.32), (0.9, 1.6), (0.2, 1.6), (0.9, 1.6)]).isEmpty)
+        #expect(feed(&cutter, [(0, 0.8)]).count == 1)
+    }
+
+    @Test func silenceAndShortNoisesGiveNothing() {
+        var cutter = LivePieceCutter()
+        #expect(feed(&cutter, [(0, 60), (0.9, 0.16), (0, 5)]).isEmpty)
+        #expect(cutter.finish() == nil)
+    }
+
+    @Test func nonstopSpeechIsCutAtTheLikeliestGapWithoutLosingAnything() {
+        var cutter = LivePieceCutter()
+        let pieces = feed(&cutter, [(0.9, 11.2), (0.4, 0.032), (0.9, 18.4), (0, 0.8)])
+        #expect(pieces.count == 3)
+        #expect(pieces.allSatisfy { $0.duration <= 12.01 })
+        // In the middle of the window that dipped.
+        #expect(abs(pieces[0].duration - 11.216) < 0.001)
+        #expect(pieces[1].duration > 11.9)
+        for (piece, next) in zip(pieces, pieces.dropFirst()) {
+            #expect(abs(piece.start + piece.duration - next.start) < 0.0001)
+            #expect(next.samples.first == (piece.samples.last ?? 0) + 1)
+        }
+    }
+
+    @Test func aFewWordsAfterACutAreKept() {
+        var cutter = LivePieceCutter()
+        let pieces = feed(&cutter, [(0.9, 12.16), (0, 0.8)])
+        #expect(pieces.count == 2)
+        #expect((pieces.last?.duration ?? 9) < 1)
+    }
+
+    @Test func samplesMayComeInAnyPortion() {
+        let probabilities: [Float] = Array(repeating: 0, count: 20) + Array(repeating: 0.9, count: 60) + Array(repeating: 0, count: 40)
+        let samples = (0..<(probabilities.count * Self.window)).map(Float.init)
+        var whole = LivePieceCutter()
+        let expected = whole.add(samples, probabilities: probabilities)
+        #expect(expected.count == 1)
+        for size in [100, 512, 700, 8_000] {
+            var cutter = LivePieceCutter()
+            var pieces: [LivePiece] = []
+            var judged = 0
+            for start in stride(from: 0, to: samples.count, by: size) {
+                let end = min(start + size, samples.count)
+                pieces += cutter.add(Array(samples[start..<end]), probabilities: Array(probabilities[judged..<(end / Self.window)]))
+                judged = end / Self.window
+            }
+            #expect(pieces == expected)
+        }
+    }
+
+    @Test func finishingGivesWhatWasSaidAndGoesOnElsewhere() throws {
+        var cutter = LivePieceCutter(startingAt: 100)
+        #expect(feed(&cutter, [(0.9, 1.6)]).isEmpty)
+        #expect(abs(cutter.end - 101.6) < 0.001)
+        let finished = cutter.finish(nextStart: 200)
+        let piece = try #require(finished)
+        #expect(piece.start == 100)
+        #expect(abs(piece.duration - 1.6) < 0.001)
+        #expect(!cutter.isSpeaking)
+        #expect(cutter.end == 200)
+        let next = feed(&cutter, [(0.9, 1.6), (0, 0.8)])
+        #expect(next.first?.start == 200)
+    }
+
+    @Test func finishingWithoutANewPlaceGoesOnWhereItWas() {
+        var cutter = LivePieceCutter(startingAt: 10)
+        _ = feed(&cutter, [(0, 1.6)])
+        #expect(cutter.finish() == nil)
+        #expect(abs(cutter.end - 11.6) < 0.001)
+    }
+
+    @Test func aBacklogLetsTheOldestGo() {
+        var backlog = LiveBacklog(limit: 20)
+        func piece(_ start: Double, seconds: Int) -> LivePiece {
+            LivePiece(start: start, samples: [Float](repeating: 0, count: seconds * 16_000))
+        }
+        #expect(backlog.add(piece(0, seconds: 10), from: .mic) == 0)
+        #expect(backlog.add(piece(5, seconds: 10), from: .system) == 0)
+        #expect(backlog.add(piece(10, seconds: 5), from: .mic) == 1)
+        #expect(backlog.next()?.piece.start == 5)
+        #expect(backlog.next()?.piece.start == 10)
+        #expect(backlog.next() == nil)
+        // One alone is always worth trying.
+        #expect(backlog.add(piece(20, seconds: 30), from: .mic) == 0)
+        #expect(backlog.next()?.piece.start == 20)
+    }
+
+    @Test func audioAndEventsSurviveTheTrip() throws {
+        let audio = LiveAudio(track: .system, start: 1.5, samples: [0, -1, 0.25, .leastNonzeroMagnitude])
+        #expect(LiveAudio(track: .system, start: 1.5, data: audio.data) == audio)
+        #expect(LiveAudio(track: .mic, start: 0, data: Data()).samples.isEmpty)
+        let line = LiveLine(track: .mic, start: 1, end: 2, text: "네 그럼요", wordStarts: [1, 1.5])
+        for event in [LiveEvent.ready, .speaking(.system, true), .line(line), .failed("x")] {
+            #expect(try EngineCoding.decode(LiveEvent.self, from: EngineCoding.encode(event)) == event)
+        }
+    }
+}

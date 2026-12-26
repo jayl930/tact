@@ -1,0 +1,18 @@
+import Foundation
+import TactEngineKit
+
+extension ProcessingQueue {
+    /// Live text for the recording under way, with the model and the words its transcript will be made
+    /// with. Nil while no model is ready.
+    public func liveJob(language: String, attendeeIDs: [Person.ID]) -> LiveJob? {
+        guard let context = context() else {
+            return nil
+        }
+        return LiveJob(
+            language: language,
+            modelDirectory: context.modelDirectory,
+            encoderDirectory: context.encoderDirectory,
+            hotwords: context.usesHotwords ? hotwords(attendees: attendeeIDs, words: context.words) : []
+        )
+    }
+}

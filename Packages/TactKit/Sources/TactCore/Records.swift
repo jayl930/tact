@@ -116,6 +116,10 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     /// How its recordings get their summaries; nil until that was changed: only when asked, with the
     /// plugin from Settings, kept in Tact.
     public var summaryRule: SummaryRule?
+    /// The switches at the top of the popover, as they were left on its card: live text at the screen's
+    /// edge, and Presentation Mode.
+    public var showsLive: Bool
+    public var presentation: Bool
 
     public init(
         id: UUID = UUID(),
@@ -125,7 +129,9 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
         language: String = SpokenLanguage.auto,
         folderID: UUID?,
         attendeeIDs: [UUID] = [],
-        position: Int
+        position: Int,
+        showsLive: Bool = false,
+        presentation: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -135,6 +141,8 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
         self.folderID = folderID
         self.attendeeIDs = attendeeIDs
         self.position = position
+        self.showsLive = showsLive
+        self.presentation = presentation
     }
 }
 

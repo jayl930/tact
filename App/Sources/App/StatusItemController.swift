@@ -55,7 +55,6 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             .environment(model.library)
             .environment(model.recorder)
             .environment(model.access)
-            .environment(model.presentation)
             .environment(model.queue)
             .environment(model.models)
             .environment(model.neuralEngine)

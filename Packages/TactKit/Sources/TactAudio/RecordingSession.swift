@@ -121,6 +121,18 @@ public final class RecordingSession: @unchecked Sendable {
         var lost = false
     }
 
+    /// Tells what is written to each track from here on, for live text; see `TrackWriter.listen`. nil stops
+    /// it. Before `start` or at any time while it records.
+    public func listen(_ onAudio: (@Sendable (WrittenAudio, Source) -> Void)?) {
+        guard let onAudio else {
+            micWriter.listen(nil)
+            systemWriter?.listen(nil)
+            return
+        }
+        micWriter.listen { onAudio($0, .microphone) }
+        systemWriter?.listen { onAudio($0, .systemAudio) }
+    }
+
     public func start() async throws {
         guard await MicCapture.requestAccess() else {
             throw CaptureError.microphoneDenied
