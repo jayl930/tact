@@ -100,14 +100,14 @@ final class T2Runtime: @unchecked Sendable {
                 return Transcription(utterances: [], language: nil)
             }
             let start = ContinuousClock.now
-            let (output, language) = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
+            let heard = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
                 try run(ctx, request, pass, cancel: cancel) { progress(pass.progress($0)) }
             }
             let seconds = (ContinuousClock.now - start) / .seconds(1)
             let encoder = request.encoderPath == nil ? "GPU" : "Neural Engine"
             logger.notice("Transcribed \(request.audio.duration) s in \(seconds) s, encoder: \(encoder, privacy: .public)")
             let joiner = ["ja", "zh"].contains(Self.code(request.language.code)) ? "" : " "
-            return Transcription(utterances: output.utterances(joiner: joiner), language: language)
+            return Transcription(utterances: heard.output.utterances(joiner: joiner), language: heard.language, guess: heard.guess)
         }
     }
 
