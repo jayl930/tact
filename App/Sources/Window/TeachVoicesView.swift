@@ -170,7 +170,7 @@ private struct TeachSources: View {
             parts.append(tr("New: \(fresh.joined(separator: ", "))", "새 목소리: \(fresh.joined(separator: ", "))"))
         }
         if unknown > 0 {
-            parts.append(tr("\(unknown) unknown", "모르는 참석자 \(unknown)명"))
+            parts.append(tr("\(unknown) unassigned", "미지정 \(unknown)명"))
         }
         return parts.isEmpty ? tr("All voices known", "모든 목소리 등록됨") : parts.joined(separator: " · ")
     }
@@ -184,8 +184,8 @@ private struct FileDrop: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderBand { PageTitle(tr("From an audio file", "오디오 파일에서")) }
-            Text(tr("Any recording with these people. Tact splits it by voice first, in about a minute.",
-                    "이 사람들의 목소리가 담긴 녹음이면 돼요. 먼저 참석자별로 나눠요. 1분 정도 걸려요."))
+            Text(tr("Drop any recording featuring these speakers. Splitting by voice takes about a minute.",
+                    "등록할 사람들이 말하는 녹음 파일을 올려 주세요. 목소리별로 나누는 데 1분 정도 걸려요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
                 .padding(.horizontal, Metrics.inset)
@@ -198,7 +198,7 @@ private struct FileDrop: View {
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 44, height: 44)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: 12))
-                Text(tr("Drop an audio file here", "오디오 파일을 여기에 놓으세요")).textRole(.section)
+                Text(tr("Drop an audio file here", "여기에 오디오 파일을 끌어다 놓으세요")).textRole(.section)
                 ActionButton(tr("Choose File…", "파일 선택…"), action: choose)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -235,7 +235,7 @@ private struct Splitting: View {
             HeaderBand { PageTitle(teacher.title) }
             Hairline()
             VStack(spacing: Space.medium) {
-                Text(tr("Splitting by voice…", "참석자별로 나누는 중…")).textRole(.section)
+                Text(tr("Splitting by voice…", "목소리별로 나누는 중…")).textRole(.section)
                 ProgressBar(fraction: fraction).frame(width: 260)
                 Text("\(Int(fraction * 100))%").textRole(.secondary).monospacedDigit().numberRoll(Int(fraction * 100))
                     .foregroundStyle(Palette.secondary)
@@ -387,7 +387,7 @@ private struct VoiceRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(tr("Change who this is", "다른 사람으로 바꾸기"))
+            .help(tr("Change speaker", "다른 사람으로 변경"))
         } else {
             Text(voice.label)
                 .textRole(.body, emphasized: true)
@@ -416,14 +416,14 @@ private struct VoiceRow: View {
             .foregroundStyle(Palette.secondary)
         }
         .buttonStyle(ActionStyle(kind: .quiet))
-        .help(tr("Choose the parts · \(count) · \(seconds)", "구간 고르기 · \(count) · \(seconds)"))
+        .help(tr("Select segments · \(count) · \(seconds)", "구간 선택 · \(count) · \(seconds)"))
         .accessibilityLabel(count + " · " + seconds)
     }
 
     @ViewBuilder
     private func action(person: Person?, learned: Bool) -> some View {
         if person == nil {
-            ActionButton(tr("Who is this?", "누구인지 선택")) {
+            ActionButton(tr("Who is this?", "참여자 선택")) {
                 picking = picking == voice.id ? nil : voice.id
                 open = nil
             }
@@ -449,7 +449,7 @@ private struct VoiceRow: View {
                 PartRow(voice: voice, part: part)
             }
             if !rest.isEmpty {
-                Text(tr("Other parts", "다른 구간"))
+                Text(tr("Other segments", "다른 구간"))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 10)
@@ -495,7 +495,7 @@ private struct VoiceRow: View {
             return ErrorText.show(error)
         }
         guard let person else {
-            return tr("Unknown", "모르는 참석자")
+            return tr("Unassigned", "미지정")
         }
         if teacher.added[voice.id] != nil {
             return tr("Voice known", "등록된 목소리")
@@ -503,7 +503,7 @@ private struct VoiceRow: View {
         let count = AppLanguage.clips(library.clips(of: person.id).count)
         switch library.voiceStrength(of: person.id) {
         case .none: return tr("New voice", "새 목소리")
-        case .strong: return tr("Voice is strong · \(count)", "학습 충분 · \(count)")
+        case .strong: return tr("Strong voice profile · \(count)", "충분히 학습됨 · \(count)")
         default: return tr("Voice known · \(count)", "등록된 목소리 · \(count)")
         }
     }
@@ -557,7 +557,7 @@ private struct PartRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .accessibilityValue(isKept ? tr("Kept", "선택됨") : tr("Left out", "선택 안 됨"))
+        .accessibilityValue(isKept ? tr("Selected", "선택됨") : tr("Excluded", "제외됨"))
         .overlay(alignment: .topLeading) {
             Button { teacher.togglePlay(part, of: voice) } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
@@ -568,7 +568,7 @@ private struct PartRow: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isPlaying ? tr("Stop", "정지") : tr("Play part", "이 부분 재생"))
+            .accessibilityLabel(isPlaying ? tr("Stop", "정지") : tr("Play segment", "이 구간 재생"))
             .padding(.leading, 40)
             .padding(.top, 7)
         }

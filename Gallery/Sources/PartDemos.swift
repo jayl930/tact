@@ -40,7 +40,7 @@ struct PressDemo: View {
                 HStack(spacing: Space.medium) {
                     PlayButton { play($tinted) }
                     // Only its colour changes: the word stays where it is. The popover's own word.
-                    SlidingText("Manual", alignment: .center)
+                    SlidingText(tr("Manual", "수동"), alignment: .center)
                         .frame(width: 110)
                         .textRole(.secondary)
                         .hoverTint(tinted, rest: Palette.secondary, over: Palette.text)
@@ -166,7 +166,7 @@ struct AppearingDemo: View {
     @State private var chips = 1
     @State private var panel = false
     @State private var dropped = false
-    private let pages = [tr("Transcripts", "회의록"), tr("Meetings", "회의"), tr("People", "사람")]
+    private let pages = [tr("Notes", "기록"), tr("Meetings", "회의"), tr("People", "사람")]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
@@ -239,7 +239,7 @@ struct AppearingDemo: View {
                     }
                     .transition(Motion.revealIn)
                 }
-                Text(tr("12 transcripts", "회의록 12개"))
+                Text(tr("12 notes", "기록 12개"))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
             }

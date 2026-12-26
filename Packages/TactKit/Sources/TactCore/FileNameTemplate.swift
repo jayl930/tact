@@ -21,7 +21,7 @@ public struct FileNameTemplate: Hashable, Sendable {
             case .meeting: language.pick("Meeting name", "회의 이름")
             case .language: language.pick("Language", "언어")
             case .mode: language.pick("Mode", "방식")
-            case .people: language.pick("Attendees", "참석자 수")
+            case .people: language.pick("Attendee count", "참여자 수")
             case .text(let words): words
             }
         }

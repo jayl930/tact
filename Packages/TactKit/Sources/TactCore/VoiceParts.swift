@@ -32,7 +32,7 @@ public struct VoicePart: Sendable, Hashable, Identifiable {
             switch self {
             case .tooShort: language.pick("Too short", "너무 짧음")
             case .noisy: language.pick("Noisy", "잡음 많음")
-            case .overlapping(let who): language.pick("Talking over \(who)", "\(who) 말과 겹침")
+            case .overlapping(let who): language.pick("Talking over \(who)", "\(who)님과 목소리 겹침")
             }
         }
     }

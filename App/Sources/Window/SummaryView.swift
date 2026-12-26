@@ -57,8 +57,8 @@ struct SummaryView: View {
         Text(tr("No summary yet", "아직 요약이 없어요")).textRole(.section)
         // Silence would only cost a request that comes back with nothing to say.
         if let result = recording.result, !Transcript.hasSpeech(result) {
-            Text(tr("No one speaks in this recording, so there is nothing to summarize.",
-                    "말소리가 없는 녹음이라 요약할 내용이 없어요."))
+            Text(tr("No speech detected in this recording, so there's nothing to summarize.",
+                    "음성이 없는 녹음이라 요약할 내용이 없어요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
         } else if let plugin {
@@ -75,8 +75,8 @@ struct SummaryView: View {
     /// Nothing to make one with: the way to a plugin, or to turning them all off.
     @ViewBuilder private var noPlugin: some View {
         let added = !library.plugins.isEmpty
-        Text(added ? tr("A plugin can make summaries once it passes its test and is on.", "테스트를 통과하고 켜 둔 플러그인이 있으면 요약을 만들 수 있어요.")
-            : tr("Add a plugin to make summaries of your transcripts.", "플러그인을 추가하면 회의록으로 요약을 만들 수 있어요."))
+        Text(added ? tr("Enable a tested plugin to generate summaries.", "테스트를 통과하고 활성화한 플러그인이 있어야 요약할 수 있어요.")
+            : tr("Add a plugin to summarize your transcripts.", "플러그인을 추가하면 대화 내용을 요약할 수 있어요."))
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
             .multilineTextAlignment(.center)
@@ -103,7 +103,7 @@ struct SummaryView: View {
     @ViewBuilder
     private func waiting(for plugin: Plugin) -> some View {
         let needs = summarizer.needs(of: recording)
-        Label(tr("Summarizes with \(plugin.name) when ready", "준비되면 \(plugin.name)에서 요약해요"), systemImage: "clock")
+        Label(tr("Automatically summarizes with \(plugin.name) when ready", "준비되면 \(plugin.name)에서 자동 요약해요"), systemImage: "clock")
             .textRole(.section)
         if !needs.isEmpty {
             VStack(alignment: .leading, spacing: Space.small) {
@@ -129,8 +129,8 @@ struct SummaryView: View {
 
     private func title(of need: SummaryNeed) -> String {
         switch need {
-        case .title: tr("Give it a title", "제목 정하기")
-        case .names(let count): tr(count == 1 ? "Name 1 attendee" : "Name \(count) attendees", "참석자 \(count)명 이름 정하기")
+        case .title: tr("Add a title", "제목 입력")
+        case .names(let count): tr(count == 1 ? "Name 1 attendee" : "Name \(count) attendees", "참여자 \(count)명 이름 지정")
         }
     }
 
@@ -191,7 +191,7 @@ struct SummaryView: View {
         }
         .fixedSize()
         if recording.summary != nil {
-            Text(tr("The last summary is kept.", "이전 요약은 그대로 있어요."))
+            Text(tr("Your previous summary is still saved.", "이전 요약은 그대로 유지돼요."))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
         }
@@ -215,16 +215,22 @@ struct SummaryView: View {
                 }
                 HStack(spacing: Space.small) {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: Space.small) {
-                            PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
-                            Text(made(summary)).lineLimit(1)
-                        }
-                        fileError
+                        maker(summary)
+                        // It gives way first: its length doesn't decide where the buttons go.
+                        fileError.frame(idealWidth: 100, alignment: .leading)
                     }
-                    Spacer(minLength: Space.small)
+                    Spacer(minLength: 0)
                     buttons(summary)
                 }
                 .padding(.vertical, Space.small)
+                // Narrower still, in English: the buttons go under it, their icon in line with the text.
+                VStack(alignment: .leading, spacing: 3) {
+                    maker(summary)
+                    fileError
+                    buttons(summary).padding(.leading, -Space.medium)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Space.small)
             }
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
@@ -237,6 +243,13 @@ struct SummaryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(EdgeInsets(top: Space.tight, leading: Metrics.inset, bottom: Space.large, trailing: Metrics.inset))
             }
+        }
+    }
+
+    private func maker(_ summary: MeetingSummary) -> some View {
+        HStack(spacing: Space.small) {
+            PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
+            Text(made(summary)).lineLimit(1)
         }
     }
 
@@ -309,25 +322,25 @@ struct SummaryView: View {
         }
     }
 
-    /// "Sends the title, date and transcript to backend.example.com": what leaves the Mac, and where to.
+    /// "Sends title, date, and transcript to backend.example.com": what leaves the Mac, and where to.
     private func sendingLine(_ plugin: Plugin) -> String {
         let host = plugin.destination ?? plugin.name
         let names = plugin.sentValues.map { $0.name(.current) }
         guard !names.isEmpty else {
-            return tr("Sends nothing from this meeting to \(host)", "\(host)에 이 회의의 내용은 보내지 않아요")
+            return tr("Nothing from this note is sent to \(host)", "\(host)로 이 기록의 내용은 전송하지 않아요")
         }
         let english = names.map { $0.lowercased() }.formatted(.list(type: .and).locale(Locale(identifier: "en")))
         let korean = names.joined(separator: ", ")
-        return tr("Sends the \(english) to \(host)", "\(korean)\(AppLanguage.objectMarker(after: korean)) \(host)에 보내요")
+        return tr("Sends \(english) to \(host)", "\(korean)\(AppLanguage.objectMarker(after: korean)) \(host)로 전송해요")
     }
 
     /// A summary of a real meeting may take up to five minutes, where a test takes thirty seconds.
     static func reason(_ failure: PluginFailure) -> String {
-        failure == .timedOut ? tr("No answer within 5 minutes", "5분 안에 답이 없어요") : failure.title
+        failure == .timedOut ? tr("Timed out after 5 minutes", "5분 동안 응답이 없어요") : failure.title
     }
 }
 
-/// "Make again": with one plugin it starts at once, with more it asks which.
+/// "Summarize again": with one plugin it starts at once, with more it asks which.
 private struct RemakeButton: View {
     let plugins: [Plugin]
     /// The one that wrote the summary shown, ticked in the menu as in the first picker.
@@ -339,7 +352,7 @@ private struct RemakeButton: View {
 
     var body: some View {
         if let first = plugins.first {
-            ActionButton(tr("Make again", "다시 만들기"), systemImage: "arrow.clockwise", kind: .quiet) {
+            ActionButton(tr("Summarize again", "다시 요약"), systemImage: "arrow.clockwise", kind: .quiet) {
                 if plugins.count == 1 {
                     make(first)
                 } else {

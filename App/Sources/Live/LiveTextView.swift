@@ -195,7 +195,7 @@ struct LiveTextView: View {
             return nil
         }
         return switch live.state {
-        case .unavailable: tr("Live captions aren’t available for this recording.", "이 녹음에서는 실시간 자막을 사용할 수 없어요.")
+        case .unavailable: tr("Live captions aren't available for this recording.", "이 녹음에서는 실시간 자막을 사용할 수 없어요.")
         case .tooWarm: tr("Live captions will resume once your Mac cools down.", "Mac 온도가 내려가면 이어서 표시돼요.")
         // The model is still being prepared.
         case .off: tr("Preparing live captions…", "실시간 자막을 준비하고 있어요.")

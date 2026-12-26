@@ -222,8 +222,8 @@ struct PlayerBar: View {
         }
         .buttonStyle(ActionStyle(kind: .quiet, square: true))
         .background(showsLanes ? Palette.tile : .clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-        .help(tr("Speaker lanes", "참석자별 구간"))
-        .accessibilityLabel(tr("Speaker lanes", "참석자별 구간"))
+        .help(tr("Speaker lanes", "참여자별 구간"))
+        .accessibilityLabel(tr("Speaker lanes", "참여자별 구간"))
         .accessibilityAddTraits(showsLanes ? .isSelected : [])
     }
 

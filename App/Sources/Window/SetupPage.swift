@@ -30,8 +30,8 @@ struct SetupPage: View {
                 .textRole(.title)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 6)
-            Text(tr("Tact transcribes on this Mac. Download two models once. After that it works offline, and your meetings never leave the Mac.",
-                    "Tact는 Mac 안에서 음성을 텍스트로 변환해요. 처음 한 번만 모델을 내려받으면 인터넷 없이도 쓸 수 있고, 회의 내용은 외부로 전송되지 않아요."))
+            Text(tr("Tact transcribes locally on your Mac. Download the models once to work offline—your audio never leaves your device.",
+                    "Tact는 모든 음성 변환을 이 Mac 안에서 처리해요. 모델을 한 번만 다운로드하면 인터넷 없이도 쓸 수 있고, 회의 내용이 외부로 나가지 않아요."))
                 .textRole(.body)
                 .lineSpacing(3)
                 .foregroundStyle(Palette.secondary)
@@ -40,7 +40,8 @@ struct SetupPage: View {
             Hairline()
             // Picked from the Mac's language at first launch; this is the first place to change it.
             line(tr("Language", "언어"),
-                 note: tr("For Tact’s menus. Each meeting has its own.", "Tact 화면에 쓰는 언어예요. 회의 언어는 회의마다 골라요.")) {
+                 note: tr("Language for Tact's interface. Each meeting can use its own transcription language.",
+                          "앱 화면에 표시할 언어예요. 녹음 언어는 회의마다 따로 설정할 수 있어요.")) {
                 Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
                     .frame(width: 160)
             }
@@ -57,8 +58,8 @@ struct SetupPage: View {
                 .padding(.top, 12)
                 .padding(.bottom, Space.standard)
             Hairline()
-            line(tr("Speaker model", "참석자 구분 모델"),
-                 note: tr("Tells voices apart. Comes with every choice above.", "누가 말했는지 목소리로 나눠요. 어떤 모델을 골라도 같이 받아요.")) {
+            line(tr("Speaker model", "목소리 구분 모델"),
+                 note: tr("Separates speakers by voice. Included with all options above.", "목소리를 분석해 참여자를 구분해요. 어떤 변환 모델을 선택해도 함께 다운로드돼요.")) {
                 speakerState.textRole(.secondary).foregroundStyle(Palette.secondary)
             }
             Hairline()
@@ -153,11 +154,11 @@ struct SetupPage: View {
     private func about(_ model: ModelInfo) -> String {
         switch model.id {
         case ModelCatalog.neuralEngine.id:
-            tr("The fastest. An hour takes about 80 seconds on a MacBook Air M4.", "가장 빨라요. MacBook Air M4에서 1시간 회의를 80초 정도에 변환해요.")
+            tr("Fastest option. Transcribes 1 hour in ~80 seconds on an M4 MacBook Air.", "가장 빨라요. M4 MacBook Air 기준 1시간 분량을 약 80초 만에 변환해요.")
         case ModelCatalog.gpu.id:
-            tr("Just as accurate, a little slower, and the Mac gets warmer.", "정확도는 같지만 조금 더 오래 걸리고 Mac이 더 따뜻해져요.")
+            tr("Same accuracy, slightly slower, and runs warmer.", "정확도는 같지만 변환 시간이 조금 더 길고 발열이 늘어날 수 있어요.")
         default:
-            tr("A smaller, less accurate model for when disk space is short.", "저장 공간이 부족할 때 쓰는 작은 모델이에요. 정확도는 떨어져요.")
+            tr("Compact model for limited disk space, with lower accuracy.", "저장 공간이 부족할 때 적합한 경량 모델이에요. 정확도는 다소 낮아요.")
         }
     }
 
@@ -208,16 +209,16 @@ struct SetupPage: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
         } else if neuralEngine.failed, models.isInstalled(chosen.id) {
             message(tr("Couldn’t prepare it", "준비하지 못했어요"),
-                    note: tr("The model is downloaded. Only this last step runs again.", "모델은 다 받았어요. 마지막 준비만 다시 하면 돼요.")) {
+                    note: tr("Model is already downloaded. Only the final setup step will run again.", "모델 다운로드는 끝났어요. 마지막 최적화 단계만 다시 진행해요.")) {
                 ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
             }
         } else if neuralEngine.isPreparing || (models.isInstalled(chosen.id) && models.speakerModelsInstalled) {
             VStack(alignment: .leading, spacing: 8) {
-                progress(tr("Preparing for this Mac", "이 Mac에 맞게 준비 중"), tr("A few minutes", "몇 분 정도"),
+                progress(tr("Optimizing for this Mac", "이 Mac에 맞게 최적화 중"), tr("A few minutes", "몇 분 정도"),
                          fraction: neuralEngine.progress ?? 0)
                 Text(settings.introSeen
-                    ? tr("Only this once.", "처음 한 번만 해요.")
-                    : tr("Only this once. You can keep reading.", "처음 한 번만 해요. 계속 읽고 있어도 돼요."))
+                    ? tr("Only runs once.", "최초 1회만 진행돼요.")
+                    : tr("Only runs once. Feel free to keep reading.", "최초 1회만 진행돼요. 기다리는 동안 가이드를 계속 읽으셔도 돼요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
             }
@@ -250,10 +251,11 @@ struct SetupPage: View {
             }
             .buttonStyle(.pressable)
             if !settings.introSeen {
-                Text(tr("Takes a few minutes. Meanwhile, turn on recording and see how Tact works.",
-                        "몇 분 걸려요. 그동안 녹음 권한을 켜고 사용법을 볼 수 있어요."))
+                Text(tr("Takes a few minutes. While it downloads, you can grant recording permissions and preview how Tact works.",
+                        "몇 분 정도 걸려요. 다운로드하는 동안 녹음 권한을 설정하고 사용법을 살펴볼 수 있어요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
+                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -265,14 +267,15 @@ struct SetupPage: View {
             title = tr("Not enough free space", "저장 공간이 부족해요")
             let small = ModelCatalog.smallest
             note = chosen.id == small.id
-                ? tr("This model needs \(chosen.size). Free up some space.", "이 모델은 \(chosen.size)가 필요해요. 공간을 비워 주세요.")
-                : tr("This model needs \(chosen.size). Free up space, or pick \(small.shortName) (\(small.size)).",
-                     "이 모델은 \(chosen.size)가 필요해요. 공간을 비우거나 \(small.shortName)(\(small.size))를 골라 주세요.")
+                ? tr("This model requires \(chosen.size) of free space. Free up some space to continue.",
+                     "\(chosen.size)의 여유 공간이 필요해요. 저장 공간을 확보해 주세요.")
+                : tr("This model requires \(chosen.size) of free space. Free up space or choose \(small.shortName) (\(small.size)).",
+                     "\(chosen.size)의 여유 공간이 필요해요. 공간을 확보하거나 \(small.shortName)(\(small.size))를 선택해 주세요.")
         } else {
             let stopped = tr("Download stopped", "다운로드가 중단됐어요")
             // Nothing to count when only the small speaker model is missing, or before the first 0.1 GB.
             title = models.stopped[chosen.id].flatMap { $0.received >= 50_000_000 ? "\(stopped) · \(amount($0))" : nil } ?? stopped
-            note = tr("Check the internet connection. It goes on from where it was.", "인터넷 연결을 확인해 주세요. 받은 곳부터 이어서 받아요.")
+            note = tr("Check your internet connection. The download will resume where it left off.", "인터넷 연결을 확인해 주세요. 중단된 지점부터 이어서 다운로드해요.")
         }
         return message(title, note: note) {
             ActionButton(tr("Retry", "다시 시도"), action: start)

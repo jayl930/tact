@@ -31,7 +31,7 @@ public enum TranscriptRenderer {
     }
 
     public static func unknown(_ number: Int, _ language: AppLanguage) -> String {
-        language.pick("Speaker \(number)", "참석자 \(number)")
+        language.pick("Speaker \(number)", "참여자 \(number)")
     }
 
     public static func markdown(
@@ -48,7 +48,7 @@ public enum TranscriptRenderer {
         let labels = Self.labels(in: result, names: names, language: language)
 
         for paragraph in Transcript.paragraphs(result) {
-            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
+            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참여자")
             let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
             lines.append("[\(timestamp(paragraph.start))] **\(name)**: \(text)")
             lines.append("")
@@ -73,7 +73,7 @@ public enum TranscriptRenderer {
         ].joined(separator: " · ")]
         let people = result.map { speakingOrder(in: $0, names: names, language: language) } ?? []
         if !people.isEmpty {
-            lines.append(language.pick("People: ", "참석자: ") + people.joined(separator: ", "))
+            lines.append(language.pick("People: ", "참여자: ") + people.joined(separator: ", "))
         }
         return lines
     }
@@ -98,7 +98,7 @@ public enum TranscriptRenderer {
     static func lines(of result: MeetingResult, recording: Recording, names: [UUID: String], language: AppLanguage, timed: Bool) -> [String] {
         let labels = Self.labels(in: result, names: names, language: language)
         return Transcript.paragraphs(result).map { paragraph in
-            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참석자")
+            let name = labels[paragraph.speaker] ?? language.pick("Speaker", "참여자")
             let text = Transcript.text(of: paragraph, in: result.segments, language: recording.language)
             return (timed ? "[\(timestamp(paragraph.start))] " : "") + "\(name): \(text)"
         }

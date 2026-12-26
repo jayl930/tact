@@ -201,14 +201,14 @@ struct SettingsPage: View {
             }
         }
         row(tr("Ask to record meetings", "회의 녹음 묻기"),
-            note: tr("When one starts or ends in Zoom, Chrome and others.", "Zoom, Chrome 등에서 회의가 시작되거나 끝나면 물어봐요.")) {
+            note: tr("Prompts when a meeting starts or ends in Zoom, Chrome, and other apps.", "Zoom, Chrome 등에서 회의가 시작되거나 끝나면 녹음 여부를 물어봐요.")) {
             Toggle(tr("Ask to record meetings", "회의 녹음 묻기"), isOn: $settings.asksToRecord)
                 .toggleStyle(PlainSwitch())
         }
         if settings.asksToRecord, !settings.unaskedApps.isEmpty {
             row(tr("Don’t ask for", "묻지 않는 앱")) { UnaskedApps(apps: $settings.unaskedApps) }
         }
-        row(tr("Keep audio", "오디오 보관"), note: tr("Transcripts are never deleted.", "회의록은 삭제되지 않아요.")) {
+        row(tr("Keep audio", "오디오 보관"), note: tr("Notes and transcripts are never deleted.", "텍스트 기록은 삭제되지 않아요.")) {
             SegmentedOrMenu(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases,
                             label: tr("Keep audio", "오디오 보관"), compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420),
                             menuWidth: 140) { $0.title }
@@ -219,12 +219,12 @@ struct SettingsPage: View {
     /// For recordings without a meeting; each meeting has its own on the Meetings page.
     @ViewBuilder private var saving: some View {
         @Bindable var settings = settings
-        Text(tr("Recordings without a meeting", "회의를 고르지 않은 녹음"))
+        Text(tr("Unassigned notes", "회의 미지정 기록"))
             .textRole(.secondary, emphasized: true)
             .padding(.top, 14)
             .padding(.bottom, 2)
-        row(tr("Transcript", "회의록")) {
-            PlacePopUp(label: tr("Save transcripts to", "회의록 저장 위치"), folderID: settings.transcriptFolderID) {
+        row(tr("Transcript", "대화")) {
+            PlacePopUp(label: tr("Save transcripts to", "대화 저장 위치"), folderID: settings.transcriptFolderID) {
                 settings.transcriptFolderID = $0.folderID
             }
         }
@@ -245,7 +245,7 @@ struct SettingsPage: View {
     @ViewBuilder private var plugins: some View {
         @Bindable var settings = settings
         row(tr("Use plugins", "플러그인 사용"),
-            note: tr("Send a transcript to another service and get a summary back.", "회의록을 다른 서비스로 보내 요약을 받아요.")) {
+            note: tr("Send transcripts to an external service to generate summaries.", "대화 내용을 외부 서비스로 보내 요약을 받아요.")) {
             Toggle(tr("Use plugins", "플러그인 사용"), isOn: $settings.pluginsEnabled)
                 .toggleStyle(PlainSwitch())
         }
@@ -267,14 +267,14 @@ struct SettingsPage: View {
         if settings.pluginsEnabled, let first = ready.first {
             let plugin = ready.first { $0.id == settings.summaryPluginID } ?? first
             row(tr("Automatic summary", "자동 요약"),
-                note: tr("For recordings without a meeting. A meeting can have its own.", "회의를 고르지 않은 녹음에 써요. 회의마다 따로 정할 수 있어요.")) {
+                note: tr("Default for unassigned notes. Individual meetings can override this.", "회의 미지정 기록에 적용돼요. 회의별 설정이 있으면 그쪽을 따라요.")) {
                 SegmentedOrMenu(selection: $settings.summaryAuto, options: SummaryAuto.allCases, label: tr("Automatic summary", "자동 요약"),
                                 compact: rowIsNarrow(autoRowWidth, english: 520, korean: 380)) { $0.title(.current) }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { autoRowWidth = $0 }
             if settings.summaryAuto == .whenReady {
-                row(tr("Wait for", "기다릴 것")) {
-                    PopUpValue(label: tr("Wait for", "기다릴 것"), value: settings.summaryWait.title(.current), width: 220) {
+                row(tr("Wait for", "자동 요약 조건")) {
+                    PopUpValue(label: tr("Wait for", "자동 요약 조건"), value: settings.summaryWait.title(.current), width: 220) {
                         ForEach(SummaryWait.allCases, id: \.self) { wait in
                             choice(wait.title(.current), on: wait == settings.summaryWait) { settings.summaryWait = wait }
                         }
@@ -282,7 +282,7 @@ struct SettingsPage: View {
                 }
             }
             row(tr("Summary plugin", "요약 플러그인"),
-                note: tr("Makes the summary. A transcript can use another one.", "요약을 만들 때 써요. 회의록에서 다른 것을 고를 수도 있어요.")) {
+                note: tr("Default plugin for summaries. You can pick a different one per note.", "기본 요약 플러그인이에요. 개별 기록에서도 변경할 수 있어요.")) {
                 PopUpValue(label: tr("Summary plugin", "요약 플러그인"), value: plugin.name, width: 220) {
                     ForEach(ready) { other in
                         choice(other.name, on: other.id == plugin.id) { settings.summaryPluginID = other.id }
@@ -346,7 +346,7 @@ struct SettingsPage: View {
         let chosen = microphones.first { $0.id == settings.microphoneID }
         return PopUpValue(label: tr("Microphone", "마이크"), value: (chosen ?? systemMicrophone)?.name ?? tr("None", "없음"),
                           width: 240) {
-            choice(tr("Same as the Mac", "Mac 설정과 동일"), on: chosen == nil) { settings.microphoneID = nil }
+            choice(tr("System default", "시스템 설정과 동일"), on: chosen == nil) { settings.microphoneID = nil }
             MenuDivider()
             ForEach(microphones) { microphone in
                 choice(microphone.name, on: microphone.id == chosen?.id) { settings.microphoneID = microphone.id }

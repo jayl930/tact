@@ -6,7 +6,7 @@ import TactEngineKit
 public enum AppDatabase {
     /// A newer Tact changed the library: this one would lose what it doesn't know.
     public struct NewerLibrary: LocalizedError {
-        public var errorDescription: String? { "This library was used by a newer Tact. Download the latest version." }
+        public var errorDescription: String? { "This library was created by a newer version of Tact. Please update Tact." }
     }
 
     /// `summaryFolder`: the folder Settings named for summaries before v17, which meetings could follow.

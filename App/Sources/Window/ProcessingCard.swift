@@ -44,7 +44,7 @@ extension EngineProgress.Stage {
         switch self {
         case .loading: tr("Starting", "시작 중")
         case .transcribing: tr("Transcribing", "변환 중")
-        case .findingSpeakers: tr("Finding speakers", "참석자 구분 중")
+        case .findingSpeakers: tr("Separating speakers", "목소리 구분 중")
         case .downloading: tr("Downloading models", "모델 다운로드 중")
         }
     }

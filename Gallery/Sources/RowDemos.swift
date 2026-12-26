@@ -35,7 +35,7 @@ struct RowsDemo: View {
                     VStack(alignment: .leading, spacing: 2) {
                         line(tr("Weekly sync", "주간 회의"))
                         if asking {
-                            Text(tr("Delete this meeting? Its transcripts stay.", "이 회의를 삭제할까요? 회의록은 그대로 남아요."))
+                            Text(tr("Delete this meeting? Its 3 notes stay.", "이 회의를 삭제할까요? 저장된 기록 3개는 유지돼요."))
                                 .textRole(.secondary)
                                 .foregroundStyle(Palette.warning)
                                 .padding(.horizontal, 10)

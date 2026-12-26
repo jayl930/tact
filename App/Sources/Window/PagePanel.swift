@@ -76,7 +76,8 @@ struct PluginTestResult: View {
     private var test: PluginRunner.Test? { runner.tests[plugin.id] }
 
     var body: some View {
-        PagePanel(title: tr("Test result", "테스트 결과"), close: close) { room in
+        // Wide enough for the footer's line in English after a test of a minute or more.
+        PagePanel(title: tr("Test result", "테스트 결과"), width: 520, close: close) { room in
             // As tall as the answer, up to the room there is; then it scrolls.
             ScrollView { answer }
                 .scrollBounceBehavior(.basedOnSize)
@@ -136,13 +137,13 @@ struct PluginTestResult: View {
         }
     }
 
-    /// "Took 3 s · Sent a sample meeting".
+    /// "Took 3 s · Tested with a sample meeting".
     private var note: String {
-        let sent = tr("Sent a sample meeting", "샘플 회의로 보냈어요")
+        let sent = tr("Tested with a sample meeting", "샘플 회의 테스트 완료")
         guard let took = runner.testTook[plugin.id] else {
             return sent
         }
         let seconds = PluginTestBar.seconds(took)
-        return tr("Took \(seconds) · ", "\(seconds) 걸림 · ") + sent
+        return tr("Took \(seconds) · ", "\(seconds) 소요 · ") + sent
     }
 }

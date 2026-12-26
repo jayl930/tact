@@ -92,8 +92,8 @@ struct UploadPage: View {
 
     @ViewBuilder private var problem: some View {
         if let unreadable = uploader.unreadable {
-            Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Use an audio file, or a video with sound.",
-                    "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 있는 동영상을 사용해 주세요."))
+            Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Choose an audio file or a video with sound.",
+                    "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 포함된 동영상을 선택해 주세요."))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.failed)
                 .multilineTextAlignment(.center)
@@ -137,8 +137,8 @@ struct UploadPage: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.pressable)
-                .help(tr("Remove", "빼기"))
-                .accessibilityLabel(tr("Remove file", "파일 빼기"))
+                .help(tr("Remove", "제거"))
+                .accessibilityLabel(tr("Remove file", "파일 제거"))
                 .transition(Motion.dissolve)
             }
         }
@@ -228,7 +228,7 @@ struct UploadPage: View {
                         .accessibilityLabel(tr("Meeting name", "회의 이름"))
                 }
             }
-            setting(tr("Attendees", "참석자")) { people }
+            setting(tr("Attendees", "참여자")) { people }
             setting(tr("Language", "언어")) {
                 PopUpValue(label: tr("Language", "언어"), value: Languages.shown(pickedLanguage), plain: true) {
                     ForEach(languages, id: \.self) { code in
