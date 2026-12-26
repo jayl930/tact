@@ -83,8 +83,10 @@ struct LiveTextView: View {
                     Text(note)
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.secondary)
+                        // Set like the lines above it.
+                        .lineSpacing(4)
+                        .padding(.vertical, 2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 20)
                         .padding(.top, shown.isEmpty ? 0 : 9)
                         .transition(Motion.arrival)
                 }
