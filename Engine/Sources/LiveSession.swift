@@ -38,7 +38,7 @@ final class LiveSession: @unchecked Sendable {
     private var ears: [TrackKind: Ear] = [:]
     /// Only touched on `transcribing`.
     private var failures = 0
-    /// Of both tracks together. Only touched on `transcribing`.
+    /// Only touched on `transcribing`.
     private var language: LiveLanguage
 
     init(_ job: LiveJob, vadPath: String?, send: @escaping @Sendable (LiveEvent) -> Void) {
@@ -172,14 +172,17 @@ final class LiveSession: @unchecked Sendable {
             return
         }
         let seconds = next.piece.duration
-        let request = request(AudioSamples(samples: next.piece.samples), language: language.language(forPieceOf: seconds))
+        let request = request(
+            AudioSamples(samples: next.piece.samples),
+            language: language.language(forPieceOf: seconds, on: next.track)
+        )
         do {
             let said = try T2Runtime.shared.transcribeLive(request, cancel: ended)
             failures = 0
             guard let said else {
                 return
             }
-            language.add(said.text, seconds: seconds)
+            language.add(said.text, seconds: seconds, on: next.track)
             let start = next.piece.start
             send(.line(LiveLine(
                 track: next.track,
