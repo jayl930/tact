@@ -191,7 +191,10 @@ final class PopoverModel {
             isMoving = Motion.cards != nil
         }
         if isMoving {
-            dragged = distance
+            // Caught while they still slide, they come to the pointer from where they are: set at once,
+            // they jumped the rest of the way.
+            let sliding = Date().timeIntervalSince(lastMove) < Motion.cycleSeconds
+            withAnimation(sliding ? Motion.cards : nil) { dragged = distance }
         }
     }
 
