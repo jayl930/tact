@@ -43,10 +43,12 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   is waited out and not played, like how long "Saved" stays, is a row of `Motion.Wait`.
 - **Transitions** have names too: `arrival` (the new one fades in, the old one is gone at once) and
   `rowArrival` (the same for a list's rows), `reveal` (something opens in place) and `revealIn` (the
-  same, gone at once when it closes), `dissolve` (fades in and out where it is), `dropdown`, `menu` and
-  `chipArrival`. `.identity` is the only transition written out in screen code.
+  same, gone at once when it closes), `dissolve` (fades in and out where it is), `trade` (takes the
+  place of what a card holds while the card folds: it fades in a moment later, when the other is nearly
+  gone), `dropdown`, `menu` and `chipArrival`. `.identity` is the only transition written out in screen
+  code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
-  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `PositionDots`, `GrowingBox`, `Spinner`,
+  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `GrowingBox`, `Spinner`,
   `symbolSwap` and `numberRoll`. One part stops movement: a view that is swapped for another and can
   change as it goes is marked `stillOnceReplaced`, or it stays over the new one until its own animation
   has ended.

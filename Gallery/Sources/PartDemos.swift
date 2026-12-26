@@ -321,39 +321,23 @@ struct PageSlideDemo: View {
     }
 }
 
-/// A setting's value sliding to the next while its dots step.
-struct TilesDemo: View {
+/// A setting's value sliding to the next.
+struct NextValueDemo: View {
     @State private var position = 0
-    @State private var direction = 1
     private let values = [tr("In person", "대면"), tr("Online", "온라인"), tr("Hybrid", "하이브리드")]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.large) {
-            Stage(title: tr("Next value", "다음 값"), part: "SlidingText · PositionDots · Motion.cycle") {
-                HStack(spacing: Space.medium) {
-                    PlayButton(label: tr("Previous", "이전"), symbol: "chevron.left") { step(-1) }
-                    PlayButton(label: tr("Next", "다음"), symbol: "chevron.right") { step(1) }
-                    VStack(spacing: 4) {
-                        SlidingText(values[position], alignment: .center, direction: direction)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Palette.text)
-                        PositionDots(position: position, count: values.count, direction: direction)
-                            .padding(.top, 2)
-                    }
+        Stage(title: tr("Next value", "다음 값"), part: "SlidingText · Motion.cycle") {
+            HStack(spacing: Space.medium) {
+                PlayButton(label: tr("Next", "다음"), symbol: "chevron.right") {
+                    withAnimation(Motion.cycle) { position = (position + 1) % values.count }
+                }
+                SlidingText(values[position], alignment: .center)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.text)
                     .padding(8)
                     .frame(width: 92)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.card))
-                }
-            }
-        }
-    }
-
-    /// The way is set first and drawn once, so a value that leaves goes the new way, as in the popover.
-    private func step(_ way: Int) {
-        direction = way
-        Task {
-            withAnimation(Motion.cycle) {
-                position = (position + way + values.count) % values.count
             }
         }
     }

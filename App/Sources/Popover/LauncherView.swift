@@ -300,7 +300,7 @@ struct PresentationToggle: View {
 
 /// A screen on its stand, in outline or solid. Drawn, because SF Symbols has no filled one of it, and the
 /// two have to lie on each other exactly.
-private struct ScreenIcon: View {
+struct ScreenIcon: View {
     let filled: Bool
 
     var body: some View {

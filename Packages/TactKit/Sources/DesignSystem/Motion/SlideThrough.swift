@@ -1,23 +1,21 @@
 import SwiftUI
 
-/// One line of text that slides in when it changes, from the right unless `direction` is −1.
-/// The old value is gone before it nears the tile's edge, and the new one shows only once
-/// it is clear of it, so neither is ever seen cut off at the edge or beside the other. With Reduce
-/// Motion the new value fades in where it is and the old one is gone at once (`Motion.arrival`): fading
-/// across, the two stood on each other and neither could be read.
+/// One line of text that slides in from the right when it changes. The old value is gone before it nears
+/// the edge of its button, and the new one shows only once it is clear of it, so neither is ever seen cut
+/// off at the edge or beside the other. With Reduce Motion the new value fades in where it is and the old
+/// one is gone at once (`Motion.arrival`): fading across, the two stood on each other and neither could
+/// be read.
 public struct SlidingText: View {
     let text: String
     /// A small symbol before the text that moves with it, like a folder's.
     var icon: String?
     let alignment: Alignment
-    let direction: Int
     @Environment(\.reducesMotion) private var reduced
 
-    public init(_ text: String, icon: String? = nil, alignment: Alignment = .leading, direction: Int = 1) {
+    public init(_ text: String, icon: String? = nil, alignment: Alignment = .leading) {
         self.text = text
         self.icon = icon
         self.alignment = alignment
-        self.direction = direction
     }
 
     public var body: some View {
@@ -32,7 +30,7 @@ public struct SlidingText: View {
                     .lineLimit(1)
             }
             .id(text)
-            .transition(reduced ? Motion.arrival : .slideThrough(direction))
+            .transition(reduced ? Motion.arrival : .slideThrough)
         }
         .frame(maxWidth: .infinity, alignment: alignment)
         .softEdges(8)
@@ -61,13 +59,11 @@ private struct SlideThrough: ViewModifier, Animatable {
 }
 
 extension AnyTransition {
-    /// For `SlidingText`: in from the right and out to the left (or the other way for −1), fading fast
-    /// so the two never overlap.
-    public static func slideThrough(_ direction: Int) -> AnyTransition {
-        let way = CGFloat(direction < 0 ? -1 : 1)
-        return .asymmetric(
-            insertion: .modifier(active: SlideThrough(phase: -way), identity: SlideThrough(phase: 0)),
-            removal: .modifier(active: SlideThrough(phase: way), identity: SlideThrough(phase: 0))
+    /// For `SlidingText`: in from the right and out to the left, fading fast so the two never overlap.
+    fileprivate static var slideThrough: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: SlideThrough(phase: -1), identity: SlideThrough(phase: 0)),
+            removal: .modifier(active: SlideThrough(phase: 1), identity: SlideThrough(phase: 0))
         )
     }
 }
