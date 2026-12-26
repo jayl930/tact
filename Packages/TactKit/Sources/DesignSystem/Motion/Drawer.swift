@@ -51,6 +51,9 @@ public struct Drawer<Content: View>: View {
                 .allowsHitTesting(false)
         }
         .frame(width: geometry.canvas.width, height: geometry.canvas.height, alignment: .topLeading)
+        // The slide moves the handle and the panel together. Without this each takes its own animation for
+        // it, the panel its fade's and the handle its growing, and the handle slides across the text.
+        .geometryGroup()
         .offset(x: shift)
         .animation(Motion.drawer, value: state.stage)
     }
