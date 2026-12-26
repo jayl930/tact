@@ -47,6 +47,9 @@ struct LiveTextView: View {
     @State private var isRolling = false
     /// Another line came meanwhile.
     @State private var rollsAgain = false
+    /// The user began to scroll meanwhile.
+    @State private var isTouched = false
+    @State private var isAtEnd = true
     /// The first line drawn, see `LiveLook.start`.
     @State private var start = 0
     /// It has waited for long enough to show the dots.
@@ -98,6 +101,12 @@ struct LiveTextView: View {
             LiveSight(top: geometry.visibleRect.minY, height: geometry.visibleRect.height, length: geometry.contentSize.height)
         } action: { old, new in
             follows = LiveSight.follows(follows, from: old, to: new, isRolling: isRolling)
+            isAtEnd = new.isAtEnd
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .tracking || phase == .interacting {
+                isTouched = true
+            }
         }
         .frame(height: Self.height)
         // Old lines fade away under the top.
@@ -160,23 +169,27 @@ struct LiveTextView: View {
         }
     }
 
-    /// Rolls up to the end, and once more for what came on the way there.
-    private func roll() {
+    /// Rolls up to the end, and once more for what came on the way there. Also when it didn't get there: a
+    /// trackpad's scroll that is still running out takes the movement over.
+    private func roll(isSecondTry: Bool = false) {
         guard !isRolling else {
             rollsAgain = true
             return
         }
         isRolling = true
+        rollsAgain = false
+        isTouched = false
         withAnimation(Motion.roll) { position.scrollTo(edge: .bottom) }
         Task {
             if Motion.roll != nil {
                 try? await Task.sleep(for: .seconds(Motion.rollSeconds))
             }
             isRolling = false
-            if rollsAgain, follows {
-                roll()
+            if isTouched {
+                follows = isAtEnd
+            } else if follows, rollsAgain || !isAtEnd && !isSecondTry {
+                roll(isSecondTry: !rollsAgain)
             }
-            rollsAgain = false
         }
     }
 
