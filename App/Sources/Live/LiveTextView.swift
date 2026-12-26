@@ -57,6 +57,8 @@ struct LiveTextView: View {
     @State private var kept: (lines: [LiveLine], knowsSides: Bool) = ([], false)
 
     private static let height = DrawerGeometry.panel.height - 26
+    /// How far down from the top the text fades.
+    private static let fade: CGFloat = 26
 
     var body: some View {
         let shown = rows
@@ -84,6 +86,8 @@ struct LiveTextView: View {
                         .transition(Motion.arrival)
                 }
             }
+            // Scrolled back to the start, the first line is clear of the fade.
+            .padding(.top, Self.fade)
             .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .bottomLeading)
             .animation(Motion.roll, value: tail)
         }
@@ -99,7 +103,7 @@ struct LiveTextView: View {
         // Old lines fade away under the top.
         .mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 26)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
                 Color.black
             }
         }
