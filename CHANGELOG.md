@@ -11,6 +11,7 @@ The first release.
 - Everything is kept in Tact. Transcripts and summaries can each be saved as Markdown files in a folder too, for a meeting or one at a time.
 - Saved meetings keep their attendees, language, folder and file name, so recording is one click.
 - Online and hybrid meetings record your microphone and what the Mac plays on separate tracks; hybrid removes the remote side's echo.
+- Each saved meeting is a card in the menu bar window. Swipe, drag or press ← → to go to the next one, or click the arrow at its edge; the people picker opens inside the card.
 - When a meeting starts in Zoom, Google Meet, Teams, Slack and others, a small card asks to record it, and tells you when it is over. Switch it off in Settings, or for one app.
 - Teach Tact a voice once and it names that person in later transcripts.
 - Listen along with a transcript, correct the text, and search every transcript. A corrected word can be replaced across the transcript and kept in the Glossary for later recordings.

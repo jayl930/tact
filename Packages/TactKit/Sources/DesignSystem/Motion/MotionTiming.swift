@@ -8,8 +8,8 @@ extension Motion {
     /// A new timing is a case here and its line in `spec`, which the compiler then asks for, and a
     /// name in `Motion`, where what it is for is written.
     public enum Timing: String, CaseIterable, Sendable {
-        case hover, unhover, page, unlock, selection, segment, push, swap, toggle, row, expand, drag, cycle, scroll
-        case fade, pause, pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, reorder, waiting
+        case hover, unhover, page, unlock, selection, segment, push, swap, toggle, row, expand, drag, cycle, aside, scroll
+        case fade, pause, pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, tradeOut, tradeIn, reorder, waiting
 
         private var spec: TimingSpec {
             switch self {
@@ -26,6 +26,7 @@ extension Motion {
             case .expand: TimingSpec(0.2, .easeOut, moves: true)
             case .drag: TimingSpec(0.15, .easeOut, moves: true)
             case .cycle: TimingSpec(0.35, .smooth)
+            case .aside: TimingSpec(0.09, .easeOut, moves: true)
             case .scroll: TimingSpec(0.25, .easeInOut, moves: true)
             case .fade: TimingSpec(0.25, .easeInOut)
             case .pause: TimingSpec(0.3, .easeInOut)
@@ -37,6 +38,8 @@ extension Motion {
             case .menuOut: TimingSpec(0.15, .easeOut)
             case .chip: TimingSpec(0.2, .easeOut)
             case .fold: TimingSpec(0.35, .cubic(0.3, 0, 0.2, 1), moves: true)
+            case .tradeOut: TimingSpec(0.2, .easeInOut)
+            case .tradeIn: TimingSpec(0.2, .easeInOut, after: 0.11)
             case .reorder: TimingSpec(0.42, .spring(bounce: 0.18), moves: true)
             case .waiting: TimingSpec(0.9, .easeInOut, repeats: true)
             }
@@ -48,6 +51,8 @@ extension Motion {
         /// a little after it, so code that waits for a movement to end waits for a curve, never a spring.
         public var seconds: Double { spec.seconds }
         public var curve: Curve { spec.curve }
+        /// How long it waits before it starts, at full speed. Not counted in `seconds`.
+        public var delay: Double { spec.delay }
         /// Whether it runs there and back, again and again.
         public var repeats: Bool { spec.repeats }
         /// Whether it slides, grows or moves something, which Reduce Motion stops. A row that only
@@ -85,7 +90,8 @@ extension Motion {
         /// A slower run plays the same curve or spring over a longer time, so what it plays is still a
         /// plain curve or spring, as at full speed.
         private func build(at speed: Double) -> Animation {
-            let once = curve.animation(length(at: speed))
+            let started = curve.animation(length(at: speed))
+            let once = delay > 0 ? started.delay(delay / speed) : started
             return repeats ? once.repeatForever(autoreverses: true) : once
         }
     }
@@ -171,11 +177,13 @@ private struct TimingSpec {
     let curve: Motion.Curve
     let moves: Bool
     let repeats: Bool
+    let delay: Double
 
-    init(_ seconds: Double, _ curve: Motion.Curve, moves: Bool = false, repeats: Bool = false) {
+    init(_ seconds: Double, _ curve: Motion.Curve, after delay: Double = 0, moves: Bool = false, repeats: Bool = false) {
         self.seconds = seconds
         self.curve = curve
         self.moves = moves
         self.repeats = repeats
+        self.delay = delay
     }
 }

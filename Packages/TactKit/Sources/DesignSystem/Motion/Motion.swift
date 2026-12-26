@@ -50,12 +50,19 @@ public enum Motion {
     /// A list's rows making room for the one being dragged, and settling when it is dropped. Quicker
     /// than `row`, to keep up with the pointer.
     @MainActor public static var drag: Animation? { Timing.drag.movement }
-    /// Something that turns to the next of a few, round and round: a popover tile's value and dots,
-    /// the meeting shown in the popover, when transcription starts.
+    /// Something that turns to the next of a few, round and round: a setting on the popover's card, when
+    /// transcription starts.
     public static var cycle: Animation { Timing.cycle.animation }
     /// The time `cycle` is given, for code that keeps one turn apart from the next, like two swipes in
     /// the popover.
     public static var cycleSeconds: TimeInterval { Timing.cycle.playedSeconds }
+    /// The popover's cards going on to the next meeting, or back to their place after a short drag, and
+    /// its + turning into a ×. It is `cycle`, but the whole card moves: with Reduce Motion there is none,
+    /// and the next card is in place at once.
+    @MainActor public static var cards: Animation? { Playback.isReduced ? nil : cycle }
+    /// The arrow at the popover's edge making way as the cards start to move: it fades and steps outward,
+    /// gone before a card's edge passes under it. It comes back like anything under the pointer (`hover`).
+    @MainActor public static var aside: Animation? { Timing.aside.movement }
     /// Scrolling to a place Tact picked: the line being played, a search match.
     @MainActor public static var scroll: Animation? { Timing.scroll.movement }
     /// How long `scroll` plays: a list that was sent somewhere is on its way for that long (`ScrollCourse`).
@@ -82,6 +89,10 @@ public enum Motion {
     public static var chip: Animation { Timing.chip.animation }
     /// Anything opening or closing in the popover, and the popover's own height with it.
     @MainActor public static var fold: Animation? { Timing.fold.movement }
+    /// What a card held fading out while the card folds to the size of what takes its place.
+    public static var tradeOut: Animation { Timing.tradeOut.animation }
+    /// What takes its place fading in, a moment later, when the other is nearly gone.
+    public static var tradeIn: Animation { Timing.tradeIn.animation }
     /// How long `fold` takes, for code that waits until the popover has its new height.
     public static var foldSeconds: TimeInterval { Timing.fold.playedSeconds }
     /// People picked in the popover's grid moving to the front. The one movement that bounces.
@@ -99,7 +110,7 @@ public enum Motion {
 ///
 /// `arrival`, `rowArrival`, `reveal`, `revealIn` and `dropdown` have no timing of their own: the change
 /// around them plays them (`animation(_:value:)` or `withAnimation`), and in a change that is not
-/// animated they are simply there. `menu` and `chipArrival` bring their own and play in any change,
+/// animated they are simply there. `menu`, `chipArrival` and `trade` bring their own and play in any change,
 /// and so do `reveal` and `revealIn` with Reduce Motion, when nothing around them is animated.
 ///
 /// Something that fades or slides in when its view appears, with nothing changing around it, is not
@@ -147,6 +158,12 @@ extension Motion {
     /// under it moves up in that frame, and still fading it would lie over that.
     public static var revealIn: AnyTransition {
         .asymmetric(insertion: reveal, removal: .identity)
+    }
+
+    /// Something that takes the place of what a card holds, like the people picker in the popover's card,
+    /// while the card folds to its size: in by `tradeIn`, out by `tradeOut`, whatever plays the fold.
+    public static var trade: AnyTransition {
+        .asymmetric(insertion: AnyTransition.opacity.animation(tradeIn), removal: AnyTransition.opacity.animation(tradeOut))
     }
 
     /// A list that drops from a field, like the search suggestions: it opens from 98 % at full strength,

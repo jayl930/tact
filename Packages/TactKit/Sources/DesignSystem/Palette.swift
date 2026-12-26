@@ -26,6 +26,9 @@ public enum Palette {
     public static let outline = translucent(light: 0.22, dark: 0.28)
     public static let outlineHover = Color(nsColor: NSColor(srgbRed: 127 / 255, green: 127 / 255, blue: 135 / 255, alpha: 0.85))
     public static let faint = translucent(light: 0.025, dark: 0.04)
+    /// A button on a card, like a setting on the popover's: at rest, and under the pointer.
+    public static let fill = translucent(light: 0.05, dark: 0.06)
+    public static let fillHover = translucent(light: 0.09, dark: 0.11)
     /// A floating menu over the page.
     public static let menu = dynamic(light: 0xFFFFFF, dark: 0x2A2A2F)
     /// A segmented control inside a menu: its track, and the choice raised on it.

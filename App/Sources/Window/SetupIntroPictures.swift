@@ -98,11 +98,11 @@ struct IntroControls: View {
             IntroStage(height: 362) {
                 popover.offset(x: 20, y: Self.top).accessibilityHidden(true)
                 presentationMode
-                label(27, tr("Meeting", "회의"), tr("‹ › to pick, + to add.", "‹ ›로 고르고, +로 추가해요."))
-                label(90, tr("People", "참석자"), tr("Pick people or a group.", "사람이나 그룹을 골라요."))
-                label(146, tr("Mode, language, save to", "방식, 언어, 저장 위치"), Self.cycles)
-                label(209, tr("Record", "녹음"), tr("⌥⇧R works too.", "⌥⇧R을 눌러도 돼요."))
-                label(256, tr("When to transcribe", "변환 시점"), Self.cycles)
+                label(54, tr("Meeting", "회의"), tr("Swipe to pick, + to add.", "넘겨서 고르고, +로 추가해요."))
+                label(96, tr("People", "참석자"), tr("Pick people or a group.", "사람이나 그룹을 골라요."))
+                label(144, tr("Mode, language, save to", "방식, 언어, 저장 위치"), Self.cycles)
+                label(214, tr("Record", "녹음"), tr("⌥⇧R works too.", "⌥⇧R을 눌러도 돼요."))
+                label(261, tr("When to transcribe", "변환 시점"), Self.cycles)
             }
         }
     }
@@ -118,7 +118,7 @@ struct IntroControls: View {
 
     /// Its button is at the popover's left, so its line comes from above.
     @ViewBuilder private var presentationMode: some View {
-        Rectangle().fill(Palette.outline).frame(width: 1, height: 32).offset(x: 48, y: 36)
+        Rectangle().fill(Palette.outline).frame(width: 1, height: 32).offset(x: 51, y: 36)
         HStack(alignment: .firstTextBaseline, spacing: Space.small) {
             Text(tr("Presentation Mode", "발표 모드")).textRole(.section)
             Text(tr("Hides the menu bar while you record.", "녹음하는 동안 메뉴 막대를 숨겨요."))
@@ -131,68 +131,74 @@ struct IntroControls: View {
 
     private var popover: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "display").font(.system(size: 11, weight: .medium)).frame(width: 24, height: 24)
-                Text(tr("1 of 3", "1 / 3")).textRole(.small).foregroundStyle(Palette.secondary)
+            HStack {
+                ScreenIcon(filled: false).opacity(0.5).frame(width: 28, height: 28)
                 Spacer()
-                HStack(spacing: 4) {
-                    icon("chevron.left")
-                    icon("chevron.right").padding(.trailing, 6)
-                    icon("plus")
-                }
+                Image(systemName: "plus").font(.system(size: 15)).frame(width: 28, height: 28).opacity(0.75)
             }
+            .padding(.horizontal, 1)
+            .padding(.top, -4)
             .padding(.bottom, -6)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(weekly).font(.system(size: 19, weight: .semibold)).kerning(-0.3).frame(height: 24)
-                HStack(spacing: 8) {
-                    AvatarStack(Someone.team.map(\.avatar))
-                    Text(AppLanguage.people(4)).textRole(.secondary).foregroundStyle(Palette.secondary)
-                }
-                .frame(height: 24)
-            }
-            HStack(spacing: 6) {
-                tile("person.2", MeetingMode.inPerson.title(.current), count: 3)
-                tile("globe", tr("English", "한국어"), count: 2)
-                tile("folder", SavePlace.tactName, count: 1)
-            }
+            cards
             MiniWave(scale: 1.25)
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
                 .background(Palette.faint, in: Capsule())
                 .overlay(Capsule().strokeBorder(Palette.outline, lineWidth: 1.5))
+                // 12 pt under the card.
+                .padding(.top, -2)
             HStack {
-                Image(systemName: "square.grid.2x2").font(.system(size: 15)).frame(width: 30, height: 30)
+                Image(systemName: "square.grid.2x2").font(.system(size: 15)).frame(width: 30, height: 30).opacity(0.75)
                 Spacer()
                 Text(TranscriptionTiming.immediately.title).textRole(.secondary).foregroundStyle(Palette.secondary)
                 Spacer()
-                Image(systemName: "power").font(.system(size: 14)).frame(width: 30, height: 30)
+                Image(systemName: "power").font(.system(size: 14)).frame(width: 30, height: 30).opacity(0.75)
             }
             .padding(.top, -2)
         }
         .padding(Space.standard)
-        .frame(width: 300)
+        .frame(width: PopoverRoot.width)
         .raised(Palette.background, radius: 14)
     }
 
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 10, weight: .semibold))
-            .frame(width: 24, height: 24)
-            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 6))
+    /// The shown meeting between its neighbours, whose edges the popover's own edge cuts off.
+    private var cards: some View {
+        HStack(spacing: MeetingStrip.step - MeetingFace.width) {
+            neighbour
+            card
+            neighbour
+        }
+        .frame(width: PopoverRoot.width)
+        // Past the popover's padding, to its edges.
+        .padding(.horizontal, (MeetingFace.width - PopoverRoot.width) / 2)
     }
 
-    private func tile(_ icon: String, _ value: String, count: Int) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(height: 13)
-            Text(value).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            PositionDots(position: 0, count: count).padding(.top, 2)
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(weekly).font(.system(size: 17, weight: .semibold)).kerning(-0.2).frame(height: 20)
+            HStack(spacing: 7) {
+                AvatarStack(Someone.team.map(\.avatar), ring: Palette.tile)
+                Text(AppLanguage.people(4)).textRole(.secondary).foregroundStyle(Palette.secondary)
+            }
+            .frame(height: 28)
+            HStack(spacing: 6) {
+                SettingFace(icon: PopoverModel.TileKind.mode.icon, value: MeetingMode.inPerson.title(.current))
+                SettingFace(icon: PopoverModel.TileKind.language.icon, value: tr("English", "한국어"))
+                SettingFace(icon: PopoverModel.TileKind.folder.icon, value: SavePlace.tactName)
+            }
+            .padding(.top, 10)
         }
-        .padding(8)
-        .frame(maxWidth: .infinity)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+        .padding([.top, .horizontal], 14)
+        .frame(width: MeetingFace.width, height: CardShape.settings.height, alignment: .top)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Only its edge is seen, and nothing is written there.
+    private var neighbour: some View {
+        RoundedRectangle(cornerRadius: 10)
+            .fill(Palette.tile)
+            .frame(width: MeetingFace.width, height: CardShape.settings.height)
+            .opacity(0.5)
     }
 }
 

@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openWindow: { [weak self] in self?.showWindow() },
             addFolder: { [weak self] in
                 self?.statusItem?.closePopover()
-                // Asked for from the tile that says where to save: it is picked there at once.
+                // Asked for from the setting that says where to save: it is picked there at once.
                 if let folder = FolderChooser.choose(for: model.queue) {
                     popover.pick(folder)
                     popover.reopen?()

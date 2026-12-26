@@ -12,7 +12,7 @@ struct TitleField: NSViewRepresentable {
     let label: String
     let editable: Bool
 
-    private static let font = NSFont.systemFont(ofSize: 19, weight: .semibold)
+    private static let font = NSFont.systemFont(ofSize: 17, weight: .semibold)
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)

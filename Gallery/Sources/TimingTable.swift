@@ -52,7 +52,7 @@ private struct TimingRow: View {
 
     var body: some View {
         TableLine(name: timing.name, seconds: timing.seconds) {
-            Text(timing.curve.title + (timing.repeats ? tr(", repeats", ", 반복") : ""))
+            Text(timing.curve.title + extra)
                 .font(.system(size: TextRole.secondary.size, design: .monospaced))
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
@@ -61,6 +61,13 @@ private struct TimingRow: View {
             PlayButton(label: tr("Play \(timing.name)", "\(timing.name) 재생")) { atEnd.toggle() }
         }
         .onChange(of: round) { atEnd.toggle() }
+    }
+
+    private var extra: String {
+        if timing.delay > 0 {
+            return String(format: tr(", after %.2f s", ", %.2f초 뒤"), timing.delay)
+        }
+        return timing.repeats ? tr(", repeats", ", 반복") : ""
     }
 
     private var track: some View {
