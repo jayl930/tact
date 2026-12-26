@@ -227,7 +227,7 @@ private struct SettingButton: View {
                 .frame(height: 16)
         }
         .padding(.horizontal, 5)
-        .padding(.top, 10.25)
+        .padding(.top, 9.75)
         .frame(maxWidth: .infinity)
         .frame(height: 48, alignment: .top)
     }
