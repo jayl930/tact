@@ -140,24 +140,25 @@ private final class FakeRuns {
 }
 
 /// A track is told apart by its file: "talk" says its language, "nods" only when it is given one, and
-/// "many nods" sound like Korean.
+/// "many nods" sound like English, "answers" like Korean.
 private struct TwoTracks: Transcriber, AudioLoading {
     let modelID = "fake"
 
     func load(path: String) throws -> AudioSamples {
-        AudioSamples(samples: [Float](repeating: 0, count: ["talk": 160_000, "many nods": 32_000][path] ?? 16_000))
+        let counts = ["talk": 160_000, "korean talk": 176_000, "many nods": 32_000, "answers": 48_000]
+        return AudioSamples(samples: [Float](repeating: 0, count: counts[path] ?? 16_000))
     }
 
     func transcribe(
         _ audio: AudioSamples, language: LanguageChoice, turns: [SpeakerTurn], hotwords: [String], progress: @Sendable (Double) -> Void
     ) async throws -> Transcription {
         if audio.duration > 5 {
-            return Transcription(utterances: [Utterance(start: 1, end: 9, text: "talk")], language: "en")
+            return Transcription(utterances: [Utterance(start: 1, end: 9, text: "talk")], language: audio.duration > 10.5 ? "ko" : "en")
         }
         return Transcription(
             utterances: [Utterance(start: 0, end: 1, text: "nod \(language.ifUnclear ?? "?")")],
             language: language.code == SpokenLanguage.auto ? nil : language.code,
-            guess: audio.duration > 1.5 ? "ko" : nil
+            guess: audio.duration > 2.5 ? "ko" : audio.duration > 1.5 ? "en" : nil
         )
     }
 }
@@ -176,10 +177,16 @@ private struct TwoTracks: Transcriber, AudioLoading {
     }
 
     @Test func aClearTrackBeatsAGuess() async throws {
-        #expect(try await texts(["many nods", "talk"]) == ["nod en", "talk"])
-        #expect(try await texts(["many nods"], fallback: "en") == ["nod ko"])
-        // Each goes by itself when neither is clear.
-        #expect(try await texts(["many nods", "nods"], fallback: "en").sorted() == ["nod en", "nod ko"])
+        #expect(try await texts(["many nods", "korean talk"]) == ["nod ko", "talk"])
+        #expect(try await texts(["many nods"]) == ["nod en"])
+        #expect(try await texts(["many nods", "nods"]).sorted() == ["nod en", "nod ko"])
+    }
+
+    /// Short Korean answers in an English call stay Korean, and tell it when neither track is clear.
+    @Test func koreanIsNeverHeardByMistake() async throws {
+        #expect(try await texts(["answers", "talk"], fallback: "en") == ["nod ko", "talk"])
+        // The same words on both tracks are an echo, and shown once.
+        #expect(try await texts(["many nods", "answers"], fallback: "en") == ["nod ko"])
     }
 
     @Test func aloneItTakesTheAppsLanguage() async throws {
