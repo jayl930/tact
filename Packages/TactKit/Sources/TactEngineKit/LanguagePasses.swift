@@ -35,6 +35,36 @@ public struct ChunkOutput: Sendable, Equatable {
         return ChunkOutput(words: wordsByPlace.flatMap { $0 }, segments: order.map { all[$0] })
     }
 
+    /// What the engine made of one chunk.
+    fileprivate func text(in chunk: ClosedRange<Double>) -> String {
+        filter { chunk.contains($0.middle) }.text
+    }
+
+    private func filter(_ isIncluded: (Utterance) -> Bool) -> ChunkOutput {
+        let kept = segments.indices.filter { isIncluded(segments[$0]) }
+        let places = Dictionary(uniqueKeysWithValues: kept.enumerated().map { ($1, $0) })
+        let words = words.compactMap { word -> TimedWord? in
+            guard let place = places[word.chunk] else {
+                return nil
+            }
+            var word = word
+            word.chunk = place
+            return word
+        }
+        return ChunkOutput(words: words, segments: kept.map { segments[$0] })
+    }
+
+    /// Takes the chunks that turned out to be Korean from `again`, a run of the `strange` ones in Korean.
+    fileprivate func settled(by again: ChunkOutput, for strange: [ClosedRange<Double>]) -> ChunkOutput {
+        var speech = StrangeSpeech()
+        let korean = strange.filter { speech.add(again: again.text(in: $0), seconds: $0.upperBound - $0.lowerBound) }
+        guard speech.isMostlyKorean else {
+            return self
+        }
+        func isKorean(_ segment: Utterance) -> Bool { korean.contains { $0.contains(segment.middle) } }
+        return filter { !isKorean($0) }.merged(with: again.filter(isKorean))
+    }
+
     /// The lines of the transcript.
     public func utterances(joiner: String) -> [Utterance] {
         guard words.isEmpty else {
@@ -46,9 +76,10 @@ public struct ChunkOutput: Sendable, Equatable {
 }
 
 /// The runs of the engine that transcribe a track. A picked language takes one. In Automatic the engine
-/// often hears another language in a short "네", never in longer speech: the long chunks go first, and the
-/// short ones follow in the language those turn out to be in. A long chunk stays as it was heard, so
-/// a meeting can mix languages.
+/// often hears another language in a short "네", never in a longer sentence: the long chunks go first, and
+/// the short ones follow in the language those turn out to be in. A long chunk stays as it was heard, so
+/// a meeting can mix languages. Only one of several short answers ("네, 맞아요, 네") can come out in Japanese
+/// or Chinese and is tried in Korean.
 public enum LanguagePasses {
     /// Speech longer than this, in seconds, is heard in the right language.
     public static let clearSeconds = 2.5
@@ -87,6 +118,11 @@ public enum LanguagePasses {
         var output = ChunkOutput()
         if !long.isEmpty {
             output = try run(Pass(chunks: long, language: SpokenLanguage.auto, share: 0...longShare))
+            let strange = long.filter { StrangeSpeech.isStrange(output.text(in: $0)) }
+            if !strange.isEmpty {
+                let again = try run(Pass(chunks: strange, language: StrangeSpeech.korean, share: longShare...longShare))
+                output = output.settled(by: again, for: strange)
+            }
         }
         guard !short.isEmpty else {
             return Heard(output: output, language: SpokenLanguage.told(by: output.text) ?? SpokenLanguage.auto)
@@ -113,4 +149,37 @@ public enum LanguagePasses {
         let total = all.reduce(0) { $0 + seconds($1) }
         return total > 0 ? min(1, part.reduce(0) { $0 + seconds($1) } / total) : 0
     }
+}
+
+/// What came out in Japanese or Chinese in Automatic, and was tried again in Korean. Told that it is Korean,
+/// the engine writes Korean answers in Korean, and Japanese or Chinese nearly always still as that. A few
+/// words of those come out in Korean letters too, so what most of the speech turned out to be decides.
+struct StrangeSpeech {
+    /// The language to try. English doesn't come out strange.
+    static let korean = "ko"
+
+    /// In seconds.
+    private var isKorean = 0.0
+    private var isOther = 0.0
+
+    var isMostlyKorean: Bool { isKorean > isOther }
+
+    /// Has Japanese or Chinese letters.
+    static func isStrange(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) }
+    }
+
+    /// Takes in what the second try made of some speech. True if that is Korean.
+    mutating func add(again: String, seconds: Double) -> Bool {
+        guard !Self.isStrange(again), again.unicodeScalars.contains(where: { (0xAC00...0xD7A3).contains($0.value) }) else {
+            isOther += seconds
+            return false
+        }
+        isKorean += seconds
+        return true
+    }
+}
+
+extension Utterance {
+    fileprivate var middle: Double { (start + end) / 2 }
 }

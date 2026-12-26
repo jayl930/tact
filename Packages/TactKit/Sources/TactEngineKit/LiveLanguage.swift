@@ -10,6 +10,7 @@ public struct LiveLanguage: Sendable {
     private var text: [TrackKind: String] = [:]
     /// Of each side so far, once it is known.
     private var known: [TrackKind: String] = [:]
+    private var strange: [TrackKind: StrangeSpeech] = [:]
 
     /// `language`: the picked one, or `SpokenLanguage.auto`.
     public init(_ language: String) {
@@ -22,6 +23,21 @@ public struct LiveLanguage: Sendable {
             return picked
         }
         return known[track] ?? known.first?.value ?? SpokenLanguage.auto
+    }
+
+    /// The language to try a piece again in when it came out in one no meeting is in: several short Korean
+    /// answers in one piece do. Nil when it stays as it was heard.
+    public func secondTry(for said: String, seconds: Double) -> String? {
+        guard picked == SpokenLanguage.auto, LanguagePasses.isClear(seconds), StrangeSpeech.isStrange(said) else {
+            return nil
+        }
+        return StrangeSpeech.korean
+    }
+
+    /// Whether what the second try made of the piece is the better text.
+    public mutating func takes(secondTry again: String, seconds: Double, on track: TrackKind) -> Bool {
+        let isKorean = strange[track, default: StrangeSpeech()].add(again: again, seconds: seconds)
+        return isKorean && strange[track]?.isMostlyKorean == true
     }
 
     /// Takes in what a piece of this many seconds turned out to say.

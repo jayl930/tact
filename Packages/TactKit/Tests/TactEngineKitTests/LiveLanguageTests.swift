@@ -53,4 +53,24 @@ import Testing
         #expect(language.language(forPieceOf: 1, on: .mic) == "ko")
         #expect(language.language(forPieceOf: 1, on: .system) == "en")
     }
+
+    @Test func onlyALongPieceThatCameOutStrangeIsTriedAgain() {
+        let language = LiveLanguage(SpokenLanguage.auto)
+        #expect(language.secondTry(for: "ねえ、まんねよ、ねえ。", seconds: 4) == "ko")
+        #expect(language.secondTry(for: "是的，是的。", seconds: 4) == "ko")
+        #expect(language.secondTry(for: "ねえ。", seconds: 1) == nil)
+        #expect(language.secondTry(for: Self.korean, seconds: 6) == nil)
+        #expect(language.secondTry(for: Self.english, seconds: 6) == nil)
+        #expect(LiveLanguage("en").secondTry(for: "ねえ、ねえ。", seconds: 4) == nil)
+    }
+
+    /// Someone who speaks Japanese keeps it, also where a few words come out in Korean letters.
+    @Test func theSecondTryIsTakenWhereMostOfItIsKorean() {
+        var language = LiveLanguage(SpokenLanguage.auto)
+        let here = language.takes(secondTry: "네, 맞아요, 네.", seconds: 4, on: .mic)
+        let sentence = language.takes(secondTry: "来週の会議は水曜日です。", seconds: 6, on: .system)
+        let answer = language.takes(secondTry: "하이, 이리스네.", seconds: 4, on: .system)
+        let hereAgain = language.takes(secondTry: "네, 그럴게요.", seconds: 3, on: .mic)
+        #expect([here, sentence, answer, hereAgain] == [true, false, false, true])
+    }
 }

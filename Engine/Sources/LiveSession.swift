@@ -177,10 +177,15 @@ final class LiveSession: @unchecked Sendable {
             language: language.language(forPieceOf: seconds, on: next.track)
         )
         do {
-            let said = try T2Runtime.shared.transcribeLive(request, cancel: ended)
+            let heard = try T2Runtime.shared.transcribeLive(request, cancel: ended)
             failures = 0
-            guard let said else {
+            guard var said = heard else {
                 return
+            }
+            if let another = language.secondTry(for: said.text, seconds: seconds),
+               let again = try T2Runtime.shared.transcribeLive(self.request(request.audio, language: another), cancel: ended),
+               language.takes(secondTry: again.text, seconds: seconds, on: next.track) {
+                said = again
             }
             language.add(said.text, seconds: seconds, on: next.track)
             let start = next.piece.start
