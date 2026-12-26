@@ -40,7 +40,21 @@ import Testing
         let read = try #require(TrackWriter.loudSeconds(in: url, enough: 60))
         #expect(abs(read - 3) < 0.3)
         let enough = try #require(TrackWriter.loudSeconds(in: url, enough: 1))
-        #expect(enough >= 1 && enough < 1.1)
+        #expect(enough >= 2 && enough < 2.1)
+    }
+
+    /// Seven notification sounds of a second each, the last of them after a gap in what was captured.
+    @Test func chimesAreNotCounted() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, name: "test")
+        writer.start(atHostSeconds: 0)
+        for index in 0..<200 where !(162..<180).contains(index) {
+            writer.append(try chunk(at: Double(index) / 10, volume: index % 30 < 10 ? 0.2 : 0))
+        }
+        let stats = writer.finish(atHostSeconds: 20)
+        #expect(stats.loudSeconds == 0)
+        #expect(TrackWriter.loudSeconds(in: url, enough: 3) == 0)
     }
 
     @Test func aMissingFileTellsNothing() {

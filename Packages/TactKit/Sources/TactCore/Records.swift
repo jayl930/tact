@@ -26,11 +26,11 @@ public enum MeetingMode: String, Codable, Sendable, CaseIterable, DatabaseValueC
     /// it. Automatic records the microphone alone then.
     public var needsSystemAudio: Bool { self == .online || self == .hybrid }
 
-    /// The Mac played this much in an online meeting. Less is a few chimes in a meeting in person.
+    /// The Mac played this much in an online meeting, chimes left out.
     public static let onlineSeconds = 3.0
 
     /// What a recording in this mode is, once it is over: the mode that was picked, or for Automatic the
-    /// one the Mac's sound tells. `systemSeconds` is how long something was heard there; nil when that
+    /// one the Mac's sound tells. `systemSeconds` is how long something went on sounding there; nil when that
     /// wasn't recorded, as in an uploaded file.
     public func settled(systemSeconds: Double?) -> MeetingMode {
         guard self == .auto else {

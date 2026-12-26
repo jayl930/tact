@@ -16,7 +16,7 @@ public final class TrackWriter: @unchecked Sendable {
         public var lastSoundHostSeconds: Double?
         /// The loudest sample of the last chunk, 0...1: how loud it is right now.
         public var lastPeak: Float = 0
-        /// How much of what was written is loud, silence left out: a few seconds is a chime, more is a voice.
+        /// How much of what was written is sound that goes on, as `SoundRuns` counts it: chimes are left out.
         public var loudSeconds: Double = 0
     }
 
@@ -33,6 +33,7 @@ public final class TrackWriter: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var converterInputRate: Double = 0
     private var stats = Stats(secondsWritten: 0, silencePadded: 0)
+    private var sound = SoundRuns(sampleRate: TrackWriter.sampleRate)
     private var failed = false
     /// After `finish`: a buffer still in flight from a capture thread is dropped, not written.
     private var closed = false
@@ -170,9 +171,11 @@ public final class TrackWriter: @unchecked Sendable {
         return output.frameLength > 0 ? output : nil
     }
 
+    /// After `timeline` placed it: a loud buffer ends where the track does.
     private func writeBuffer(_ buffer: AVAudioPCMBuffer, isLoud: Bool = false) {
         if isLoud {
-            stats.loudSeconds += Double(buffer.frameLength) / Self.sampleRate
+            sound.add(frames: Int64(buffer.frameLength), endingAt: timeline.framesWritten)
+            stats.loudSeconds = sound.seconds
         }
         do {
             try file.write(from: buffer)
@@ -220,14 +223,14 @@ extension TrackWriter {
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1_024) else {
             return nil
         }
-        var seconds = 0.0
+        var sound = SoundRuns(sampleRate: file.processingFormat.sampleRate)
         // A file cut off in the middle throws at its end: what was read up to there counts.
-        while seconds < enough, file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 {
+        while sound.seconds < enough, file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 {
             if buffer.peak > loudPeak {
-                seconds += Double(buffer.frameLength) / file.processingFormat.sampleRate
+                sound.add(frames: Int64(buffer.frameLength), endingAt: file.framePosition)
             }
         }
-        return seconds
+        return sound.seconds
     }
 }
 
