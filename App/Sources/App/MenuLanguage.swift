@@ -143,7 +143,7 @@ final class MenuLanguage {
         return other == title ? nil : other
     }
 
-    /// "Undo Delete Transcript": macOS adds the first word in the language Tact started in, and the rest
+    /// "Undo Delete Note": macOS adds the first word in the language Tact started in, and the rest
     /// is in the one it had when it was done.
     private func undoTitle(_ title: String) -> String? {
         for pattern in Self.undoPatterns {

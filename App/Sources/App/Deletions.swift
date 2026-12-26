@@ -13,7 +13,7 @@ final class Deletions {
         /// As Edit › Undo names it, in English and Korean.
         var names: (String, String) {
             switch self {
-            case .transcript: ("Delete Transcript", "회의록 삭제")
+            case .transcript: ("Delete Note", "기록 삭제")
             case .meeting: ("Delete Meeting", "회의 삭제")
             case .person: ("Delete Person", "사람 삭제")
             case .group: ("Delete Group", "그룹 삭제")

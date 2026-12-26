@@ -12,7 +12,7 @@ struct GlossaryEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(tr("Transcripts and summaries write these words as shown.", "변환할 때와 요약할 때 이 표기로 맞춰요."))
+            Text(tr("Transcripts and summaries will use these exact spellings.", "음성 변환과 요약 시 여기에 등록한 표기를 우선 적용해요."))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .padding(.bottom, Space.small)
@@ -30,7 +30,7 @@ struct GlossaryEditor: View {
                 row(entry)
                     .transition(Motion.reveal)
             }
-            Text(tr("Auto-synced names from People", "사람 명단은 따로 추가하지 않아도 자동으로 인식합니다."))
+            Text(tr("Names from People are included automatically.", "‘사람’에 등록된 이름은 따로 추가하지 않아도 자동으로 인식해요."))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, minHeight: Metrics.formRow, alignment: .leading)
@@ -45,8 +45,8 @@ struct GlossaryEditor: View {
         VStack(spacing: Space.small) {
             Text(tr("No words yet", "아직 단어가 없어요"))
                 .textRole(.body, emphasized: true)
-            Text(tr("Correct a word in a transcript and Tact asks whether to remember it.",
-                    "회의록에서 단어를 고치면 기억할지 물어볼게요."))
+            Text(tr("When you correct a word in a transcript, Tact will ask if you want to save it.",
+                    "대화에서 단어를 수정하면 단어장에 추가할지 물어봐요."))
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
@@ -70,7 +70,7 @@ struct GlossaryEditor: View {
                 }
             }
             Spacer(minLength: 0)
-            RemoveButton(tr("Remove", "지우기")) { glossary.remove(entry.word) }
+            RemoveButton(tr("Remove", "제거")) { glossary.remove(entry.word) }
         }
         .padding(.vertical, Space.tight)
         .frame(minHeight: Metrics.formRow)

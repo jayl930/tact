@@ -30,7 +30,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Presentation Mode hides the menu bar while you record, then puts your setting back.</string>
+	<string>Presentation Mode hides the menu bar while recording and restores your setting afterward.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Tact records meetings with your microphone. Audio stays on this Mac.</string>
 	<key>NSScreenCaptureUsageDescription</key>

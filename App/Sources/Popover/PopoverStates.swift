@@ -16,7 +16,7 @@ struct SetupCard: View {
                 .frame(width: 28, height: 28)
                 // The name is beside it; the mark itself says nothing more.
                 .accessibilityHidden(true)
-            Text(fraction == nil ? tr("Finish setting up Tact", "Tact 설정을 마쳐 주세요") : tr("Setting up Tact", "Tact 설정 중"))
+            Text(fraction == nil ? tr("Finish setting up Tact", "초기 설정을 마쳐 주세요") : tr("Setting up Tact", "Tact 설정 중"))
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 4)
             Text(note)
@@ -45,11 +45,11 @@ struct SetupCard: View {
 
     private var note: String {
         guard let fraction else {
-            return tr("Tact needs its speech models before it can record.", "녹음하려면 먼저 음성 모델을 내려받아야 해요.")
+            return tr("Download the speech models before you start recording.", "녹음하려면 먼저 음성 모델을 다운로드해야 해요.")
         }
         let percent = Int(fraction * 100)
-        return tr("Downloading the speech model · \(percent)%. You can record once it’s done.",
-                  "음성 모델을 내려받는 중 · \(percent)%. 끝나면 녹음할 수 있어요.")
+        return tr("Downloading speech model · \(percent)%. Ready to record once complete.",
+                  "음성 모델 다운로드 중 · \(percent)%. 완료되면 녹음할 수 있어요.")
     }
 }
 
@@ -90,7 +90,7 @@ struct SavedRow: View {
         case .queued:
             Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
         case .waiting where recording.waitReason == .onReturn:
-            Text(tr("Transcribes when you return", "다시 열면 변환")).foregroundStyle(Palette.secondary)
+            Text(tr("Transcribes on return", "복귀 시 변환")).foregroundStyle(Palette.secondary)
         case .waiting:
             Button { queue.transcribeNow(recording.id) } label: {
                 Text(tr("Transcribe", "변환"))
@@ -129,10 +129,10 @@ struct SystemAudioAsk: View {
 
     var body: some View {
         if access.systemAudio == .needsReopening {
-            AccessRow(icon: "waveform", text: tr("Turned it on? It works once Tact reopens.", "권한을 켰다면 Tact를 다시 열어 주세요."),
+            AccessRow(icon: "waveform", text: tr("Already enabled? Reopen Tact to apply.", "권한을 허용했다면 Tact를 다시 실행해 주세요."),
                       button: tr("Reopen", "다시 열기")) { access.reopenTact() }
         } else {
-            AccessRow(icon: "waveform", text: tr("Allow system audio to record the other side.", "상대방 소리를 녹음하려면 권한이 필요해요."),
+            AccessRow(icon: "waveform", text: tr("Allow system audio to record other participants.", "상대방 소리를 녹음하려면 시스템 오디오 권한이 필요해요."),
                       button: tr("Allow…", "허용…")) { access.allowSystemAudio() }
         }
     }

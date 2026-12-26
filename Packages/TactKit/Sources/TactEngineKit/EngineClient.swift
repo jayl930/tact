@@ -77,7 +77,7 @@ public final class EngineClient: Engine {
                     } else if message == EngineError.unreadableReply {
                         finish(id, .failure(EngineError.unreadableAudio))
                     } else {
-                        finish(id, .failure(EngineError.failed(message ?? "The engine returned no result.")))
+                        finish(id, .failure(EngineError.failed(message ?? "The transcription engine returned no result.")))
                     }
                 }
                 // Cancelled before the job was registered: `onCancel` had nothing to stop then.

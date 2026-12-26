@@ -38,14 +38,14 @@ struct SpeakerChip: View {
         .animation(Motion.swap, value: open)
         .help(Self.spoke(talkTime))
         .accessibilityHint(person == nil
-            ? tr("Pick who this is", "누구인지 선택")
-            : tr("Change who this is, or learn their voice", "다른 사람으로 변경하거나 목소리 학습"))
+            ? tr("Assign speaker", "참여자 선택")
+            : tr("Change speaker or learn voice", "참여자 변경 또는 목소리 학습"))
     }
 
     /// "Spoke 12 min": why the one who spoke most comes first.
     static func spoke(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())
-        return minutes < 1 ? tr("Spoke under a minute", "1분 안 되게 말함") : tr("Spoke \(minutes) min", "\(minutes)분 말함")
+        return minutes < 1 ? tr("Under 1 min", "1분 미만 발언") : tr("\(minutes) min", "\(minutes)분 발언")
     }
 }
 
@@ -119,11 +119,11 @@ struct SpeakerMenu: View {
         } else {
             let matches = matches
             let taken = library.person(named: typed) != nil
-            MenuSearchRow(hint: tr("Who is this?", "참석자 검색"), text: $query, submit: submit)
+            MenuSearchRow(hint: tr("Who is this?", "참여자 검색"), text: $query, submit: submit)
             MenuDivider()
             Group {
                 if matches.isEmpty {
-                    Text(typed.isEmpty ? tr("No one else to pick", "더 고를 사람이 없어요") : tr("No one by that name yet", "아직 없는 이름이에요"))
+                    Text(typed.isEmpty ? tr("No one else available", "선택할 수 있는 사람이 없어요") : tr("No one with that name yet", "등록되지 않은 이름이에요"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -160,7 +160,7 @@ struct SpeakerMenu: View {
         } icon: {
             Avatar(initial: candidate.initial, color: Palette.person(candidate.colorIndex), size: 18, ring: .clear)
         }
-        .help(current ? tr("Click to make this an unknown speaker again", "클릭하면 다시 모르는 참석자로 표시해요") : "")
+        .help(current ? tr("Click to unassign this speaker", "클릭하면 이름 지정을 해제해요") : "")
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
@@ -219,8 +219,8 @@ struct SpeakerMenu: View {
         let tooUnclear = !learned && (unclear || !teacher.canLearn(from: recording, speaker: speaker.index))
         let title = learned ? tr("Voice learned", "학습 완료")
             : learning ? tr("Learning…", "학습 중…")
-            : tooUnclear ? tr("Too unclear to learn", "또렷한 말소리가 부족해요")
-            : failed ? tr("Didn't work. Try again", "학습하지 못했어요. 다시 시도")
+            : tooUnclear ? tr("Not enough clear audio", "선명한 음성이 부족해요")
+            : failed ? tr("Learning failed · Try again", "학습 실패 · 다시 시도")
             : tr("Learn voice", "목소리 학습")
         return MenuRow(title: title, muted: learned || tooUnclear || learning, stays: true) {
             Task {
@@ -238,7 +238,7 @@ struct SpeakerMenu: View {
             Image(systemName: learned ? "checkmark" : "waveform").textRole(.small).symbolSwap(learned).frame(width: 14)
         }
         .disabled(learned || tooUnclear || learning)
-        .help(tr("Adds this speaker's clear parts to their voice.", "이 참석자의 또렷한 부분으로 목소리를 학습해요."))
+        .help(tr("Learns this speaker's voice from clear audio segments.", "이 참여자의 선명한 음성 구간으로 목소리를 학습해요."))
     }
 }
 

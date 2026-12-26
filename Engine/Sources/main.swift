@@ -53,7 +53,7 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
         do {
             job = try EngineCoding.decode(EngineJob.self, from: jobData)
         } catch {
-            reply(nil, "The engine could not read the job: \(error.localizedDescription)")
+            reply(nil, "The transcription engine couldn't read the job: \(error.localizedDescription)")
             return
         }
         IdleExit.shared.jobStarted()

@@ -123,7 +123,7 @@ struct PeoplePicker: View {
 
     private var hint: String {
         if ids.isEmpty {
-            return tr("Skip to match against everyone", "선택하지 않으면 전체에서 찾아요")
+            return tr("Skip to match against everyone", "미선택 시 전체에서 자동 인식해요")
         }
         return AttendeeHint.limit(ids.count) ?? tr("\(ids.count) selected", "\(ids.count)명 선택")
     }

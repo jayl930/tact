@@ -48,7 +48,7 @@ struct VoicePersonPicker: View {
                             .foregroundStyle(Palette.secondary)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
-                        Text(library.people.isEmpty ? tr("No people yet", "아직 사람이 없어요") : tr("No one by that name yet", "아직 없는 이름이에요"))
+                        Text(library.people.isEmpty ? tr("No people yet", "아직 사람이 없어요") : tr("No one with that name yet", "등록되지 않은 이름이에요"))
                             .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                     }

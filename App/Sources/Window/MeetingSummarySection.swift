@@ -52,8 +52,8 @@ struct MeetingSummarySection: View {
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
                     if rule.auto == .whenReady {
-                        SettingRow(title: tr("Wait for", "기다릴 것")) {
-                            PopUpValue(label: tr("Wait for", "기다릴 것"), value: rule.wait.title(.current), width: 220) {
+                        SettingRow(title: tr("Wait for", "자동 요약 조건")) {
+                            PopUpValue(label: tr("Wait for", "자동 요약 조건"), value: rule.wait.title(.current), width: 220) {
                                 ForEach(SummaryWait.allCases, id: \.self) { wait in
                                     choice(wait.title(.current), on: wait == rule.wait) { change { $0.wait = wait } }
                                 }

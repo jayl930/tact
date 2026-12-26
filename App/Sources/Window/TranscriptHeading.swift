@@ -38,7 +38,7 @@ struct TranscriptHeading: View {
                 .textRole(.secondary)
             }
             if recording.status == .done, recording.result?.speakersFailed == true {
-                Text(tr("Couldn't tell the speakers apart. Transcribe again to retry.", "참석자를 구분하지 못했어요. 다시 변환하면 구분할 수도 있어요."))
+                Text(tr("Couldn't separate speakers. Try transcribing again.", "목소리를 구분하지 못했어요. 다시 변환해 보세요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -114,9 +114,9 @@ struct MeetingChip: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .disabled(recording.status == .recording)
-        .help(tr("Change meeting", "회의 바꾸기"))
+        .help(tr("Change meeting", "회의 변경"))
         .accessibilityLabel(tr("Meeting: \(meeting?.name ?? "none")", "회의: \(meeting?.name ?? "없음")"))
-        .accessibilityHint(tr("Change meeting", "회의 바꾸기"))
+        .accessibilityHint(tr("Change meeting", "회의 변경"))
         .tactMenu(isPresented: $open, width: 240) { _ in
             MeetingMenu(current: meeting?.id) { picked in
                 try? queue.changeMeeting(recording.id, to: picked, languageName: Languages.name(recording.language))
