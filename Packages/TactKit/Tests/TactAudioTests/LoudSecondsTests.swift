@@ -62,6 +62,28 @@ import Testing
         #expect(abs(read.all - 7) < 0.6)
     }
 
+    /// What comes after the damage isn't heard, so nothing is known about it. A crash only cuts the end off.
+    @Test func aDamagedFileIsNotSilent() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, name: "test")
+        writer.start(atHostSeconds: 0)
+        for index in 0..<600 {
+            writer.append(try chunk(at: Double(index) / 10, volume: index >= 400 ? 0.2 : 0))
+        }
+        _ = writer.finish(atHostSeconds: 60)
+        let whole = try Data(contentsOf: url)
+        try whole.dropLast(100).write(to: url)
+        let cut = try #require(TrackWriter.sound(in: url, enough: 60))
+        #expect(abs(cut.all - 20) < 0.5)
+        var damaged = whole
+        let start = whole.count / 20
+        damaged.replaceSubrange(start..<start + 200, with: Data(repeating: 0x55, count: 200))
+        try damaged.write(to: url)
+        let read = TrackWriter.sound(in: url, enough: 60)
+        #expect(read == nil || (read?.all ?? 0) > 3)
+    }
+
     @Test func aMissingFileTellsNothing() {
         #expect(TrackWriter.sound(in: URL(fileURLWithPath: "/nowhere/system.aac"), enough: 3) == nil)
     }

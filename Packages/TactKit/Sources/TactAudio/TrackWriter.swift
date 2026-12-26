@@ -217,15 +217,18 @@ public final class TrackWriter: @unchecked Sendable {
 
 extension TrackWriter {
     /// `Stats.sound` of a track that was never finished, read from its file. Reads until there are `enough`
-    /// seconds of long sound. Nil when the file can't be read.
+    /// seconds of long sound. Nil when the file can't be read, or not to its end.
     public static func sound(in url: URL, enough: Double) -> SoundAmount? {
         guard let file = try? AVAudioFile(forReading: url), file.length > 0,
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1_024) else {
             return nil
         }
         var sound = SoundRuns(sampleRate: file.processingFormat.sampleRate)
-        // A file cut off in the middle throws at its end: what was read up to there counts.
-        while sound.seconds < enough, file.framePosition < file.length, (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 {
+        // One that was cut off reads up to there. A throw is damage, and what comes after it isn't known.
+        while sound.seconds < enough, file.framePosition < file.length {
+            guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0 else {
+                return nil
+            }
             if buffer.peak > loudPeak {
                 sound.add(frames: Int64(buffer.frameLength), endingAt: file.framePosition)
             }
