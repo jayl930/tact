@@ -255,6 +255,7 @@ struct SetupPage: View {
                         "몇 분 정도 걸려요. 다운로드하는 동안 녹음 권한을 설정하고 사용법을 살펴볼 수 있어요."))
                     .textRole(.secondary)
                     .foregroundStyle(Palette.secondary)
+                    .multilineTextAlignment(.center)
             }
         }
     }

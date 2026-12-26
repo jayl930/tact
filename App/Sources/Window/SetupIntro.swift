@@ -175,7 +175,7 @@ struct IntroRow<Control: View, More: View>: View {
                 .frame(width: 20, height: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: Space.large) {
+                HStack(alignment: .top, spacing: Space.standard) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.system(size: 14, weight: .semibold))
                         Text(note)
