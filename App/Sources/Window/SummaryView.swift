@@ -215,16 +215,22 @@ struct SummaryView: View {
                 }
                 HStack(spacing: Space.small) {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: Space.small) {
-                            PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
-                            Text(made(summary)).lineLimit(1)
-                        }
-                        fileError
+                        maker(summary)
+                        // It gives way first: its length doesn't decide where the buttons go.
+                        fileError.frame(idealWidth: 100, alignment: .leading)
                     }
-                    Spacer(minLength: Space.small)
+                    Spacer(minLength: 0)
                     buttons(summary)
                 }
                 .padding(.vertical, Space.small)
+                // Narrower still, in English: the buttons go under it, their icon in line with the text.
+                VStack(alignment: .leading, spacing: 3) {
+                    maker(summary)
+                    fileError
+                    buttons(summary).padding(.leading, -Space.medium)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Space.small)
             }
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
@@ -237,6 +243,13 @@ struct SummaryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(EdgeInsets(top: Space.tight, leading: Metrics.inset, bottom: Space.large, trailing: Metrics.inset))
             }
+        }
+    }
+
+    private func maker(_ summary: MeetingSummary) -> some View {
+        HStack(spacing: Space.small) {
+            PluginMark(name: summary.pluginName, kind: kind(of: summary), size: 18)
+            Text(made(summary)).lineLimit(1)
         }
     }
 

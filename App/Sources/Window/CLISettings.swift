@@ -72,20 +72,31 @@ struct CLISettings: View {
             Spinner()
             Text(tr("Detecting…", "감지 중…")).textRole(.secondary).foregroundStyle(Palette.secondary)
         } else if let install = info.install {
-            Text(Self.shortPath(install.executable.path))
-                .font(.system(size: TextRole.small.size, design: .monospaced))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(install.executable.path)
-            Text(howFound(install))
-                .textRole(.small)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            if connection.executable != nil {
-                ActionButton(tr("Auto-detect", "자동 감지"), kind: .quiet) { choose(nil) }
+            // On one line while the path keeps a readable width; else the buttons go under it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.small) {
+                    path(install)
+                    foundNote(install)
+                    autoDetect
+                    change
+                }
+                HStack(spacing: Space.small) {
+                    path(install).frame(minWidth: 60, idealWidth: 60, maxWidth: .infinity, alignment: .leading)
+                    foundNote(install)
+                    autoDetect
+                    change
+                }
+                VStack(alignment: .leading, spacing: Space.small) {
+                    HStack(spacing: Space.small) {
+                        path(install)
+                        foundNote(install)
+                    }
+                    HStack(spacing: Space.small) {
+                        change
+                        autoDetect
+                    }
+                }
             }
-            ActionButton(tr("Change…", "변경…")) { pickFile() }
         } else {
             // Short, so the buttons beside it fit the narrowest window; the line below says what to do.
             Text(tr("Not found", "감지되지 않음"))
@@ -104,6 +115,32 @@ struct CLISettings: View {
             }
             ActionButton(tr("Choose…", "직접 선택…"), kind: .quiet) { pickFile() }
         }
+    }
+
+    private func path(_ install: CLIInstall) -> some View {
+        Text(Self.shortPath(install.executable.path))
+            .font(.system(size: TextRole.small.size, design: .monospaced))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(install.executable.path)
+    }
+
+    private func foundNote(_ install: CLIInstall) -> some View {
+        Text(howFound(install))
+            .textRole(.small)
+            .foregroundStyle(Palette.secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder private var autoDetect: some View {
+        if connection.executable != nil {
+            ActionButton(tr("Auto-detect", "자동 감지"), kind: .quiet) { choose(nil) }
+        }
+    }
+
+    private var change: some View {
+        ActionButton(tr("Change…", "변경…")) { pickFile() }
     }
 
     private func howFound(_ install: CLIInstall) -> String {

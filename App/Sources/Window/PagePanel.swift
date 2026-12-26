@@ -76,7 +76,8 @@ struct PluginTestResult: View {
     private var test: PluginRunner.Test? { runner.tests[plugin.id] }
 
     var body: some View {
-        PagePanel(title: tr("Test result", "테스트 결과"), close: close) { room in
+        // Wide enough for the footer's line in English after a test of a minute or more.
+        PagePanel(title: tr("Test result", "테스트 결과"), width: 520, close: close) { room in
             // As tall as the answer, up to the room there is; then it scrolls.
             ScrollView { answer }
                 .scrollBounceBehavior(.basedOnSize)
