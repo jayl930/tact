@@ -533,7 +533,7 @@ struct MeetingEditor: View {
     // MARK: Recording settings
 
     /// What picking this meeting in the popover sets. Values open a menu, like Settings, so they are
-    /// not mistaken for the popover's tiles, which change on a click.
+    /// not mistaken for the popover's settings, which change on a click.
     private var settings: some View {
         DetailSection(title: tr("Recording settings", "녹음 설정")) {
             VStack(spacing: 0) {

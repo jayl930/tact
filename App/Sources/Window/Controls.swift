@@ -424,7 +424,7 @@ extension DetailSection where Accessory == EmptyView {
 }
 
 /// A value that opens a menu of the other choices: "In person ⌄". One look on every page that has one,
-/// so it is not mistaken for the popover's tiles, which change on a click.
+/// so it is not mistaken for the popover's settings, which change on a click.
 struct PopUpValue<Choices: View>: View {
     /// What the value is, for VoiceOver.
     let label: String

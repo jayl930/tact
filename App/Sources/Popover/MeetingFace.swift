@@ -190,8 +190,7 @@ private struct SettingButton: View {
         let changed = model.isChangedForNow(kind, of: meeting)
         let shape = RoundedRectangle(cornerRadius: 8)
         Button(action: next) {
-            face(changed: changed)
-                .background(hovering ? Palette.fillHover : Palette.fill, in: shape)
+            SettingFace(icon: kind.icon, value: value, changed: changed, fill: hovering ? Palette.fillHover : Palette.fill)
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -202,34 +201,6 @@ private struct SettingButton: View {
         .accessibilityAdjustableAction { direction in
             model.cycle(kind, by: direction == .increment ? 1 : -1)
         }
-    }
-
-    /// Measured on what is drawn: about 10 pt over the icon and under the value. A line of text has room
-    /// under its letters, so its box ends nearer to the edge than the icon's.
-    private func face(changed: Bool) -> some View {
-        VStack(spacing: 1.5) {
-            Image(systemName: kind.icon)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.secondary)
-                .frame(height: 12)
-                // Changed for this recording only.
-                .overlay(alignment: .topTrailing) {
-                    Circle()
-                        .fill(Palette.text)
-                        .frame(width: 4, height: 4)
-                        .offset(x: 7)
-                        .opacity(changed ? 1 : 0)
-                        .animation(Motion.hover, value: changed)
-                }
-            SlidingText(value, alignment: .center)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Palette.text)
-                .frame(height: 16)
-        }
-        .padding(.horizontal, 5)
-        .padding(.top, 10.25)
-        .frame(maxWidth: .infinity)
-        .frame(height: 48, alignment: .top)
     }
 
     private func next() {
