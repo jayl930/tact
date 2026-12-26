@@ -174,14 +174,16 @@ struct SettingsPage: View {
         @Bindable var settings = settings
         row(tr("Microphone", "마이크")) { microphoneMenu }
         row(tr("Clean up voice", "소음 억제"),
-            note: tr("Only when the mode is In person or Hybrid. Other apps get quieter.",
-                     "방식이 대면이나 하이브리드일 때만 써요. 다른 앱 소리가 작아져요.")) {
+            note: tr("Active in In person and Hybrid modes only. Other apps may sound quieter.",
+                     "대면·하이브리드 모드에서만 작동해요. 켜면 다른 앱의 소리가 작아질 수 있어요.")) {
             Toggle(tr("Clean up voice", "소음 억제"), isOn: Binding(
                 get: { settings.voiceCleanup != .off },
                 set: { settings.voiceCleanup = $0 ? .inPersonAndHybrid : .off }))
                 .toggleStyle(PlainSwitch())
         }
-        row(tr("System audio", "시스템 오디오"), note: tr("Needed for online and hybrid meetings.", "온라인·하이브리드 회의에 필요해요.")) {
+        row(tr("System audio", "시스템 오디오"),
+            note: tr("Required for online and hybrid meetings. Without it, Automatic mode records your mic only.",
+                     "온라인·하이브리드 녹음에 필요해요. 권한이 없으면 자동 모드에서 마이크만 녹음돼요.")) {
             switch access.systemAudio {
             case .allowed:
                 // Where to turn it off again.

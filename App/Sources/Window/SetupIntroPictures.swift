@@ -209,8 +209,8 @@ struct IntroChoices: View {
 
     var body: some View {
         IntroPage(title: tr("Pick what fits the meeting", "회의에 맞게 골라요"),
-                  note: tr("Automatic tells in person from online by itself. Pick one yourself any time before recording.",
-                           "자동으로 두면 대면인지 온라인인지 알아서 구분해요. 녹음하기 전에 직접 골라도 돼요.")) {
+                  note: tr("Automatic detects in-person vs. online meetings for you, or pick a mode before recording.",
+                           "‘자동’으로 두면 대면·온라인 회의를 알아서 구분해요. 녹음 전에 직접 선택할 수도 있어요.")) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Self.modes, id: \.self) { mode in
                     VStack(alignment: .leading, spacing: 0) {
