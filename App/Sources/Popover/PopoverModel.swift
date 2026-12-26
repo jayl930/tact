@@ -119,7 +119,7 @@ final class PopoverModel {
     // MARK: Cards
 
     /// The places in the row of cards that are drawn.
-    var places: [Int] { loop.places(in: meetingIDs) }
+    var cardPlaces: [Int] { loop.places(in: meetingIDs) }
 
     /// The meeting whose card lies at a place.
     func savedMeeting(at place: Int) -> Meeting? {

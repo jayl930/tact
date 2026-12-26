@@ -53,7 +53,7 @@ struct MeetingStrip: View {
 
     private var row: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(model.places, id: \.self) { place in
+            ForEach(model.cardPlaces, id: \.self) { place in
                 if let meeting = model.savedMeeting(at: place) {
                     card(meeting, at: place)
                 }
