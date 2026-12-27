@@ -6,6 +6,7 @@ import transcribe2
 
 /// The live text of one recording: finds the speech in what arrives, and transcribes each piece once.
 /// Listening and transcribing have a queue each, so audio is taken in at once however long a piece takes.
+/// Whose voice a piece is, `LiveVoices` finds out beside that.
 /// It counts as a job for `IdleExit` from the start until `end`.
 final class LiveSession: @unchecked Sendable {
     let id: String
@@ -31,6 +32,7 @@ final class LiveSession: @unchecked Sendable {
     /// Stops the piece under way when the session ends.
     private let ended = CancelFlag()
     private let hasEnded = Mutex(false)
+    private let voices: LiveVoices
     private let backlog = Mutex(LiveBacklog())
     private let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Live")
     /// Only touched on `listening`. Its own copy, so it never waits for a transcript's.
@@ -46,6 +48,7 @@ final class LiveSession: @unchecked Sendable {
         self.job = job
         self.vadPath = vadPath
         self.send = send
+        voices = LiveVoices(job, send: send)
         language = LiveLanguage(job.language)
         IdleExit.shared.jobStarted()
         listening.async { self.loadVAD() }
@@ -73,6 +76,7 @@ final class LiveSession: @unchecked Sendable {
             return
         }
         ended.set()
+        voices.end()
         listening.async {
             self.ears.values.forEach { t2_silero_state_free($0.state) }
             self.ears = [:]
@@ -121,7 +125,7 @@ final class LiveSession: @unchecked Sendable {
         let pieces = ear.cutter.add(audio.samples, probabilities: probabilities)
         note(&ear, on: audio.track)
         ears[audio.track] = ear
-        pieces.forEach { queue($0, from: audio.track) }
+        pieces.forEach { queue(LiveBacklog.Entry(track: audio.track, piece: $0)) }
     }
 
     /// What follows is new audio: silence in between, or the recording was paused.
@@ -134,7 +138,7 @@ final class LiveSession: @unchecked Sendable {
         note(&ear, on: track)
         ears[track] = ear
         if let piece {
-            queue(piece, from: track)
+            queue(LiveBacklog.Entry(track: track, piece: piece))
         }
     }
 
@@ -145,10 +149,13 @@ final class LiveSession: @unchecked Sendable {
         }
     }
 
-    private func queue(_ piece: LivePiece, from track: TrackKind) {
-        let dropped = backlog.withLock { $0.add(piece, from: track) }
-        if dropped > 0 {
-            logger.warning("Live text can't keep up: \(dropped) pieces left out")
+    private func queue(_ entry: LiveBacklog.Entry) {
+        // Also for pieces that become no text: they too tell how someone sounds.
+        voices.hear(entry)
+        let dropped = backlog.withLock { $0.add(entry) }
+        dropped.forEach { voices.leaveOut($0) }
+        if !dropped.isEmpty {
+            logger.warning("Live text can't keep up: \(dropped.count) pieces left out")
         }
         transcribing.async { self.transcribeNext() }
     }
@@ -180,6 +187,7 @@ final class LiveSession: @unchecked Sendable {
             let heard = try T2Runtime.shared.transcribeLive(request, cancel: ended)
             failures = 0
             guard var said = heard else {
+                voices.leaveOut(next.id)
                 return
             }
             if let another = language.secondTry(for: said.text, seconds: seconds),
@@ -189,16 +197,18 @@ final class LiveSession: @unchecked Sendable {
             }
             language.add(said.text, seconds: seconds, on: next.track)
             let start = next.piece.start
-            send(.line(LiveLine(
+            voices.show(LiveLine(
+                id: next.id,
                 track: next.track,
                 start: start + said.start,
                 end: start + said.end,
                 text: said.text,
                 wordStarts: said.wordStarts?.map { start + $0 }
-            )))
+            ))
         } catch is CancellationError {
             return
         } catch {
+            voices.leaveOut(next.id)
             logger.error("A piece of live text failed: \(error.localizedDescription, privacy: .public)")
             failures += 1
             if failures == Self.failuresBeforeGivingUp {

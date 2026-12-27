@@ -29,8 +29,10 @@ public final class LiveTranscript {
     /// Where someone is talking right now: their line comes when they pause.
     public private(set) var speaking: Set<TrackKind> = []
     public private(set) var state: State = .off
-    /// Something the Mac played became a line: there is another side.
-    public var hasOtherSide: Bool { store.hasOtherSide }
+    /// Whether the microphone is one side of the meeting, see `LiveLook.knowsSides`.
+    public var knowsSides: Bool { store.knowsSides }
+    /// Who says the lines. It follows the library: a person can be renamed or deleted meanwhile.
+    public var names: LiveNames { store.names(person) }
 
     private var store = LiveLines()
     /// What to begin a session with, while a recording that has live text runs.
@@ -48,18 +50,27 @@ public final class LiveTranscript {
     @ObservationIgnored private let engine: any LiveEngine
     @ObservationIgnored private let restartDelay: Double
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let person: @MainActor (Person.ID) -> Person?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "LiveTranscript")
 
-    public init(engine: any LiveEngine, restartDelay: Double = 2, now: @escaping @Sendable () -> Date = { Date() }) {
+    /// `person` looks someone up in the library.
+    public init(
+        engine: any LiveEngine,
+        restartDelay: Double = 2,
+        now: @escaping @Sendable () -> Date = { Date() },
+        person: @escaping @MainActor (Person.ID) -> Person? = { _ in nil }
+    ) {
         self.engine = engine
         self.restartDelay = restartDelay
         self.now = now
+        self.person = person
     }
 
-    /// A recording begins.
-    public func begin(_ job: LiveJob) {
+    /// A recording of a meeting of this mode begins.
+    public func begin(_ job: LiveJob, mode: MeetingMode) {
         end()
         self.job = job
+        store = LiveLines(mode: mode)
         mayRestart = true
         isPaused = false
         isResting = false
@@ -175,7 +186,11 @@ public final class LiveTranscript {
         case .speaking(let track, false):
             speaking.remove(track)
         case .line(let line):
-            store.add(line)
+            store.change(person) { $0.add(line) }
+        case .speaker(let speaker, let line):
+            store.change(person) { $0.tell(speaker, line: line) }
+        case .person(let personID, let speaker):
+            store.change(person) { $0.name(speaker, as: personID) }
         case .crashed:
             lastCrash = now()
             lost("the helper went away")
@@ -211,15 +226,52 @@ public final class LiveTranscript {
     }
 }
 
-/// The lines of both sides on one timeline, without what the mic only heard from the speakers.
+/// The lines of both sides on one timeline, without what the mic only heard from the speakers, and whose
+/// they are.
 struct LiveLines {
     private(set) var lines: [LiveLine] = []
+    private var numbers = LiveNumbers()
+    private let mode: MeetingMode
     /// As they came, by track: a mic line is looked at again when the other side's line arrives after it.
     private var mic: [LiveLine] = []
     private var system: [LiveLine] = []
-    var hasOtherSide: Bool { !system.isEmpty }
+    /// Something the Mac played became a line: there is another side.
+    var knowsSides: Bool { LiveLook.knowsSides(mode: mode, hasOtherSide: !system.isEmpty) }
     /// How far apart two lines can be and still be the same sound, in seconds. More than `EchoFilter` allows.
     private static let near = 5.0
+
+    init(mode: MeetingMode = .auto) {
+        self.mode = mode
+    }
+
+    /// Numbers go by what the library says at the time. Before the change too: someone deleted since the
+    /// last one comes before whoever is new.
+    mutating func change(_ person: (Person.ID) -> Person?, _ change: (inout LiveLines) -> Void) {
+        _ = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
+        change(&self)
+        _ = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
+    }
+
+    func names(_ person: (Person.ID) -> Person?) -> LiveNames {
+        var numbers = numbers
+        let voices = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
+        return LiveNames(voices: voices, micIsMe: mode == .online)
+    }
+
+    mutating func name(_ speaker: LiveSpeaker, as personID: Person.ID?) {
+        numbers.name(speaker, as: personID)
+    }
+
+    /// Whose voice a line is that came before that was known. A mic line is told as it came too: what is
+    /// left of it is put in again from there.
+    mutating func tell(_ speaker: LiveSpeaker, line id: LiveLine.ID) {
+        if let index = mic.lastIndex(where: { $0.id == id }) {
+            mic[index].speaker = speaker
+        }
+        if let index = lines.lastIndex(where: { $0.id == id }) {
+            lines[index].speaker = speaker
+        }
+    }
 
     mutating func add(_ line: LiveLine) {
         switch line.track {

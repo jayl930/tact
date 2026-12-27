@@ -28,13 +28,34 @@ private final class CrashingEngine: Engine {
         let minsu = Person(name: "김민수", colorIndex: 0)
         try library.save(minsu)
         let ready = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context(isLiveOn: true) }
-        let job = try #require(ready.liveJob(language: "ko", attendeeIDs: [minsu.id]))
+        let job = try #require(ready.liveJob(language: "ko", attendeeIDs: [minsu.id], mode: .hybrid))
         #expect(job.language == "ko")
         #expect(job.modelDirectory == "/m")
         #expect(job.encoderDirectory == "/m/e")
         #expect(job.hotwords == ["김민수", "올거나이즈"])
         let notReady = ProcessingQueue(library: library, engine: CrashingEngine()) { nil }
-        #expect(notReady.liveJob(language: "ko", attendeeIDs: []) == nil)
+        #expect(notReady.liveJob(language: "ko", attendeeIDs: [], mode: .hybrid) == nil)
+    }
+
+    @Test func liveTextLooksForTheVoicesOfTheTranscript() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let me = Person(name: "나", colorIndex: 0, isMe: true)
+        try library.save(me)
+        let minsu = Person(name: "김민수", colorIndex: 0)
+        try library.save(minsu)
+        try library.save(VoiceClip(personID: minsu.id, source: "test", duration: 5, embedding: [0, 1], embeddingModelID: "m"))
+        let queue = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context(isLiveOn: true) }
+        let listed = try #require(queue.liveJob(language: "ko", attendeeIDs: [minsu.id, UUID()], mode: .hybrid))
+        #expect(listed.voiceprints.map(\.personID) == [minsu.id])
+        #expect(listed.voiceprints == library.voiceprints)
+        #expect(listed.expectedPeople == [minsu.id, me.id])
+        #expect(!listed.micIsMe)
+        // Nobody listed: everyone. Only online is the microphone the user's alone.
+        for mode in MeetingMode.allCases {
+            let open = try #require(queue.liveJob(language: "ko", attendeeIDs: [], mode: mode))
+            #expect(open.expectedPeople.isEmpty)
+            #expect(open.micIsMe == (mode == .online))
+        }
     }
 
     @Test(arguments: [true, false])

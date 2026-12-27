@@ -79,7 +79,7 @@ final class AppModel {
         }
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
-        let liveCapture = LiveCapture(queue: queue) { [settings, neuralEngine, switches] meetingID in
+        let liveCapture = LiveCapture(library: library, queue: queue) { [settings, neuralEngine, switches] meetingID in
             Self.makesText(settings, neuralEngine, isShown: switches.showsLive(in: meetingID))
         }
         self.liveCapture = liveCapture
