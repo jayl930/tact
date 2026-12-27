@@ -408,6 +408,8 @@ private func result(_ segments: [Segment]) -> MeetingResult {
             var values = try meeting.databaseDictionary
             values["fileName"] = nil
             values["summaryRule"] = nil
+            values["showsLive"] = nil
+            values["presentation"] = nil
             let columns = values.keys.sorted()
             try db.execute(sql: "INSERT INTO meeting (\(columns.joined(separator: ", "))) VALUES (\(databaseQuestionMarks(count: columns.count)))",
                            arguments: StatementArguments(columns.map { values[$0] }))

@@ -18,7 +18,8 @@ The first release.
 - Listen along with a transcript, correct the text, and search every transcript. A corrected word can be replaced across the transcript and kept in the Glossary for later recordings.
 - Summaries with Codex, Claude Code, Alli or your own API, by hand or after each meeting. Nothing is sent until you add a plugin.
 - Transcribe audio or video files recorded elsewhere.
-- Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording.
+- Read along while you record: with live captions on, a small tab at the edge of the screen opens what is being said, made on your Mac. Drag it up, down or to the other side.
+- Presentation Mode hides the menu bar while you record, and ⌥⇧R starts and stops recording. Each meeting remembers it, and live captions too.
 - Allow the microphone and system audio while the models download, so the first online meeting just records.
 - Tact is in the Dock too, and a click there opens the window. Hide it in Settings to keep only the menu bar icon.
 - Favorites: keep a meeting, a person or both in the sidebar, under a name of your own.

@@ -31,7 +31,9 @@ public final class ProcessingQueue {
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
     /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
-    @ObservationIgnored private let context: @MainActor () -> Context?
+    @ObservationIgnored let context: @MainActor () -> Context?
+    /// Whether live text can be why the helper crashed just now, see `LiveTranscript.explainsCrash`.
+    @ObservationIgnored public var liveExplainsCrash: @MainActor () -> Bool = { false }
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored let removeFile: @Sendable (URL) throws -> URL?
     @ObservationIgnored var worker: Task<Void, Never>?
@@ -227,7 +229,8 @@ public final class ProcessingQueue {
             encoderDirectory: context.encoderDirectory,
             voiceprints: library.voiceprints + named,
             expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
-            hotwords: context.usesHotwords ? hotwords(for: recording, words: context.words) : []
+            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : [],
+            sharesEngine: context.isLiveOn
         ))
 
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
@@ -258,14 +261,27 @@ public final class ProcessingQueue {
             // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
         } catch {
-            logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
-            let final = (error as? EngineError) == .unreadableAudio
-            let now = now()
-            try? library.update(id) {
-                $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
-            }
+            failed(id, with: error)
         }
         return true
+    }
+
+    private func failed(_ id: Recording.ID, with error: any Error) {
+        logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
+        let now = now()
+        if (error as? EngineError) == .crashed, liveExplainsCrash() {
+            // Not this transcription's fault, so it costs no attempt. It lets live text begin again first.
+            try? library.update(id) {
+                $0.status = .queued
+                $0.attempts = max(0, $0.attempts - 1)
+                $0.nextAttemptAt = now.addingTimeInterval(10)
+            }
+            return
+        }
+        let final = (error as? EngineError) == .unreadableAudio
+        try? library.update(id) {
+            $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
+        }
     }
 
     /// The voices the user named in the transcript being replaced, so transcribing again keeps the names.
@@ -283,8 +299,8 @@ public final class ProcessingQueue {
 
     /// The attendees' names and the glossary's words, so the model spells them right. The unnamed
     /// default "Me" is no help.
-    func hotwords(for recording: Recording, words: [String] = []) -> [String] {
-        let names = recording.attendeeIDs.compactMap { id -> String? in
+    func hotwords(attendees: [Person.ID], words: [String] = []) -> [String] {
+        let names = attendees.compactMap { id -> String? in
             guard let person = library.person(id), !person.isUnnamedMe else {
                 return nil
             }
@@ -500,6 +516,8 @@ extension ProcessingQueue {
         public var words: [String]
         /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
         public var usesHotwords: Bool
+        /// Live text can be made while a transcription runs, so that lets a recording meanwhile have its turns.
+        public var isLiveOn: Bool
 
         public init(
             modelID: String,
@@ -508,7 +526,8 @@ extension ProcessingQueue {
             languageName: @escaping @Sendable (String) -> String,
             terms: TermReplacements = TermReplacements(),
             words: [String] = [],
-            usesHotwords: Bool = false
+            usesHotwords: Bool = false,
+            isLiveOn: Bool = false
         ) {
             self.modelID = modelID
             self.modelDirectory = modelDirectory
@@ -517,6 +536,7 @@ extension ProcessingQueue {
             self.terms = terms
             self.words = words
             self.usesHotwords = usesHotwords
+            self.isLiveOn = isLiveOn
         }
     }
 }

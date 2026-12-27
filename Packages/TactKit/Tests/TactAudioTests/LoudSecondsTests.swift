@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 import Testing
 @testable import TactAudio
 
@@ -82,6 +83,33 @@ import Testing
         try damaged.write(to: url)
         let read = TrackWriter.sound(in: url, enough: 60)
         #expect(read == nil || (read?.all ?? 0) > 3)
+    }
+
+    /// Live text can begin in the middle of a recording and end before it does.
+    @Test func aListenerHearsFromWhenItComesUntilItGoes() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).aac")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, name: "test")
+        let heard = Mutex<[Double]>([])
+        writer.start(atHostSeconds: 0)
+        for index in 0..<30 {
+            if index == 10 {
+                writer.listen { audio in
+                    if case .samples(_, let start) = audio {
+                        heard.withLock { $0.append(start) }
+                    }
+                }
+            } else if index == 20 {
+                writer.listen(nil)
+            }
+            writer.append(try chunk(at: Double(index) / 10, volume: 0.2))
+        }
+        let stats = writer.finish(atHostSeconds: 3)
+        #expect(abs(stats.secondsWritten - 3) < 0.11)
+        let starts = heard.withLock { $0 }
+        #expect(starts.count == 10)
+        #expect(abs((starts.first ?? 0) - 1) < 0.05)
+        #expect(abs((starts.last ?? 0) - 1.9) < 0.05)
     }
 
     @Test func aMissingFileTellsNothing() {

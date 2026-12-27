@@ -5,6 +5,10 @@
 - `App/` is a thin app target: status item, popover, main window and wiring. No business logic.
 - `Engine/` is the XPC helper (`Kryptic.Tact.Engine`). It is stateless: a job carries file paths and
   voice prints, the helper returns a result. It never opens the database and quits when idle.
+  Live text is the one thing that lasts: a session per recording, fed through `LiveTap` and cut into pieces
+  by `LivePieceCutter`. `LiveRule` says when it is made; `liveTextOff` in the defaults stops all of it, and
+  `capturesLiveText` lets its panel into screenshots. Everything that uses the model takes a turn in
+  `EngineTurns`. Nothing of live text may ever block or fail the recording or a transcription.
 - `Packages/TactKit/` holds all logic in one package:
   - `TactEngineKit`: job and result types, `Transcriber`/`Diarizer` protocols, the pure pipeline, the
     XPC contract and client.
@@ -49,9 +53,9 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
   `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `GrowingBox`, `Spinner`,
-  `symbolSwap` and `numberRoll`. One part stops movement: a view that is swapped for another and can
-  change as it goes is marked `stillOnceReplaced`, or it stays over the new one until its own animation
-  has ended.
+  `symbolSwap`, `numberRoll` and `Drawer`, the live text's handle with its panel. One part stops
+  movement: a view that is swapped for another and can change as it goes is marked `stillOnceReplaced`,
+  or it stays over the new one until its own animation has ended.
 - **Hover** has three forms, because an animation only reaches what is inside the view it is put on.
   `tracksHover` is for a view that draws its own hover. `reportsHover(to:)` is for a state that is drawn
   outside the view, like the outline of the box a button sits in. `hoverTint` eases a text's colour and

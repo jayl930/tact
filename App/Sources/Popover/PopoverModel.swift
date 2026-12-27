@@ -315,6 +315,32 @@ final class PopoverModel {
         return list[(i + step + list.count) % list.count]
     }
 
+    // MARK: Switches
+
+    /// The meeting the two switches at the top are for: the one being recorded, or the shown one.
+    private var switchedID: Meeting.ID? {
+        if let active = app.recorder.active {
+            return active.meetingID
+        }
+        return meeting?.id
+    }
+
+    var offersLive: Bool { !app.settings.liveTextOff }
+    var showsLive: Bool { app.switches.showsLive(in: switchedID) }
+    var presentation: Bool { app.switches.presentation(in: switchedID) }
+
+    /// Kept with the meeting, like its people; the recording under way follows at once.
+    func toggleLive() {
+        app.switches.setShowsLive(!showsLive, in: switchedID)
+    }
+
+    func togglePresentation() {
+        app.switches.setPresentation(!presentation, in: switchedID)
+        if presentation, !app.recorder.isRecording {
+            app.presentation.askPermission(for: switchedID)
+        }
+    }
+
     // MARK: Recording
 
     /// The models are installed; until then Record sends people to the setup guide.

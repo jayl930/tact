@@ -1,0 +1,129 @@
+import Foundation
+import TactAudio
+import TactCore
+import TactEngineKit
+
+/// Connects a recording's audio with its live text: the tracks' samples go from the tap straight to the
+/// helper, and only the text comes by the main actor. Whether there is any is for `LiveRule` to say, and
+/// that can change while it records.
+@MainActor
+final class LiveCapture {
+    /// The recording that could be listened to, from the moment its devices start.
+    private struct Running {
+        var draft: LaunchDraft
+        var session: RecordingSession
+        var isPaused = false
+        /// Listens to it while text is made.
+        var tap: LiveTap?
+    }
+
+    let transcript: LiveTranscript
+    private let engine: LiveEngineClient
+    private let queue: ProcessingQueue
+    /// Whether text is to be made now, of a recording of this meeting.
+    private let makesText: (Meeting.ID?) -> Bool
+    private var recording: Running?
+
+    init(queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
+        let engine = LiveEngineClient()
+        self.engine = engine
+        self.queue = queue
+        self.makesText = makesText
+        let transcript = LiveTranscript(engine: engine)
+        self.transcript = transcript
+        queue.liveExplainsCrash = { [weak transcript] in transcript?.explainsCrash ?? false }
+        // Both live as long as the app.
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak transcript] _ in
+            MainActor.assumeIsolated { transcript?.setTooWarm(Self.isTooWarm) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.follow() }
+        }
+    }
+
+    private static var isTooWarm: Bool {
+        [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+    }
+
+    /// A recording is starting. Without live text it isn't even listened to.
+    func begin(_ draft: LaunchDraft, _ session: RecordingSession) {
+        end()
+        recording = Running(draft: draft, session: session)
+        follow()
+    }
+
+    func setPaused(_ paused: Bool) {
+        recording?.isPaused = paused
+        if paused {
+            transcript.pause()
+        } else {
+            transcript.resume()
+        }
+    }
+
+    /// The recording is over, or didn't start.
+    func end() {
+        stopListening()
+        recording = nil
+        transcript.end()
+    }
+
+    /// Begins or stops making text when what decides that has changed: the meeting's switch, Low Power
+    /// Mode, or a model that got ready. Begun in the middle, it has what is said from there on. Stopped, it
+    /// keeps what it has.
+    func follow() {
+        guard let recording else {
+            return
+        }
+        let wanted = makesText(recording.draft.meetingID)
+        if wanted, recording.tap == nil {
+            startListening(to: recording)
+        } else if !wanted, recording.tap != nil {
+            stopListening()
+            transcript.setResting(true)
+        }
+    }
+
+    private func startListening(to recording: Running) {
+        if transcript.hasBegun {
+            transcript.setResting(false)
+        } else if let job = queue.liveJob(language: recording.draft.language, attendeeIDs: recording.draft.attendeeIDs) {
+            transcript.setTooWarm(Self.isTooWarm)
+            transcript.begin(job)
+            if recording.isPaused {
+                transcript.pause()
+            }
+        } else {
+            return
+        }
+        let tap = LiveTap { [engine] batch, done in
+            engine.send(LiveAudio(track: batch.source.track, start: batch.start, samples: batch.samples), done: done)
+        } onPause: { [engine] source in
+            engine.flush(source.track)
+        }
+        self.recording?.tap = tap
+        recording.session.listen { tap.take($0, from: $1) }
+    }
+
+    private func stopListening() {
+        guard let tap = recording?.tap else {
+            return
+        }
+        recording?.session.listen(nil)
+        tap.close()
+        recording?.tap = nil
+    }
+}
+
+extension RecordingSession.Source {
+    fileprivate var track: TrackKind {
+        switch self {
+        case .microphone: .mic
+        case .systemAudio: .system
+        }
+    }
+}

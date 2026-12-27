@@ -8,7 +8,10 @@ final class ServiceDelegate: NSObject, NSXPCListenerDelegate {
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         connection.exportedInterface = NSXPCInterface(with: (any EngineServiceProtocol).self)
         connection.remoteObjectInterface = NSXPCInterface(with: (any EngineProgressReceiver).self)
-        connection.exportedObject = EngineServiceImpl(connection: connection)
+        let service = EngineServiceImpl(connection: connection)
+        connection.exportedObject = service
+        // Tact went away without ending its live text: the helper must not stay for it.
+        connection.invalidationHandler = { [weak service] in service?.endLive() }
         connection.resume()
         return true
     }
@@ -17,6 +20,7 @@ final class ServiceDelegate: NSObject, NSXPCListenerDelegate {
 final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Sendable {
     private let lock = NSLock()
     private var tasks: [String: Task<Void, Never>] = [:]
+    private var live: LiveSession?
     private weak var connection: NSXPCConnection?
     private let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Service")
 
@@ -33,7 +37,8 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
                 modelID: meeting.modelID,
                 modelPath: URL(fileURLWithPath: meeting.modelDirectory).appendingPathComponent("model.bin").path,
                 encoderPath: meeting.encoderDirectory,
-                vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")
+                vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf"),
+                sharesEngine: meeting.sharesEngine
             )
         }
         let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Diarizer")
@@ -90,6 +95,54 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
     func cancel(jobID: String) {
         lock.withLock { tasks[jobID] }?.cancel()
     }
+
+    func startLive(_ job: Data) {
+        endLive()
+        guard let job = try? EngineCoding.decode(LiveJob.self, from: job) else {
+            logger.error("Unreadable live text job")
+            return
+        }
+        let receiver = connection?.remoteObjectProxy as? any EngineProgressReceiver
+        let id = job.id.uuidString
+        let session = LiveSession(job, vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")) { event in
+            if let data = try? EngineCoding.encode(event) {
+                receiver?.live(data, sessionID: id)
+            }
+        }
+        lock.withLock { live = session }
+    }
+
+    func liveAudio(_ samples: Data, track: String, start: Double, sessionID: String, reply: @escaping @Sendable () -> Void) {
+        guard let session = session(sessionID), let track = TrackKind(rawValue: track) else {
+            reply()
+            return
+        }
+        session.hear(LiveAudio(track: track, start: start, data: samples), done: reply)
+    }
+
+    func flushLive(track: String, sessionID: String) {
+        if let track = TrackKind(rawValue: track) {
+            session(sessionID)?.flush(track)
+        }
+    }
+
+    func endLive(sessionID: String) {
+        if session(sessionID) != nil {
+            endLive()
+        }
+    }
+
+    func endLive() {
+        let ended = lock.withLock {
+            defer { live = nil }
+            return live
+        }
+        ended?.end()
+    }
+
+    private func session(_ id: String) -> LiveSession? {
+        lock.withLock { live?.id == id ? live : nil }
+    }
 }
 
 /// At most ~4 progress messages per second.
@@ -109,7 +162,7 @@ final class ProgressThrottle: @unchecked Sendable {
     }
 }
 
-/// Exits the helper 30 s after the last job; launchd starts it again on the next message.
+/// Exits the helper 30 s after the last job or live session; launchd starts it again on the next message.
 final class IdleExit: @unchecked Sendable {
     static let shared = IdleExit()
     private let lock = NSLock()

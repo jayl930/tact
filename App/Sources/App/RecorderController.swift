@@ -39,6 +39,7 @@ final class RecorderController {
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let live: LiveCapture
     @ObservationIgnored private let recordingsDirectory: URL
     @ObservationIgnored private var session: RecordingSession?
     /// The recording being started or made. A new one on every Record, so anything still arriving from an
@@ -46,10 +47,11 @@ final class RecorderController {
     @ObservationIgnored private var recordingID: UUID?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Recorder")
 
-    init(library: Library, queue: ProcessingQueue, settings: AppSettings, recordingsDirectory: URL) {
+    init(library: Library, queue: ProcessingQueue, settings: AppSettings, live: LiveCapture, recordingsDirectory: URL) {
         self.library = library
         self.queue = queue
         self.settings = settings
+        self.live = live
         self.recordingsDirectory = recordingsDirectory
     }
 
@@ -112,19 +114,23 @@ final class RecorderController {
             Task { await startCapture(id) }
         case .pauseCapture:
             session?.pause()
+            live.setPaused(true)
             pausedSince = HostClock.now
         case .resumeCapture:
             session?.resume()
+            live.setPaused(false)
             if let since = pausedSince {
                 pausedTotal += HostClock.now - since
             }
             pausedSince = nil
         case .stopCapture:
+            live.end()
             Task { await stopCapture() }
         case .notify(let message):
             lastError = message
             Notifier.post(title: "Tact", body: ErrorText.show(message))
         case .finishRecording:
+            live.end()
             micSilent = false
             active = nil
             startedAt = nil
@@ -156,6 +162,7 @@ final class RecorderController {
             session.onEvent = { [weak self] event in
                 Task { @MainActor in self?.handle(event, from: id) }
             }
+            live.begin(draft, session)
             try await session.start()
         } catch {
             logger.error("Start failed: \(error.localizedDescription, privacy: .public)")

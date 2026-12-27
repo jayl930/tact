@@ -144,9 +144,9 @@ public enum EchoFilter {
         var dropped = Array(repeating: false, count: words.count)
         for remote in system {
             let during = words.indices.filter { starts[$0] >= remote.start - 0.3 && starts[$0] < remote.end + 0.3 }
-            let grams = bigrams(during.map { words[$0] }.joined())
+            let heard = during.map { words[$0] }.joined()
             // Fewer than five letters can't tell an echo from someone in the room saying the same "네".
-            guard grams.count >= 4, Double(shared(grams, bigrams(remote.text))) / Double(grams.count) >= 0.6 else {
+            guard letters(heard).count >= 5, share(of: heard, in: remote.text) >= 0.6 else {
                 continue
             }
             for i in during {
@@ -183,10 +183,9 @@ public enum EchoFilter {
     }
 
     private static func isEcho(_ line: Utterance, of remote: Utterance, slack: Double) -> Bool {
-        let words = bigrams(line.text)
         // "네" after the other side's "네" is an answer. Something that short is only an echo when
         // both were said at the same moment.
-        guard words.count >= 7 else {
+        guard letters(line.text).count >= 8 else {
             let overlap = min(line.end, remote.end) - max(line.start, remote.start)
             return overlap >= (line.end - line.start) / 2 && similarity(line.text, remote.text) >= 0.6
         }
@@ -195,17 +194,27 @@ public enum EchoFilter {
         }
         // The mic may hear one long remote line in pieces.
         return similarity(line.text, remote.text) >= 0.6
-            || Double(shared(words, bigrams(remote.text))) / Double(words.count) >= 0.8
+            || share(of: line.text, in: remote.text) >= 0.8
     }
 
     /// Dice coefficient over character bigrams, ignoring spaces and punctuation.
     public static func similarity(_ a: String, _ b: String) -> Double {
-        let x = bigrams(a)
-        let y = bigrams(b)
+        let x = grams(a, of: 2)
+        let y = grams(b, of: 2)
         guard !x.isEmpty, !y.isEmpty else {
             return 0
         }
         return 2 * Double(shared(x, y)) / Double(x.count + y.count)
+    }
+
+    /// How much of a text is also in another one, usually a longer one. A long English sentence has most pairs
+    /// of letters somewhere, also those of words nobody said in it, so there it takes three in a row.
+    /// A Korean letter is a whole syllable: two are enough.
+    static func share(of text: String, in other: String) -> Double {
+        let said = letters(text)
+        let size = said.count { $0.isASCII } * 2 > said.count ? 3 : 2
+        let parts = grams(text, of: size)
+        return parts.isEmpty ? 0 : Double(shared(parts, grams(other, of: size))) / Double(parts.count)
     }
 
     private static func shared(_ x: [String], _ y: [String]) -> Int {
@@ -223,11 +232,16 @@ public enum EchoFilter {
         return shared
     }
 
-    private static func bigrams(_ text: String) -> [String] {
-        let chars = Array(text.lowercased().filter { $0.isLetter || $0.isNumber })
-        guard chars.count >= 2 else {
+    private static func letters(_ text: String) -> [Character] {
+        Array(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    /// Every run of `size` letters, or the whole text if it is shorter.
+    private static func grams(_ text: String, of size: Int) -> [String] {
+        let chars = letters(text)
+        guard chars.count >= size else {
             return chars.isEmpty ? [] : [String(chars)]
         }
-        return (0..<(chars.count - 1)).map { String(chars[$0...($0 + 1)]) }
+        return (0...(chars.count - size)).map { String(chars[$0..<($0 + size)]) }
     }
 }

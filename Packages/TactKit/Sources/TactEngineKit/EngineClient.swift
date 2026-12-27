@@ -181,4 +181,7 @@ private final class ProgressSink: NSObject, EngineProgressReceiver, @unchecked S
         }
         client?.report(EngineProgress(stage: stage, fraction: fraction), jobID: jobID)
     }
+
+    /// Live text has a connection of its own, see `LiveEngineClient`.
+    func live(_ event: Data, sessionID: String) {}
 }

@@ -8,6 +8,7 @@ struct MeetingsPage: View {
     private static let rowHeight: CGFloat = Metrics.twoLineRow + 2
 
     @Environment(Library.self) private var library
+    @Environment(AppSettings.self) private var settings
     @Environment(Navigation.self) private var navigation
     /// Just added, so the list scrolls to it.
     @State private var added: UUID?
@@ -197,7 +198,10 @@ struct MeetingsPage: View {
                 name: name,
                 colorIndex: library.meetings.count % Person.colorCount,
                 folderID: nil,
-                position: (library.meetings.map(\.position).max() ?? -1) + 1
+                position: (library.meetings.map(\.position).max() ?? -1) + 1,
+                // As they are for a meeting that isn't saved: whoever has them on wants them here too.
+                showsLive: settings.showsLive,
+                presentation: settings.presentation
             )
             try? library.save(meeting)
             withAnimation(Motion.row) { drafting = false }

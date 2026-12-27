@@ -98,14 +98,43 @@ private final class FakeRuns {
 
     @Test func progressOnlyGoesUp() {
         let chunks = [0.0...1.0, 2.0...5.0, 6.0...7.0]
-        for long in [Self.korean, "OK."] {
-            let fake = FakeRuns([0: ("ねえ。", "네."), 2: (long, "?"), 6: ("Ne.", "네.")])
+        for long in [Self.korean, "OK.", "ねえ、ねえ。"] {
+            let fake = FakeRuns([0: ("ねえ。", "네."), 2: (long, "네, 네."), 6: ("Ne.", "네.")])
             _ = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto", ifUnclear: "ko"), run: fake.run)
             let seen = fake.passes.flatMap { pass in [0, 0.5, 1].map(pass.progress) }
             #expect(seen == seen.sorted())
             #expect(seen.first == 0)
             #expect(seen.last == 1)
         }
+    }
+
+    /// Said closely, they are one chunk that is long enough to count as clear.
+    @Test func severalShortAnswersInOneChunkAreTriedInKorean() {
+        let chunks = [0.0...4.0, 5.0...5.5, 8.0...14.0, 15.0...19.0]
+        let fake = FakeRuns([
+            0: ("ねえ、まんねよ、ねえ。", "네, 맞아요, 네."), 5: ("ねえ。", "네."), 8: (Self.korean, "?"), 15: ("待んねよ。OK.", "맞네요. OK."),
+        ])
+        let heard = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto"), run: fake.run)
+        #expect(fake.passes.map(\.language) == ["auto", "ko", "ko"])
+        #expect(fake.passes.map(\.chunks) == [[chunks[0], chunks[2], chunks[3]], [chunks[0], chunks[3]], [chunks[1]]])
+        #expect(heard.language == "ko")
+        #expect(heard.output.segments.map(\.text) == ["네, 맞아요, 네.", "네.", Self.korean, "맞네요. OK."])
+        #expect(heard.output.words.map(\.text).joined(separator: " ") == heard.output.segments.map(\.text).joined(separator: " "))
+
+        // Nothing else was said: they tell the language of the short one.
+        let alone = LanguagePasses.transcribe(Array(chunks[0...1]), in: LanguageChoice("auto"), run: fake.run)
+        #expect(alone.language == "ko")
+        #expect(alone.output.segments.map(\.text) == ["네, 맞아요, 네.", "네."])
+    }
+
+    /// It comes out in Japanese again, but for a few words.
+    @Test func japaneseStaysAsItWasHeard() {
+        let chunks = [0.0...6.0, 7.0...10.0, 11.0...11.5]
+        let japanese = "来週の会議は水曜日の午後三時から始めたいと思います。"
+        let fake = FakeRuns([0: (japanese, japanese + "?"), 7: ("はい、いいですね。", "하이, 이리스네."), 11: ("はい。", "하이.")])
+        let heard = LanguagePasses.transcribe(chunks, in: LanguageChoice("auto"), run: fake.run)
+        #expect(heard.output.segments.map(\.text) == [japanese, "はい、いいですね。", "はい。"])
+        #expect(heard.language == "auto")
     }
 
     @Test func aRunThatStopsStopsAll() {

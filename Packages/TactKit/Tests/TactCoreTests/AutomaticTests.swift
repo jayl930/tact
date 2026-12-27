@@ -150,7 +150,7 @@ private func automatic(hasSystemTrack: Bool = true) -> Recording {
         try db.write { db in
             for (position, mode) in [MeetingMode.inPerson, .online, .hybrid].enumerated() {
                 try Meeting(name: mode.rawValue, colorIndex: 0, mode: mode, language: position == 0 ? "ko" : "en",
-                            folderID: nil, position: position).insert(db)
+                            folderID: nil, position: position).insert(db, without: ["showsLive", "presentation"])
             }
         }
         try AppDatabase.migrator.migrate(db)

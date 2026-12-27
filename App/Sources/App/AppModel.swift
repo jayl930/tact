@@ -14,6 +14,9 @@ final class AppModel {
     let library: Library
     let queue: ProcessingQueue
     let recorder: RecorderController
+    /// The text of what is being said, while recording.
+    let live: LiveTranscript
+    private let liveCapture: LiveCapture
     let models: ModelStore
     let neuralEngine: NeuralEngineStore
     let engine: EngineClient
@@ -22,6 +25,8 @@ final class AppModel {
     let plugins: PluginRunner
     let summarizer: Summarizer
     let presentation = PresentationMode()
+    /// Live text and Presentation Mode, for each meeting.
+    let switches: MeetingSwitches
     let access = RecordingAccess()
     /// A recording begins or is over, for what is built after the services.
     @ObservationIgnored var onRecordingChange: ((Bool) -> Void)?
@@ -37,7 +42,7 @@ final class AppModel {
     init() throws {
         let settings = AppSettings()
         let db = try AppDatabase.open(at: Self.support.appendingPathComponent("Library.sqlite"),
-                                      summaryFolder: settings.summaryFolderID)
+                                      summaryFolder: settings.summaryFolderID, presentation: AppSettings.presentation())
         let library = Library(db: db)
         if library.hasReadRecordings {
             settings.settlePlaces(in: library.folders)
@@ -52,24 +57,13 @@ final class AppModel {
             engine: engine
         )
         let neuralEngine = NeuralEngineStore(models: models, settings: settings, engine: engine)
-        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine] in
-            // A model removed from disk makes recordings wait rather than fail.
-            guard models.isReady(modelID: settings.modelID), !neuralEngine.isPreparing,
-                  let directory = models.modelDirectory(for: settings.modelID) else {
-                return nil
-            }
-            return .init(
-                modelID: settings.modelID,
-                modelDirectory: directory.path,
-                encoderDirectory: neuralEngine.encoderDirectory,
-                languageName: { Languages.name($0) },
-                terms: settings.glossary.replacements,
-                words: settings.glossary.words,
-                usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords
-            )
+        let switches = MeetingSwitches(library: library, settings: settings)
+        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine, switches] in
+            Self.transcription(settings, models, neuralEngine, switches)
         }
         self.settings = settings
         self.library = library
+        self.switches = switches
         // Each copy of Tact keeps its plugins' keys under its own name in the Keychain.
         let secrets = KeychainPluginSecrets(service: (Bundle.main.bundleIdentifier ?? "Kryptic.Tact") + ".plugins")
         self.plugins = PluginRunner(library: library, secrets: secrets)
@@ -85,10 +79,16 @@ final class AppModel {
         }
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
+        let liveCapture = LiveCapture(queue: queue) { [settings, neuralEngine, switches] meetingID in
+            Self.makesText(settings, neuralEngine, isShown: switches.showsLive(in: meetingID))
+        }
+        self.liveCapture = liveCapture
+        self.live = liveCapture.transcript
         self.recorder = RecorderController(
             library: library,
             queue: queue,
             settings: settings,
+            live: liveCapture,
             recordingsDirectory: audio
         )
         self.voices = VoiceTeacher(
@@ -98,6 +98,38 @@ final class AppModel {
         )
         connectSummaries()
         connectModels()
+        connectSwitches()
+    }
+
+    /// What transcripts are made with now, and live text; nil while no model is ready.
+    private static func transcription(
+        _ settings: AppSettings, _ models: ModelStore, _ neuralEngine: NeuralEngineStore, _ switches: MeetingSwitches
+    ) -> ProcessingQueue.Context? {
+        // A model removed from disk makes recordings wait rather than fail.
+        guard models.isReady(modelID: settings.modelID), !neuralEngine.isPreparing,
+              let directory = models.modelDirectory(for: settings.modelID) else {
+            return nil
+        }
+        return .init(
+            modelID: settings.modelID,
+            modelDirectory: directory.path,
+            encoderDirectory: neuralEngine.encoderDirectory,
+            languageName: { Languages.name($0) },
+            terms: settings.glossary.replacements,
+            words: settings.glossary.words,
+            usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords,
+            isLiveOn: makesText(settings, neuralEngine, isShown: switches.usesLive)
+        )
+    }
+
+    /// Whether a recording gets live text now.
+    private static func makesText(_ settings: AppSettings, _ neuralEngine: NeuralEngineStore, isShown: Bool) -> Bool {
+        LiveRule(
+            isOff: settings.liveTextOff,
+            isShown: isShown,
+            usesNeuralEngine: neuralEngine.encoderDirectory != nil,
+            savesPower: ProcessInfo.processInfo.isLowPowerModeEnabled
+        ).makesText
     }
 
     /// New or removed models, and the Neural Engine once it is prepared, let waiting recordings start.
@@ -109,7 +141,31 @@ final class AppModel {
         models.onChange = modelsChanged
         settings.onModelChange = modelsChanged
         models.wasPrepared = { [weak neuralEngine] _ in neuralEngine?.wasPrepared ?? true }
-        neuralEngine.onChange = { [weak queue] in queue?.kick() }
+        neuralEngine.onChange = { [weak queue, weak liveCapture] in
+            queue?.kick()
+            // A recording that began while it was being prepared.
+            liveCapture?.follow()
+        }
+    }
+
+    /// A switch of the meeting being recorded changes the recording, there and then.
+    private func connectSwitches() {
+        switches.onChange = { [weak self] in
+            guard let self else {
+                return
+            }
+            liveCapture.follow()
+            if recorder.isRecording {
+                applyPresentation(recording: true)
+            }
+        }
+        presentation.onFailure = { [switches] in switches.setPresentation(false, in: $0) }
+    }
+
+    /// Presentation Mode of the meeting being recorded, for as long as it is.
+    private func applyPresentation(recording: Bool) {
+        let meetingID = recorder.active?.meetingID
+        presentation.apply(hides: recording && switches.presentation(in: meetingID), for: meetingID)
     }
 
     /// The app's language reaches the files Tact writes. Summaries are named after their transcripts'
@@ -168,8 +224,8 @@ final class AppModel {
 
     func launch() {
         presentation.restoreAfterCrash()
-        recorder.onActiveChange = { [weak self, presentation, voices] active in
-            presentation.recordingChanged(active)
+        recorder.onActiveChange = { [weak self, voices] active in
+            self?.applyPresentation(recording: active)
             self?.onRecordingChange?(active)
             // The mic would record it.
             if active {

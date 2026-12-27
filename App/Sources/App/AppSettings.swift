@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import Foundation
 import Observation
 import TactCore
@@ -72,6 +73,15 @@ final class AppSettings {
     /// Off at first: macOS turns every other app down by 8 dB while it cleans up the mic, and garbles the
     /// speakers' echo so the transcript repeats the other side in wrong words.
     var voiceCleanup: VoiceCleanup { didSet { defaults.set(voiceCleanup.rawValue, forKey: "voiceCleanup") } }
+    /// The switches at the top of the popover, for "New meeting". A saved meeting has its own.
+    var showsLive: Bool { didSet { defaults.set(showsLive, forKey: "showsLive") } }
+    var presentation: Bool { didSet { defaults.set(presentation, forKey: Self.presentationKey) } }
+    /// Where the live text's handle was dragged to.
+    var drawerPlace: DrawerPlace { didSet { defaults.set(drawerPlace.stored, forKey: "liveDrawerPlace") } }
+    /// Not in Settings: no text is made while recording, and nothing about it shows.
+    let liveTextOff: Bool
+    /// Not in Settings: the live text is in screenshots and shared screens too, for QA.
+    let capturesLiveText: Bool
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
     /// The mic to record from (`Microphone.id`); nil follows the Mac's own choice.
@@ -97,6 +107,7 @@ final class AppSettings {
     }
     @ObservationIgnored var onShowsInDockChange: (() -> Void)?
     private static let showsInDockKey = "showsInDock"
+    private static let presentationKey = "presentationMode"
     /// Lets recordings that waited for a model start once one is picked.
     @ObservationIgnored var onModelChange: (() -> Void)?
     /// Words to spell the user's way, mostly remembered from corrections in transcripts.
@@ -184,6 +195,11 @@ final class AppSettings {
         appLanguage = AppLanguage(rawValue: defaults.string(forKey: "appLanguage") ?? "")
             ?? .initial(preferredLanguages: Locale.preferredLanguages)
         voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .off
+        showsLive = defaults.bool(forKey: "showsLive")
+        presentation = Self.presentation(defaults)
+        drawerPlace = DrawerPlace(stored: defaults.string(forKey: "liveDrawerPlace"))
+        liveTextOff = defaults.bool(forKey: "liveTextOff")
+        capturesLiveText = defaults.bool(forKey: "capturesLiveText")
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
         microphoneID = defaults.string(forKey: "microphoneID")
@@ -218,6 +234,11 @@ final class AppSettings {
     /// Readable before there are settings: the Dock icon is decided while Tact is still launching.
     static func showsInDock(_ defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: showsInDockKey) as? Bool ?? true
+    }
+
+    /// Before each meeting had its own this was Presentation Mode's one switch, which they start with.
+    static func presentation(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: presentationKey)
     }
 
     /// Set app-wide so every window and the menu bar panel switch at once; nil follows the system.

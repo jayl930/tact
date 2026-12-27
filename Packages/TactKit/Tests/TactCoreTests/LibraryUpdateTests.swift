@@ -4,13 +4,15 @@ import Testing
 import TactEngineKit
 @testable import TactCore
 
-extension Recording {
+extension PersistableRecord {
     /// As a version before those columns wrote it.
     func insert(_ db: Database, without later: [String]) throws {
         let values = try databaseDictionary.filter { !later.contains($0.key) }
         let columns = values.keys.sorted()
-        try db.execute(sql: "INSERT INTO recording (\(columns.joined(separator: ", "))) VALUES (\(databaseQuestionMarks(count: columns.count)))",
-                       arguments: StatementArguments(columns.map { values[$0] }))
+        try db.execute(sql: """
+            INSERT INTO \(Self.databaseTableName) (\(columns.joined(separator: ", ")))
+            VALUES (\(databaseQuestionMarks(count: columns.count)))
+            """, arguments: StatementArguments(columns.map { values[$0] }))
     }
 }
 

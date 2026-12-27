@@ -4,7 +4,7 @@ import SwiftUI
 /// What the gallery shows, in the order of its list. A new moving part of the design system gets a case
 /// here and a view of its own.
 enum Demo: CaseIterable, Identifiable {
-    case timings, press, highlight, segmented, menu, appearing, rows, pageSlide, nextValue, cards, growing, symbols, spinner
+    case timings, press, highlight, segmented, menu, appearing, rows, pageSlide, nextValue, cards, growing, drawer, symbols, spinner
 
     var id: Self { self }
 
@@ -21,6 +21,7 @@ enum Demo: CaseIterable, Identifiable {
         case .nextValue: tr("Next value", "다음 값")
         case .cards: tr("Popover cards", "팝오버 카드")
         case .growing: tr("Growing button", "커지는 버튼")
+        case .drawer: tr("Edge drawer", "화면 끝 서랍")
         case .symbols: tr("Symbols and numbers", "기호와 숫자")
         case .spinner: tr("Spinner", "스피너")
         }
@@ -39,6 +40,7 @@ enum Demo: CaseIterable, Identifiable {
         case .nextValue: NextValueDemo()
         case .cards: CardsDemo()
         case .growing: GrowingDemo()
+        case .drawer: DrawerDemo()
         case .symbols: SymbolsDemo()
         case .spinner: SpinnerDemo()
         }
