@@ -14,22 +14,22 @@ struct LiveDrawerView: View {
     }
 }
 
-/// What has been said so far, the newest at the bottom, and nothing else: no names, no buttons. It follows
-/// what is said until the user scrolls back, and again once they return to its end.
+/// What has been said so far and by whom, the newest at the bottom, and nothing else: no buttons. It
+/// follows what is said until the user scrolls back, and again once they return to its end.
 struct LiveTextView: View {
-    /// A line as it is drawn.
-    private struct Row: Identifiable {
-        var line: LiveLine
-        var gap: Double
-        var strength: Double
-
-        var id: LiveLine.ID { line.id }
+    /// All there is to show.
+    private struct Said: Equatable {
+        var lines: [LiveLine] = []
+        var names = LiveNames()
+        var knowsSides = false
     }
 
     /// What the text rolls up for.
     private struct Tail: Equatable {
         var count: Int
         var last: LiveLine.ID?
+        /// A label that comes late makes the text longer too.
+        var headroom: Double
         var hasDots: Bool
         var note: String?
     }
@@ -57,19 +57,22 @@ struct LiveTextView: View {
     /// Lines that come from now on are new, and fade in.
     @State private var hasAppeared = false
     /// What was shown last, for when the recording ends and takes its text while the panel is still leaving.
-    @State private var kept: (lines: [LiveLine], knowsSides: Bool) = ([], false)
+    @State private var kept = Said()
 
     private static let height = DrawerGeometry.panel.height - 26
     /// How far down from the top the text fades.
     private static let fade: CGFloat = 26
 
     var body: some View {
-        let shown = rows
-        let tail = Tail(count: shown.count, last: shown.last?.id, hasDots: hasDots, note: note)
+        let said = said
+        let shown = rows(of: said)
+        let tail = Tail(
+            count: shown.count, last: shown.last?.id, headroom: LiveLook.headroom(shown), hasDots: hasDots, note: note
+        )
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { row in
-                    LiveRow(text: row.line.text, strength: row.strength, isNew: hasAppeared)
+                    LiveLineView(row: row, isNew: hasAppeared)
                         .padding(.top, CGFloat(row.gap))
                         // It fades in by itself, and one that goes is gone.
                         .transition(.identity)
@@ -124,11 +127,11 @@ struct LiveTextView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Live captions", "실시간 자막"))
         .onAppear {
-            start = LiveLook.start(of: lines.count, from: 0)
+            start = LiveLook.start(of: said.lines.count, from: 0)
             keep()
             hasAppeared = true
         }
-        .onChange(of: live.lines) { keep() }
+        .onChange(of: said) { keep() }
         .onChange(of: tail) {
             if follows {
                 roll()
@@ -142,32 +145,18 @@ struct LiveTextView: View {
 
     private var isRecording: Bool { recorder.state == .recording || recorder.state == .paused }
 
-    private var lines: [LiveLine] { isRecording ? live.lines : kept.lines }
-
-    private var knowsSides: Bool {
-        guard isRecording, let mode = recorder.active?.mode else {
-            return kept.knowsSides
-        }
-        return LiveLook.knowsSides(mode: mode, hasOtherSide: live.hasOtherSide)
+    private var said: Said {
+        isRecording ? Said(lines: live.lines, names: live.names, knowsSides: live.knowsSides) : kept
     }
 
-    private var rows: [Row] {
-        let all = lines
-        let sides = knowsSides
-        let first = hasAppeared ? start : LiveLook.start(of: all.count, from: 0)
-        return all.indices.dropFirst(first).map { index in
-            let line = all[index]
-            return Row(
-                line: line,
-                gap: LiveLook.gap(from: index > first ? all[index - 1].track : nil, to: line.track),
-                strength: LiveLook.strength(of: line.track, isNewest: index == all.count - 1, knowsSides: sides)
-            )
-        }
+    private func rows(of said: Said) -> [LiveRow] {
+        let first = hasAppeared ? start : LiveLook.start(of: said.lines.count, from: 0)
+        return LiveLook.rows(said.lines, from: first, names: said.names, knowsSides: said.knowsSides)
     }
 
     private func keep() {
         if isRecording {
-            kept = (live.lines, knowsSides)
+            kept = said
         }
     }
 
@@ -198,7 +187,7 @@ struct LiveTextView: View {
     /// A long meeting is drawn from its last few hundred lines. The ones before go in a quiet moment, all
     /// of them out of sight, and never while the user has scrolled back among them.
     private func letGoOfOldLines() async {
-        guard LiveLook.start(of: lines.count, from: start) != start else {
+        guard LiveLook.start(of: said.lines.count, from: start) != start else {
             return
         }
         try? await Task.sleep(for: Motion.savedFor)
@@ -208,7 +197,7 @@ struct LiveTextView: View {
         var atOnce = Transaction()
         atOnce.disablesAnimations = true
         withTransaction(atOnce) {
-            start = LiveLook.start(of: lines.count, from: start)
+            start = LiveLook.start(of: said.lines.count, from: start)
             position.scrollTo(edge: .bottom)
         }
     }
@@ -264,29 +253,66 @@ struct LiveTextView: View {
     }
 }
 
-/// One line. A new one fades in, and it steps back once another is the newest.
-private struct LiveRow: View {
-    let text: String
-    let strength: Double
+/// One line, under who says it. A new one fades in, and it steps back once another is the newest.
+private struct LiveLineView: View {
+    let row: LiveRow
+    let isNew: Bool
     @State private var isIn: Bool
 
-    init(text: String, strength: Double, isNew: Bool) {
-        self.text = text
-        self.strength = strength
+    init(row: LiveRow, isNew: Bool) {
+        self.row = row
+        self.isNew = isNew
         _isIn = State(initialValue: !isNew)
     }
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 13))
-            // 20 pt from line to line, also from one row to the next.
-            .lineSpacing(4)
-            .padding(.vertical, 2)
+        let name = row.label?.text(.current)
+        VStack(alignment: .leading, spacing: 0) {
+            if let name, row.showsLabel {
+                LiveNameView(name: name, isNew: isNew)
+                    // It fades in by itself, and is gone at once.
+                    .transition(.identity)
+            }
+            Text(row.line.text)
+                .font(.system(size: 13))
+                // 20 pt from line to line, also from one row to the next.
+                .lineSpacing(4)
+                .padding(.vertical, 2)
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(isIn ? row.strength : 0)
+                .animation(Motion.line, value: isIn ? row.strength : 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { isIn = true }
+        // Whose line it is, also where that isn't written again.
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel([name, row.line.text].compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+/// Who says the lines under it. It fades in with its line, or later when that is known later, and a number
+/// that turns into a name fades over to it in its place.
+private struct LiveNameView: View {
+    let name: String
+    @State private var isIn: Bool
+
+    init(name: String, isNew: Bool) {
+        self.name = name
+        _isIn = State(initialValue: !isNew)
+    }
+
+    var body: some View {
+        FadingText(name)
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(Palette.text)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(isIn ? strength : 0)
-            .animation(Motion.line, value: isIn ? strength : 0)
+            // The last point is under it.
+            .frame(height: CGFloat(LiveLook.labelHeight) - 1)
+            .padding(.bottom, 1)
+            .opacity(isIn ? 0.55 : 0)
+            .animation(Motion.line, value: isIn)
             .onAppear { isIn = true }
     }
 }

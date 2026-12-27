@@ -1,27 +1,66 @@
 import TactEngineKit
 
-/// How the lines of live text look beside each other. Who is talking is told by strength and distance
-/// alone: there are no names yet.
+/// A line of live text as it is drawn.
+public struct LiveRow: Equatable, Sendable, Identifiable {
+    public var line: LiveLine
+    public var label: LiveLabel?
+    /// Its label stands above it: someone else said the line before.
+    public var showsLabel: Bool
+    /// Points above it.
+    public var gap: Double
+    public var strength: Double
+
+    public var id: LiveLine.ID { line.id }
+}
+
+/// How the lines of live text look beside each other. Who is talking is told by the name above their
+/// lines, by strength and by distance.
 public enum LiveLook {
+    /// The lines from `first` on. The first one drawn always has its label.
+    public static func rows(_ lines: [LiveLine], from first: Int, names: LiveNames, knowsSides: Bool) -> [LiveRow] {
+        var rows: [LiveRow] = []
+        for (index, line) in lines.enumerated().dropFirst(first) {
+            let label = names.label(of: line)
+            let previous = rows.last
+            rows.append(LiveRow(
+                line: line,
+                label: label,
+                showsLabel: label != nil && label != previous?.label,
+                gap: gap(from: previous, to: line, label),
+                strength: strength(of: line.track, isNewest: index == lines.count - 1, knowsSides: knowsSides)
+            ))
+        }
+        return rows
+    }
+
+    /// Closer to a line of the same speaker, or while nobody is told apart, of the same side.
+    private static func gap(from previous: LiveRow?, to line: LiveLine, _ label: LiveLabel?) -> Double {
+        guard let previous else {
+            return 0
+        }
+        let isSame = previous.label == label && (label != nil || previous.line.track == line.track)
+        return isSame ? 3 : 9
+    }
+
+    /// A label with the point under it.
+    public static let labelHeight = 15.0
+
+    /// How much of the text's height the labels and gaps make: it changes when a label comes late.
+    public static func headroom(_ rows: [LiveRow]) -> Double {
+        rows.reduce(0) { $0 + $1.gap + ($1.showsLabel ? labelHeight : 0) }
+    }
+
     /// How strongly a line is drawn: the newest one fully, the other side's a little less, my own quietest.
-    public static func strength(of track: TrackKind, isNewest: Bool, knowsSides: Bool) -> Double {
+    static func strength(of track: TrackKind, isNewest: Bool, knowsSides: Bool) -> Double {
         if isNewest {
             return 0.95
         }
         return track == .mic && knowsSides ? 0.45 : 0.68
     }
 
-    /// Points above a line: closer to a line of the same side.
-    public static func gap(from previous: TrackKind?, to track: TrackKind) -> Double {
-        guard let previous else {
-            return 0
-        }
-        return previous == track ? 3 : 9
-    }
-
     /// Whether the microphone is one side of the meeting. In person it hears everyone, and in Automatic it
     /// may, until the Mac plays someone.
-    public static func knowsSides(mode: MeetingMode, hasOtherSide: Bool) -> Bool {
+    static func knowsSides(mode: MeetingMode, hasOtherSide: Bool) -> Bool {
         switch mode {
         case .inPerson: false
         case .auto: hasOtherSide

@@ -5,10 +5,12 @@
 - `App/` is a thin app target: status item, popover, main window and wiring. No business logic.
 - `Engine/` is the XPC helper (`Kryptic.Tact.Engine`). It is stateless: a job carries file paths and
   voice prints, the helper returns a result. It never opens the database and quits when idle.
-  Live text is the one thing that lasts: a session per recording, fed through `LiveTap` and cut into pieces
-  by `LivePieceCutter`. `LiveRule` says when it is made; `liveTextOff` in the defaults stops all of it, and
-  `capturesLiveText` lets its panel into screenshots. Everything that uses the model takes a turn in
-  `EngineTurns`. Nothing of live text may ever block or fail the recording or a transcription.
+  Live text is the one thing that lasts: a session per recording, fed through `LiveTap` and cut into
+  pieces by `LivePieceCutter`. `LiveRule` says when it is made; `liveTextOff` in the defaults stops all
+  of it, and `capturesLiveText` lets its panel into screenshots. Who says a line comes with it or after
+  it, and `LiveNames` in `TactCore` makes the label of it: a name, "Me" or a number that stays theirs.
+  Everything that uses the speech model takes a turn in `EngineTurns`. Nothing of live text may ever block or
+  fail the recording or a transcription.
 - `Packages/TactKit/` holds all logic in one package:
   - `TactEngineKit`: job and result types, `Transcriber`/`Diarizer` protocols, the pure pipeline, the
     XPC contract and client.
@@ -52,7 +54,7 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   gone), `dropdown`, `menu` and `chipArrival`. `.identity` is the only transition written out in screen
   code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
-  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `GrowingBox`, `Spinner`,
+  `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `FadingText`, `GrowingBox`, `Spinner`,
   `symbolSwap`, `numberRoll` and `Drawer`, the live text's handle with its panel. One part stops
   movement: a view that is swapped for another and can change as it goes is marked `stillOnceReplaced`,
   or it stays over the new one until its own animation has ended.

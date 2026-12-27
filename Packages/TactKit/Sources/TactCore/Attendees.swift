@@ -83,7 +83,11 @@ extension Library {
 
     /// Whose voices to look for: the people listed and the user. Nobody listed means everyone.
     func expectedPeople(in recording: Recording) -> [UUID] {
-        let listed = recording.attendeeIDs.filter { person($0) != nil }
+        expectedPeople(among: recording.attendeeIDs)
+    }
+
+    func expectedPeople(among attendeeIDs: [Person.ID]) -> [UUID] {
+        let listed = attendeeIDs.filter { person($0) != nil }
         guard !listed.isEmpty, let me, !listed.contains(me) else {
             return listed
         }

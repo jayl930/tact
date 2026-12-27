@@ -168,8 +168,16 @@ public struct LivePieceCutter: Sendable {
 /// minute late is worth less than the text of what is said now, and the transcript has all of it.
 public struct LiveBacklog: Sendable {
     public struct Entry: Sendable, Equatable {
+        /// Also the id of the line it becomes.
+        public var id: UUID
         public var track: TrackKind
         public var piece: LivePiece
+
+        public init(id: UUID = UUID(), track: TrackKind, piece: LivePiece) {
+            self.id = id
+            self.track = track
+            self.piece = piece
+        }
     }
 
     private let limit: Double
@@ -180,13 +188,12 @@ public struct LiveBacklog: Sendable {
         self.limit = limit
     }
 
-    /// Returns how many pieces had to go.
-    public mutating func add(_ piece: LivePiece, from track: TrackKind) -> Int {
-        entries.append(Entry(track: track, piece: piece))
-        var dropped = 0
+    /// Returns the ids of the pieces that had to go.
+    public mutating func add(_ entry: Entry) -> [UUID] {
+        entries.append(entry)
+        var dropped: [UUID] = []
         while entries.count > 1, entries.reduce(0, { $0 + $1.piece.duration }) > limit {
-            entries.removeFirst()
-            dropped += 1
+            dropped.append(entries.removeFirst().id)
         }
         return dropped
     }

@@ -45,6 +45,15 @@ public enum SpeakerAssignment {
 
 public enum VoiceMatching {
     public static let defaultThreshold: Float = 0.7
+    /// For live captions. Lower than for a transcript: a voice there has only what was said so far, so it is
+    /// less like its print.
+    public static let liveThreshold: Float = 0.5
+
+    /// The voices that can be told in a meeting: made by the same model, of someone expected. Nobody
+    /// expected means everyone.
+    public static func eligible(_ voiceprints: [Voiceprint], modelID: String, expected: [UUID]) -> [Voiceprint] {
+        voiceprints.filter { $0.embeddingModelID == modelID && (expected.isEmpty || expected.contains($0.personID)) }
+    }
 
     public static func cosine(_ a: [Float], _ b: [Float]) -> Float {
         guard a.count == b.count, !a.isEmpty else {

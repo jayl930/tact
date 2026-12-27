@@ -76,10 +76,11 @@ public struct EnginePipeline: Sendable {
         try await settleUnclear(in: &outputs, job: job, transcriber: transcriber)
         Self.dropEchoes(in: &outputs)
 
-        let eligible = job.voiceprints.filter { print in
-            print.embeddingModelID == diarizer.embeddingModelID
-                && (job.expectedPeople.isEmpty || job.expectedPeople.contains(print.personID))
-        }
+        let eligible = VoiceMatching.eligible(
+            job.voiceprints,
+            modelID: diarizer.embeddingModelID,
+            expected: job.expectedPeople
+        )
         let merged = merge(outputs, voiceprints: eligible)
         progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
         var result = MeetingResult(

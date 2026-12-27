@@ -24,12 +24,12 @@ final class LiveCapture {
     private let makesText: (Meeting.ID?) -> Bool
     private var recording: Running?
 
-    init(queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
+    init(library: Library, queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
         let engine = LiveEngineClient()
         self.engine = engine
         self.queue = queue
         self.makesText = makesText
-        let transcript = LiveTranscript(engine: engine)
+        let transcript = LiveTranscript(engine: engine, person: { [library] in library.person($0) })
         self.transcript = transcript
         queue.liveExplainsCrash = { [weak transcript] in transcript?.explainsCrash ?? false }
         // Both live as long as the app.
@@ -91,9 +91,11 @@ final class LiveCapture {
     private func startListening(to recording: Running) {
         if transcript.hasBegun {
             transcript.setResting(false)
-        } else if let job = queue.liveJob(language: recording.draft.language, attendeeIDs: recording.draft.attendeeIDs) {
+        } else if let job = queue.liveJob(
+            language: recording.draft.language, attendeeIDs: recording.draft.attendeeIDs, mode: recording.draft.mode
+        ) {
             transcript.setTooWarm(Self.isTooWarm)
-            transcript.begin(job)
+            transcript.begin(job, mode: recording.draft.mode)
             if recording.isPaused {
                 transcript.pause()
             }
