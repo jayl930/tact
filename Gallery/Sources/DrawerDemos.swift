@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 
 /// Live text at the screen's edge: the handle and the panel it pulls out, and the text rolling up for
-/// a new line.
+/// a new line, under who says it.
 struct DrawerDemo: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
@@ -69,34 +69,60 @@ private struct DrawerSlideStage: View {
 }
 
 private struct RollStage: View {
+    private struct Line {
+        var speaker: Int
+        var text: String
+    }
+
     @State private var count = 3
+    @State private var isKnown = false
     private let lines = [
-        tr("Are we done with onboarding this week?", "그럼 온보딩은 이번 주에 끝나는 거죠?"),
-        tr("Yes, by Friday.", "네, 금요일까지 마무리할게요."),
-        tr("The pricing page still needs a review.", "가격 페이지는 검토가 남았어요."),
-        tr("When will that be done?", "검토는 언제쯤 끝나요?"),
-        tr("Next Wednesday at the earliest.", "빨라도 다음 주 수요일이에요."),
+        Line(speaker: 1, text: tr("Are we done with onboarding this week?", "그럼 온보딩은 이번 주에 끝나는 거죠?")),
+        Line(speaker: 2, text: tr("Yes, by Friday.", "네, 금요일까지 마무리할게요.")),
+        Line(speaker: 2, text: tr("The pricing page still needs a review.", "가격 페이지는 검토가 남았어요.")),
+        Line(speaker: 1, text: tr("When will that be done?", "검토는 언제쯤 끝나요?")),
+        Line(speaker: 2, text: tr("Next Wednesday at the earliest.", "빨라도 다음 주 수요일이에요.")),
     ]
 
     var body: some View {
-        Stage(title: tr("A new line rolls the text up", "새 줄이 오면 글이 올라가요"), part: "Motion.roll · Motion.line") {
+        let first = max(0, count - 8)
+        Stage(title: tr("A new line rolls the text up, a number turns into a name", "새 줄이 오면 글이 올라가고, 번호가 이름으로 바뀌어요"),
+              part: "Motion.roll · Motion.line · FadingText") {
             HStack(alignment: .top, spacing: Space.medium) {
                 PlayButton(label: tr("Next line", "다음 줄"), symbol: "text.append") { count += 1 }
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(max(0, count - 8)..<count, id: \.self) { index in
-                        Text(lines[index % lines.count])
-                            .textRole(.body)
-                            .foregroundStyle(Palette.text)
-                            .frame(height: 20)
-                            .opacity(index == count - 1 ? 0.95 : 0.68)
-                            .animation(Motion.line, value: count)
-                            .transition(Motion.arrival)
+                PlayButton(label: tr("Tell who it is", "누구인지 알려 주기"), symbol: "person.fill.questionmark") { isKnown.toggle() }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(first..<count, id: \.self) { index in
+                        let line = lines[index % lines.count]
+                        let isSame = index > first && lines[(index - 1) % lines.count].speaker == line.speaker
+                        VStack(alignment: .leading, spacing: 1) {
+                            if !isSame {
+                                FadingText(name(of: line.speaker))
+                                    .font(.system(size: TextRole.small.size, weight: .medium))
+                                    .foregroundStyle(Palette.text)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(height: 14)
+                                    .opacity(0.55)
+                            }
+                            Text(line.text)
+                                .textRole(.body)
+                                .foregroundStyle(Palette.text)
+                                .frame(height: 20)
+                                .opacity(index == count - 1 ? 0.95 : 0.68)
+                                .animation(Motion.line, value: count)
+                        }
+                        .padding(.top, isSame ? 3 : 9)
+                        .transition(Motion.arrival)
                     }
                 }
-                .frame(width: 300, height: 112, alignment: .bottomLeading)
+                .frame(width: 300, height: 160, alignment: .bottomLeading)
                 .clipped()
                 .animation(Motion.roll, value: count)
             }
         }
+    }
+
+    private func name(of speaker: Int) -> String {
+        isKnown && speaker == 2 ? tr("Minsu Kim", "김민수") : tr("Speaker \(speaker)", "참여자 \(speaker)")
     }
 }

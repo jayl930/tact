@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TactEngineKit
 @testable import TactCore
@@ -32,12 +33,51 @@ import TactEngineKit
         #expect(LiveLook.strength(of: .mic, isNewest: false, knowsSides: false) == 0.68)
     }
 
-    @Test func linesOfOneSideStandCloser() {
-        #expect(LiveLook.gap(from: nil, to: .mic) == 0)
-        #expect(LiveLook.gap(from: .mic, to: .mic) == 3)
-        #expect(LiveLook.gap(from: .system, to: .system) == 3)
-        #expect(LiveLook.gap(from: .mic, to: .system) == 9)
-        #expect(LiveLook.gap(from: .system, to: .mic) == 9)
+    private let session = UUID()
+
+    private func line(_ track: TrackKind, _ start: Double, voice: Int? = nil) -> LiveLine {
+        LiveLine(track: track, start: start, end: start + 1, text: "말",
+                 speaker: voice.map { LiveSpeaker(session: session, track: track, index: $0) })
+    }
+
+    private func rows(_ said: [LiveLine], from first: Int = 0) -> [LiveRow] {
+        var lines = LiveLines(mode: .inPerson)
+        for line in said {
+            lines.change({ _ in nil }, { $0.add(line) })
+        }
+        return LiveLook.rows(lines.lines, from: first, names: lines.names { _ in nil }, knowsSides: false)
+    }
+
+    @Test func aLabelStandsWhereTheSpeakerChanges() {
+        let rows = rows([line(.mic, 0, voice: 0), line(.mic, 10, voice: 0), line(.mic, 20, voice: 1), line(.mic, 30), line(.mic, 40),
+                         line(.mic, 50, voice: 1)])
+        #expect(rows.map(\.label) == [.number(1), .number(1), .number(2), nil, nil, .number(2)])
+        #expect(rows.map(\.showsLabel) == [true, false, true, false, false, true])
+        #expect(rows.map(\.gap) == [0, 3, 9, 9, 3, 9])
+        #expect(rows.map(\.strength) == [0.68, 0.68, 0.68, 0.68, 0.68, 0.95])
+        #expect(LiveLook.headroom(rows) == 33 + 3 * 15)
+    }
+
+    @Test func linesWithoutLabelsStandCloserToTheirSide() {
+        let rows = rows([line(.mic, 0), line(.mic, 10), line(.system, 20), line(.system, 30), line(.mic, 40)])
+        #expect(rows.map(\.gap) == [0, 3, 9, 3, 9])
+        #expect(rows.map(\.showsLabel) == [false, false, false, false, false])
+    }
+
+    @Test func theFirstLineDrawnHasItsLabel() {
+        let all = [line(.mic, 0, voice: 0), line(.mic, 10, voice: 1), line(.mic, 20, voice: 1), line(.mic, 30, voice: 1)]
+        let rows = rows(all, from: 2)
+        #expect(rows.map(\.line.id) == all.dropFirst(2).map(\.id))
+        #expect(rows.map(\.label) == [.number(2), .number(2)])
+        #expect(rows.map(\.showsLabel) == [true, false])
+        #expect(rows.map(\.gap) == [0, 3])
+        #expect(self.rows([], from: 3).isEmpty)
+    }
+
+    @Test func aLateLabelMakesTheTextLonger() {
+        let before = rows([line(.mic, 0, voice: 0), line(.mic, 10)])
+        let after = rows([line(.mic, 0, voice: 0), line(.mic, 10, voice: 1)])
+        #expect(LiveLook.headroom(after) - LiveLook.headroom(before) == 15)
     }
 
     @Test func automaticKnowsTheSidesOnceThereAreTwo() {

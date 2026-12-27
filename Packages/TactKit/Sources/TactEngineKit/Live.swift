@@ -8,19 +8,58 @@ public struct LiveJob: Codable, Sendable, Equatable {
     public var modelDirectory: String
     public var encoderDirectory: String?
     public var hotwords: [String]
+    /// The voices to tell people by. None: the speakers are only told apart.
+    public var voiceprints: [Voiceprint]
+    /// People expected in the meeting. Empty means match against everyone in `voiceprints`.
+    public var expectedPeople: [UUID]
+    /// Only the user is heard by the microphone, so its voices aren't told apart.
+    public var micIsMe: Bool
 
     public init(
         id: UUID = UUID(),
         language: String,
         modelDirectory: String,
         encoderDirectory: String? = nil,
-        hotwords: [String] = []
+        hotwords: [String] = [],
+        voiceprints: [Voiceprint] = [],
+        expectedPeople: [UUID] = [],
+        micIsMe: Bool = false
     ) {
         self.id = id
         self.language = language
         self.modelDirectory = modelDirectory
         self.encoderDirectory = encoderDirectory
         self.hotwords = hotwords
+        self.voiceprints = voiceprints
+        self.expectedPeople = expectedPeople
+        self.micIsMe = micIsMe
+    }
+
+    /// A job without what tells people apart is read as one that has none of it.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        language = try values.decode(String.self, forKey: .language)
+        modelDirectory = try values.decode(String.self, forKey: .modelDirectory)
+        encoderDirectory = try values.decodeIfPresent(String.self, forKey: .encoderDirectory)
+        hotwords = try values.decode([String].self, forKey: .hotwords)
+        voiceprints = try values.decodeIfPresent([Voiceprint].self, forKey: .voiceprints) ?? []
+        expectedPeople = try values.decodeIfPresent([UUID].self, forKey: .expectedPeople) ?? []
+        micIsMe = try values.decodeIfPresent(Bool.self, forKey: .micIsMe) ?? false
+    }
+}
+
+/// One voice on one track of a live session, in the order they were first heard there.
+public struct LiveSpeaker: Codable, Sendable, Hashable {
+    /// The `LiveJob` that heard it: another session counts from the start again.
+    public var session: UUID
+    public var track: TrackKind
+    public var index: Int
+
+    public init(session: UUID, track: TrackKind, index: Int) {
+        self.session = session
+        self.track = track
+        self.index = index
     }
 }
 
@@ -35,14 +74,25 @@ public struct LiveLine: Codable, Sendable, Equatable, Identifiable {
     public var text: String
     /// As in `Utterance`, for telling an echo from what was said in the room.
     public var wordStarts: [Double]?
+    /// Whose voice it is. Nil when that isn't told, or comes after the line (`LiveEvent.speaker`).
+    public var speaker: LiveSpeaker?
 
-    public init(id: UUID = UUID(), track: TrackKind, start: Double, end: Double, text: String, wordStarts: [Double]? = nil) {
+    public init(
+        id: UUID = UUID(),
+        track: TrackKind,
+        start: Double,
+        end: Double,
+        text: String,
+        wordStarts: [Double]? = nil,
+        speaker: LiveSpeaker? = nil
+    ) {
         self.id = id
         self.track = track
         self.start = start
         self.end = end
         self.text = text
         self.wordStarts = wordStarts
+        self.speaker = speaker
     }
 }
 
@@ -53,6 +103,10 @@ public enum LiveEvent: Codable, Sendable, Equatable {
     /// Someone began or stopped talking on a track.
     case speaking(TrackKind, Bool)
     case line(LiveLine)
+    /// Whose voice a line that was already sent is.
+    case speaker(LiveSpeaker, line: UUID)
+    /// Who a speaker is, or with nil that they are nobody Tact knows after all.
+    case person(UUID?, LiveSpeaker)
     /// The session ended by itself: it can't transcribe.
     case failed(String)
     /// The helper went away. Told by the client, never by the helper.

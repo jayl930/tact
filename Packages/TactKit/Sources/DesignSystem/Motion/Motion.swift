@@ -68,7 +68,7 @@ public enum Motion {
     /// How long `scroll` plays: a list that was sent somewhere is on its way for that long (`ScrollCourse`).
     public static var scrollSeconds: TimeInterval { Timing.scroll.playedSeconds }
     /// A whole state of a page or box swapped for another (Upload before and after a file), and a
-    /// part dimmed while another is looked at.
+    /// part dimmed while another is looked at. In the live text, a speaker's number turning into their name.
     public static var fade: Animation { Timing.fade.animation }
     /// Pausing and resuming a recording: the bars settle, the timer dims.
     public static var pause: Animation { Timing.pause.animation }

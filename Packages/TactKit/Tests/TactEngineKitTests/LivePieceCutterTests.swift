@@ -115,17 +115,18 @@ import Testing
 
     @Test func aBacklogLetsTheOldestGo() {
         var backlog = LiveBacklog(limit: 20)
-        func piece(_ start: Double, seconds: Int) -> LivePiece {
-            LivePiece(start: start, samples: [Float](repeating: 0, count: seconds * 16_000))
+        func entry(_ start: Double, seconds: Int, _ track: TrackKind) -> LiveBacklog.Entry {
+            LiveBacklog.Entry(track: track, piece: LivePiece(start: start, samples: [Float](repeating: 0, count: seconds * 16_000)))
         }
-        #expect(backlog.add(piece(0, seconds: 10), from: .mic) == 0)
-        #expect(backlog.add(piece(5, seconds: 10), from: .system) == 0)
-        #expect(backlog.add(piece(10, seconds: 5), from: .mic) == 1)
+        let first = entry(0, seconds: 10, .mic)
+        #expect(backlog.add(first).isEmpty)
+        #expect(backlog.add(entry(5, seconds: 10, .system)).isEmpty)
+        #expect(backlog.add(entry(10, seconds: 5, .mic)) == [first.id])
         #expect(backlog.next()?.piece.start == 5)
         #expect(backlog.next()?.piece.start == 10)
         #expect(backlog.next() == nil)
         // One alone is always worth trying.
-        #expect(backlog.add(piece(20, seconds: 30), from: .mic) == 0)
+        #expect(backlog.add(entry(20, seconds: 30, .mic)).isEmpty)
         #expect(backlog.next()?.piece.start == 20)
     }
 
