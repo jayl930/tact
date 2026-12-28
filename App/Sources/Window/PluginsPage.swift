@@ -141,7 +141,7 @@ extension Plugin.Kind {
         switch self {
         case .api:
             tr("Connect any summary API by configuring the URL, headers, and request body.",
-               "URL, 헤더, 요청 본문을 직접 설정해 원하는 요약 API를 연결해요.")
+               "URL, 헤더, 요청 본문을 직접 설정해 원하는 요약 API\u{2060}를 연결해요.")
         case .codex:
             tr("Summarizes using your signed-in Codex on this Mac. No API key needed.",
                "이 Mac에 로그인된 Codex로 요약해요. 별도 API 키가 필요 없어요.")
