@@ -3,7 +3,6 @@ import SwiftUI
 
 /// The last card: where Tact is from now on, the shortcut, and the guide.
 struct IntroReady: View {
-    @Environment(\.introWidth) private var width
     let ready: Bool
     let again: Bool
 
@@ -22,7 +21,7 @@ struct IntroReady: View {
         IntroPage(title: title, note: note) {
             IntroStage { IntroReadyPicture(place: ReadyPlace(stage: $0)) }
                 .frame(minHeight: ReadyPlace.lowest, maxHeight: .infinity)
-            beside {
+            VStack(alignment: .leading, spacing: 12) {
                 item("mic", tr("Start and stop recording", "녹음 시작과 정지"),
                      tr("Works in any app, without opening Tact.", "어느 앱에서나 Tact를 열지 않고 쓸 수 있어요.")) {
                     Text(verbatim: "⌥⇧R")
@@ -32,19 +31,12 @@ struct IntroReady: View {
                 }
                 item("doc.text", tr("Guide", "가이드"),
                      tr("Find everything you just saw—and more—in the online guide.",
-                        "방금 본 내용과 자세한 사용법은\(sideBySide ? "\n" : " ")웹사이트 가이드에서 볼 수 있어요.")) {
+                        "방금 본 내용과 자세한 사용법은 웹사이트 가이드에서 볼 수 있어요.")) {
                     ActionButton(tr("Open the guide", "가이드 보기"), action: Guide.open)
                 }
             }
             .padding(.top, 20)
         }
-    }
-
-    /// Side by side, or one under the other in a narrow window.
-    private var sideBySide: Bool { width >= 680 }
-
-    private var beside: AnyLayout {
-        sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
     }
 
     private func item(_ icon: String, _ title: String, _ note: String, @ViewBuilder control: () -> some View) -> some View {

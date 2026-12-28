@@ -2,6 +2,12 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
+## Unreleased
+
+### Getting started
+
+- The intro cards are smaller and keep their proportions: the whole card grows and shrinks with the window.
+
 ## 1.1.1
 
 ### Getting started

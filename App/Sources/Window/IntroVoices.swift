@@ -68,8 +68,8 @@ private struct VoicesPlace {
     let height: CGFloat
 
     init(stage: CGSize) {
-        // 230 pt at each side for the labels, and tall enough to show who says the second line.
-        let wide = (stage.width - 460) / Self.width
+        // 205 pt at each side for the labels, and tall enough to show who says the second line.
+        let wide = (stage.width - 410) / Self.width
         let tall = (stage.height - Self.top) / 380
         let scale = max(0.7, min(1.15, wide, tall))
         self.scale = scale
