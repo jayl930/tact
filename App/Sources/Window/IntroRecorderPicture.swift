@@ -156,9 +156,9 @@ struct IntroPopover: View {
             HStack {
                 Image(systemName: "square.grid.2x2").font(.system(size: 15)).frame(width: 30, height: 30).opacity(0.75)
                 Spacer()
-                Text(TranscriptionTiming.immediately.title(.current)).textRole(.secondary).foregroundStyle(Palette.secondary)
+                Text(TranscriptionTiming.immediately.title(.current)).textRole(.secondary).foregroundStyle(Palette.secondary).offset(y: 0.5)
                 Spacer()
-                Image(systemName: "power").font(.system(size: 14)).frame(width: 30, height: 30).opacity(0.75)
+                Image(systemName: "power").font(.system(size: 13)).frame(width: 30, height: 30).opacity(0.75)
             }
             .padding(.top, -2)
         }
