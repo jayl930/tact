@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import os
 import Synchronization
+import TactCore
 import TactEngineKit
 
 /// Transcription models Tact can download: Cohere Transcribe 2 converted for transcribe2kr.cpp. The 2B comes
@@ -12,15 +13,14 @@ struct ModelInfo: Identifiable, Hashable, Sendable {
     let name: String
     /// Where it runs, shown after the name: "Neural Engine" or "GPU".
     let variant: String?
-    /// Its name on the first-run tile.
-    let shortName: String
     let size: String
-    let isRecommended: Bool
     let file: ModelFile
     /// Attendee names as hotwords help the 2B model only.
     let usesHotwords: Bool
     /// The Core ML encoder it always runs with. The model file has no encoder of its own, so it never uses the GPU for it.
     var encoder: ModelFile?
+
+    var files: [ModelFile] { [file] + (encoder.map { [$0] } ?? []) }
 }
 
 /// One file in the Hugging Face repo, at a fixed revision so a later change there can't break the check
@@ -30,6 +30,8 @@ struct ModelFile: Hashable, Sendable {
     let revision: String
     let sha256: String
     let bytes: Int64
+    /// What it takes beside the archive once unpacked; nothing for a file used as it comes.
+    var unpacked: Int64 = 0
 
     var url: URL {
         ModelCatalog.repository.appendingPathComponent("resolve/\(revision)/\(name)")
@@ -42,20 +44,19 @@ enum ModelCatalog {
         ?? URL(fileURLWithPath: "/")
 
     static let neuralEngine = ModelInfo(
-        id: "cohere-2b-ne", name: "Cohere Transcribe 2", variant: "Neural Engine", shortName: "Neural Engine",
-        size: "2.0 GB", isRecommended: true,
+        id: "cohere-2b-ne", name: "Cohere Transcribe 2", variant: "Neural Engine", size: "2.0 GB",
         file: ModelFile(name: "cohere-transcribe-2.0-q8_0-no-encoder.gguf",
                         revision: "206b2df951214d2a94f35412ad7477baafed5263",
                         sha256: "25e2d7fb2d5f4663c033d2013324ac4937447067c289f691d706911d4994bb56", bytes: 192_306_752),
         usesHotwords: true,
         encoder: ModelFile(name: "cohere-transcribe-2.0-encoder-coreml.zip",
                            revision: "f8716db4740c722d51858f0eb77df117d8d0f8ad",
-                           sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874", bytes: 1_790_391_565)
+                           sha256: "aea892abc2babd5d27e940c3869173d88c1254f4ce87b16c47dc163dd3b6b874", bytes: 1_790_391_565,
+                           unpacked: 1_980_047_360)
     )
 
     static let gpu = ModelInfo(
-        id: "cohere-2b-q8", name: "Cohere Transcribe 2", variant: "GPU", shortName: "GPU",
-        size: "2.3 GB", isRecommended: false,
+        id: "cohere-2b-q8", name: "Cohere Transcribe 2", variant: "GPU", size: "2.3 GB",
         file: ModelFile(name: "cohere-transcribe-2.0-q8_0.gguf",
                         revision: "943fb874e70bb41db5c71fc56df53d3ec7dac328",
                         sha256: "90a99ffab79ed550bfed674e493520d105e516be1cbc1fa34d27737587652dec", bytes: 2_295_393_568),
@@ -65,8 +66,7 @@ enum ModelCatalog {
     static let all: [ModelInfo] = [
         neuralEngine,
         gpu,
-        ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", variant: nil, shortName: "Nano",
-                  size: "0.5 GB", isRecommended: false,
+        ModelInfo(id: "cohere-nano-q8", name: "Cohere Transcribe 2 Nano", variant: nil, size: "0.5 GB",
                   file: ModelFile(name: "cohere-transcribe-2.0-nano-q8_0.gguf",
                                   revision: "943fb874e70bb41db5c71fc56df53d3ec7dac328",
                                   sha256: "d3adf46c17129bd49a59960ea5c5f044365891a8473158558a45159d53b5a142",
@@ -123,8 +123,9 @@ final class ModelStore {
     /// Downloads that stopped before they finished, until they are tried again.
     private(set) var stopped: [String: Download] = [:]
     private(set) var speakerFailed = false
-    /// The last download failed because the disk is full, not the connection.
-    private(set) var outOfSpace = false
+    /// The last download didn't start or failed because the disk is too full, not because of the connection.
+    private(set) var shortage: ModelShortage?
+    var outOfSpace: Bool { shortage != nil }
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
 
@@ -148,14 +149,12 @@ final class ModelStore {
 
     /// Where a file being downloaded grows, kept when Tact quits or the connection drops so the next try
     /// goes on from there. Named by its checksum, so a newer file never continues an older one.
-    private func partial(_ file: ModelFile) -> URL {
+    func partial(_ file: ModelFile) -> URL {
         directory.appendingPathComponent(".partial", isDirectory: true).appendingPathComponent(file.sha256)
     }
 
     private func hasPartial(_ model: ModelInfo) -> Bool {
-        ([model.file] + (model.encoder.map { [$0] } ?? [])).contains {
-            FileManager.default.fileExists(atPath: partial($0).path)
-        }
+        model.files.contains { FileManager.default.fileExists(atPath: partial($0).path) }
     }
 
     /// Goes on with downloads that Tact was quit during, at launch.
@@ -173,7 +172,7 @@ final class ModelStore {
     func dropUnfinished(except id: String) {
         for model in ModelCatalog.all where model.id != id && downloading[model.id] == nil {
             stopped[model.id] = nil
-            for file in [model.file] + (model.encoder.map { [$0] } ?? []) {
+            for file in model.files {
                 try? FileManager.default.removeItem(at: partial(file))
             }
         }
@@ -196,7 +195,7 @@ final class ModelStore {
         }
     }
 
-    private func hasOwnFile(_ id: String) -> Bool {
+    func hasOwnFile(_ id: String) -> Bool {
         FileManager.default.fileExists(atPath: folder(for: id).appendingPathComponent("model.bin").path)
     }
 
@@ -230,7 +229,7 @@ final class ModelStore {
         }
         speakerProgress = 0
         speakerFailed = false
-        outOfSpace = false
+        shortage = nil
         Task {
             do {
                 _ = try await engine.run(.installSpeakerModels(UUID())) { progress in
@@ -243,8 +242,9 @@ final class ModelStore {
             } catch {
                 logger.error("Speaker models failed: \(error.localizedDescription, privacy: .public)")
                 speakerFailed = true
-                // They take about 20 MB, and some more while they are unpacked.
-                outOfSpace = lacksSpace(for: 50_000_000)
+                // They take about 20 MB, and some more while they are unpacked. With enough for them, what the
+                // transcription model's download found stays.
+                shortage = lack(of: 50_000_000) ?? shortage
             }
             speakerProgress = nil
             changes += 1
@@ -252,12 +252,21 @@ final class ModelStore {
         }
     }
 
-    /// Whatever the model still lacks: its file, then its encoder for the Neural Engine.
+    /// Whatever the model still lacks: its file, then its encoder for the Neural Engine. Doesn't start when
+    /// the disk has no room for all of it.
     func download(_ model: ModelInfo) {
         guard downloading[model.id] == nil else {
             return
         }
         let folder = folder(for: model.id)
+        let whole = model.files.reduce(0) { $0 + $1.bytes }
+        // Left there when Tact quit while unpacking, it would take the room that is looked for next.
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("unpacking", isDirectory: true))
+        shortage = lack(of: spaceNeeded(for: model))
+        guard shortage == nil else {
+            stopped[model.id] = stopped[model.id] ?? Download(received: whole - bytesMissing(of: model), total: whole)
+            return
+        }
         var parts: [(file: ModelFile, install: @Sendable (URL) throws -> Void)] = []
         if !hasOwnFile(model.id) {
             parts.append((model.file, { file in
@@ -280,7 +289,6 @@ final class ModelStore {
                 try FileManager.default.moveItem(at: unpacked.appendingPathComponent("coreml-encoder"), to: destination)
             }))
         }
-        let whole = model.file.bytes + (model.encoder?.bytes ?? 0)
         var before = whole - parts.reduce(0) { $0 + $1.file.bytes }
         func next() {
             guard !parts.isEmpty else {
@@ -305,11 +313,12 @@ final class ModelStore {
 
     /// Before the Neural Engine and GPU versions were apart, the encoder sat in the GPU version's folder and a
     /// switch picked where it ran. Moves it to the Neural Engine version, which a Mac that had the switch on
-    /// now uses, and fetches that version's own file in the background. Returns the model to use.
+    /// now uses, and fetches that version's own file in the background. Returns the model to use, which is one
+    /// that is installed whenever there is one: an update never leads back to the setup.
     func moveOldEncoder(modelID: String, usedNeuralEngine: Bool) -> String {
         let old = encoderFolder(for: ModelCatalog.gpu.id)
         guard FileManager.default.fileExists(atPath: old.appendingPathComponent("encoder.json").path) else {
-            return modelID
+            return installed(insteadOf: modelID)
         }
         let id = ModelCatalog.neuralEngine.id
         do {
@@ -318,14 +327,24 @@ final class ModelStore {
             try FileManager.default.moveItem(at: old, to: encoderFolder(for: id))
         } catch {
             logger.error("Moving the encoder failed: \(error.localizedDescription, privacy: .public)")
-            return modelID
+            return installed(insteadOf: modelID)
         }
         changes += 1
+        // The switch was off, so the encoder may never have been prepared here.
+        if !usedNeuralEngine, modelID == id, hasOwnFile(ModelCatalog.gpu.id) {
+            return ModelCatalog.gpu.id
+        }
         let switching = modelID == ModelCatalog.gpu.id && usedNeuralEngine
         if switching {
             download(ModelCatalog.neuralEngine)
         }
-        return switching ? id : modelID
+        return switching ? id : installed(insteadOf: modelID)
+    }
+
+    /// `modelID`, or another model that is installed when that one isn't. Someone who never picked a model
+    /// has none saved, and gets today's recommended one, which may not be the one they downloaded.
+    private func installed(insteadOf modelID: String) -> String {
+        isInstalled(modelID) ? modelID : ModelCatalog.all.first { isInstalled($0.id) }?.id ?? modelID
     }
 
     /// Goes on with the Neural Engine version's own file when it runs on the GPU version's for now: nothing on
@@ -347,7 +366,6 @@ final class ModelStore {
         install: @escaping @Sendable (URL) throws -> Void,
         then: (@MainActor () -> Void)? = nil
     ) {
-        outOfSpace = false
         downloading[key] = stopped.removeValue(forKey: key).map {
             Download(received: $0.received, total: $0.total)
         } ?? Download(received: before, total: whole)
@@ -369,9 +387,8 @@ final class ModelStore {
                 installed = true
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
-                if let download = downloading[key], download.total > 0 {
-                    outOfSpace = lacksSpace(for: max(download.total - download.received, 100_000_000))
-                }
+                // Unpacking needs room too, after all has arrived. With enough, what the speaker models found stays.
+                shortage = lack(of: spaceNeeded(for: ModelCatalog.info(key))) ?? shortage
                 stopped[key] = downloading[key] ?? Download()
             }
             downloading[key] = nil
@@ -394,15 +411,6 @@ final class ModelStore {
         }
     }
 
-    private func lacksSpace(for bytes: Int64) -> Bool {
-        let home = directory.deletingLastPathComponent()
-        guard let free = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage else {
-            return false
-        }
-        return free < bytes
-    }
-
     /// Looks at the disk again, in case a model was removed outside Tact.
     func refresh() {
         changes += 1
@@ -411,8 +419,7 @@ final class ModelStore {
 
     func delete(_ id: String) {
         try? FileManager.default.removeItem(at: folder(for: id))
-        let model = ModelCatalog.info(id)
-        for file in [model.file] + (model.encoder.map { [$0] } ?? []) {
+        for file in ModelCatalog.info(id).files {
             try? FileManager.default.removeItem(at: partial(file))
         }
         changes += 1

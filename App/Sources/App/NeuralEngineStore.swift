@@ -10,7 +10,10 @@ import TactEngineKit
 final class NeuralEngineStore {
     /// How far the preparing is, nil when it isn't running.
     private(set) var progress: Double?
-    private(set) var failed = false
+    /// How often preparing the model in use failed since Tact was opened.
+    private var failures = 0
+    /// The model `failures` counts for.
+    @ObservationIgnored private var triedModel: String?
     /// What was prepared last, also in the defaults.
     private var prepared: EncoderStamp?
 
@@ -36,6 +39,12 @@ final class NeuralEngineStore {
     /// Meetings wait while macOS prepares the encoder.
     var isPreparing: Bool { progress != nil }
 
+    /// The last try failed, and none is running.
+    var failed: Bool { failures > 0 && progress == nil }
+
+    /// It failed again when it was tried once more: this Mac can't run this version.
+    var needsOtherVersion: Bool { failures > 1 }
+
     /// This encoder was prepared on this Mac once, so a later update prepares it again in the background
     /// instead of sending the window back to the setup guide.
     var wasPrepared: Bool {
@@ -45,13 +54,25 @@ final class NeuralEngineStore {
         return prepared?.encoder == stamp.encoder
     }
 
-    /// Prepares the encoder when this Mac, this version of Tact and these files need it.
+    /// Prepares the encoder when this Mac, this version of Tact and these files need it. Called whenever the
+    /// models may have changed, so it leaves one that failed alone: trying again is up to the person.
     func prepare() {
+        if triedModel != settings.modelID {
+            triedModel = settings.modelID
+            failures = 0
+        }
+        if !failed {
+            retry()
+        }
+    }
+
+    /// The same, also after it failed.
+    func retry() {
         guard progress == nil, let stamp, stamp != prepared else {
             return
         }
+        let modelID = settings.modelID
         progress = 0
-        failed = false
         Task {
             do {
                 _ = try await engine.run(.prepareEncoder(EncoderJob(directory: stamp.directory))) { update in
@@ -63,9 +84,13 @@ final class NeuralEngineStore {
                 }
                 prepared = stamp
                 defaults.set(stamp.stored, forKey: "encoderPrepared")
+                failures = 0
             } catch {
                 logger.error("Preparing failed: \(error.localizedDescription, privacy: .public)")
-                failed = true
+                // Another model may be in use by now.
+                if modelID == settings.modelID {
+                    failures += 1
+                }
             }
             progress = nil
             onChange?()
