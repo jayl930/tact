@@ -259,3 +259,42 @@ extension IntroRow where More == EmptyView {
         self.init(title: title, note: note, picture: picture, control: control, more: { EmptyView() })
     }
 }
+
+/// Rows that share the height there is. One with more in it than its share is as tall as that needs, and the
+/// others share the rest.
+struct IntroRows: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let least = least(subviews, width: proposal.width).reduce(0, +) + gaps(subviews)
+        return CGSize(width: proposal.width ?? IntroMetrics.card.width, height: max(least, proposal.height ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let heights = Self.shares(of: bounds.height - gaps(subviews), least: least(subviews, width: bounds.width))
+        var top = bounds.minY
+        for (row, height) in zip(subviews, heights) {
+            row.place(at: CGPoint(x: bounds.minX, y: top), proposal: ProposedViewSize(width: bounds.width, height: height))
+            top += height + spacing
+        }
+    }
+
+    private func gaps(_ subviews: Subviews) -> CGFloat { spacing * CGFloat(max(0, subviews.count - 1)) }
+
+    private func least(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+
+    /// The tallest first: what it takes over an equal share is missing for the ones after it.
+    private static func shares(of room: CGFloat, least: [CGFloat]) -> [CGFloat] {
+        var heights = least
+        var left = room
+        var rows = least.count
+        for row in least.indices.sorted(by: { least[$0] > least[$1] }) {
+            heights[row] = max(least[row], left / CGFloat(rows))
+            left -= heights[row]
+            rows -= 1
+        }
+        return heights
+    }
+}

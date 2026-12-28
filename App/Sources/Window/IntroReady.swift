@@ -56,7 +56,7 @@ struct IntroReady: View {
 @MainActor
 private struct ReadyPlace {
     /// Room for the popover at its smallest.
-    static let lowest: CGFloat = 256
+    static let lowest: CGFloat = 250
 
     let stage: CGSize
     /// The line from the icon to the words.

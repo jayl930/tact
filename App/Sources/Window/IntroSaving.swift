@@ -33,7 +33,7 @@ struct IntroSaving: View {
 
     private var folder: some View {
         IntroRow(title: tr("Folder", "폴더"),
-                 note: tr("Also saves as Markdown files—easy to use with\nAI tools or other apps. Each meeting can have its own folder.",
+                 note: tr("Also saves as Markdown files—easy to use with AI tools or other apps. Each meeting can have its own folder.",
                           "Markdown 파일로도 저장해요.\nAI 도구에 넘기거나 다른 앱에서 열기 좋아요.")) { room in
             FilesPicture(room: room)
         } control: {

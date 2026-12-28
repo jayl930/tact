@@ -17,7 +17,7 @@ struct SetupAccess: View {
                 : tr("macOS only asks once. Enable them now so you don't have to restart Tact right before a call.",
                      "처음 한 번만 허용해 두면 돼요. 지금 설정해 두면 회의 직전에 앱을 다시 실행할 일이 없어요.")
         ) {
-            VStack(spacing: 14) {
+            IntroRows(spacing: 14) {
                 microphone
                 systemAudio
             }
