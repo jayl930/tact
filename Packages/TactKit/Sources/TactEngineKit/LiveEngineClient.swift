@@ -28,6 +28,9 @@ public final class LiveEngineClient: LiveEngine {
 
     public init() {}
 
+    /// A session is running, so the helper is needed.
+    public var isRunning: Bool { session.withLockUnchecked { $0 != nil } }
+
     public func start(_ job: LiveJob, onEvent: @escaping @Sendable (LiveEvent) -> Void) {
         end()
         guard let data = try? EngineCoding.encode(job) else {

@@ -130,7 +130,8 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         recording.summary = MeetingSummary(text: "요약", pluginID: nil, pluginName: "p", createdAt: Date(timeIntervalSince1970: 1_700_000_000))
         // Written as that version would have, without the columns added later.
         try db.write { db in
-            try recording.insert(db, without: ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses", "summaryFolderID"])
+            try recording.insert(db, without: ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses", "summaryFolderID",
+                                               "detectsLanguage"])
             try db.execute(sql: "UPDATE recording SET result = ?, summary = ?",
                            arguments: [try stored(recording.result, as: "result"), try stored(recording.summary, as: "summary")])
         }

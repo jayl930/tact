@@ -18,6 +18,17 @@ import Testing
         #expect(ClaudeResult(line: "not json") == nil)
     }
 
+    /// "verbose" in the user's settings turns the one line into a list of everything that happened.
+    @Test func findsTheResultInAListOfEvents() throws {
+        let start = #"{"type":"system","subtype":"init","tools":[]}"#
+        let answer = #"{"type":"result","subtype":"success","is_error":false,"result":"- 시안 두 개"}"#
+        let read = try #require(ClaudeResult(line: "[\(start),\(answer)]"))
+        #expect(read.text == "- 시안 두 개")
+        #expect(!read.isError)
+        #expect(ClaudeResult(line: "[\(start)]") == nil)
+        #expect(ClaudeResult(line: "[]") == nil)
+    }
+
     @Test func anErrorIsNeverTheSummary() throws {
         #expect(ClaudeClient.outcome(result: try result("- done"), exit: succeeded, errorText: "") == .success("- done"))
         #expect(ClaudeClient.outcome(result: try result(""), exit: succeeded, errorText: "") == .failure(.noSummary("")))

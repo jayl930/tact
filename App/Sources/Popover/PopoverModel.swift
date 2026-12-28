@@ -40,16 +40,26 @@ final class PopoverModel {
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
     private var overrides: [UUID?: Override] = [:]
-    /// What Record cleared for the next meeting, given back if the recording doesn't start.
-    private struct Cleared {
+    /// What is picked for the next recording of a meeting, and typed for a new one.
+    private struct Picks {
         var meetingID: UUID?
         var override: Override?
         var title: String
         var attendees: [UUID]
     }
-    private var cleared: Cleared?
+    /// What Record cleared for the next meeting, given back if the recording doesn't start.
+    private var cleared: Picks?
+    /// A call the card offered to record: what the popover had before, given back unless it is recorded.
+    private struct Call {
+        var before: MeetingLoop
+        var picks: Picks
+    }
+    /// Until its recording is over, or the popover closes without one.
+    private var call: Call?
     /// Record was pressed before macOS was asked about the mic: the popover asks first, in place.
     private(set) var asksForMicrophone = false
+    /// macOS's own question is open. It takes the popover away, which is no answer yet.
+    @ObservationIgnored private var awaitsMicrophone = false
     /// Opens the popover again, after the system's mic question took it away.
     @ObservationIgnored var reopen: (() -> Void)?
     @ObservationIgnored private var lastSwipe = Date.distantPast
@@ -57,7 +67,16 @@ final class PopoverModel {
     init(app: AppModel) {
         self.app = app
         loop = MeetingLoop(shown: app.library.meetings.first?.id)
-        app.recorder.onStartFailed = { [weak self] in self?.restoreCleared() }
+        app.recorder.onStartFailed = { [weak self] in self?.startFailed() }
+        app.recorder.onStopped = { [weak self] in self?.leaveCall() }
+    }
+
+    private func startFailed() {
+        restoreCleared()
+        // In the open popover the call can be tried again.
+        if !isOpen {
+            undoCall()
+        }
     }
 
     /// Record failed to start, so its card shows what was picked for it again, not the meeting's own.
@@ -65,12 +84,41 @@ final class PopoverModel {
         guard let cleared else {
             return
         }
-        overrides[cleared.meetingID] = cleared.override
-        if cleared.meetingID == nil {
-            newTitle = cleared.title
-            newAttendees = cleared.attendees
-        }
+        putBack(cleared)
         self.cleared = nil
+    }
+
+    private var picks: Picks {
+        Picks(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees)
+    }
+
+    private func putBack(_ picks: Picks) {
+        overrides[picks.meetingID] = picks.override
+        if picks.meetingID == nil {
+            newTitle = picks.title
+            newAttendees = picks.attendees
+        }
+    }
+
+    /// The call isn't recorded: everything is as it was before the card, unless the user went to another
+    /// meeting since.
+    private func undoCall() {
+        guard let call else {
+            return
+        }
+        leaveCall()
+        putBack(call.picks)
+    }
+
+    /// Shows the meeting that was shown before the call's, unless the user went to another one since.
+    private func leaveCall() {
+        guard let call else {
+            return
+        }
+        self.call = nil
+        if meeting?.id == call.picks.meetingID {
+            loop = call.before
+        }
     }
 
     private var meetings: [Meeting] { app.library.meetings }
@@ -94,6 +142,9 @@ final class PopoverModel {
     func closed() {
         isOpen = false
         rest()
+        if !app.recorder.isRecording, !awaitsMicrophone {
+            undoCall()
+        }
     }
 
     /// At once: nothing of what was left open may still fade as the popover comes in again.
@@ -370,13 +421,21 @@ final class PopoverModel {
             isDragging = false
             go(by: 0)
         }
+        // Another meeting than the call's was gone to since: this isn't the call.
+        if let call, call.picks.meetingID != meeting?.id {
+            undoCall()
+        }
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
-        cleared = Cleared(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees)
+        cleared = picks
         recorder.start(draft)
         overrides[meeting?.id] = nil
         if isNew {
             newTitle = ""
             newAttendees = []
+            // What was typed before the call is still for the user's own next new meeting.
+            if let call {
+                putBack(call.picks)
+            }
         }
         return true
     }
@@ -387,7 +446,13 @@ final class PopoverModel {
         guard !app.recorder.isRecording else {
             return
         }
+        undoCall()
+        let before = loop
         loop.show(id, in: meetingIDs)
+        call = Call(before: before, picks: picks)
+        if isNew {
+            putBack(Picks(meetingID: nil, override: nil, title: "", attendees: []))
+        }
         if !draft.mode.needsSystemAudio {
             overrides[meeting?.id, default: Override()].mode = .online
         }
@@ -399,12 +464,24 @@ final class PopoverModel {
 
     /// Shows macOS's question; once allowed, records right away and opens the popover again.
     func allowMicrophone() {
+        guard !awaitsMicrophone else {
+            return
+        }
+        awaitsMicrophone = true
         Task {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+            awaitsMicrophone = false
             app.access.refresh()
-            asksForMicrophone = false
-            if allowed, toggleRecording() {
-                reopen?()
+            // Record may have been pressed another way meanwhile: this must not stop that.
+            if asksForMicrophone, !app.recorder.isRecording {
+                asksForMicrophone = false
+                if allowed, toggleRecording() {
+                    reopen?()
+                }
+            }
+            // The popover closed for the question, and nothing came of it.
+            if !isOpen, !app.recorder.isRecording {
+                undoCall()
             }
         }
     }

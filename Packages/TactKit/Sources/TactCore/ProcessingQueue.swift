@@ -222,8 +222,8 @@ public final class ProcessingQueue {
         let expected = library.expectedPeople(in: recording)
         let job = EngineJob.transcribeMeeting(MeetingJob(
             tracks: recording.tracks,
-            language: recording.language,
-            fallbackLanguage: recording.language == SpokenLanguage.auto ? appLanguage.rawValue : nil,
+            language: recording.languageToHear,
+            fallbackLanguage: recording.languageToHear == SpokenLanguage.auto ? appLanguage.rawValue : nil,
             modelID: context.modelID,
             modelDirectory: context.modelDirectory,
             encoderDirectory: context.encoderDirectory,
@@ -319,12 +319,13 @@ public final class ProcessingQueue {
         guard let before = library.recording(id) else {
             return
         }
-        let language = SpokenLanguage.settled(before.language, in: result, fallback: appLanguage)
+        let language = SpokenLanguage.settled(before.languageToHear, in: result, fallback: appLanguage)
         let languageName = name(language)
         defer { onChange?(id, before.result == nil) }
         try library.update(id) {
             $0.result = result
             $0.language = language
+            $0.detectsLanguage = before.languageToHear == SpokenLanguage.auto
             $0.mode = before.settledMode(in: result)
             $0.modelUsed = result.modelID
             $0.status = .done

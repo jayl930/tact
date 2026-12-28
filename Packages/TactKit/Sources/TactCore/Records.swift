@@ -212,6 +212,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var mode: MeetingMode
     /// `SpokenLanguage.auto` until its first transcript tells which.
     public var language: String
+    /// It was recorded with Automatic: transcribed again, it hears the language again. Set by its first
+    /// transcript, which gives `language` the one it was in.
+    public var detectsLanguage: Bool
     /// The folder its transcript is saved in as a file too; nil keeps it in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
@@ -276,6 +279,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.duration = 0
         self.mode = mode
         self.language = language
+        self.detectsLanguage = false
         self.folderID = folderID
         self.attendeeIDs = attendeeIDs
         self.audioDirectory = audioDirectory
@@ -293,7 +297,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// The columns of its row: all but `result` and `summary`, which `RecordingBody` saves. A new
     /// property goes here too.
     private enum CodingKeys: String, CodingKey {
-        case id, title, meetingID, startedAt, endedAt, duration, mode, language, folderID, attendeeIDs,
+        case id, title, meetingID, startedAt, endedAt, duration, mode, language, detectsLanguage, folderID, attendeeIDs,
             audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
             nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryFolderID,
             summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
@@ -303,6 +307,9 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var namedSpeakers: [UUID] {
         result.map { $0.speakers.compactMap(\.personID) } ?? speakerPersonIDs
     }
+
+    /// What it is transcribed in: `SpokenLanguage.auto` every time if it was recorded with that.
+    var languageToHear: String { detectsLanguage ? SpokenLanguage.auto : language }
 
     /// The time of day at a place in the audio, or nil when it can't be told: a recording from before
     /// pauses were kept that was paused, since where isn't known.

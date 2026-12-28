@@ -35,6 +35,8 @@ final class RecorderController {
     @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
     /// The devices didn't start (a permission is missing, say): nothing was recorded.
     @ObservationIgnored var onStartFailed: (() -> Void)?
+    /// A recording was stopped, by the user or because it couldn't go on, and is put away.
+    @ObservationIgnored var onStopped: (() -> Void)?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
@@ -102,6 +104,9 @@ final class RecorderController {
         }
         for effect in effects {
             perform(effect)
+        }
+        if event == .stopped {
+            onStopped?()
         }
     }
 
@@ -188,7 +193,11 @@ final class RecorderController {
             recordingID = nil
             _ = await session.stop()
             try? FileManager.default.removeItem(at: directory)
-            send(.startFailed(error.localizedDescription))
+            // Not if Stop was pressed meanwhile, and perhaps Record again.
+            if state == .starting, recordingID == nil {
+                send(.startFailed(error.localizedDescription))
+                onStartFailed?()
+            }
             return
         }
         self.session = session

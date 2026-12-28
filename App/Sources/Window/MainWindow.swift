@@ -98,7 +98,8 @@ final class Navigation {
 
     /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
     func takes(_ command: Command) -> Bool {
-        guard !showsIntro else {
+        // The page is behind the intro or the panel.
+        guard !showsIntro, !addingFavorite else {
             return false
         }
         return switch command {

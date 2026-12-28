@@ -33,7 +33,11 @@ fi
 
 mkdir -p Vendor Engine/Resources
 "$SRC/scripts/build-xcframework.sh" "$ROOT/build/engine" >/dev/null
-rm -rf Vendor/transcribe2.xcframework
+rm -rf Vendor/transcribe2.xcframework Vendor/ENGINE_COMMIT
 cp -R build/engine/transcribe2.xcframework Vendor/
 cp "$SRC/assets/silero-vad-v6.gguf" Engine/Resources/
+# What scripts/release.sh compares with the pin. A checkout with changes of its own is no commit.
+commit=$(git -C "$SRC" rev-parse HEAD 2>/dev/null) || commit=unknown
+git -C "$SRC" diff --quiet HEAD 2>/dev/null || commit=$commit-changed
+echo "$commit" >Vendor/ENGINE_COMMIT
 echo "transcribe2kr: $(git -C "$SRC" describe --tags --always) -> Vendor/transcribe2.xcframework"

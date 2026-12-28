@@ -22,10 +22,17 @@ public final class EngineClient: Engine {
         var stopping: Set<UUID> = []
     }
 
+    /// How long the helper has to let go of a cancelled job, in seconds.
+    private static let stopWait = 15.0
+
     private let state = Mutex(State())
+    private let isLive: @Sendable () -> Bool
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "EngineClient")
 
-    public init() {}
+    /// `isLive` says whether a recording has live text now, which the same helper makes.
+    public init(isLive: @escaping @Sendable () -> Bool = { false }) {
+        self.isLive = isLive
+    }
 
     public func run(
         _ job: EngineJob,
@@ -105,13 +112,24 @@ public final class EngineClient: Engine {
         }
         (connection.remoteObjectProxy as? any EngineServiceProtocol)?.cancel(jobID: id.uuidString)
         finish(id, .failure(EngineError.cancelled))
-        DispatchQueue.global().asyncAfter(deadline: .now() + 15) { [weak self] in
+        endStuckHelper(stillRunning: id, after: Self.stopWait)
+    }
+
+    private func endStuckHelper(stillRunning id: UUID, after seconds: Double) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
             self?.endStuckHelper(stillRunning: id)
         }
     }
 
-    /// Only when no other job needs the helper.
+    /// Only when no other job needs the helper. Live text would end with it, so that comes first: it is
+    /// looked at again later.
     private func endStuckHelper(stillRunning id: UUID) {
+        guard !isLive() else {
+            if state.withLock({ $0.stopping.contains(id) }) {
+                endStuckHelper(stillRunning: id, after: Self.stopWait)
+            }
+            return
+        }
         state.withLock { state in
             // The pid is 0 until the helper has answered once, and kill(0) would end Tact itself.
             guard state.stopping.remove(id) != nil, state.pending.isEmpty,

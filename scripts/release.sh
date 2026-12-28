@@ -36,6 +36,11 @@ fail() { echo "error: $*" >&2; exit 1; }
 
 # What can be checked before the long part.
 [ -d Vendor/transcribe2.xcframework ] || fail "the engine library is missing. Run scripts/build-engine.sh"
+# Only the pinned engine is released, whatever T2_COMMIT or T2_SRC built last.
+pinned=$(sed -n 's/^T2_COMMIT=[$]{T2_COMMIT-\([0-9a-f]*\)}$/\1/p' scripts/build-engine.sh)
+[ -n "$pinned" ] || fail "scripts/build-engine.sh has no T2_COMMIT"
+built=$(cat Vendor/ENGINE_COMMIT 2>/dev/null || echo unknown)
+[ "$built" = "$pinned" ] || fail "Vendor has engine $built, not $pinned. Run scripts/build-engine.sh"
 dmgbuild=$(command -v dmgbuild || ls "$HOME"/Library/Python/*/bin/dmgbuild 2>/dev/null | tail -1 || true)
 [ -n "$dmgbuild" ] && [ -x "$dmgbuild" ] || fail "dmgbuild is missing. Run: pip3 install --user dmgbuild"
 notes=$(awk -v v="## $version" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md)

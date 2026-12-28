@@ -165,3 +165,84 @@ private func automatic(hasSystemTrack: Bool = true) -> Recording {
         #expect(applied.contains("v18-automatic"))
     }
 }
+
+/// Hears a language of its own each time, and keeps what it was asked for.
+private actor Listener: Engine {
+    private var texts: [String]
+    private(set) var jobs: [MeetingJob] = []
+
+    init(_ texts: [String]) {
+        self.texts = texts
+    }
+
+    func run(_ job: EngineJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
+        guard case .transcribeMeeting(let meeting) = job, !texts.isEmpty else {
+            throw EngineError.unreadableAudio
+        }
+        jobs.append(meeting)
+        let segment = Segment(start: 0, end: 1, text: texts.removeFirst(), speaker: 0, track: .mic)
+        return .meeting(MeetingResult(segments: [segment], speakers: [], modelID: "m", embeddingModelID: "e"))
+    }
+}
+
+@MainActor
+@Suite struct TranscribingAgainTests {
+    private static let korean = "네, 알겠습니다."
+    private static let english = "Good morning everyone, let's go over the budget for the next quarter and then look at the schedule."
+
+    /// Transcribes a recording twice, and gives it after each time.
+    private func twice(_ language: String, engine: Listener) async throws -> [Recording] {
+        let library = Library(db: try AppDatabase.inMemory())
+        var recording = Recording(title: "T", meetingID: nil, startedAt: Date(), mode: .inPerson, language: language, folderID: nil,
+                                  attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+        recording.status = .queued
+        try library.save(recording)
+        let queue = ProcessingQueue(library: library, engine: engine) {
+            .init(modelID: "m", modelDirectory: "/m", languageName: { $0 })
+        }
+        var after: [Recording] = []
+        for _ in 0..<2 {
+            queue.transcribeNow(recording.id)
+            queue.kick()
+            for _ in 0..<500 where queue.worker != nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            after.append(try #require(library.recording(recording.id)))
+        }
+        return after
+    }
+
+    @Test func anAutomaticRecordingHearsTheLanguageAgain() async throws {
+        let engine = Listener([Self.korean, Self.english])
+        let after = try await twice(SpokenLanguage.auto, engine: engine)
+        #expect(after.map(\.status) == [.done, .done])
+        #expect(after.map(\.language) == ["ko", "en"])
+        #expect(after.map(\.detectsLanguage) == [true, true])
+        let jobs = await engine.jobs
+        #expect(jobs.map(\.language) == [SpokenLanguage.auto, SpokenLanguage.auto])
+        #expect(jobs.map(\.fallbackLanguage) == ["en", "en"])
+    }
+
+    @Test func aPickedLanguageIsNeverAutomatic() async throws {
+        let engine = Listener([Self.korean, Self.english])
+        let after = try await twice("ko", engine: engine)
+        #expect(after.map(\.language) == ["ko", "ko"])
+        #expect(after.map(\.detectsLanguage) == [false, false])
+        let jobs = await engine.jobs
+        #expect(jobs.map(\.language) == ["ko", "ko"])
+        #expect(jobs.map(\.fallbackLanguage) == [nil, nil])
+    }
+
+    /// Whether they were automatic isn't known: they keep the language they have.
+    @Test func earlierRecordingsKeepTheirLanguage() throws {
+        let db = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(db, upTo: "v19-meeting-switches")
+        var recording = automatic()
+        recording.language = "ko"
+        try db.write { try recording.insert($0, without: ["detectsLanguage"]) }
+        try AppDatabase.migrator.migrate(db)
+        let library = Library(db: db)
+        #expect(library.recordings.map(\.language) == ["ko"])
+        #expect(library.recordings.map(\.detectsLanguage) == [false])
+    }
+}
