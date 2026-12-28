@@ -115,8 +115,8 @@ enum IntroCard: Int, CaseIterable {
 enum IntroMetrics {
     /// A card with its title and buttons is always laid out at this size, and drawn larger or smaller as a whole.
     static let card = CGSize(width: 640, height: 510)
-    /// The least and the most of that size. The least fits the smallest window.
-    private static let scales: ClosedRange<CGFloat> = 0.88...1.1
+    /// The least of that size, which fits the smallest window. There is no most: a card grows with the window.
+    private static let least: CGFloat = 0.88
     /// The download, and the note under it while the Mac is prepared. Always this tall, so the buttons above
     /// stay where they are when that starts.
     static let statusHeight: CGFloat = 59
@@ -130,7 +130,7 @@ enum IntroMetrics {
     static func scale(in pane: CGSize, status: Bool) -> CGFloat {
         let below = height(status: status) - card.height
         let fits = min(pane.width * 0.66 / card.width, (pane.height - below) * 0.74 / card.height)
-        return min(scales.upperBound, max(scales.lowerBound, fits))
+        return max(least, fits)
     }
 
     /// Between a card's title, its body and the buttons.
