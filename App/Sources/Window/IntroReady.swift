@@ -31,7 +31,8 @@ struct IntroReady: View {
                         .frame(height: Metrics.control)
                 }
                 item("doc.text", tr("Guide", "가이드"),
-                     tr("Find everything you just saw—and more—in the online guide.", "방금 본 내용과 자세한 사용법은\n웹사이트 가이드에서 볼 수 있어요.")) {
+                     tr("Find everything you just saw—and more—in the online guide.",
+                        "방금 본 내용과 자세한 사용법은\(sideBySide ? "\n" : " ")웹사이트 가이드에서 볼 수 있어요.")) {
                     ActionButton(tr("Open the guide", "가이드 보기"), action: Guide.open)
                 }
             }
@@ -40,8 +41,10 @@ struct IntroReady: View {
     }
 
     /// Side by side, or one under the other in a narrow window.
+    private var sideBySide: Bool { width >= 680 }
+
     private var beside: AnyLayout {
-        width >= 680 ? AnyLayout(HStackLayout(alignment: .top, spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        sideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
     }
 
     private func item(_ icon: String, _ title: String, _ note: String, @ViewBuilder control: () -> some View) -> some View {
@@ -61,7 +64,7 @@ struct IntroReady: View {
 @MainActor
 private struct ReadyPlace {
     /// Room for the popover at its smallest.
-    static let lowest: CGFloat = 260
+    static let lowest: CGFloat = 256
 
     let stage: CGSize
     /// The line from the icon to the words.
