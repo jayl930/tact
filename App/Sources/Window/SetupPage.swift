@@ -57,8 +57,8 @@ struct SetupPage: View {
             Hairline()
             // Picked from the Mac's language at first launch; this is the first place to change it.
             line(tr("Language", "언어"),
-                 note: tr("Language for Tact's interface. Each meeting can use its own transcription language.",
-                          "앱 화면에 표시할 언어예요. 녹음 언어는 회의마다 따로 설정할 수 있어요.")) {
+                 note: tr("Language for Tact's interface.\nEach meeting can use its own transcription language.",
+                          "앱 화면에 표시할 언어예요.\n녹음 언어는 회의마다 따로 설정할 수 있어요.")) {
                 Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases, fills: true) { $0.title }
                     .frame(width: 160)
             }
@@ -146,7 +146,10 @@ struct SetupPage: View {
 
     @ViewBuilder
     private var modelState: some View {
-        if models.isInstalled(chosen.id) {
+        if neuralEngine.needsOtherVersion {
+            // What is installed is of no use here; the page offers this one instead.
+            Text(ModelCatalog.gpu.size)
+        } else if models.isInstalled(chosen.id) {
             installed
         } else {
             Text(chosen.size)
