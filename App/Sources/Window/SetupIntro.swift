@@ -4,8 +4,8 @@ import TactCore
 
 /// The cards for while the models download: allowing the microphone and system audio, recording from the
 /// menu bar, live captions, where a meeting is saved, teaching a voice, summaries, and where Tact is once it
-/// is ready. They grow with the window up to a size. Everything else is in the guide on the website. `IntroAgain` shows them
-/// later too.
+/// is ready. They grow and shrink with the window as a whole. Everything else is in the guide on the website.
+/// `IntroAgain` shows them later too.
 struct SetupIntro<Status: View>: View {
     @Environment(RecordingAccess.self) private var access
     /// Everything is installed, so the last card can open the window.
@@ -20,9 +20,12 @@ struct SetupIntro<Status: View>: View {
 
     var body: some View {
         GeometryReader { pane in
-            let size = IntroMetrics.block(in: pane.size, status: !again)
+            let scale = IntroMetrics.scale(in: pane.size, status: !again)
+            // In a window too low for the download under a card at its smallest, the card scrolls.
+            let size = CGSize(width: IntroMetrics.card.width,
+                              height: max(0, min(IntroMetrics.height(status: !again), (pane.size.height - 40) / scale)))
             block
-                .frame(width: size.width, height: size.height)
+                .scaled(scale, from: size)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -110,35 +113,30 @@ enum IntroCard: Int, CaseIterable {
 }
 
 enum IntroMetrics {
-    /// The setup page's own column.
-    static let width: CGFloat = 524
-    /// The largest the cards get, with their buttons.
-    private static let largest = CGSize(width: 900, height: 660)
+    /// A card with its title and buttons is always laid out at this size, and drawn larger or smaller as a whole.
+    static let card = CGSize(width: 640, height: 510)
+    /// The least of that size, which fits the smallest window. There is no most: a card grows with the window.
+    private static let least: CGFloat = 0.88
     /// The download, and the note under it while the Mac is prepared. Always this tall, so the buttons above
     /// stay where they are when that starts.
     static let statusHeight: CGFloat = 59
-    /// It with the line over it.
-    private static let status: CGFloat = 35 + statusHeight
 
-    /// How large the cards are in the window's panel, in the middle of it. The margins grow with the window,
-    /// and in a narrow, tall one the cards stay low, so a picture keeps its proportions.
-    static func block(in pane: CGSize, status: Bool) -> CGSize {
-        let side = max(40, pane.width * 0.075)
-        let width = max(0, min(largest.width, pane.width - 2 * side))
-        let most = min(largest.height, width * 0.62 + 200) + (status ? Self.status : 0)
-        let margin = max(28, min(44, pane.height * 0.055))
-        return CGSize(width: width.rounded(), height: max(0, min(most, pane.height - 2 * margin)).rounded())
+    /// A card's height, with the download and the line over it when that is shown.
+    static func height(status: Bool) -> CGFloat {
+        card.height + (status ? 35 + statusHeight : 0)
+    }
+
+    /// How large a card is drawn in the window's panel.
+    static func scale(in pane: CGSize, status: Bool) -> CGFloat {
+        let below = height(status: status) - card.height
+        let fits = min(pane.width * 0.66 / card.width, (pane.height - below) * 0.74 / card.height)
+        return max(least, fits)
     }
 
     /// Between a card's title, its body and the buttons.
     static let gap: CGFloat = 20
     /// Between a picture and the words beside it.
     static let beside: CGFloat = 28
-}
-
-extension EnvironmentValues {
-    /// How wide the card is, for what depends on it.
-    @Entry var introWidth: CGFloat = IntroMetrics.width
 }
 
 // MARK: Parts of a card
@@ -159,7 +157,6 @@ private struct IntroScroll<Content: View>: View {
                         card.size.height > (card.bounds(of: .scrollView)?.maxY ?? .infinity) + 1
                     } action: { more = $0 }
             }
-            .environment(\.introWidth, room.size.width)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicatorsFlash(onAppear: true)
@@ -229,7 +226,6 @@ struct IntroWords: View {
 /// One thing in a card's list: a picture of it, what it is for, and its button at the far end. The rows of
 /// a list share the card's height, and a picture is as tall as its row.
 struct IntroRow<Picture: View, Control: View, More: View>: View {
-    @Environment(\.introWidth) private var width
     let title: String
     let note: String
     /// Drawn in the size it is given.
@@ -239,7 +235,7 @@ struct IntroRow<Picture: View, Control: View, More: View>: View {
     @ViewBuilder let more: () -> More
 
     var body: some View {
-        let side = (width * 0.41).rounded()
+        let side = (IntroMetrics.card.width * 0.41).rounded()
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.large) {
                 IntroText(title: title, note: note)
@@ -261,5 +257,44 @@ extension IntroRow where More == EmptyView {
     init(title: String, note: String, @ViewBuilder picture: @escaping (CGSize) -> Picture,
          @ViewBuilder control: @escaping () -> Control) {
         self.init(title: title, note: note, picture: picture, control: control, more: { EmptyView() })
+    }
+}
+
+/// Rows that share the height there is. One with more in it than its share is as tall as that needs, and the
+/// others share the rest.
+struct IntroRows: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let least = least(subviews, width: proposal.width).reduce(0, +) + gaps(subviews)
+        return CGSize(width: proposal.width ?? IntroMetrics.card.width, height: max(least, proposal.height ?? 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let heights = Self.shares(of: bounds.height - gaps(subviews), least: least(subviews, width: bounds.width))
+        var top = bounds.minY
+        for (row, height) in zip(subviews, heights) {
+            row.place(at: CGPoint(x: bounds.minX, y: top), proposal: ProposedViewSize(width: bounds.width, height: height))
+            top += height + spacing
+        }
+    }
+
+    private func gaps(_ subviews: Subviews) -> CGFloat { spacing * CGFloat(max(0, subviews.count - 1)) }
+
+    private func least(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+
+    /// The tallest first: what it takes over an equal share is missing for the ones after it.
+    private static func shares(of room: CGFloat, least: [CGFloat]) -> [CGFloat] {
+        var heights = least
+        var left = room
+        var rows = least.count
+        for row in least.indices.sorted(by: { least[$0] > least[$1] }) {
+            heights[row] = max(least[row], left / CGFloat(rows))
+            left -= heights[row]
+            rows -= 1
+        }
+        return heights
     }
 }
