@@ -7,6 +7,7 @@ The notes of a version are also what people see when Tact offers the update.
 ### Getting started
 
 - The intro grows with the window and has larger pictures, names every part of the menu bar window, and has a new card about live captions.
+- The first setup no longer asks which version of the model to download. Tact picks the best one for your Mac, checks that there is enough free space before it starts, and offers the compact model when there isn't. You can still change it in Settings.
 
 ## 1.1.0
 
