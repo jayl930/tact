@@ -263,8 +263,9 @@ struct SetupPage: View {
         let free = shortage.freeText
         let least = installed ? needed : small.size
         let note = offersSmall
-            ? tr("\(needed) of free space is required, with \(free) available. The compact model needs only \(small.size), though it’s less accurate.",
-                 "여유 공간이 \(needed) 필요하지만 현재 \(free)만 남아 있어요. 경량 모델(\(small.size))로 시작할 수 있지만 정확도는 다소 낮아요.")
+            ? tr(
+                "\(needed) of free space is required, with \(free) available. The compact model needs only \(small.size), though it’s less accurate.",
+                "여유 공간이 \(needed) 필요하지만 현재 \(free)만 남아 있어요. 경량 모델(\(small.size))로 시작할 수 있지만 정확도는 다소 낮아요.")
             : tr("\(least) of free space is required. Free up some space to continue.",
                  "여유 공간이 \(least) 필요해요. 저장 공간을 확보해 주세요.")
         return message(tr("Not enough free space", "저장 공간이 부족해요"), note: note) {
