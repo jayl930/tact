@@ -2,17 +2,11 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
-## Unreleased
-
-### Getting started
-
-- The intro cards are smaller and keep their proportions: the whole card grows and shrinks with the window.
-
 ## 1.1.1
 
 ### Getting started
 
-- The intro grows with the window and has larger pictures, names every part of the menu bar window, and has a new card about live captions.
+- The intro keeps its proportions and grows and shrinks with the window, names every part of the menu bar window, and has a new card about live captions.
 - The first setup no longer asks which version of the model to download. Tact picks the best one for your Mac, checks that there is enough free space before it starts, and offers the compact model when there isn't. You can still change it in Settings.
 
 ### Menu bar
