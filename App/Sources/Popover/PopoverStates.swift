@@ -90,7 +90,7 @@ struct SavedRow: View {
         case .queued:
             Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
         case .waiting where recording.waitReason == .onReturn:
-            Text(tr("Transcribes on return", "복귀 시 변환")).foregroundStyle(Palette.secondary)
+            Text(tr("Transcribes on return", "복귀 후 변환")).foregroundStyle(Palette.secondary)
         case .waiting:
             Button { queue.transcribeNow(recording.id) } label: {
                 Text(tr("Transcribe", "변환"))

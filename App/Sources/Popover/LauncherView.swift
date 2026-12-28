@@ -248,6 +248,8 @@ struct LauncherView: View {
                 SlidingText(settings.timing.title(.current), alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
+                    // Text sits a little high in its line: down to the middle of the icons beside it.
+                    .offset(y: 0.5)
                     // Only the colour follows the pointer: an animated hover also slid the word.
                     .hoverTint(hoveringTiming, rest: Palette.secondary, over: Palette.text)
                     .padding(.horizontal, 10)
@@ -263,7 +265,8 @@ struct LauncherView: View {
             .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title(.current))
             .accessibilityHint(tr("Click for the next option", "눌러서 다음 항목으로 변경"))
             Spacer()
-            HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
+            // At 13 it is as tall as the grid at 15.
+            HoverIconButton(systemImage: "power", size: 13, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
         // Down through the popover's bottom padding too, so the closing picker never shows below it.
