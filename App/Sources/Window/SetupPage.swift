@@ -64,7 +64,7 @@ struct SetupPage: View {
             }
             Hairline()
             line(tr("Transcription model", "변환 모델"),
-                 note: tr("Automatically installs the best model for this Mac. You can change it later in Settings.",
+                 note: tr("Automatically installs the best model for this Mac.\nYou can change it later in Settings.",
                           "이 Mac에 맞는 모델을 자동으로 설치해요. 설정에서 언제든 변경할 수 있어요.")) {
                 modelState.textRole(.secondary).foregroundStyle(Palette.secondary)
             }
