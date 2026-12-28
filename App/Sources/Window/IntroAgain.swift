@@ -9,8 +9,6 @@ struct IntroAgain: View {
 
     var body: some View {
         SetupIntro(ready: true, again: true, skip: close, finish: close) { EmptyView() }
-            .padding(IntroMetrics.margins)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // Nothing of the page under it shows through or takes a click.
             .background(Palette.background)
             .contentShape(Rectangle())

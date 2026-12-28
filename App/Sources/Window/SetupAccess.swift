@@ -17,37 +17,47 @@ struct SetupAccess: View {
                 : tr("macOS only asks once. Enable them now so you don't have to restart Tact right before a call.",
                      "처음 한 번만 허용해 두면 돼요. 지금 설정해 두면 회의 직전에 앱을 다시 실행할 일이 없어요.")
         ) {
-            Hairline()
-            IntroRow(icon: "mic", title: tr("Microphone", "마이크"),
-                     note: tr("Captures your voice and people in the room. Required for all meetings.",
-                              "내 목소리와 주변 회의실 소리를 녹음해요. 모든 회의에 필요해요.")) {
-                if access.microphone == .allowed {
-                    allowed
-                } else {
-                    ActionButton(tr("Allow…", "허용…")) { access.allowMicrophone() }
-                }
+            VStack(spacing: 14) {
+                microphone
+                systemAudio
             }
-            Hairline()
-            IntroRow(icon: "display", title: tr("System audio", "시스템 오디오"),
-                     note: tr("Captures remote audio from Zoom, Meet, and other calls.\nTact only records audio—never your screen.",
-                              "Zoom, Meet 등에서 상대방 목소리를 녹음해요.\n화면은 저장하지 않고 소리만 기록해요.")) {
-                systemAudioControl
-            } more: {
-                if access.systemAudio != .allowed {
-                    steps.padding(.top, 14)
-                }
-            }
-            Hairline()
             if access.systemAudio != .allowed {
-                Text(tr("Only recording in-person meetings? You can enable system audio later.", "대면 회의만 녹음한다면 시스템 오디오는 나중에 허용해도 돼요."))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
+                IntroWords(text: Text(tr("Only recording in-person meetings? You can enable system audio later.",
+                                         "대면 회의만 녹음한다면 시스템 오디오는 나중에 허용해도 돼요.")))
                     .padding(.top, 14)
             }
         }
         .animation(Motion.swap, value: access.microphone)
         .animation(Motion.swap, value: access.systemAudio)
         .animation(Motion.swap, value: access.asked)
+    }
+
+    private var microphone: some View {
+        IntroRow(title: tr("Microphone", "마이크"),
+                 note: tr("Captures your voice and people in the room. Required for all meetings.",
+                          "내 목소리와 주변 회의실 소리를 녹음해요. 모든 회의에 필요해요.")) { room in
+            IntroScene(left: [Someone.me, Someone.team[1]], right: [Someone.team[2], Someone.team[3]], room: room)
+        } control: {
+            if access.microphone == .allowed {
+                allowed
+            } else {
+                ActionButton(tr("Allow…", "허용…")) { access.allowMicrophone() }
+            }
+        }
+    }
+
+    private var systemAudio: some View {
+        IntroRow(title: tr("System audio", "시스템 오디오"),
+                 note: tr("Captures remote audio from Zoom, Meet, and other calls.\nTact only records audio—never your screen.",
+                          "Zoom, Meet 등에서 상대방 목소리를 녹음해요.\n화면은 저장하지 않고 소리만 기록해요.")) { room in
+            IntroScene(left: [Someone.me], screen: Array(Someone.team.dropFirst()), room: room)
+        } control: {
+            systemAudioControl
+        } more: {
+            if access.systemAudio != .allowed {
+                steps.padding(.top, 14)
+            }
+        }
     }
 
     @ViewBuilder private var systemAudioControl: some View {

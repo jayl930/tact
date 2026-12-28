@@ -15,8 +15,6 @@ struct SetupPage: View {
     var body: some View {
         if showsIntro {
             SetupIntro(ready: models.isReady(modelID: chosen.id), skip: skip, finish: finish) { introStatus }
-                .padding(IntroMetrics.margins)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .onAppear { settings.introStarted = true }
         } else {
             ScrollView { setup }.scrollBounceBehavior(.basedOnSize)
