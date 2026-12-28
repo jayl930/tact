@@ -248,6 +248,8 @@ struct LauncherView: View {
                 SlidingText(settings.timing.title(.current), alignment: .center)
                     .frame(width: 110)
                     .font(.system(size: 12))
+                    // Text sits a little high in its line: down to the middle of the icons beside it.
+                    .offset(y: 0.5)
                     // Only the colour follows the pointer: an animated hover also slid the word.
                     .hoverTint(hoveringTiming, rest: Palette.secondary, over: Palette.text)
                     .padding(.horizontal, 10)

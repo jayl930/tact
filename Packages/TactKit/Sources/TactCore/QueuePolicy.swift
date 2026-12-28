@@ -9,7 +9,7 @@ public enum TranscriptionTiming: String, Codable, Sendable, CaseIterable {
     public func title(_ language: AppLanguage) -> String {
         switch self {
         case .immediately: language.pick("Immediately", "즉시")
-        case .onReturn: language.pick("On return", "복귀 시")
+        case .onReturn: language.pick("On return", "복귀 후")
         case .manual: language.pick("Manual", "수동")
         }
     }
