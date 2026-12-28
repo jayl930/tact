@@ -265,7 +265,8 @@ struct LauncherView: View {
             .accessibilityLabel(tr("Transcribe", "텍스트 변환") + ": " + settings.timing.title(.current))
             .accessibilityHint(tr("Click for the next option", "눌러서 다음 항목으로 변경"))
             Spacer()
-            HoverIconButton(systemImage: "power", size: 14, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
+            // At 13 it is as tall as the grid at 15.
+            HoverIconButton(systemImage: "power", size: 13, label: tr("Quit Tact", "Tact 종료")) { actions.quit() }
         }
         .frame(height: 30)
         // Down through the popover's bottom padding too, so the closing picker never shows below it.
