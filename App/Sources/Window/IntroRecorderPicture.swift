@@ -29,7 +29,7 @@ private struct RecorderPlace {
         // 230 pt at each side for the labels, and one line of words above and below.
         let wide = (stage.width - 460) / IntroPopover.size.width
         let tall = (stage.height - 100) / IntroPopover.size.height
-        let scale = max(0.7, min(1.5, wide, tall))
+        let scale = max(0.7, min(1.15, wide, tall))
         self.scale = scale
         sides = IntroSides(stage: stage.width, picture: IntroPopover.size.width * scale)
         top = ((stage.height - IntroPopover.size.height * scale) / 2).rounded()

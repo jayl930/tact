@@ -4,7 +4,7 @@ import TactCore
 
 /// The cards for while the models download: allowing the microphone and system audio, recording from the
 /// menu bar, live captions, where a meeting is saved, teaching a voice, summaries, and where Tact is once it
-/// is ready. They fill the page. Everything else is in the guide on the website. `IntroAgain` shows them
+/// is ready. They grow with the window up to a size. Everything else is in the guide on the website. `IntroAgain` shows them
 /// later too.
 struct SetupIntro<Status: View>: View {
     @Environment(RecordingAccess.self) private var access
@@ -19,6 +19,15 @@ struct SetupIntro<Status: View>: View {
     @State private var card = IntroCard.access
 
     var body: some View {
+        GeometryReader { pane in
+            let size = IntroMetrics.block(in: pane.size, status: !again)
+            block
+                .frame(width: size.width, height: size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var block: some View {
         VStack(spacing: 0) {
             // In a low window the card scrolls, so its buttons and the download stay in view.
             ZStack {
@@ -38,10 +47,6 @@ struct SetupIntro<Status: View>: View {
                 .accessibilityHidden(finishes)
             }
         }
-        .frame(maxWidth: IntroMetrics.widest, maxHeight: IntroMetrics.tallest)
-        .padding(IntroMetrics.margins)
-        // In the middle of a window larger than that.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var finishes: Bool { ready && card.next == nil }
@@ -107,11 +112,21 @@ enum IntroCard: Int, CaseIterable {
 enum IntroMetrics {
     /// The setup page's own column.
     static let width: CGFloat = 524
-    /// The cards take the page up to this size.
-    static let widest: CGFloat = 1_080
-    static let tallest: CGFloat = 860
-    /// Around the cards in the window's panel.
-    static let margins = EdgeInsets(top: 36, leading: 40, bottom: 24, trailing: 40)
+    /// The largest the cards get, with their buttons.
+    private static let largest = CGSize(width: 900, height: 660)
+    /// The download below the cards, with the line over it.
+    private static let status: CGFloat = 71
+
+    /// How large the cards are in the window's panel, in the middle of it. The margins grow with the window,
+    /// and in a narrow, tall one the cards stay low, so a picture keeps its proportions.
+    static func block(in pane: CGSize, status: Bool) -> CGSize {
+        let side = max(40, pane.width * 0.075)
+        let width = max(0, min(largest.width, pane.width - 2 * side))
+        let most = min(largest.height, width * 0.62 + 200) + (status ? Self.status : 0)
+        let margin = max(28, min(44, pane.height * 0.055))
+        return CGSize(width: width.rounded(), height: max(0, min(most, pane.height - 2 * margin)).rounded())
+    }
+
     /// Between a card's title, its body and the buttons.
     static let gap: CGFloat = 20
     /// Between a picture and the words beside it.
