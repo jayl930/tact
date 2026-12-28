@@ -127,7 +127,7 @@ private struct IntroLivePicture: View {
     }()
 
     private func face(_ person: Someone) -> some View {
-        IntroFace(person: person, size: min(52, place.face.height * 0.5).rounded())
+        IntroFace(person: person, size: min(52, place.face.height * 0.42).rounded())
             .frame(width: place.face.width, height: place.face.height)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .bottomLeading) {

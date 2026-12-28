@@ -40,7 +40,7 @@ struct SetupIntro<Status: View>: View {
                 // The last card has its own button for this. The line keeps its room, so nothing above moves.
                 VStack(spacing: 0) {
                     Hairline().padding(.top, 18).padding(.bottom, Space.standard)
-                    status()
+                    status().frame(minHeight: IntroMetrics.statusHeight, alignment: .top)
                 }
                 .opacity(finishes ? 0 : 1)
                 .allowsHitTesting(!finishes)
@@ -114,8 +114,11 @@ enum IntroMetrics {
     static let width: CGFloat = 524
     /// The largest the cards get, with their buttons.
     private static let largest = CGSize(width: 900, height: 660)
-    /// The download below the cards, with the line over it.
-    private static let status: CGFloat = 71
+    /// The download, and the note under it while the Mac is prepared. Always this tall, so the buttons above
+    /// stay where they are when that starts.
+    static let statusHeight: CGFloat = 59
+    /// It with the line over it.
+    private static let status: CGFloat = 35 + statusHeight
 
     /// How large the cards are in the window's panel, in the middle of it. The margins grow with the window,
     /// and in a narrow, tall one the cards stay low, so a picture keeps its proportions.

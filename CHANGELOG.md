@@ -6,7 +6,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ### Getting started
 
-- The intro fills the window with larger pictures, names every part of the menu bar window, and has a new card about live captions.
+- The intro grows with the window and has larger pictures, names every part of the menu bar window, and has a new card about live captions.
 
 ## 1.1.0
 

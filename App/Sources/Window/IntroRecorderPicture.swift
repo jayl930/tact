@@ -43,11 +43,11 @@ private struct RecorderPlace {
 
     var presentation: CGFloat { down(26) }
     /// Clear of the label above it, whose note takes two lines.
-    var people: CGFloat { max(down(97), presentation + 54) }
+    var people: CGFloat { max(down(97), presentation + 58) }
     var open: CGFloat { down(261) }
 
     var meeting: CGFloat { down(70) }
-    var settings: CGFloat { max(down(144), meeting + 54) }
+    var settings: CGFloat { max(down(144), meeting + 58) }
     var record: CGFloat { down(214) }
 
     /// The words above the popover begin a little before their line.
