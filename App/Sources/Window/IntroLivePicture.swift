@@ -30,22 +30,28 @@ struct IntroLive: View {
         let after = tr("at the top left of the recording panel. Each meeting remembers it.", "아이콘을 눌러 주세요. 회의마다 따로 기억해요.")
         var words = Text(verbatim: before + " " + after)
         if let icon = Self.icon {
-            let picture = Text(Image(nsImage: icon)).baselineOffset(-2)
+            let picture = Text(Image(nsImage: icon))
             words = Text("\(Text(verbatim: before)) \(picture) \(Text(verbatim: after))")
         }
         return IntroColumn(title: tr("Turn on", "켜기"), note: before + " " + after, words: words)
     }
 
     /// The popover's own icon as an image, because a text can hold nothing else. A template, so it is drawn
-    /// in the text's color.
+    /// in the text's color. Without the empty edge over and under the lines it stands on the baseline by itself;
+    /// moved down there, it made the lines of text taller than those beside them.
     private static let icon: NSImage? = {
-        let renderer = ImageRenderer(content: LinesIcon(filled: false))
+        let renderer = ImageRenderer(content: LinesInText())
         renderer.scale = 3
         let image = renderer.nsImage
-        image?.size = NSSize(width: 14, height: 14)
+        image?.size = NSSize(width: 14, height: 10.5)
         image?.isTemplate = true
         return image
     }()
+}
+
+/// The lines icon without the empty edge over and under it.
+private struct LinesInText: View {
+    var body: some View { LinesIcon(filled: false).frame(height: 12) }
 }
 
 /// Where the call and the captions are on a stage.
