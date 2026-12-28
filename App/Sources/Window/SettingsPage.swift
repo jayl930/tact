@@ -378,8 +378,8 @@ struct SettingsPage: View {
                 bar(tr("Preparing · \(Int(progress * 100))%", "준비 중 · \(Int(progress * 100))%"), fraction: progress)
             } else if model.encoder != nil, neuralEngine.failed {
                 HStack(spacing: 10) {
-                    Text(tr("Couldn’t prepare it", "준비하지 못했어요")).textRole(.secondary).foregroundStyle(Palette.failed)
-                    ActionButton(tr("Retry", "다시 시도")) { neuralEngine.prepare() }
+                    Text(tr("Couldn’t finish optimizing", "최적화에 실패했어요")).textRole(.secondary).foregroundStyle(Palette.failed)
+                    ActionButton(tr("Retry", "다시 시도")) { neuralEngine.retry() }
                 }
             } else if let download = models.downloading[model.id], !models.isInstalled(model.id) {
                 bar(amount(download), fraction: download.fraction)
