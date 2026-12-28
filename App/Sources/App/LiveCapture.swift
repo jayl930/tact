@@ -24,8 +24,7 @@ final class LiveCapture {
     private let makesText: (Meeting.ID?) -> Bool
     private var recording: Running?
 
-    init(library: Library, queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
-        let engine = LiveEngineClient()
+    init(engine: LiveEngineClient, library: Library, queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
         self.engine = engine
         self.queue = queue
         self.makesText = makesText

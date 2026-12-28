@@ -19,8 +19,8 @@ struct MenuSearchRow: View {
     var submit: (() -> Void)?
     /// Something was typed, or the field was clicked.
     @State private var used = false
-    /// The keyboard is on its way back to the field after a click beside it.
-    @State private var returning = false
+    /// How often a click beside the field has given it the keyboard back.
+    @State private var returns = 0
     @FocusState private var focused: Bool
 
     private var caretShown: Bool { caretAtOnce || used || !text.isEmpty }
@@ -43,7 +43,7 @@ struct MenuSearchRow: View {
                 .onSubmit { submit?() }
                 .frame(maxHeight: .infinity)
                 .background {
-                    ClickWatcher(caretShown: caretShown, atEnd: returning && focused) { used = true }
+                    ClickWatcher(caretShown: caretShown, returns: returns) { used = true }
                         .accessibilityHidden(true)
                 }
             if !text.isEmpty {
@@ -64,11 +64,6 @@ struct MenuSearchRow: View {
         .padding(.horizontal, inset)
         .frame(height: Metrics.control)
         .onChange(of: text) { used = true }
-        .onChange(of: focused) {
-            if focused {
-                returning = false
-            }
-        }
     }
 
     /// A click beside the field takes the keyboard from it, so the symbol and the × give it back. Only after
@@ -76,7 +71,7 @@ struct MenuSearchRow: View {
     /// a turn in between to see the two.
     private func takeKeyboard() {
         used = true
-        returning = true
+        returns += 1
         Task {
             focused = false
             await Task.yield()
@@ -90,13 +85,14 @@ struct MenuSearchRow: View {
 /// the field is typed in: SwiftUI gives the caret its tint only when typing starts.
 private struct ClickWatcher: NSViewRepresentable {
     let caretShown: Bool
-    /// The field has just got the keyboard back, to go on typing where its text ends.
-    let atEnd: Bool
+    /// Goes up when the field is to get the keyboard back, to go on typing where its text ends.
+    let returns: Int
     let action: () -> Void
 
     func makeNSView(context: Context) -> Watcher {
         let view = Watcher()
         view.action = action
+        view.returns = returns
         return view
     }
 
@@ -106,11 +102,11 @@ private struct ClickWatcher: NSViewRepresentable {
             view.showCaret()
         }
         view.caretShown = caretShown
-        // In the same update as AppKit selects all of the text, so no key comes in between.
-        if atEnd, !view.atEnd {
-            view.editor?.moveToEndOfDocument(nil)
+        if returns != view.returns {
+            view.returns = returns
+            view.returning = true
+            view.keepText()
         }
-        view.atEnd = atEnd
     }
 
     static func dismantleNSView(_ view: Watcher, coordinator: ()) {
@@ -120,7 +116,9 @@ private struct ClickWatcher: NSViewRepresentable {
     final class Watcher: NSView {
         var action: (() -> Void)?
         var caretShown = false
-        var atEnd = false
+        var returns = 0
+        /// From a click beside the field to the next key or click.
+        var returning = false
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -129,8 +127,11 @@ private struct ClickWatcher: NSViewRepresentable {
             guard window != nil else {
                 return
             }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-                guard let self, let window, event.window === window,
+            NotificationCenter.default.addObserver(self, selector: #selector(keepText),
+                                                   name: NSTextView.didChangeSelectionNotification, object: nil)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+                self?.returning = false
+                guard let self, let window, event.type == .leftMouseDown, event.window === window,
                       bounds.contains(convert(event.locationInWindow, from: nil)) else {
                     return event
                 }
@@ -151,12 +152,22 @@ private struct ClickWatcher: NSViewRepresentable {
             return bounds.contains(NSPoint(x: shown.midX, y: shown.midY)) ? editor : nil
         }
 
+        /// AppKit selects all of the text as the field gets the keyboard back, and the next key would replace
+        /// it. This runs as it does so, whenever SwiftUI updates, so no key comes in between.
+        @objc func keepText() {
+            guard returning, let editor, editor.selectedRange().length > 0 else {
+                return
+            }
+            editor.moveToEndOfDocument(nil)
+        }
+
         func showCaret() {
             editor?.insertionPointColor = .textInsertionPointColor
             editor?.updateInsertionPointStateAndRestartTimer(true)
         }
 
         func stop() {
+            NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
             if let monitor {
                 NSEvent.removeMonitor(monitor)
             }

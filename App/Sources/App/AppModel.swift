@@ -50,7 +50,8 @@ final class AppModel {
         try library.seedIfEmpty(language: settings.appLanguage)
         try library.nameMe(settings.appLanguage)
 
-        let engine = EngineClient()
+        let liveEngine = LiveEngineClient()
+        let engine = EngineClient { liveEngine.isRunning }
         let models = ModelStore(
             directory: Self.support.appendingPathComponent("Transcription Models", isDirectory: true),
             speakerDirectory: Self.support.appendingPathComponent("Speaker Models", isDirectory: true),
@@ -79,7 +80,7 @@ final class AppModel {
         }
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
-        let liveCapture = LiveCapture(library: library, queue: queue) { [settings, neuralEngine, switches] meetingID in
+        let liveCapture = LiveCapture(engine: liveEngine, library: library, queue: queue) { [settings, neuralEngine, switches] meetingID in
             Self.makesText(settings, neuralEngine, isShown: switches.showsLive(in: meetingID))
         }
         self.liveCapture = liveCapture

@@ -19,7 +19,8 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     public let pid: pid_t
-    /// Every line it writes to its standard output, as it comes.
+    /// Every line it writes to its standard output, as it comes. Ends soon after the program does, even when
+    /// something it left running still holds the pipe.
     public let lines: AsyncStream<String>
     private let input: Int32
     private let writes = DispatchQueue(label: "Kryptic.Tact.ChildProcess.input")
@@ -86,7 +87,7 @@ public final class ChildProcess: @unchecked Sendable {
         _ = fcntl(input, F_SETNOSIGPIPE, 1)
         let (lines, continuation) = AsyncStream<String>.makeStream()
         self.lines = lines
-        Self.readLines(pipes.1.read, into: continuation)
+        readLines(pipes.1.read, into: continuation)
         readErrors(pipes.2.read)
         waitForExit()
     }
@@ -197,45 +198,55 @@ public final class ChildProcess: @unchecked Sendable {
         return (ends[0], ends[1])
     }
 
-    /// Reads until the end of the pipe, one line at a time.
-    private static func readLines(_ pipeEnd: Int32, into continuation: AsyncStream<String>.Continuation) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            var pending = Data()
-            var buffer = [UInt8](repeating: 0, count: 65_536)
-            while true {
-                let count = read(pipeEnd, &buffer, buffer.count)
-                if count < 0, errno == EINTR {
-                    continue
-                }
-                guard count > 0 else {
+    /// Reads all there is and closes the pipe. Its end only comes once everything that has it has quit, and
+    /// a shell's startup files can leave something running with it: when the program itself has exited, a
+    /// second without anything new is the end too.
+    private static func readAll(_ pipeEnd: Int32, size: Int, state: OSAllocatedUnfairLock<State>, give: (ArraySlice<UInt8>) -> Void) {
+        var buffer = [UInt8](repeating: 0, count: size)
+        while true {
+            // Asked before looking: all it wrote is in the pipe by then.
+            let hasExited = state.withLock { $0.exit != nil }
+            var wanted = pollfd(fd: pipeEnd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&wanted, 1, 1_000)
+            if ready == 0 {
+                if hasExited {
                     break
                 }
-                pending.append(contentsOf: buffer[0..<count])
+                continue
+            }
+            let count = ready < 0 ? -1 : read(pipeEnd, &buffer, size)
+            if count < 0, errno == EINTR || errno == EAGAIN {
+                continue
+            }
+            guard count > 0 else {
+                break
+            }
+            give(buffer[0..<count])
+        }
+        close(pipeEnd)
+    }
+
+    /// One line at a time.
+    private func readLines(_ pipeEnd: Int32, into continuation: AsyncStream<String>.Continuation) {
+        DispatchQueue.global(qos: .userInitiated).async { [state] in
+            var pending = Data()
+            Self.readAll(pipeEnd, size: 65_536, state: state) { chunk in
+                pending.append(contentsOf: chunk)
                 while let newline = pending.firstIndex(of: 0x0A) {
-                    continuation.yield(text(pending[pending.startIndex..<newline]))
+                    continuation.yield(Self.text(pending[pending.startIndex..<newline]))
                     pending.removeSubrange(pending.startIndex...newline)
                 }
             }
             if !pending.isEmpty {
-                continuation.yield(text(pending))
+                continuation.yield(Self.text(pending))
             }
-            close(pipeEnd)
             continuation.finish()
         }
     }
 
     private func readErrors(_ pipeEnd: Int32) {
         DispatchQueue.global(qos: .utility).async { [state] in
-            var buffer = [UInt8](repeating: 0, count: 16_384)
-            while true {
-                let count = read(pipeEnd, &buffer, buffer.count)
-                if count < 0, errno == EINTR {
-                    continue
-                }
-                guard count > 0 else {
-                    break
-                }
-                let chunk = Array(buffer[0..<count])
+            Self.readAll(pipeEnd, size: 16_384, state: state) { chunk in
                 state.withLock { state in
                     state.errorTail.append(contentsOf: chunk)
                     if state.errorTail.count > Self.errorLimit {
@@ -243,7 +254,6 @@ public final class ChildProcess: @unchecked Sendable {
                     }
                 }
             }
-            close(pipeEnd)
         }
     }
 

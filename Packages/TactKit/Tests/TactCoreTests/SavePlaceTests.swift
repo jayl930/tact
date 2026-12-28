@@ -333,7 +333,7 @@ import TactEngineKit
                 recording.lastError = row.file == nil ? Recording.fileErrorPrefix + "Add a folder first." : nil
                 recording.exportPath = row.file
                 recording.summaryPath = row.summary
-                try recording.insert(db, without: ["summaryFolderID"])
+                try recording.insert(db, without: ["summaryFolderID", "detectsLanguage"])
             }
         }
         return Old(db: db, meetings: meetings, recordings: recordings)

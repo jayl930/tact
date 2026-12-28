@@ -88,6 +88,13 @@ public enum AppDatabase {
                 try db.execute(sql: "UPDATE meeting SET presentation = 1")
             }
         }
+        // A recording made with Automatic stays so after its first transcript. Which of the earlier ones
+        // were isn't known any more: they keep the language they have.
+        migrator.registerMigration("v20-detects-language") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "detectsLanguage", .boolean).notNull().defaults(to: false)
+            }
+        }
         return migrator
     }
 

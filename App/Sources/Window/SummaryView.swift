@@ -325,13 +325,14 @@ struct SummaryView: View {
     /// "Sends title, date, and transcript to backend.example.com": what leaves the Mac, and where to.
     private func sendingLine(_ plugin: Plugin) -> String {
         let host = plugin.destination ?? plugin.name
+        let toHost = host + AppLanguage.directionMarker(after: host)
         let names = plugin.sentValues.map { $0.name(.current) }
         guard !names.isEmpty else {
-            return tr("Nothing from this note is sent to \(host)", "\(host)로 이 기록의 내용은 전송하지 않아요")
+            return tr("Nothing from this note is sent to \(host)", "\(toHost) 이 기록의 내용은 전송하지 않아요")
         }
         let english = names.map { $0.lowercased() }.formatted(.list(type: .and).locale(Locale(identifier: "en")))
         let korean = names.joined(separator: ", ")
-        return tr("Sends \(english) to \(host)", "\(korean)\(AppLanguage.objectMarker(after: korean)) \(host)로 전송해요")
+        return tr("Sends \(english) to \(host)", "\(korean)\(AppLanguage.objectMarker(after: korean)) \(toHost) 전송해요")
     }
 
     /// A summary of a real meeting may take up to five minutes, where a test takes thirty seconds.

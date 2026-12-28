@@ -33,6 +33,19 @@ public enum AppLanguage: String, CaseIterable, Sendable {
         return (last.value - 0xAC00) % 28 == 0 ? "를" : "을"
     }
 
+    /// The Korean "to" after a name or a server's address: "으로" after a consonant ("Anthropic으로",
+    /// "example.com으로"), "로" after a vowel or ㄹ ("OpenAI로"). A Latin word goes by how it is read.
+    public static func directionMarker(after text: String) -> String {
+        guard let last = text.unicodeScalars.last else {
+            return "로"
+        }
+        if (0xAC00...0xD7A3).contains(last.value) {
+            let final = (last.value - 0xAC00) % 28
+            return final == 0 || final == 8 ? "로" : "으로"
+        }
+        return text.lowercased().wholeMatch(of: /.*(m|n|[aeiou][ckpt]|app|[036])/) == nil ? "로" : "으로"
+    }
+
     // MARK: Dates and lengths
 
     /// "10:02"

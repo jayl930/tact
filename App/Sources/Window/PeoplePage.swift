@@ -401,7 +401,7 @@ private struct PersonDetail: View {
         .onRequest([.rename, .delete]) { command in
             if command == .rename {
                 renaming = true
-            } else {
+            } else if !person.isMe {
                 confirmingDelete = true
             }
         }

@@ -1,6 +1,7 @@
 import Foundation
 
-/// The last line of `claude -p --output-format json`, as far as a summary needs it.
+/// The last line of `claude -p --output-format json`, as far as a summary needs it. With "verbose" on in
+/// the user's settings that line is a list of everything that happened, and the result is its last entry.
 struct ClaudeResult: Equatable, Sendable {
     /// The answer, or why there is none if `isError`.
     var text: String
@@ -10,8 +11,9 @@ struct ClaudeResult: Equatable, Sendable {
 
     /// Nil for any other line.
     init?(line: String) {
-        guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
-              object["type"] as? String == "result" else {
+        let parsed = try? JSONSerialization.jsonObject(with: Data(line.utf8))
+        let events = parsed as? [[String: Any]] ?? (parsed as? [String: Any]).map { [$0] } ?? []
+        guard let object = events.last(where: { $0["type"] as? String == "result" }) else {
             return nil
         }
         text = (object["result"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

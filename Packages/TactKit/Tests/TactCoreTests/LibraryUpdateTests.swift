@@ -43,7 +43,7 @@ extension PersistableRecord {
                                           hasSystemTrack: false)
                 recording.hasTranscript = index < 2
                 recording.hasSummary = index == 0 || index == 2
-                try recording.insert(db, without: ["summaryFolderID"])
+                try recording.insert(db, without: ["summaryFolderID", "detectsLanguage"])
                 try db.execute(sql: "UPDATE recording SET result = ?, summary = ? WHERE id = ?",
                                arguments: [index < 2 ? resultText : nil, recording.hasSummary ? summaryText : nil, id])
                 if index < 2 {

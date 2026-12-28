@@ -336,4 +336,13 @@ private final class FakePlugin: @unchecked Sendable {
         #expect(AppLanguage.objectMarker(after: "대화 내용 (시간 포함)") == "을")
         #expect(AppLanguage.objectMarker(after: "참여자") == "를")
     }
+
+    @Test func theDirectionMarkerFollowsTheLastSound() {
+        for name in ["Anthropic", "backend.example.com", "example.net", "example.app", "팀"] {
+            #expect(AppLanguage.directionMarker(after: name) == "으로")
+        }
+        for name in ["OpenAI", "localhost", "example.co.kr", "메일", "회사", "example.ai"] {
+            #expect(AppLanguage.directionMarker(after: name) == "로")
+        }
+    }
 }
