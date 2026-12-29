@@ -23,6 +23,9 @@ struct TranscriptText<Row: View>: View {
     private let offered: TranscriptParagraph.ID?
     private let stamp: RowStamp
     private let row: (TranscriptParagraph) -> Row
+    /// How much of the text's top the row of people covers.
+    private let head: CGFloat
+    private let fold: PeopleFold
     @State private var layout: TextLayout
     @State private var position = ScrollPosition()
     /// Counted up each time the text is put somewhere (`act`). The layout is asked for a line that waits
@@ -34,7 +37,8 @@ struct TranscriptText<Row: View>: View {
 
     /// - Parameters:
     ///   - search: What the list is searched for. `found` gets every place the transcript says it.
-    ///   - place: Where the text was when it was last shown. It is put there again.
+    ///   - place: Where the text was when it was last shown. It is put there again. It also says how much
+    ///     of the text's top is covered.
     ///   - editing: The paragraph being corrected. It stays drawn wherever the text is scrolled to:
     ///     made again, its text box would have lost the caret and what can be undone.
     ///   - offered: A paragraph with an offer line drawn under it, which makes it taller than its text.
@@ -55,6 +59,8 @@ struct TranscriptText<Row: View>: View {
         self.offered = offered
         self.stamp = stamp
         self.row = row
+        head = place.head
+        fold = place.fold
         // Only the first one is kept, for as long as the text is shown.
         _layout = State(initialValue: TextLayout(place: place))
     }
@@ -95,14 +101,18 @@ struct TranscriptText<Row: View>: View {
             act(layout.find(line))
         }
         .scrollPosition($position)
+        // The scroll bar starts under the row of people too.
+        .contentMargins(.top, head, for: .scrollIndicators)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { act(layout.size($0)) }
         .onScrollGeometryChange(for: TextSight.self) { geometry in
             TextSight(rect: geometry.visibleRect, length: geometry.contentSize.height)
         } action: { _, sight in
+            fold.moved(to: sight.rect.minY, end: sight.length - sight.rect.height)
             moved(layout.show(sight))
             rest.stirs(in: layout)
         }
         .onScrollPhaseChange { _, phase in
+            fold.moves(phase)
             // The user moves the text: playback no longer takes it along.
             if layout.moves(phase) {
                 following.on = false

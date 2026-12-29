@@ -2,6 +2,7 @@ import AppKit
 import DesignSystem
 import SwiftUI
 import TactCore
+import TactEngineKit
 
 /// Under a transcript's title: the meeting it was recorded for and where it is saved, two quiet chips alike.
 /// The date and the length are in the list already; the language can be read.
@@ -186,5 +187,84 @@ struct MeetingMenu: View {
             }
         }
         .padding(5)
+    }
+}
+
+/// A transcript that isn't there yet: it is being made, failed, or waits.
+struct UnfinishedTranscript: View {
+    @Environment(ProcessingQueue.self) private var queue
+    @Environment(RecorderController.self) private var recorder
+    @Environment(AppModel.self) private var app
+    let recording: Recording
+
+    var body: some View {
+        Group {
+            if queue.canAnswer(recording) {
+                VStack(spacing: Space.standard) {
+                    PageQuestion(app: app, recording: recording)
+                        // Moved, renamed or saved elsewhere from the header: the card starts from that.
+                        .id([recording.id.uuidString, recording.title, recording.meetingID?.uuidString, recording.folderID?.uuidString])
+                    if let error = recording.lastError {
+                        errorText(error)
+                    }
+                }
+            } else {
+                progress
+            }
+        }
+        .padding(EdgeInsets(top: 24, leading: 0, bottom: 64, trailing: 0))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+
+    private func errorText(_ error: String) -> some View {
+        Text(ErrorText.show(error))
+            .textRole(.secondary)
+            .lineSpacing(2)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+    }
+
+    private var progress: some View {
+        let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
+        let running = recording.status == .processing || recording.status == .queued
+        return VStack(spacing: 10) {
+            Text(unfinishedTitle(progress)).textRole(.section).monospacedDigit()
+            if running {
+                ProgressBar(fraction: progress?.fraction ?? 0).frame(width: 260)
+                if let progress {
+                    Text(progress.stage.title).textRole(.secondary).foregroundStyle(Palette.secondary)
+                }
+            }
+            if let error = recording.lastError, !running {
+                errorText(error)
+            }
+            Group {
+                if running {
+                    ActionButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
+                } else if recording.status != .recording, !recording.audioDeleted {
+                    ActionButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
+                        queue.transcribeNow(recording.id)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(.horizontal, 60)
+    }
+
+    private func unfinishedTitle(_ progress: EngineProgress?) -> String {
+        switch recording.status {
+        case .processing, .queued:
+            guard let progress else {
+                return recording.statusText(queue, paused: recorder.isPaused) ?? ""
+            }
+            return tr("Transcribing · \(Int(progress.fraction * 100))%", "변환 중 · \(Int(progress.fraction * 100))%")
+        case .failed:
+            return tr("Couldn’t transcribe this recording", "이 녹음을 변환하지 못했어요")
+        default:
+            return recording.statusText(queue, paused: recorder.isPaused) ?? ""
+        }
     }
 }

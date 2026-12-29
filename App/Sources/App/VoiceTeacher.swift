@@ -5,8 +5,9 @@ import os
 import TactCore
 import TactEngineKit
 
-/// People › Teach voices, and "Learn voice" in a transcript. Nothing is added to a voice unless the
-/// user asks: Teach voices adds only the parts they keep, Learn voice only the clear parts.
+/// People › Teach voices, and learning a voice from a transcript. Teach voices adds only the parts the
+/// user keeps. Naming a speaker in a transcript learns their voice from its clear parts, as "Learn voice"
+/// there does, and naming the speaker otherwise takes that back.
 @MainActor
 @Observable
 final class VoiceTeacher {
@@ -66,6 +67,8 @@ final class VoiceTeacher {
     @ObservationIgnored private var session = UUID()
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playStop: Task<Void, Never>?
+    /// The last voice to learn by itself in each recording. The next one waits for it.
+    @ObservationIgnored private var lessons: [Recording.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "VoiceTeacher")
 
     init(library: Library, engine: any Engine, sourcesDirectory: URL) {
@@ -326,7 +329,9 @@ final class VoiceTeacher {
         var problem: String?
         var clip: VoiceClip?
         do {
-            clip = try await learn(parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
+            let heard = try await listen(to: parts, audioPath: voice.audioPath, person: person, source: title, recordingID: recordingID)
+            try library.save(heard)
+            clip = heard
         } catch {
             logger.error("Adding a voice failed: \(error.localizedDescription, privacy: .public)")
             problem = error.localizedDescription
@@ -354,7 +359,36 @@ final class VoiceTeacher {
         case unclear
     }
 
-    /// "Learn voice" in a transcript: all of the speaker's clear parts, at once.
+    /// The user just said who a speaker of a transcript is, or that it is nobody they know. What was
+    /// learned from it for the person it was before goes, and the new one's voice is learned, both without
+    /// a word: "Learn voice" in the menu says whether it was.
+    func named(_ speaker: Int, in recording: Recording.ID, insteadOf old: Person.ID?) {
+        if let old, let result = library.recording(recording)?.result, !result.speakers.contains(where: { $0.personID == old }) {
+            try? library.forgetVoice(of: old, from: recording)
+        }
+        let before = lessons[recording]
+        lessons[recording] = Task {
+            await before?.value
+            await learnByItself(speaker, in: recording)
+        }
+    }
+
+    /// Learns the voice of whoever the speaker is by now: they may have been named again while this waited.
+    /// Only the voices the user named count: one that Tact found itself could teach a voice to the wrong person.
+    private func learnByItself(_ speaker: Int, in id: Recording.ID) async {
+        guard let recording = library.recording(id), let result = recording.result, let group = result.group(of: speaker),
+              let person = group.personID, !library.learnedVoice(of: person, from: id) else {
+            return
+        }
+        guard let voice = clearest(among: group.voices.filter { $0.named == true }, in: result),
+              canLearn(from: recording, speaker: voice) else {
+            return
+        }
+        _ = try? await learnAll(from: recording, speaker: voice, person: person)
+    }
+
+    /// "Learn voice" in a transcript: all of the speaker's clear parts, at once. Throws a
+    /// `CancellationError` when it is being learned already, or was named otherwise meanwhile.
     func learnAll(from recording: Recording, speaker index: Int, person: UUID) async throws -> LearnOutcome {
         let key = SpeakerKey(recording: recording.id, speaker: index)
         guard learning.insert(key).inserted else {
@@ -377,19 +411,29 @@ final class VoiceTeacher {
         }
         let track = result.segments.first { $0.speaker == index }?.track ?? .mic
         let path = track == .system ? recording.systemURL.path : recording.micURL.path
-        try await learn(parts, audioPath: path, person: person, source: recording.title, recordingID: recording.id)
+        let clip = try await listen(to: parts, audioPath: path, person: person, source: recording.title, recordingID: recording.id)
+        guard library.recording(recording.id)?.result?.group(of: index)?.personID == person else {
+            // Someone else by now. Learning them was refused while this ran, so it gets its turn here.
+            named(index, in: recording.id, insteadOf: nil)
+            throw CancellationError()
+        }
+        try library.save(clip)
         return .learned
     }
 
     /// Which of a speaker's voices "Learn voice" takes: the one with the most clear speech.
     func clearest(of group: SpeakerGroup, in result: MeetingResult) -> Int {
-        guard !group.others.isEmpty else {
-            return group.main.index
+        clearest(among: group.voices, in: result) ?? group.main.index
+    }
+
+    private func clearest(among voices: [Speaker], in result: MeetingResult) -> Int? {
+        guard voices.count > 1 else {
+            return voices.first?.index
         }
-        let seconds = group.voices.map { voice in
+        let seconds = voices.map { voice in
             (index: voice.index, clear: VoiceParts.seconds(VoiceParts.parts(of: voice.index, in: result) { _ in "" }.filter(\.isClear)))
         }
-        return seconds.max { $0.clear < $1.clear }?.index ?? group.main.index
+        return seconds.max { $0.clear < $1.clear }?.index
     }
 
     /// Whether "Learn voice" has anything to learn from for this speaker.
@@ -401,9 +445,10 @@ final class VoiceTeacher {
         return VoiceParts.seconds(parts) >= VoiceParts.minimumToLearn
     }
 
-    @discardableResult
-    private func learn(
-        _ parts: [VoicePart],
+    /// What the engine hears in the parts, as a sample of the person's voice. It isn't saved yet: whoever
+    /// asked looks first whether it is still wanted.
+    private func listen(
+        to parts: [VoicePart],
         audioPath: String,
         person: UUID,
         source: String,
@@ -413,7 +458,7 @@ final class VoiceTeacher {
         guard case .voice(let voice) = result else {
             throw EngineError.failed("Unexpected engine result.")
         }
-        let clip = VoiceClip(
+        return VoiceClip(
             personID: person,
             source: source,
             duration: voice.seconds,
@@ -422,8 +467,6 @@ final class VoiceTeacher {
             parts: parts.count,
             recordingID: recordingID
         )
-        try library.save(clip)
-        return clip
     }
 
     /// Clears the screen and removes the working copy of an audio file.
