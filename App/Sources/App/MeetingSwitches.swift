@@ -1,8 +1,8 @@
 import TactCore
 
 /// The two switches at the top of the popover, live text and Presentation Mode. Each saved meeting keeps
-/// its own, and "New meeting" (nil) has its own in the settings. A recording goes by its meeting's, also
-/// when they change while it runs. Views read them straight from the library and the settings.
+/// its own, and "New meeting" (nil) has its own in the settings. A recording goes by those of the meeting it
+/// started as, also when they change while it runs. Views read them straight from the library and the settings.
 @MainActor
 final class MeetingSwitches {
     private let library: Library

@@ -31,9 +31,9 @@ struct MeetingFace: View {
     let meeting: Meeting?
     let draft: LaunchDraft
     let shape: CardShape
-    /// The settings and the picker are out of sight, for a recording.
+    /// The settings are out of sight, for a recording.
     var faded = false
-    /// A recording is on: nothing can be changed.
+    /// The name can't be typed: Record or Stop was just pressed, or another card is shown.
     var locked = false
 
     var body: some View {
@@ -47,7 +47,6 @@ struct MeetingFace: View {
                 if shape == .picking {
                     picker
                         .padding(.top, 8)
-                        .opacity(faded ? 0 : 1)
                         .transition(Motion.trade)
                 }
             }
@@ -72,10 +71,12 @@ struct MeetingFace: View {
             @Bindable var model = model
             // The same field before and during recording, so nothing swaps when Record is pressed.
             TitleField(
-                text: locked ? .constant(draft.title) : $model.newTitle,
+                text: locked ? .constant(givenTitle) : $model.typedTitle,
                 placeholder: tr("New meeting", "새 회의"),
                 label: tr("Meeting name", "회의 이름"),
-                editable: !locked
+                editable: !locked,
+                // Before a recording Return is Record's.
+                endsOnReturn: isRecorded
             )
             // Its line is a little taller than the name's place.
             .frame(height: 24)
@@ -92,6 +93,16 @@ struct MeetingFace: View {
         }
     }
 
+    /// The new meeting's name, empty while it only has the usual one.
+    private var givenTitle: String { AppLanguage.isUntitledMeeting(draft.title) ? "" : draft.title }
+
+    private var isRecorded: Bool {
+        if case .recording = model.role {
+            return true
+        }
+        return false
+    }
+
     /// The people, and Done at the other end while they are picked.
     private var peopleLine: some View {
         HStack(spacing: 8) {
@@ -104,7 +115,6 @@ struct MeetingFace: View {
             Spacer(minLength: 0)
             if shape == .picking {
                 DoneButton { model.closePicker() }
-                    .opacity(faded ? 0 : 1)
                     .transition(Motion.trade)
             }
         }

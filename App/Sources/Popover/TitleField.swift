@@ -11,6 +11,8 @@ struct TitleField: NSViewRepresentable {
     /// question back and forth with the field's until the app ran out of stack.
     let label: String
     let editable: Bool
+    /// Return is done with the name. Otherwise it goes on to the window's default button.
+    var endsOnReturn = false
 
     private static let font = NSFont.systemFont(ofSize: 17, weight: .semibold)
 
@@ -39,6 +41,7 @@ struct TitleField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.endsOnReturn = endsOnReturn
         if field.accessibilityLabel() != label {
             field.setAccessibilityLabel(label)
         }
@@ -62,6 +65,7 @@ struct TitleField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var text: Binding<String>
+        var endsOnReturn = false
 
         init(text: Binding<String>) {
             self.text = text
@@ -71,6 +75,14 @@ struct TitleField: NSViewRepresentable {
             if let field = notification.object as? NSTextField {
                 text.wrappedValue = field.stringValue
             }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard endsOnReturn, commandSelector == #selector(NSResponder.insertNewline(_:)) else {
+                return false
+            }
+            control.window?.makeFirstResponder(nil)
+            return true
         }
     }
 }

@@ -55,6 +55,12 @@ final class LiveCapture {
         follow()
     }
 
+    /// Other people are there. Captions that have begun go on with the ones they began with; which meeting's
+    /// switch counts stays as it was at the start.
+    func change(attendeeIDs: [Person.ID]) {
+        recording?.draft.attendeeIDs = attendeeIDs
+    }
+
     func setPaused(_ paused: Bool) {
         recording?.isPaused = paused
         if paused {

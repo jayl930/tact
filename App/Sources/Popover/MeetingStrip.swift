@@ -4,7 +4,7 @@ import TactCore
 
 /// The shown meeting's card with the edges of the ones beside it, over the popover's whole width. The
 /// cards lie in one row, which moves by a card and a gap: name, people and settings travel together.
-/// "New meeting" is not in the row: its card fades in where the shown one lies.
+/// Before a recording "New meeting" is not in the row: its card fades in where the shown one lies.
 struct MeetingStrip: View {
     /// From one card to the next: 6 pt lie between them, so 10 pt of a neighbour show at each edge.
     static let step = MeetingFace.width + 6
@@ -25,7 +25,7 @@ struct MeetingStrip: View {
         ZStack(alignment: .topLeading) {
             row
             if model.isNew {
-                MeetingFace(meeting: nil, draft: shown, shape: shape, faded: faded, locked: faded || recording)
+                MeetingFace(meeting: nil, draft: shown, shape: shape, faded: faded, locked: locked)
                     .transition(Motion.dissolve)
             }
         }
@@ -38,26 +38,29 @@ struct MeetingStrip: View {
         .onContinuousHover { phase in follow(phase) }
         // No exit is reported when the popover closes under the pointer.
         .onChange(of: model.isOpen) { near = nil }
-        .allowsHitTesting(!recording)
+        .allowsHitTesting(!locked)
         // Past the popover's padding, to its edges, which cut the neighbours off.
         .padding(.horizontal, (MeetingFace.width - PopoverRoot.width) / 2)
     }
 
-    private var shape: CardShape {
-        if folded {
-            .folded
-        } else if model.pickerShown {
-            .picking
-        } else {
-            .settings
+    private var shape: CardShape { model.pickerShown ? .picking : resting }
+
+    /// Without the people picker.
+    private var resting: CardShape { folded ? .folded : .settings }
+
+    /// Nothing can be changed. A recording's own cards can, once they have folded and until Stop.
+    private var locked: Bool {
+        if case .recording = model.role {
+            return !folded || model.isLocked
         }
+        return faded || recording
     }
 
     private var row: some View {
         ZStack(alignment: .topLeading) {
             ForEach(model.cardPlaces, id: \.self) { place in
                 let meeting = model.savedMeeting(at: place)
-                if meeting != nil || model.asking != nil {
+                if meeting != nil || model.hasNewCard {
                     card(meeting, at: place)
                 }
             }
@@ -73,11 +76,15 @@ struct MeetingStrip: View {
             meeting: meeting,
             draft: mine ? shown : model.launchDraft(of: meeting),
             // Only the shown card opens: a neighbour would open its own picker.
-            shape: mine || shape != .picking ? shape : .settings,
+            shape: mine ? shape : resting,
             faded: faded,
-            locked: faded || recording
+            // A name that was being typed is left with its card.
+            locked: locked || !mine
         )
         .opacity(strength(middle: middle))
+        // "New meeting" hides the neighbours, but as the card of a recording it lies between them: they
+        // come as it starts and go as it ends.
+        .animation(Motion.fade, value: !middle && model.isNew)
         .allowsHitTesting(mine)
         .accessibilityHidden(!mine)
         .offset(x: CGFloat(place) * Self.step)
@@ -92,7 +99,7 @@ struct MeetingStrip: View {
         if middle {
             return 1
         }
-        return faded || model.pickerShown ? 0 : 0.5
+        return model.pickerShown ? 0 : 0.5
     }
 
     // MARK: Pointer
@@ -114,7 +121,7 @@ struct MeetingStrip: View {
     }
 
     private func arrow(_ edge: HorizontalEdge) -> some View {
-        let usable = model.canMove && !faded && hasArrows
+        let usable = model.canMove && !locked && hasArrows
         return EdgeArrow(edge: edge, shown: usable && near == edge, moving: model.isMoving) {
             model.move(by: edge == .leading ? -1 : 1)
         }

@@ -1,4 +1,3 @@
-import AppKit
 import DesignSystem
 import AVFoundation
 import Observation
@@ -14,17 +13,28 @@ final class PopoverModel {
         case mode, language, folder
     }
 
-    private struct Override: Equatable {
+    /// What the cards are for.
+    enum Role: Equatable {
+        /// The popover's own: to start a recording.
+        case launching
+        /// To say what the recording under way is. Its mode was settled at the start.
+        case recording(MeetingMode)
+        /// To say what a finished recording was.
+        case asking(Recording.ID)
+    }
+
+    struct Override: Equatable {
         var mode: MeetingMode?
         var language: String?
         var place: SavePlace?
     }
 
     let app: AppModel
-    /// The finished recording these cards ask about, nil for the popover's own, which start one.
-    let asking: Recording.ID?
+    let role: Role
     /// The question about the last recording, with cards of its own. See `question`.
     var asked: PopoverModel?
+    /// The recording under way, with cards of its own: they lie where these did, over the recorder.
+    private(set) var recorded: PopoverModel?
     /// Which card is shown: a saved meeting, by its id, or "New meeting".
     private(set) var loop: MeetingLoop
     /// How far the cards are dragged from their place.
@@ -35,7 +45,7 @@ final class PopoverModel {
     private(set) var isMoving = false
     /// Counts the movements, so one that ends doesn't end the next.
     @ObservationIgnored private var moves = 0
-    @ObservationIgnored private var lastMove = Date.distantPast
+    @ObservationIgnored private(set) var lastMove = Date.distantPast
     var pickerShown = false
     /// The popover has come in: false while the panel is ordered out, so each opening starts from
     /// the same small, see-through state (PopoverRoot).
@@ -43,7 +53,7 @@ final class PopoverModel {
     var newAttendees: [UUID] = []
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
-    private var overrides: [UUID?: Override] = [:]
+    var overrides: [UUID?: Override] = [:]
     /// What is picked for the next recording of a meeting, and typed for a new one.
     private struct Picks {
         var meetingID: UUID?
@@ -66,40 +76,52 @@ final class PopoverModel {
     @ObservationIgnored private var awaitsMicrophone = false
     /// Opens the popover again, after the system's mic question took it away.
     @ObservationIgnored var reopen: (() -> Void)?
-    @ObservationIgnored private var lastSwipe = Date.distantPast
+    @ObservationIgnored var lastSwipe = Date.distantPast
 
-    init(app: AppModel) {
+    init(app: AppModel, role: Role, loop: MeetingLoop, startedAt: Date? = nil) {
         self.app = app
-        asking = nil
-        loop = MeetingLoop(shown: app.library.meetings.first?.id)
+        self.role = role
+        self.loop = loop
+        self.startedAt = startedAt
+    }
+
+    /// The popover's own cards, which start a recording.
+    convenience init(app: AppModel) {
+        self.init(app: app, role: .launching, loop: MeetingLoop(shown: app.library.meetings.first?.id))
         app.recorder.onStartFailed = { [weak self] in self?.startFailed() }
-        app.recorder.onStopped = { [weak self] in self?.leaveCall() }
+        app.recorder.latestDraft = { [weak self] in self?.recorded?.finalDraft }
+        app.recorder.onStopping = { [weak self] in self?.recorded?.closePicker() }
+        app.recorder.onStopped = { [weak self] in self?.recordingIsOver() }
         app.recorder.asksAbout = { [weak self] in self?.asks(about: $0) ?? false }
         app.recorder.onAsk = { [weak self] in self?.ask(about: $0) }
     }
 
-    /// The cards of a question about a finished recording. They start as it was recorded.
-    init(app: AppModel, asking recording: Recording) {
-        self.app = app
-        asking = recording.id
-        startedAt = recording.startedAt
-        loop = MeetingLoop(shown: Self.firstCard(for: recording, in: app))
-        isOpen = true
-        let isSaved = recording.meetingID != nil
-        if !isSaved {
-            newTitle = AppLanguage.isUntitledMeeting(recording.title) ? "" : recording.title
-            newAttendees = recording.attendeeIDs.filter { app.library.person($0)?.isMe == false }
-        }
-        let place = SavePlace(app.library.folder(recording.folderID))
-        overrides[recording.meetingID] = Override(mode: isSaved ? nil : recording.mode, language: recording.language, place: place)
-    }
-
     private func startFailed() {
+        if let recorded {
+            self.recorded = nil
+            loop.lie(at: recorded.loop.place)
+        }
         restoreCleared()
         // In the open popover the call can be tried again.
         if !isOpen {
             undoCall()
         }
+    }
+
+    /// Shows the meeting the recording ended up as, unless it was a call's: then what was there before. The
+    /// cards take over where the recording's lie, so none of them jumps.
+    private func recordingIsOver() {
+        guard let recorded else {
+            leaveCall()
+            return
+        }
+        self.recorded = nil
+        let ended = recorded.meeting?.id
+        if call == nil, ended != meeting?.id {
+            loop.show(ended, in: meetingIDs)
+        }
+        leaveCall()
+        loop.lie(at: recorded.loop.place)
     }
 
     /// Record failed to start, so its card shows what was picked for it again, not the meeting's own.
@@ -145,15 +167,23 @@ final class PopoverModel {
     }
 
     private var meetings: [Meeting] { app.library.meetings }
-    /// In a question a new meeting is one of the cards; when recording it is beside them.
-    private var meetingIDs: [Meeting.ID] { (asking == nil ? [] : [Self.newCard]) + meetings.map(\.id) }
-    /// The cards stand still while a recording runs, unless they are about one that is over.
-    private var isLocked: Bool { asking == nil && app.recorder.isRecording }
-    /// When the meeting asked about began, for its usual name.
-    @ObservationIgnored private var startedAt: Date?
+    /// About a recording, running or over, a new meeting is one of the cards; before one it is beside them.
+    var hasNewCard: Bool { role != .launching }
+    private var meetingIDs: [Meeting.ID] { (hasNewCard ? [Self.newCard] : []) + meetings.map(\.id) }
+    /// The cards stand still: the popover's own while a recording runs, and that recording's once it is
+    /// being put away.
+    var isLocked: Bool {
+        switch role {
+        case .launching: app.recorder.isRecording
+        case .recording: app.recorder.state == .stopping || !app.recorder.isRecording
+        case .asking: false
+        }
+    }
+    /// When the meeting these cards are about began, for its usual name.
+    @ObservationIgnored private let startedAt: Date?
     var hasMeetings: Bool { !meetings.isEmpty }
     /// "New meeting" lies over the cards.
-    var isNew: Bool { asking == nil && loop.isNew(in: meetingIDs) }
+    var isNew: Bool { !hasNewCard && loop.isNew(in: meetingIDs) }
     var meeting: Meeting? { saved(loop.current(in: meetingIDs)) }
 
     private func saved(_ id: Meeting.ID?) -> Meeting? {
@@ -165,6 +195,8 @@ final class PopoverModel {
         app.access.refresh()
         loop.settle(in: meetingIDs)
         question?.prepare()
+        recorded?.prepare()
+        recorded?.isOpen = true
         rest()
     }
 
@@ -172,6 +204,7 @@ final class PopoverModel {
     func closed() {
         isOpen = false
         asked?.rest()
+        recorded?.closed()
         rest()
         if !app.recorder.isRecording, !awaitsMicrophone {
             undoCall()
@@ -261,6 +294,7 @@ final class PopoverModel {
                 isMoving = false
             }
         }
+        tellRecorder()
     }
 
     /// The cards follow the pointer. With Reduce Motion they stay, and the next one comes on letting go.
@@ -286,26 +320,32 @@ final class PopoverModel {
         guard isDragging else {
             return
         }
-        go(by: abs(distance) > 40 ? (distance < 0 ? 1 : -1) : 0)
+        go(by: !isLocked && abs(distance) > 40 ? (distance < 0 ? 1 : -1) : 0)
         // A button that was under the pointer all the way hears of the same click, now or before this.
         DispatchQueue.main.async { [weak self] in
             self?.isDragging = false
         }
     }
+}
 
-    // MARK: Settings
+// MARK: - Settings and recording
 
+extension PopoverModel {
     var modes: [MeetingMode] { MeetingMode.allCases }
     var languages: [String] { Languages.supported }
     var folders: [Folder] { app.library.folders }
 
-    /// What Record would start with.
+    /// What Record would start with, or what the recording is as these cards have it.
     var draft: LaunchDraft { launchDraft(of: meeting) }
 
     /// The same for any card, nil for "New meeting".
     func launchDraft(of meeting: Meeting?) -> LaunchDraft {
         let override = overrides[meeting?.id] ?? Override()
-        let mode = override.mode ?? meeting?.mode ?? .auto
+        let mode: MeetingMode = if case .recording(let started) = role {
+            started
+        } else {
+            override.mode ?? meeting?.mode ?? .auto
+        }
         let language = Languages.offered(override.language ?? meeting?.language ?? SpokenLanguage.auto)
         // One picked here, unless it was taken off the list since.
         let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID(of: meeting)
@@ -338,11 +378,28 @@ final class PopoverModel {
         overrides[meeting?.id, default: Override()].place = .folder(folder.id)
     }
 
+    /// The name typed for a new meeting.
+    var typedTitle: String {
+        get { newTitle }
+        set {
+            newTitle = newValue
+            tellRecorder()
+        }
+    }
+
+    /// The recording under way is what its cards say, at every change.
+    private func tellRecorder() {
+        if case .recording = role {
+            app.recorder.change(draft)
+        }
+    }
+
     /// Who is in the shown meeting. For a saved meeting the change is kept with the meeting, so the
     /// next time it is recorded the same people are there; people come and go in recurring meetings.
     var attendeeIDs: [UUID] {
         get { draft.attendeeIDs }
         set {
+            defer { tellRecorder() }
             guard var meeting else {
                 newAttendees = newValue
                 return
@@ -399,12 +456,10 @@ final class PopoverModel {
 
     // MARK: Switches
 
-    /// The meeting the two switches at the top are for: the one being recorded, or the shown one.
+    /// The meeting the two switches at the top are for: the one the recording under way started as, or the
+    /// shown one.
     private var switchedID: Meeting.ID? {
-        if let active = app.recorder.active {
-            return active.meetingID
-        }
-        return meeting?.id
+        app.recorder.active == nil ? meeting?.id : app.recorder.startedAs
     }
 
     var offersLive: Bool { !app.settings.liveTextOff }
@@ -456,9 +511,16 @@ final class PopoverModel {
         if let call, call.picks.meetingID != meeting?.id {
             undoCall()
         }
-        // The popover shows `recorder.active` from here on, so the next meeting can start clean.
+        // The popover shows the recording's own cards from here on, so the next meeting can start clean.
         cleared = picks
         dropQuestion()
+        let draft = draft
+        let cards = PopoverModel(app: app, recording: draft, over: loop)
+        cards.isOpen = isOpen
+        // An open picker is theirs too, and closes as the card folds.
+        cards.pickerShown = pickerShown
+        pickerShown = false
+        recorded = cards
         recorder.start(draft)
         overrides[meeting?.id] = nil
         if isNew {
@@ -524,50 +586,6 @@ final class PopoverModel {
             if !isOpen, !app.recorder.isRecording {
                 undoCall()
             }
-        }
-    }
-
-}
-
-// MARK: - Keyboard and trackpad
-
-extension PopoverModel {
-
-    /// Returns true when the event was used.
-    func handle(_ event: NSEvent) -> Bool {
-        // Arrows belong to a text field that is being typed in (the title, the people search).
-        if let editor = event.window?.firstResponder as? NSTextView, editor.isFieldEditor {
-            return false
-        }
-        if let question {
-            return question.handle(event)
-        }
-        guard !isLocked else {
-            return false
-        }
-        switch event.type {
-        case .keyDown where !pickerShown:
-            guard let step = [123: -1, 124: 1][event.keyCode] else {
-                return false
-            }
-            // A key held down goes on card by card, not faster than they can be followed.
-            if !event.isARepeat || Date().timeIntervalSince(lastMove) > Motion.cycleSeconds / 2 {
-                move(by: step)
-            }
-            return true
-        // The people picker scrolls its own grid.
-        case .scrollWheel where !pickerShown:
-            let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? -event.scrollingDeltaX : 0
-            // One swipe is one meeting, however far it glides on.
-            guard abs(delta) > 8, event.momentumPhase.isEmpty, !isDragging,
-                  Date().timeIntervalSince(lastSwipe) > Motion.cycleSeconds else {
-                return delta != 0
-            }
-            lastSwipe = Date()
-            move(by: delta > 0 ? 1 : -1)
-            return true
-        default:
-            return false
         }
     }
 }

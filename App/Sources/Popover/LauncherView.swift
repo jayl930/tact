@@ -8,14 +8,15 @@ import TactCore
 enum RecordPhase: Comparable {
     /// The settings, the cards beside the shown one and the Record button.
     case ready
-    /// They have faded. The box is still the button's size.
+    /// The settings have faded. The box is still the button's size.
     case cleared
     /// The box has grown into the recorder.
     case recording
 }
 
 /// The popover: the card of one meeting, with the edges of the ones beside it, and the Record button.
-/// On Record the card folds to its name and people, and the button's box grows into the recorder.
+/// On Record the cards fold to their names and people, which can still be changed, and the button's box
+/// grows into the recorder.
 struct LauncherView: View {
     @Environment(PopoverModel.self) private var model
     @Environment(RecorderController.self) private var recorder
@@ -36,7 +37,7 @@ struct LauncherView: View {
     @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
-    /// The settings, the neighbours and the + are out of sight.
+    /// The settings and the + are out of sight.
     private var faded: Bool { phase != .ready }
     /// The box is the recorder.
     private var folded: Bool { phase == .recording }
@@ -68,6 +69,8 @@ struct LauncherView: View {
         VStack(alignment: .leading, spacing: 14) {
             topRow
             MeetingStrip(shown: shown, faded: faded, folded: folded, recording: recording)
+                // The recording has cards of its own, in the same place.
+                .environment(model.recorded ?? model)
             control
                 // 12 pt under the card, and 6 pt once both have folded into one block.
                 .padding(.top, folded ? -8 : -2)
@@ -125,6 +128,12 @@ struct LauncherView: View {
             phase = recording ? .recording : .ready
         }
         .onChange(of: recording) { _, now in follow(now) }
+        // Kept as it is changed, for the way back after Stop.
+        .onChange(of: model.recorded?.draft) { _, draft in
+            if let draft {
+                recorded = draft
+            }
+        }
         .onChange(of: recorder.lastSaved) { _, id in
             if let id {
                 withAnimation(Motion.fold) { saved = id }
@@ -147,7 +156,7 @@ struct LauncherView: View {
 
     /// The meeting being recorded, or the one Record would start.
     private var shown: LaunchDraft {
-        recorder.active ?? (faded ? recorded : nil) ?? model.draft
+        model.recorded?.draft ?? recorder.active ?? (faded ? recorded : nil) ?? model.draft
     }
 
     /// The meeting about to be recorded takes what the Mac plays, and macOS hasn't allowed that. Automatic
@@ -184,7 +193,7 @@ struct LauncherView: View {
                 withAnimation(Motion.fold) {
                     phase = .recording
                     saved = nil
-                    model.pickerShown = false
+                    model.recorded?.pickerShown = false
                 }
             }
         } else if Motion.fold == nil {
@@ -246,7 +255,7 @@ struct LauncherView: View {
             }
             .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
-            .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
+            .keyboardShortcut(model.frontCards.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(recording)
             // None while a card or a note sits right under the button: the tooltip would cover it.
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording", "녹음 시작"))

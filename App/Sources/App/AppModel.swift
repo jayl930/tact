@@ -163,9 +163,9 @@ final class AppModel {
         presentation.onFailure = { [switches] in switches.setPresentation(false, in: $0) }
     }
 
-    /// Presentation Mode of the meeting being recorded, for as long as it is.
+    /// Presentation Mode of the meeting the recording started as, for as long as it runs.
     private func applyPresentation(recording: Bool) {
-        let meetingID = recorder.active?.meetingID
+        let meetingID = recorder.startedAs
         presentation.apply(hides: recording && switches.presentation(in: meetingID), for: meetingID)
     }
 

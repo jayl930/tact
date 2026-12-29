@@ -90,13 +90,13 @@ final class LiveDrawerController {
 
     // MARK: Coming and going
 
-    /// Shows the handle while a recording runs whose meeting has live text on.
+    /// Shows the handle while a recording runs whose meeting, the one it started as, has live text on.
     private func follow() {
         let wanted = withObservationTracking {
-            guard let active = model.recorder.active, [.recording, .paused].contains(model.recorder.state) else {
+            guard model.recorder.active != nil, [.recording, .paused].contains(model.recorder.state) else {
                 return false
             }
-            return model.switches.showsLive(in: active.meetingID)
+            return model.switches.showsLive(in: model.recorder.startedAs)
         } onChange: { [weak self] in
             // Told just before it changes.
             DispatchQueue.main.async {

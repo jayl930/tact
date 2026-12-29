@@ -12,6 +12,11 @@ struct LaunchDraft: Equatable {
     var language: String
     var folderID: UUID?
     var attendeeIDs: [UUID]
+
+    /// As what the user says a recording is.
+    var answer: MeetingAnswer {
+        MeetingAnswer(meetingID: meetingID, title: title, mode: mode, language: language, folderID: folderID, attendeeIDs: attendeeIDs)
+    }
 }
 
 /// Drives the recording state machine and the capture session, and files the result in the library.
@@ -19,7 +24,12 @@ struct LaunchDraft: Equatable {
 @Observable
 final class RecorderController {
     private(set) var flow = RecordingFlow()
+    /// What is being recorded. It can change until Stop, all but its mode.
     private(set) var active: LaunchDraft?
+    /// The meeting it was when Record was pressed, nil for a new one. Live captions and Presentation Mode go
+    /// by this one to the end: the menu bar must not come back in the middle of a shared screen because
+    /// another meeting's card goes by.
+    private(set) var startedAs: Meeting.ID?
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
     /// The mic has given nothing since it started, shown under the timer.
@@ -33,6 +43,10 @@ final class RecorderController {
     @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
     /// The devices didn't start (a permission is missing, say): nothing was recorded.
     @ObservationIgnored var onStartFailed: (() -> Void)?
+    /// What the recording is as the popover has it now, asked once more as it is put away.
+    @ObservationIgnored var latestDraft: (() -> LaunchDraft?)?
+    /// Stop was pressed, or the recording can't go on: nothing about it can be changed any more.
+    @ObservationIgnored var onStopping: (() -> Void)?
     /// A recording was stopped, by the user or because it couldn't go on, and is put away.
     @ObservationIgnored var onStopped: (() -> Void)?
     /// Whether the user is asked which meeting a finished recording was, before it is transcribed.
@@ -49,6 +63,8 @@ final class RecorderController {
     /// The recording being started or made. A new one on every Record, so anything still arriving from an
     /// earlier one is ignored.
     @ObservationIgnored private var recordingID: UUID?
+    /// What its row in the library was last given; nil until it has one.
+    @ObservationIgnored private var filed: LaunchDraft?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Recorder")
 
     init(library: Library, queue: ProcessingQueue, settings: AppSettings, live: LiveCapture, recordingsDirectory: URL) {
@@ -100,8 +116,30 @@ final class RecorderController {
             return
         }
         active = draft
+        startedAs = draft.meetingID
         lastError = nil
         send(.startRequested)
+    }
+
+    /// The recording under way is another meeting, or other people are there. How it is recorded was settled
+    /// at the start.
+    func change(_ draft: LaunchDraft) {
+        guard let active, state != .stopping, draft != active else {
+            return
+        }
+        self.active = draft
+        live.change(attendeeIDs: draft.attendeeIDs)
+        // While its devices start it has no row yet: it gets one as what it is by then.
+        guard let id = recordingID, let filed else {
+            return
+        }
+        do {
+            try library.update(id) { $0.refile(as: draft.answer, lastTitle: filed.title) }
+            self.filed = draft
+        } catch {
+            // Tried again at the next change, and at Stop.
+            logger.error("Could not change the recording: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func togglePause() {
@@ -145,6 +183,7 @@ final class RecorderController {
             }
             pausedSince = nil
         case .stopCapture:
+            onStopping?()
             live.end()
             Task { await stopCapture() }
         case .notify(let message):
@@ -154,6 +193,8 @@ final class RecorderController {
             live.end()
             micSilent = false
             active = nil
+            startedAs = nil
+            filed = nil
             startedAt = nil
             pausedTotal = 0
             pausedSince = nil
@@ -203,7 +244,10 @@ final class RecorderController {
         }
         startedAt = HostClock.now
         do {
-            try save(draft, as: id, from: session)
+            // It may have been changed while the devices started.
+            let latest = active ?? draft
+            try save(latest, as: id, from: session)
+            filed = latest
         } catch {
             logger.error("Could not save the new recording: \(error.localizedDescription, privacy: .public)")
             recordingID = nil
@@ -255,8 +299,13 @@ final class RecorderController {
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
         var (keepsSystemTrack, expectsSystemAudio) = (true, true)
         var asks = false
+        active = latestDraft?() ?? active
+        let (latest, last) = (active, filed)
         do {
             try library.update(id) {
+                if let latest, let last, latest != last {
+                    $0.refile(as: latest.answer, lastTitle: last.title)
+                }
                 $0.settleMode(long: summary.systemSound?.long, all: summary.systemSound?.all)
                 (keepsSystemTrack, expectsSystemAudio) = ($0.hasSystemTrack, $0.mode.capturesSystemAudio)
                 $0.duration = summary.duration
