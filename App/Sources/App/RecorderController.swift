@@ -121,8 +121,8 @@ final class RecorderController {
         send(.startRequested)
     }
 
-    /// The recording under way is another meeting, or other people are there. How it is recorded was settled
-    /// at the start.
+    /// The recording under way is another meeting, other people are there, or it is saved elsewhere. How it is
+    /// recorded was settled at the start.
     func change(_ draft: LaunchDraft) {
         guard let active, state != .stopping, draft != active else {
             return

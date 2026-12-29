@@ -15,8 +15,8 @@ enum RecordPhase: Comparable {
 }
 
 /// The popover: the card of one meeting, with the edges of the ones beside it, and the Record button.
-/// On Record the cards fold to their names and people, which can still be changed, and the button's box
-/// grows into the recorder.
+/// On Record the cards fold to their names, people and folders, which can still be changed, and the button's
+/// box grows into the recorder.
 struct LauncherView: View {
     @Environment(PopoverModel.self) private var model
     @Environment(RecorderController.self) private var recorder

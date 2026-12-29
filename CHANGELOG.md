@@ -6,7 +6,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ### Recording
 
-- You can change the meeting and who is there while you record, on the same cards you start from: swipe to another meeting or to New meeting, type its name, click the people. How it is recorded, Live captions and Presentation Mode stay as they were at the start.
+- You can change the meeting, who is there and where it is saved while you record, on the same cards you start from: swipe to another meeting or to New meeting, type its name, click the people, or click the folder to go to the next one. How it is recorded, Live captions and Presentation Mode stay as they were at the start.
 - When you have picked a saved meeting by the time you stop, or named a new one and added its people, Tact no longer asks which meeting it was.
 
 ### Notes

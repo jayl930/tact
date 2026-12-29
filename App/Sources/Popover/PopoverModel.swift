@@ -382,6 +382,7 @@ extension PopoverModel {
     /// A folder just added from the card.
     func pick(_ folder: Folder) {
         overrides[meeting?.id, default: Override()].place = .folder(folder.id)
+        tellRecorder()
     }
 
     /// The name typed for a new meeting.
@@ -437,6 +438,7 @@ extension PopoverModel {
             override.place = place == SavePlace(app.library.folder(usualFolderID(of: meeting))) ? nil : place
         }
         overrides[key] = override
+        tellRecorder()
     }
 
     /// A setting on this meeting's card was changed for one recording only; the meeting itself keeps its own.

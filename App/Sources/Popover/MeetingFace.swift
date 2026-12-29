@@ -8,7 +8,7 @@ enum CardShape: Equatable {
     case settings
     /// The people picker is in the settings' place.
     case picking
-    /// Name and people only, over the recorder.
+    /// Name and people, and where it is saved, over the recorder.
     case folded
 
     var height: CGFloat {
@@ -103,7 +103,7 @@ struct MeetingFace: View {
         return false
     }
 
-    /// The people, and Done at the other end while they are picked.
+    /// The people, and at the other end Done while they are picked, or where a running recording is saved.
     private var peopleLine: some View {
         HStack(spacing: 8) {
             Button { model.togglePicker() } label: { people }
@@ -112,11 +112,19 @@ struct MeetingFace: View {
                                                "참여자를 변경하면 이 회의 설정에도 저장돼요."))
                 .accessibilityHint(tr("Choose meeting attendees", "회의 참여자 선택"))
                 .modifier(MeetingSteps())
-            Spacer(minLength: 0)
-            if shape == .picking {
-                DoneButton { model.closePicker() }
-                    .transition(Motion.trade)
+                // A long folder name gives way to them.
+                .layoutPriority(1)
+            // On each other, so one fades out where it is while the other comes.
+            ZStack(alignment: .trailing) {
+                if shape == .picking {
+                    DoneButton { model.closePicker() }
+                        .transition(Motion.trade)
+                } else if shape == .folded, isRecorded {
+                    FolderChip(setting: folder)
+                        .transition(Motion.trade)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: 28)
     }
@@ -147,12 +155,11 @@ struct MeetingFace: View {
     private var settings: some View {
         let away = faded || shape == .picking
         return HStack(spacing: 6) {
-            SettingButton(kind: .mode, meeting: meeting, label: tr("Mode", "방식"), value: draft.mode.title(.current),
-                          count: model.modes.count)
-            SettingButton(kind: .language, meeting: meeting, label: tr("Language", "언어"), value: Languages.shown(draft.language),
-                          count: model.languages.count)
-            SettingButton(kind: .folder, meeting: meeting, label: tr("Save to", "저장 위치"), value: place,
-                          count: model.places.count)
+            SettingButton(setting: CardSetting(kind: .mode, meeting: meeting, label: tr("Mode", "방식"),
+                                               value: draft.mode.title(.current), count: model.modes.count))
+            SettingButton(setting: CardSetting(kind: .language, meeting: meeting, label: tr("Language", "언어"),
+                                               value: Languages.shown(draft.language), count: model.languages.count))
+            SettingButton(setting: folder)
         }
         .opacity(away ? 0 : 1)
         // Out before the picker comes, and back in only once it is nearly gone.
@@ -161,7 +168,10 @@ struct MeetingFace: View {
         .accessibilityHidden(away)
     }
 
-    private var place: String { library.folder(draft.folderID)?.name ?? SavePlace.tactName }
+    private var folder: CardSetting {
+        CardSetting(kind: .folder, meeting: meeting, label: tr("Save to", "저장 위치"),
+                    value: library.folder(draft.folderID)?.name ?? SavePlace.tactName, count: model.places.count)
+    }
 
     private var picker: some View {
         @Bindable var model = model
@@ -181,65 +191,6 @@ private struct MeetingSteps: ViewModifier {
                 Button(tr("Previous meeting", "이전 회의")) { model.move(by: -1) }
                 Button(tr("Next meeting", "다음 회의")) { model.move(by: 1) }
             }
-        }
-    }
-}
-
-/// A setting on the card, which goes to the next value in a short list on click, round and round: a small
-/// icon instead of a label, over a value that slides in when it changes. The label is read out by
-/// VoiceOver and shown in the tooltip.
-private struct SettingButton: View {
-    @Environment(PopoverModel.self) private var model
-    @Environment(\.appActions) private var actions
-    let kind: PopoverModel.TileKind
-    let meeting: Meeting?
-    let label: String
-    let value: String
-    let count: Int
-    @State private var hovering = false
-
-    var body: some View {
-        let changed = model.isChangedForNow(kind, of: meeting)
-        let shape = RoundedRectangle(cornerRadius: 8)
-        Button(action: next) {
-            SettingFace(icon: kind.icon, value: value, changed: changed, fill: hovering ? Palette.fillHover : Palette.fill)
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .reportsHover(to: $hovering)
-        .help(tooltip(changed: changed))
-        .accessibilityLabel("\(label): \(value)")
-        .accessibilityHint(count > 1 ? tr("Click for the next option", "눌러서 다음 항목으로 변경") : tr("Add folder", "폴더 추가"))
-        .accessibilityAdjustableAction { direction in
-            model.cycle(kind, by: direction == .increment ? 1 : -1)
-        }
-    }
-
-    private func next() {
-        // The end of a drag over the button is no click on it.
-        guard !model.isDragging else {
-            return
-        }
-        if count > 1 {
-            model.step(kind)
-        } else if kind == .folder {
-            actions.addFolder()
-        }
-    }
-
-    private func tooltip(changed: Bool) -> String {
-        let always = label + "\n" + hint
-        return changed ? always + "\n" + tr("Applies to this recording only. Your meeting defaults won't change.",
-                                          "이번 녹음에만 적용돼요. 기본 회의 설정은 바뀌지 않아요.") : always
-    }
-
-    private var hint: String {
-        switch kind {
-        case .mode: tr("Click for the next mode", "눌러서 다음 방식으로 변경")
-        case .language: tr("Click for the next language", "눌러서 다음 언어로 변경")
-        // A long folder name is cut off on the button.
-        case .folder: value + (count > 1 ? tr(" · Click for the next folder", " · 눌러서 다음 위치로 변경")
-                                   : tr(" · Click to add a folder", " · 눌러서 폴더 추가"))
         }
     }
 }

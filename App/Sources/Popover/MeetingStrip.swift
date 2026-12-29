@@ -12,7 +12,7 @@ struct MeetingStrip: View {
     @Environment(PopoverModel.self) private var model
     /// What the card in the middle says: the meeting being recorded, or the one Record would start.
     let shown: LaunchDraft
-    /// Everything but the name and the people is out of sight, for a recording.
+    /// The row of settings is out of sight, for a recording.
     let faded: Bool
     let folded: Bool
     let recording: Bool

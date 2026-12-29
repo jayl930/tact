@@ -1,8 +1,8 @@
 import SwiftUI
 import TactCore
 
-/// The cards over the recorder: until Stop they say which meeting it is that is being recorded, and who
-/// is there.
+/// The cards over the recorder: until Stop they say which meeting it is that is being recorded, who is
+/// there and where it is saved.
 extension PopoverModel {
     /// The cards of a recording that starts. They lie where the popover's own did, `row`, and "New meeting"
     /// is one of them.
@@ -46,7 +46,7 @@ extension PopoverModel {
         withTransaction(transaction, change)
     }
 
-    /// The cards the keyboard is for.
+    /// The cards the keyboard is for, and a folder just added.
     var frontCards: PopoverModel { question ?? recorded ?? self }
 
     /// What the recording is put away as. The people of its meeting may have been changed in the window

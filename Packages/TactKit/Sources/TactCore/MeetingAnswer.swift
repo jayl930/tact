@@ -29,8 +29,8 @@ extension Recording {
         meetingID != nil || !AppLanguage.isUntitledMeeting(title) && attendeeIDs.contains { !isMe($0) }
     }
 
-    /// Becomes another meeting while it is recorded, or gets other people. Its mode stays: it is being
-    /// recorded that way. `lastTitle` is the title Tact last gave it, and another one is the user's, given
+    /// Becomes another meeting while it is recorded, or gets other people or another folder. Its mode
+    /// stays: it is being recorded that way. `lastTitle` is the title Tact last gave it, and another one is the user's, given
     /// in the window meanwhile, which stays.
     public mutating func refile(as answer: MeetingAnswer, lastTitle: String) {
         if title == lastTitle {

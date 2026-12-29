@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.closePopover()
                 // Asked for from the setting that says where to save: it is picked there at once.
                 if let folder = FolderChooser.choose(for: model.queue) {
-                    (popover.question ?? popover).pick(folder)
+                    popover.frontCards.pick(folder)
                     popover.reopen?()
                 }
             },
