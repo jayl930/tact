@@ -58,10 +58,12 @@ struct ParagraphView: View {
                 // The play and edit buttons sit at the end of this line, clear of the text below.
                 HStack(spacing: 8) {
                     nameButton
+                        .layoutPriority(1)
                     Text(PlayerBar.clock(paragraph.start))
                         .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
+                        .layoutPriority(1)
                     Spacer(minLength: 8)
                     actions.opacity(hovering || draft != nil ? 1 : 0)
                 }
@@ -170,18 +172,7 @@ struct ParagraphView: View {
                 ActionButton(tr("Save", "저장"), systemImage: "checkmark", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: save)
             } else {
                 if let reveal {
-                    Button(action: reveal) {
-                        Text(tr("Show in conversation", "앞뒤 대화 보기"))
-                            .textRole(.small)
-                            .foregroundStyle(Palette.text)
-                            .padding(.horizontal, Space.small)
-                            .frame(height: 22)
-                            .background(Palette.tile, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.pressable)
-                    .fixedSize()
-                    .padding(.trailing, Space.tight)
+                    revealButton(reveal)
                 }
                 if canPlay {
                     ActionButton(tr("Play", "재생"), systemImage: "play.fill", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
@@ -192,6 +183,26 @@ struct ParagraphView: View {
                     ActionButton(tr("Edit", "수정"), systemImage: "pencil", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: edit)
                 }
             }
+        }
+    }
+
+    /// In words where they fit beside the whole name and time, or else an icon like the ones after it.
+    private func revealButton(_ reveal: @escaping () -> Void) -> some View {
+        let title = tr("Show in conversation", "앞뒤 대화 보기")
+        return ViewThatFits(in: .horizontal) {
+            Button(action: reveal) {
+                Text(title)
+                    .textRole(.small)
+                    .foregroundStyle(Palette.text)
+                    .padding(.horizontal, Space.small)
+                    .frame(height: 22)
+                    .background(Palette.tile, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.pressable)
+            .fixedSize()
+            .padding(.trailing, Space.tight)
+            ActionButton(title, systemImage: "text.bubble", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: reveal)
         }
     }
 
