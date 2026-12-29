@@ -144,6 +144,7 @@ struct TranscriptDetail: View {
             saveEdit()
             player.pause()
         }
+        .modifier(TellsOpened(recording: recording))
         .onChange(of: player.rate) { _, now in rate = Double(now) }
         .animation(Motion.expand, value: confirmingDelete)
         .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
@@ -505,5 +506,30 @@ private struct UnfinishedTranscript: View {
         default:
             return recording.statusText(queue, paused: recorder.isPaused) ?? ""
         }
+    }
+}
+
+/// Tells the recorder that the recording is in front of the user, so the popover can let go of it: when it
+/// is shown, when its transcript arrives meanwhile, and when the window or the page comes to the front
+/// again. Apart from the page, which would otherwise be made again whenever the window comes or goes.
+private struct TellsOpened: ViewModifier {
+    @Environment(RecorderController.self) private var recorder
+    @Environment(Navigation.self) private var navigation
+    @Environment(\.appearsActive) private var appearsActive
+    let recording: Recording
+
+    private struct Sight: Equatable {
+        let status: Recording.Status
+        /// Not in a window behind others, nor under the intro.
+        let inFront: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: Sight(status: recording.status, inFront: appearsActive && !navigation.showsIntro), initial: true) { _, now in
+                if now.inFront {
+                    recorder.opened(recording)
+                }
+            }
     }
 }

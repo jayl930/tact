@@ -53,60 +53,115 @@ struct SetupCard: View {
     }
 }
 
-/// Under Record after Stop: which recording it was, and how its transcript is coming along. No
-/// "Saved": a recording that wasn't saved would say so instead.
+/// Under Record after Stop: which recording it was, and how its transcript is coming along. A click opens
+/// it in the window. No "Saved": a recording that wasn't saved would say so instead.
 struct SavedRow: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(PopoverModel.self) private var model
+    @Environment(\.appActions) private var actions
     let recording: Recording
+    @State private var hovering = false
+
+    private static let inset: CGFloat = 10
+    private static let spacing: CGFloat = 8
+    private static let chevronWidth: CGFloat = 7
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(recording.title + " · " + AppLanguage.current.length(recording.duration))
+        Button { actions.openTranscript(recording.id) } label: { label }
+            .buttonStyle(.pressableRow)
+            .accessibilityLabel([title, statusText].compactMap(\.self).joined(separator: ", "))
+            // Over the row, not in its label: a button inside another's label gets no clicks of its own.
+            .overlay(alignment: .trailing) {
+                if waitsForClick {
+                    Button { queue.transcribeNow(recording.id) } label: { pill }
+                        .buttonStyle(.pressable)
+                        .padding(.trailing, Self.inset + Self.chevronWidth + Self.spacing)
+                }
+            }
+            .tracksHover($hovering)
+            // A click closes the popover under a still pointer, which reports no exit.
+            .onChange(of: model.isOpen) { _, open in
+                if !open {
+                    hovering = false
+                }
+            }
+            .animation(Motion.swap, value: recording.status)
+    }
+
+    private var label: some View {
+        HStack(spacing: Self.spacing) {
+            Text(title)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             // The status stays whole on one line; the title gives way, in its middle.
             status
                 .lineLimit(1)
                 .fixedSize()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .hoverTint(hovering, rest: Palette.secondary, over: Palette.text)
+                .frame(width: Self.chevronWidth)
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 10)
+        .padding(.horizontal, Self.inset)
         .frame(height: 32)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 8))
-        .animation(Motion.swap, value: recording.status)
+        .background(hovering ? Palette.control : Palette.tile, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var title: String {
+        recording.title + " · " + AppLanguage.current.length(recording.duration)
+    }
+
+    /// Manual: it is transcribed when the user says so, with a button in the status's place.
+    private var waitsForClick: Bool {
+        recording.status == .waiting && recording.waitReason != .onReturn
+    }
+
+    private var pill: some View {
+        Text(tr("Transcribe", "변환"))
+            .font(.system(size: 11))
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .overlay(Capsule(style: .circular).strokeBorder(Palette.outline, lineWidth: 1))
+            .contentShape(Capsule())
+    }
+
+    private var percent: Int {
+        let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
+        return Int((progress?.fraction ?? 0) * 100)
+    }
+
+    /// Nil where a button stands instead, which says it itself.
+    private var statusText: String? {
+        switch recording.status {
+        case .processing: tr("Transcribing \(percent)%", "변환 중 \(percent)%")
+        case .queued: tr("Waiting to transcribe", "변환 대기 중")
+        case .waiting: waitsForClick ? nil : tr("Transcribes on return", "복귀 후 변환")
+        case .done: tr("Transcribed", "변환 완료")
+        case .failed: tr("Couldn’t transcribe", "변환하지 못했어요")
+        case .recording: nil
+        }
     }
 
     @ViewBuilder
     private var status: some View {
-        switch recording.status {
-        case .processing:
-            let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
-            let percent = Int((progress?.fraction ?? 0) * 100)
-            Text(tr("Transcribing \(percent)%", "변환 중 \(percent)%"))
-                .monospacedDigit()
-                .numberRoll(percent)
-                .foregroundStyle(Palette.secondary)
-        case .queued:
-            Text(tr("Waiting to transcribe", "변환 대기 중")).foregroundStyle(Palette.secondary)
-        case .waiting where recording.waitReason == .onReturn:
-            Text(tr("Transcribes on return", "복귀 후 변환")).foregroundStyle(Palette.secondary)
-        case .waiting:
-            Button { queue.transcribeNow(recording.id) } label: {
-                Text(tr("Transcribe", "변환"))
-                    .font(.system(size: 11))
-                    .padding(.horizontal, 10)
-                    .frame(height: 22)
-                    .overlay(Capsule(style: .circular).strokeBorder(Palette.outline, lineWidth: 1))
-                    .contentShape(Capsule())
+        if waitsForClick {
+            // Keeps the button's place free.
+            pill.hidden()
+        } else if let statusText {
+            if recording.status == .processing {
+                Text(statusText)
+                    .monospacedDigit()
+                    .numberRoll(percent)
+                    .foregroundStyle(Palette.secondary)
+            } else {
+                Text(statusText)
+                    .foregroundStyle(recording.status == .failed ? Palette.failed : Palette.secondary)
+                    // One status fades into the next, instead of its words changing in place.
+                    .id(recording.status)
             }
-            .buttonStyle(.pressable)
-        case .done:
-            Text(tr("Transcribed", "변환 완료")).foregroundStyle(Palette.secondary)
-        case .failed:
-            Text(tr("Couldn’t transcribe", "변환하지 못했어요")).foregroundStyle(Palette.failed)
-        case .recording:
-            EmptyView()
         }
     }
 }
