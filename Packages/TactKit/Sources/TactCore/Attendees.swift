@@ -14,7 +14,7 @@ public enum AttendeeLimit {
 
 /// Groups and attendee lists keep ids only, so these skip people who were deleted since.
 extension Library {
-    private var me: Person.ID? { people.first(where: \.isMe)?.id }
+    var me: Person.ID? { people.first(where: \.isMe)?.id }
 
     public func members(of group: PersonGroup) -> [Person] {
         group.memberIDs.compactMap(person)

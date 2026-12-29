@@ -105,6 +105,71 @@ private struct NoEngine: Engine {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
     }
 
+    /// Not transcribed yet: the answer files it under the meeting with the people who came, and starts it.
+    @Test func anAnswerFilesTheRecordingAndTranscribesIt() throws {
+        let world = try make()
+        let title = AppLanguage.korean.untitledMeeting(Date(timeIntervalSince1970: 0))
+        try world.library.update(world.id) {
+            $0.result = nil
+            $0.hasTranscript = false
+            $0.meetingID = nil
+            $0.title = title
+            $0.status = .queued
+        }
+        world.queue.hold(world.id)
+        #expect(world.queue.held == world.id)
+        let held = try #require(world.library.recordings.first)
+        #expect((held.nextAttemptAt ?? .distantPast) > Date().addingTimeInterval(100))
+        #expect(world.queue.canAnswer(held))
+
+        try world.queue.answer(world.id, with: MeetingAnswer(meetingID: world.design.id, title: "Design", mode: .online, language: "en",
+                                                             folderID: nil, attendeeIDs: [world.haneul.id]), languageName: "English")
+        let recording = try #require(world.recording)
+        #expect(recording.meetingID == world.design.id && recording.title == "Design")
+        #expect(recording.attendeeIDs == [world.haneul.id])
+        #expect(recording.language == "en" && recording.mode == .online && recording.modePicked == true)
+        #expect(recording.status == .queued && recording.nextAttemptAt == nil && world.queue.held == nil)
+    }
+
+    @Test func withoutAnAnswerItIsTranscribedAsItIs() throws {
+        let world = try make()
+        try world.library.update(world.id) {
+            $0.result = nil
+            $0.hasTranscript = false
+            $0.status = .queued
+        }
+        world.queue.hold(world.id)
+        world.queue.letGo(world.id)
+        #expect(world.recording?.nextAttemptAt == nil && world.recording?.status == .queued)
+        #expect(world.recording?.meetingID == world.weekly.id)
+    }
+
+    /// Waiting on its own, it needs no holding, and can be answered whenever.
+    @Test func aWaitingRecordingIsNotHeld() throws {
+        let world = try make()
+        try world.library.update(world.id) {
+            $0.result = nil
+            $0.hasTranscript = false
+            $0.status = .waiting
+        }
+        world.queue.hold(world.id)
+        #expect(world.queue.held == nil)
+        #expect(try world.queue.canAnswer(#require(world.library.recordings.first)))
+    }
+
+    /// A person the user gave a second voice to keeps both when the meeting changes, and can be split again.
+    @Test func bothVoicesOfAPersonSurviveAnotherMeeting() throws {
+        let world = try make()
+        try world.queue.relabel(world.id, speaker: 2, as: world.jisoo.id, languageName: "한국어")
+        #expect(world.recording?.result?.groups.count == 2)
+        try world.queue.changeMeeting(world.id, to: world.design.id, languageName: "한국어")
+        #expect(world.voices == [nil, world.jisoo.id, world.jisoo.id])
+
+        try world.queue.split(world.id, speaker: 1, languageName: "한국어")
+        #expect(world.voices.compactMap { $0 } == [world.jisoo.id])
+        #expect(world.recording?.result?.groups.count == 3)
+    }
+
     @Test func movesMeetingPeopleVoicesAndFileTogether() throws {
         let world = try make()
         #expect(try files(in: world.weeklyFolder).count == 1)

@@ -217,8 +217,9 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                     return true
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
-                    if self.popoverModel.pickerShown {
-                        self.popoverModel.closePicker()
+                    let cards = self.popoverModel.question ?? self.popoverModel
+                    if cards.pickerShown {
+                        cards.closePicker()
                     } else {
                         self.closePopover()
                     }

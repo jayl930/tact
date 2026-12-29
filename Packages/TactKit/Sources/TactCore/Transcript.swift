@@ -28,15 +28,9 @@ public enum Transcript {
 
     /// Two voices named as the same person (Tact split them) read as one speaker.
     public static func paragraphs(_ result: MeetingResult) -> [TranscriptParagraph] {
-        let people = Dictionary(result.speakers.map { ($0.index, $0.personID) }) { first, _ in first }
+        let mains = Dictionary(result.groups.flatMap { group in group.voices.map { ($0.index, group.main.index) } }) { first, _ in first }
         func same(_ a: Int, _ b: Int) -> Bool {
-            if a == b {
-                return true
-            }
-            guard let person = people[a] ?? nil else {
-                return false
-            }
-            return people[b] == person
+            a == b || mains[a] != nil && mains[a] == mains[b]
         }
         var paragraphs: [TranscriptParagraph] = []
         for (index, segment) in result.segments.enumerated() where !trimmed(segment).isEmpty {

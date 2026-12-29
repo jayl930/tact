@@ -49,7 +49,18 @@ struct LauncherView: View {
                 bottomRow
             }
         } else {
-            launcher
+            let question = model.question
+            ZStack(alignment: .top) {
+                if let question {
+                    MeetingQuestion { model.dropQuestion() }
+                        .environment(question)
+                        .transition(Motion.dissolve)
+                } else {
+                    launcher
+                        .transition(Motion.dissolve)
+                }
+            }
+            .animation(Motion.fold, value: question == nil)
         }
     }
 
@@ -238,7 +249,7 @@ struct LauncherView: View {
             .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(recording)
             // None while a card or a note sits right under the button: the tooltip would cover it.
-            .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording  ⌥⇧R", "녹음 시작  ⌥⇧R"))
+            .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording", "녹음 시작"))
             .accessibilityLabel(tr("Start recording", "녹음 시작"))
             // The box draws the outline that darkens under the pointer, around the button.
             .reportsHover(to: $hoveringRecord)

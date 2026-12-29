@@ -81,6 +81,7 @@ public struct EnginePipeline: Sendable {
             modelID: diarizer.embeddingModelID,
             expected: job.expectedPeople
         )
+        try await listenAgain(to: &outputs)
         let merged = merge(outputs, voiceprints: eligible)
         progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
         var result = MeetingResult(
@@ -103,6 +104,8 @@ public struct EnginePipeline: Sendable {
         var diarization: Diarization
         var loudness: Loudness
         var speakersFailed: Bool
+        /// By local speaker, as `Speaker.shortVoice`.
+        var shortVoices: [Int: [Float]] = [:]
     }
 
     /// Finds the speakers of one track, then transcribes it turn by turn. `progress` gets the fraction of
@@ -190,12 +193,37 @@ public struct EnginePipeline: Sendable {
         )
     }
 
+    /// A voice of short lines alone gets a second print from all of them in one piece: a word at a time is
+    /// too little to tell whose it is. Left out when a track has no other voice it could be.
+    private func listenAgain(to outputs: inout [TrackOutput]) async throws {
+        for index in outputs.indices {
+            let output = outputs[index]
+            let lines = Dictionary(grouping: output.utterances) { SpeakerAssignment.speaker(for: $0, in: output.diarization.turns) ?? 0 }
+            let short = lines.filter { ShortVoice.isShort($0.value) }
+            guard !short.isEmpty, short.count < lines.count else {
+                continue
+            }
+            try Task.checkCancellation()
+            let audio = try loader.load(path: output.track.path)
+            for (speaker, lines) in short {
+                let speech = ShortVoice.speech(of: lines, in: audio)
+                var voice: [Float] = []
+                if speech.duration >= ShortVoice.minimumSeconds {
+                    // Without it the voice only stays on its own.
+                    voice = (try? await diarizer.embed(speech, spans: [TimeRange(start: 0, end: speech.duration)]))?.first ?? []
+                }
+                outputs[index].shortVoices[speaker] = voice
+            }
+        }
+    }
+
     /// Puts the tracks on one timeline and gives every (track, local speaker) a global index, matched
     /// against the known voices.
     private func merge(_ outputs: [TrackOutput], voiceprints: [Voiceprint]) -> (segments: [Segment], speakers: [Speaker]) {
         var matches: [Int: UUID] = [:]
         var segments: [Segment] = []
         var embeddings: [Int: [Float]] = [:]
+        var shortVoices: [Int: [Float]] = [:]
         var talkTime: [Int: Double] = [:]
         var nextIndex = 0
         for output in outputs {
@@ -208,6 +236,7 @@ public struct EnginePipeline: Sendable {
                 nextIndex += 1
                 globalIndex[local] = new
                 embeddings[new] = output.diarization.embeddings[local] ?? []
+                shortVoices[new] = output.shortVoices[local]
                 return new
             }
             for utterance in output.utterances {
@@ -230,13 +259,16 @@ public struct EnginePipeline: Sendable {
             matches.merge(found) { first, _ in first }
         }
         segments.sort { $0.start < $1.start }
-        let speakers = Self.speakers(
+        var speakers = Self.speakers(
             in: segments,
             matches: matches,
             embeddings: embeddings,
             talkTime: talkTime,
             count: nextIndex
         )
+        for position in speakers.indices {
+            speakers[position].shortVoice = shortVoices[speakers[position].index]
+        }
         return (segments, speakers)
     }
 

@@ -19,12 +19,15 @@ public enum TranscriptRenderer {
     /// The N in "Speaker N". A speaker without a number (its person was deleted, or it was set back to
     /// unknown) gets the next number no other speaker in this transcript uses.
     public static func number(of speaker: Speaker, in result: MeetingResult, names: [UUID: String]) -> Int {
+        if let joined = speaker.joined, let root = result.speakers.first(where: { $0.index == joined && $0.joined == nil }) {
+            return number(of: root, in: result, names: names)
+        }
         if let number = speaker.unknownNumber {
             return number
         }
         let used = result.speakers.compactMap(\.unknownNumber).max() ?? 0
         let unnumbered = result.speakers
-            .filter { $0.unknownNumber == nil && $0.personID.flatMap { names[$0] } == nil }
+            .filter { $0.unknownNumber == nil && $0.joined == nil && $0.personID.flatMap { names[$0] } == nil }
             .map(\.index)
             .sorted()
         return used + 1 + (unnumbered.firstIndex(of: speaker.index) ?? 0)

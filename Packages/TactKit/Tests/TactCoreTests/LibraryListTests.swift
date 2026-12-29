@@ -131,7 +131,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         // Written as that version would have, without the columns added later.
         try db.write { db in
             try recording.insert(db, without: ["speakerPersonIDs", "speakerCount", "hasTranscript", "hasSummary", "pauses", "summaryFolderID",
-                                               "detectsLanguage"])
+                                               "detectsLanguage", "modePicked"])
             try db.execute(sql: "UPDATE recording SET result = ?, summary = ?",
                            arguments: [try stored(recording.result, as: "result"), try stored(recording.summary, as: "summary")])
         }

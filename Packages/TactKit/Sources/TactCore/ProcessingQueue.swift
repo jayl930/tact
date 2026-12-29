@@ -34,7 +34,7 @@ public final class ProcessingQueue {
     @ObservationIgnored let context: @MainActor () -> Context?
     /// Whether live text can be why the helper crashed just now, see `LiveTranscript.explainsCrash`.
     @ObservationIgnored public var liveExplainsCrash: @MainActor () -> Bool = { false }
-    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let removeFile: @Sendable (URL) throws -> URL?
     @ObservationIgnored var worker: Task<Void, Never>?
     /// The recording the worker is on, set as soon as it starts (before `current`).
@@ -62,6 +62,9 @@ public final class ProcessingQueue {
         library.recordings.filter { $0.status == .queued }.count
     }
 
+    /// The recording that waits for the user to say which meeting it was; see `hold`.
+    public internal(set) var held: Recording.ID?
+
     /// Call once at launch. Starting the Mac again counts as a return, like waking it.
     public func start() throws {
         for recording in library.recordings {
@@ -79,7 +82,7 @@ public final class ProcessingQueue {
 
     /// Transcribe (or transcribe again) one recording now, if its audio is still there.
     public func transcribeNow(_ id: Recording.ID) {
-        try? promote { $0.id == id && !$0.audioDeleted && [.waiting, .failed, .done].contains($0.status) }
+        try? promote { $0.id == id && !$0.audioDeleted && [.waiting, .queued, .failed, .done].contains($0.status) }
     }
 
     /// Stops a running or queued transcription. The recording then waits for Transcribe; one that
@@ -168,6 +171,9 @@ public final class ProcessingQueue {
             return
         }
         working = next.id
+        if held == next.id {
+            held = nil
+        }
         worker = Task { [weak self] in
             let saved = await self?.process(next.id, context: context) ?? false
             self?.worker = nil
@@ -254,6 +260,7 @@ public final class ProcessingQueue {
             // Its file may have been moved while it wasn't open.
             await library.findFiles(of: id)
             meeting = matchMoved(meeting, in: id, expected: expected, named: named)
+            meeting = settleVoices(meeting, of: id, replacing: recording.result)
             try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName)
         } catch is CancellationError, EngineError.cancelled {
             try? library.update(id) { Self.markStopped(&$0, uncount: true) }
@@ -445,12 +452,14 @@ public final class ProcessingQueue {
         }
     }
 
-    /// Names an unknown speaker in one transcript and rewrites its file.
+    /// Names a speaker in one transcript, with all their voices, and rewrites its file.
     @discardableResult
     public func relabel(_ id: Recording.ID, speaker index: Int, as person: Person.ID?, languageName: String) throws -> Bool {
-        if var result = library.recording(id)?.result, let position = result.speakers.firstIndex(where: { $0.index == index }) {
-            result.speakers[position].personID = person
-            result.speakers[position].named = true
+        if var result = library.recording(id)?.result, let group = result.group(of: index) {
+            for position in result.speakers.indices where group.contains(result.speakers[position].index) {
+                result.speakers[position].personID = person
+                result.speakers[position].named = true
+            }
             try library.update(id) { $0.result = result }
         }
         defer { onChange?(id, false) }

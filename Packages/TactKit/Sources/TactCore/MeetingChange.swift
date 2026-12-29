@@ -9,6 +9,11 @@ public enum SpeakerRematch {
     /// heard in the room and through the speakers. One that matches nobody is an unknown speaker again.
     public static func rematch(_ result: MeetingResult, voiceprints: [Voiceprint], expected: [UUID],
                                threshold: Float = VoiceMatching.defaultThreshold) -> MeetingResult {
+        var result = result
+        for position in result.speakers.indices where result.speakers[position].named != true && result.speakers[position].joined != nil {
+            result.speakers[position].joined = nil
+            result.speakers[position].personID = nil
+        }
         let kept = Set(result.speakers.filter { $0.named == true }.compactMap(\.personID))
         let eligible = voiceprints.filter { print in
             print.embeddingModelID == result.embeddingModelID && !kept.contains(print.personID)
@@ -18,14 +23,17 @@ public enum SpeakerRematch {
         for segment in result.segments where track[segment.speaker] == nil {
             track[segment.speaker] = segment.track
         }
-        let open = result.speakers.filter { $0.named != true }
+        // One of several voices of a person the user named: naming the others said nothing against it.
+        func stays(_ speaker: Speaker) -> Bool {
+            speaker.personID.map { kept.contains($0) && (expected.isEmpty || expected.contains($0)) } ?? false
+        }
+        let open = result.speakers.filter { $0.named != true && !stays($0) }
         var found: [Int: UUID] = [:]
         for speakers in Dictionary(grouping: open, by: { track[$0.index] }).values {
             let voices = Dictionary(uniqueKeysWithValues: speakers.map { ($0.index, $0.embedding) })
             found.merge(VoiceMatching.match(speakers: voices, voiceprints: eligible, threshold: threshold)) { first, _ in first }
         }
-        var result = result
-        for position in result.speakers.indices where result.speakers[position].named != true {
+        for position in result.speakers.indices where result.speakers[position].named != true && !stays(result.speakers[position]) {
             result.speakers[position].personID = found[result.speakers[position].index]
         }
         return result
@@ -63,7 +71,8 @@ extension ProcessingQueue {
             moved.folderID = library.folder(meeting.folderID)?.id
         }
         if let result = recording.result {
-            moved.result = SpeakerRematch.rematch(result, voiceprints: library.voiceprints, expected: library.expectedPeople(in: moved))
+            let rematched = SpeakerRematch.rematch(result, voiceprints: library.voiceprints, expected: library.expectedPeople(in: moved))
+            moved.result = join(rematched, in: moved)
         }
         try library.update(id) {
             $0.meetingID = moved.meetingID
@@ -91,6 +100,27 @@ extension ProcessingQueue {
         }
         return SpeakerRematch.rematch(result, voiceprints: library.voiceprints + named,
                                       expected: now.isEmpty ? [] : now + named.map(\.personID))
+    }
+
+    /// A new transcript's voices: what the user said about them before, then which are one person's.
+    func settleVoices(_ result: MeetingResult, of id: Recording.ID, replacing old: MeetingResult?) -> MeetingResult {
+        guard let recording = library.recording(id) else {
+            return result
+        }
+        let carried = VoiceMemory.carry(old, into: result, people: Set(library.names.keys))
+        return VoiceJoining.number(join(carried, in: recording))
+    }
+
+    /// Puts voices together that are one person's, as far as who was there tells it.
+    func join(_ result: MeetingResult, in recording: Recording) -> MeetingResult {
+        let expected = library.expectedPeople(in: recording)
+        let meeting = library.meetings.first { $0.id == recording.meetingID }
+        let online = recording.mode == .online && recording.hasSystemTrack && (recording.modePicked == true || meeting?.mode == .online)
+        var result = result
+        if online, let me = library.me, expected.count == 2, expected.contains(me), let other = expected.first(where: { $0 != me }) {
+            result = VoiceJoining.joinCall(result, me: me, other: other)
+        }
+        return VoiceJoining.join(result, expected: expected, voiceprints: library.voiceprints)
     }
 
     /// The file Tact wrote goes to its new meeting's folder, or stays where it is when that has none, under
