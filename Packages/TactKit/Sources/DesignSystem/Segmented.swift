@@ -8,6 +8,8 @@ public struct Segmented<Value: Hashable>: View {
     let thumb: Color
     let height: CGFloat
     let fontSize: CGFloat
+    /// Room at each side of a title, where the choices are as wide as their titles.
+    let inset: CGFloat
     /// Stretches the choices over the width they are given, all the same size.
     let fills: Bool
     let title: (Value) -> String
@@ -19,6 +21,7 @@ public struct Segmented<Value: Hashable>: View {
         thumb: Color = Palette.background,
         height: CGFloat = 24,
         fontSize: CGFloat = 12,
+        inset: CGFloat = 10,
         fills: Bool = false,
         title: @escaping (Value) -> String
     ) {
@@ -28,6 +31,7 @@ public struct Segmented<Value: Hashable>: View {
         self.thumb = thumb
         self.height = height
         self.fontSize = fontSize
+        self.inset = inset
         self.fills = fills
         self.title = title
     }
@@ -50,7 +54,7 @@ public struct Segmented<Value: Hashable>: View {
                         // A narrow row squeezes the text beside it, never a choice: the title would
                         // run over its neighbour.
                         .fixedSize(horizontal: !fills, vertical: false)
-                        .padding(.horizontal, fills ? 0 : 10)
+                        .padding(.horizontal, fills ? 0 : inset)
                         .frame(maxWidth: fills ? .infinity : nil)
                         .frame(height: height)
                         // Only the thumb moves. A title that fades between weights loses its Korean letters halfway.

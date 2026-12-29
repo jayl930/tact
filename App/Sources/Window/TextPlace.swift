@@ -1,4 +1,5 @@
 import SwiftUI
+import TactEngineKit
 
 /// What a scroll view says of a transcript's text: the part that is in sight, and how long the scroll
 /// view has the text to be.
@@ -35,6 +36,33 @@ final class TextPlace {
     /// The paragraphs' heights. Kept here they are told once for a width, and not again each time the
     /// text comes back.
     let heights = TextHeights()
+    /// How much of the text's top the row of people covers, 0 without one. The text starts under it.
+    var head: CGFloat = 0
+    /// Folds that row away while the text is read.
+    let fold = PeopleFold()
+    /// A line whose paragraph stays where it is on screen when the paragraphs change next, instead of the
+    /// first one in sight.
+    private(set) var holding: Int?
+
+    /// Other paragraphs are about to be shown, only one speaker's or all again: what is in sight stays, also
+    /// when the text is on its way to a line.
+    private(set) var stays = false
+
+    func stay() {
+        stays = true
+    }
+
+    /// - Parameter segments: The lines that the number is from.
+    func hold(_ line: Int, of segments: [Segment]) {
+        holding = heights.line(line, of: segments)
+        stays = true
+    }
+
+    /// The text was drawn: what was to stay in its place did.
+    func release() {
+        holding = nil
+        stays = false
+    }
 
     /// The text says where it is: what is in sight, how wide the column is, and the line at the top.
     /// The three are set together, since each is only right with the other two.

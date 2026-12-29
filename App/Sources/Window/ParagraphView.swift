@@ -5,8 +5,8 @@ import TactAudio
 import TactCore
 import TactEngineKit
 
-/// One paragraph: who says it, from when, and the text. Click a sentence to hear it, the pencil to
-/// correct the text. Who a speaker is changes in the row above the transcript, not here.
+/// One paragraph: who says it, from when, and the text. Click the avatar or the name to say who it is, a
+/// sentence to hear it, the pencil to correct the text.
 struct ParagraphView: View {
     let recording: Recording
     let result: MeetingResult
@@ -30,7 +30,14 @@ struct ParagraphView: View {
     let edit: () -> Void
     let save: () -> Void
     let cancel: () -> Void
+    /// Shows the paragraphs around this one again, while only one speaker's are shown.
+    var reveal: (() -> Void)?
     @State private var hovering = false
+    /// The pointer is over the avatar, or over the name.
+    @State private var overAvatar = false
+    @State private var overName = false
+    /// The menu that says who it is. The paragraph's own, so the page isn't drawn again for it.
+    @State private var choosing = false
     @FocusState private var focused: Bool
     /// The avatar's size, and the room beside it. Like the rest that a paragraph's height is told from,
     /// they are read away from the main thread too.
@@ -46,21 +53,17 @@ struct ParagraphView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Self.beside) {
-            SpeakerAvatar(person: person, number: number, size: Self.avatar)
+            avatar
             VStack(alignment: .leading, spacing: 4) {
                 // The play and edit buttons sit at the end of this line, clear of the text below.
                 HStack(spacing: 8) {
-                    Text(name)
-                        .textRole(.secondary, emphasized: true)
-                        .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
-                        .lineLimit(1)
-                        // Named as the speaker menu closes: the new name replaces the old one
-                        // instead of the two fading through each other.
-                        .contentTransition(.identity)
+                    nameButton
+                        .layoutPriority(1)
                     Text(PlayerBar.clock(paragraph.start))
                         .textRole(.small)
                         .monospacedDigit()
                         .foregroundStyle(Palette.secondary)
+                        .layoutPriority(1)
                     Spacer(minLength: 8)
                     actions.opacity(hovering || draft != nil ? 1 : 0)
                 }
@@ -98,7 +101,69 @@ struct ParagraphView: View {
         }
         .contentShape(Rectangle())
         .tracksHover($hovering)
+        .onChange(of: canEdit) {
+            // The transcript is about to be replaced.
+            choosing = false
+        }
         .accessibilityElement(children: .contain)
+    }
+
+    // MARK: Who it is
+
+    /// Whether the avatar and the name show that they can be clicked: both do, whichever the pointer is over.
+    private var lit: Bool { canEdit && (overAvatar || overName || choosing) }
+    private var hint: String { tr("Choose who this is", "참여자 선택") }
+
+    private var avatar: some View {
+        Button { choosing.toggle() } label: {
+            SpeakerAvatar(person: person, number: number, size: Self.avatar)
+                .overlay {
+                    // 1.5 wide, 2 away from the avatar.
+                    Circle().inset(by: -3.5).strokeBorder(Palette.outline, lineWidth: 1.5)
+                        .opacity(lit ? 1 : 0)
+                        .animation(Motion.hovering(lit), value: lit)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(BareButton())
+        .onHover { overAvatar = $0 }
+        .disabled(!canEdit)
+        .help(canEdit ? hint : "")
+        .accessibilityLabel(name)
+        .accessibilityHint(hint)
+        .tactMenu(isPresented: $choosing, width: SpeakerMenu.width, room: SpeakerMenu.room) { height in
+            if let group = result.group(of: paragraph.speaker) {
+                SpeakerMenu(recording: recording, result: result, group: group, lines: paragraph.lines, height: height)
+            }
+        }
+    }
+
+    private var nameButton: some View {
+        Button { choosing.toggle() } label: {
+            Text(name)
+                .textRole(.secondary, emphasized: true)
+                .foregroundStyle(person == nil ? Palette.secondary : Palette.text)
+                .lineLimit(1)
+                // Named as the speaker menu closes: the new name replaces the old one
+                // instead of the two fading through each other.
+                .contentTransition(.identity)
+                .background {
+                    // It reaches past the text, so nothing moves for it.
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Palette.rowHover)
+                        .opacity(lit ? 1 : 0)
+                        .animation(Motion.hovering(lit), value: lit)
+                        .padding(.horizontal, -6)
+                        .padding(.vertical, -2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(BareButton())
+        .onHover { overName = $0 }
+        .disabled(!canEdit)
+        .help(canEdit ? hint : "")
+        // The avatar says the name and opens the same menu.
+        .accessibilityHidden(true)
     }
 
     private var actions: some View {
@@ -106,6 +171,9 @@ struct ParagraphView: View {
             if draft != nil {
                 ActionButton(tr("Save", "저장"), systemImage: "checkmark", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: save)
             } else {
+                if let reveal {
+                    revealButton(reveal)
+                }
                 if canPlay {
                     ActionButton(tr("Play", "재생"), systemImage: "play.fill", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
                         play(paragraph.id)
@@ -115,6 +183,26 @@ struct ParagraphView: View {
                     ActionButton(tr("Edit", "수정"), systemImage: "pencil", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: edit)
                 }
             }
+        }
+    }
+
+    /// In words where they fit beside the whole name and time, or else an icon like the ones after it.
+    private func revealButton(_ reveal: @escaping () -> Void) -> some View {
+        let title = tr("Show in conversation", "앞뒤 대화 보기")
+        return ViewThatFits(in: .horizontal) {
+            Button(action: reveal) {
+                Text(title)
+                    .textRole(.small)
+                    .foregroundStyle(Palette.text)
+                    .padding(.horizontal, Space.small)
+                    .frame(height: 22)
+                    .background(Palette.tile, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.pressable)
+            .fixedSize()
+            .padding(.trailing, Space.tight)
+            ActionButton(title, systemImage: "text.bubble", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: reveal)
         }
     }
 
@@ -189,5 +277,13 @@ struct ParagraphView: View {
             )
         }
         return Sentences(all: all, language: recording.language, found: found?.text)
+    }
+}
+
+/// Leaves its label as it is, also while it can't be clicked: a name isn't greyed out for that, as a plain
+/// button's is.
+private struct BareButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

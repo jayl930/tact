@@ -17,8 +17,10 @@ struct TranscriptDetail: View {
     @State private var player = TrackPlayer()
     @AppStorage("playbackRate") private var rate = 1.0
     @State private var cursor = TranscriptCursor()
-    /// The speaker whose menu is open.
-    @State private var openSpeaker: Int?
+    /// The speaker whose words are shown alone.
+    @State private var spokenBy: SpokenBy?
+    /// How much of the text's top the row of people covers.
+    @State private var head = PeopleRow.usual
     /// The paragraph being corrected, and its text so far.
     @State private var editing: TranscriptParagraph?
     @State private var draft = ""
@@ -38,76 +40,33 @@ struct TranscriptDetail: View {
 
     private var languageName: String { Languages.name(recording.language) }
 
+    /// One speaker whose words are shown alone, for as long as the list's search stays what it was then: a new
+    /// one looks for its words in all of the conversation.
+    private struct SpokenBy {
+        let speaker: Int
+        let search: String
+    }
+
     var body: some View {
-        @Bindable var navigation = navigation
         VStack(alignment: .leading, spacing: 0) {
-            HeaderBand {
-                EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
-                    _ = try? queue.rename(recording.id, to: title, languageName: languageName)
-                }
-                Spacer(minLength: Space.small)
-                // It searches the conversation, so it leaves while the summary shows. Without speech there
-                // is nothing to search, and no text to tell it that the places it knew are gone.
-                if !summaryShown, recording.result.map(Transcript.hasSpeech) == true {
-                    FindBar(found: $found)
-                }
-                moreMenu
-            }
+            header
             TranscriptHeading(recording: recording, showsSummary: summaryShown)
                 .findsFiles(of: recording.id)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
                 .padding(.bottom, Space.medium)
 
+            deleteQuestion
             if let result = recording.result {
-                let paragraphs = Transcript.paragraphs(result)
-                if !result.speakers.isEmpty || canSummarize {
-                    HStack(alignment: .top, spacing: Space.medium) {
-                        speakerChips(result)
-                        if canSummarize {
-                            Segmented(selection: $navigation.showsSummary, options: [false, true]) {
-                                $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
-                            }
-                            // In line with the first row of chips, which are a little lower than it.
-                            .padding(.top, -2)
-                        }
-                    }
-                    .padding(.horizontal, Metrics.inset)
-                    .padding(.bottom, Space.medium)
-                }
-                deleteQuestion
-                Rectangle().fill(Palette.hairline).frame(height: 1)
-                if summaryShown {
-                    SummaryView(recording: recording)
-                } else if paragraphs.isEmpty {
-                    Text(tr("No speech detected in this recording", "이 녹음에는 말소리가 없어요"))
-                        .textRole(.body)
-                        .foregroundStyle(Palette.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    text(result, paragraphs: paragraphs)
-                }
+                area(result)
                 if !summaryShown, canPlay {
                     PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
                               timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
             } else {
-                deleteQuestion
                 UnfinishedTranscript(recording: recording)
             }
         }
-        .floatingMenu(width: 220, close: { openSpeaker = nil }, content: { height in
-            if let result = recording.result, let group = openSpeaker.flatMap(result.group(of:)) {
-                SpeakerMenu(recording: recording, result: result, group: group, height: height) { person in
-                    openSpeaker = nil
-                    _ = try? queue.relabel(recording.id, speaker: group.main.index, as: person, languageName: languageName)
-                } split: {
-                    openSpeaker = nil
-                    _ = try? queue.split(recording.id, speaker: group.main.index, languageName: languageName)
-                }
-                .id(group.main.index)
-            }
-        })
         .background {
             if let segments = recording.result?.segments {
                 CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
@@ -135,8 +94,10 @@ struct TranscriptDetail: View {
         .onChange(of: canEdit) {
             // The transcript is about to be replaced.
             saveEdit()
-            openSpeaker = nil
+            spokenBy = nil
         }
+        // Searched for the same again, the speaker who was picked before doesn't come back.
+        .onChange(of: navigation.transcriptSearch) { spokenBy = nil }
         // The mic would record it.
         .onChange(of: recorder.isRecording) { _, now in
             if now {
@@ -181,6 +142,42 @@ struct TranscriptDetail: View {
     private var summaryShown: Bool { navigation.showsSummary && canSummarize }
 
     // MARK: Header
+
+    private var header: some View {
+        @Bindable var navigation = navigation
+        return FittedHeader { narrow in
+            EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
+                _ = try? queue.rename(recording.id, to: title, languageName: languageName)
+            }
+            // The first letters stay, whatever is beside them.
+            .frame(minWidth: 44, alignment: .leading)
+            Spacer(minLength: Space.small)
+            // It searches the conversation, so it leaves while the summary shows. Without speech there
+            // is nothing to search, and no text to tell it that the places it knew are gone.
+            // In a narrow pane a name being typed has the row, with Cancel and Save.
+            if !summaryShown, !(narrow && renaming), recording.result.map(Transcript.hasSpeech) == true {
+                FindBar(found: stepping, showsText: !narrow)
+            }
+            if canSummarize, !(narrow && renaming) {
+                // Beside the search, the smallest window has no room for both in English: the one to go to stays.
+                ViewThatFits(in: .horizontal) {
+                    sides([false, true], selection: $navigation.showsSummary)
+                    sides([!navigation.showsSummary], selection: $navigation.showsSummary)
+                }
+                // In a narrow window the title gives way first.
+                .layoutPriority(1)
+            }
+            moreMenu
+        }
+    }
+
+    private func sides(_ options: [Bool], selection: Binding<Bool>) -> some View {
+        Segmented(selection: selection, options: options, track: .clear, thumb: .clear,
+                  height: Metrics.control, fontSize: TextRole.body.size, inset: 7) {
+            $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
+        }
+        .fixedSize()
+    }
 
     private var moreMenu: some View {
         MoreMenu {
@@ -308,28 +305,6 @@ struct TranscriptDetail: View {
         }
     }
 
-    /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
-    private func speakerChips(_ result: MeetingResult) -> some View {
-        let groups = result.groups
-        return OneLineChips(items: groups.map(\.main.index)) { index, measuring in
-            if let group = groups.first(where: { $0.main.index == index }) {
-                let speaker = group.main
-                let open = openSpeaker == speaker.index
-                SpeakerChip(
-                    person: speaker.personID.flatMap(library.person),
-                    name: label(speaker, in: result),
-                    number: TranscriptRenderer.number(of: speaker, in: result, names: library.names),
-                    talkTime: group.talkTime,
-                    open: open && !measuring
-                ) {
-                    openSpeaker = open ? nil : speaker.index
-                }
-                .menuAnchor(open && !measuring)
-            }
-        }
-        .disabled(!canEdit)
-    }
-
     private func lanes(_ result: MeetingResult) -> [PlayerBar.Lane] {
         PlayerBar.makeLanes(result, name: { label($0, in: result) }, person: { $0.personID.flatMap(library.person) },
                             number: { TranscriptRenderer.number(of: $0, in: result, names: library.names) })
@@ -337,19 +312,92 @@ struct TranscriptDetail: View {
 
     // MARK: Text
 
-    private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
-        let lit = openSpeaker.flatMap(result.group(of:))
-        return TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
-                       found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
-                       offered: offered, stamp: RowStamp()) { paragraph in
-            row(paragraph, of: result)
-                // While a speaker's menu is open, their own lines stand out. Only the dimming fades: with the
-                // animation on the whole paragraph, the paragraphs also slid to their new places when a
-                // speaker was named, while the text around them was put there at once.
-                .animation(Motion.fade) { content in
-                    content.opacity(lit?.contains(paragraph.speaker) ?? true ? 1 : 0.35)
-                }
+    /// The text or the summary, with the row of people over the text's top.
+    private func area(_ result: MeetingResult) -> some View {
+        let paragraphs = Transcript.paragraphs(result)
+        let spoken = self.spoken(in: result, of: paragraphs)
+        return Group {
+            if summaryShown {
+                SummaryView(recording: recording)
+            } else if paragraphs.isEmpty {
+                Text(tr("No speech detected in this recording", "이 녹음에는 말소리가 없어요"))
+                    .textRole(.body)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                text(result, paragraphs: spoken?.paragraphs ?? paragraphs, alone: spoken != nil)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .top) {
+            if !summaryShown, !paragraphs.isEmpty, !result.speakers.isEmpty {
+                PeopleRow(recording: recording, result: result, picked: spoken?.group, canEdit: canEdit, fold: place.fold, pick: show) { tall in
+                    if abs(tall - head) > 0.5 {
+                        head = tall
+                    }
+                }
+            }
+        }
+        // The row folds away under the header, not over it.
+        .clipped()
+    }
+
+    private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph], alone: Bool) -> some View {
+        // Nothing observes it: the text reads it as it is drawn, right after this.
+        place.head = result.speakers.isEmpty ? 0 : head
+        return TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
+                              found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
+                              offered: offered, stamp: RowStamp()) { paragraph in
+            row(paragraph, of: result, alone: alone)
+        }
+    }
+}
+
+// MARK: One speaker's words
+
+extension TranscriptDetail {
+    /// The speaker whose words are shown alone, and their paragraphs. Nil while everything is shown.
+    private func spoken(in result: MeetingResult,
+                        of paragraphs: [TranscriptParagraph]) -> (group: SpeakerGroup, paragraphs: [TranscriptParagraph])? {
+        guard let spokenBy, spokenBy.search == navigation.transcriptSearch, let group = result.group(of: spokenBy.speaker) else {
+            return nil
+        }
+        let theirs = Transcript.paragraphs(paragraphs, of: group)
+        return theirs.isEmpty ? nil : (group: group, paragraphs: theirs)
+    }
+
+    /// Shows only what this speaker says, or everything again.
+    private func show(_ speaker: Int?) {
+        saveEdit()
+        place.stay()
+        spokenBy = speaker.map { SpokenBy(speaker: $0, search: navigation.transcriptSearch) }
+        place.fold.open()
+    }
+
+    /// Shows everything again around a paragraph, which stays where it is on screen.
+    private func showAround(_ paragraph: TranscriptParagraph, of result: MeetingResult) {
+        saveEdit()
+        place.hold(paragraph.id, of: result.segments)
+        spokenBy = nil
+    }
+
+    /// The places the search found, for the bar that steps through them. A step to a line that isn't shown
+    /// shows everything again in the same update, so the line is there when the text goes to it.
+    private var stepping: Binding<FoundPlaces> {
+        Binding { found } set: { now in
+            if now.steps != found.steps, now.places.indices.contains(now.current), hides(now.places[now.current].line) {
+                spokenBy = nil
+            }
+            found = now
+        }
+    }
+
+    private func hides(_ line: Int) -> Bool {
+        guard let result = recording.result, let spoken = self.spoken(in: result, of: Transcript.paragraphs(result)) else {
+            return false
+        }
+        return Transcript.paragraph(of: line, in: spoken.paragraphs) == nil
     }
 }
 
@@ -403,7 +451,7 @@ extension TranscriptDetail {
     }
 
     /// A paragraph, and under it the offer to remember a word that was corrected in it.
-    private func row(_ paragraph: TranscriptParagraph, of result: MeetingResult) -> some View {
+    private func row(_ paragraph: TranscriptParagraph, of result: MeetingResult, alone: Bool) -> some View {
         let speaker = result.speakers.first { $0.index == paragraph.speaker }
         return VStack(alignment: .leading, spacing: 2) {
             ParagraphView(
@@ -423,7 +471,8 @@ extension TranscriptDetail {
                 play: { play(line: $0, of: result) },
                 edit: { startEditing(paragraph, in: result) },
                 save: saveEdit,
-                cancel: { editing = nil }
+                cancel: { editing = nil },
+                reveal: alone ? { showAround(paragraph, of: result) } : nil
             )
             offerLine(under: paragraph)
         }
@@ -459,82 +508,21 @@ extension TranscriptDetail {
     }
 }
 
-/// A transcript that isn't there yet: it is being made, failed, or waits.
-private struct UnfinishedTranscript: View {
-    @Environment(ProcessingQueue.self) private var queue
-    @Environment(RecorderController.self) private var recorder
-    @Environment(AppModel.self) private var app
-    let recording: Recording
+/// The title's band, which tells what is in it whether the pane is narrow. Apart from the page, so that only
+/// the band is made again when that changes, never the text.
+private struct FittedHeader<Content: View>: View {
+    @ViewBuilder let content: (_ narrow: Bool) -> Content
+    @State private var narrow = false
+
+    /// What the English row takes while a name is typed beside the search: 520 with the longest word `FindBar`
+    /// shows and "1 / 1,062", and 260 for the field with Cancel and Save, which are squeezed below that.
+    private static var room: CGFloat { 780 }
 
     var body: some View {
-        Group {
-            if queue.canAnswer(recording) {
-                VStack(spacing: Space.standard) {
-                    PageQuestion(app: app, recording: recording)
-                        // Moved, renamed or saved elsewhere from the header: the card starts from that.
-                        .id([recording.id.uuidString, recording.title, recording.meetingID?.uuidString, recording.folderID?.uuidString])
-                    if let error = recording.lastError {
-                        errorText(error)
-                    }
-                }
-            } else {
-                progress
-            }
-        }
-        .padding(EdgeInsets(top: 24, leading: 0, bottom: 64, trailing: 0))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-    }
-
-    private func errorText(_ error: String) -> some View {
-        Text(ErrorText.show(error))
-            .textRole(.secondary)
-            .lineSpacing(2)
-            .foregroundStyle(Palette.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 340)
-    }
-
-    private var progress: some View {
-        let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
-        let running = recording.status == .processing || recording.status == .queued
-        return VStack(spacing: 10) {
-            Text(unfinishedTitle(progress)).textRole(.section).monospacedDigit()
-            if running {
-                ProgressBar(fraction: progress?.fraction ?? 0).frame(width: 260)
-                if let progress {
-                    Text(progress.stage.title).textRole(.secondary).foregroundStyle(Palette.secondary)
-                }
-            }
-            if let error = recording.lastError, !running {
-                errorText(error)
-            }
-            Group {
-                if running {
-                    ActionButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
-                } else if recording.status != .recording, !recording.audioDeleted {
-                    ActionButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
-                        queue.transcribeNow(recording.id)
-                    }
-                }
-            }
-            .padding(.top, 6)
-        }
-        .padding(.horizontal, 60)
-    }
-
-    private func unfinishedTitle(_ progress: EngineProgress?) -> String {
-        switch recording.status {
-        case .processing, .queued:
-            guard let progress else {
-                return recording.statusText(queue, paused: recorder.isPaused) ?? ""
-            }
-            return tr("Transcribing · \(Int(progress.fraction * 100))%", "변환 중 · \(Int(progress.fraction * 100))%")
-        case .failed:
-            return tr("Couldn’t transcribe this recording", "이 녹음을 변환하지 못했어요")
-        default:
-            return recording.statusText(queue, paused: recorder.isPaused) ?? ""
-        }
+        HeaderBand { content(narrow) }
+            // As wide as the pane, whatever is in it: a wider row would push the whole page out of its column.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { $0.size.width < Self.room } action: { narrow = $0 }
     }
 }
 

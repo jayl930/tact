@@ -459,14 +459,20 @@ struct FoundHighlight: TextAttribute {
 /// "견적서 2 / 5 ‹ ›" in a transcript's header while the list is searched for something it says.
 struct FindBar: View {
     @Binding var found: FoundPlaces
+    /// False where there is only room for the count and the arrows: the list's search field has the words too.
+    var showsText = true
 
     var body: some View {
         if !found.places.isEmpty {
             HStack(spacing: 2) {
-                Text(found.text)
-                    .padding(.horizontal, 2)
-                    .background(Palette.found, in: RoundedRectangle(cornerRadius: 3))
-                    .lineLimit(1)
+                if showsText {
+                    Text(found.text)
+                        .padding(.horizontal, 2)
+                        .background(Palette.found, in: RoundedRectangle(cornerRadius: 3))
+                        .lineLimit(1)
+                        // A long search is cut short, or it would push the title out of the header.
+                        .frame(maxWidth: 120)
+                }
                 Text("\(found.current + 1) / \(found.places.count)")
                     .monospacedDigit()
                     .foregroundStyle(Palette.secondary)

@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// A transcript with a speaker's menu open on Learn voice.
+/// A transcript with the menu open that says who a speaker is.
 struct IntroVoices: View {
     var body: some View {
         IntroPage(title: tr("Tag each voice once", "목소리는 한 번만 등록하세요"),
@@ -57,7 +57,7 @@ private struct IntroNote: View {
 @MainActor
 private struct VoicesPlace {
     /// The least height with room for every label at the smallest scale.
-    static let lowest: CGFloat = 224
+    static let lowest: CGFloat = 236
     static let width: CGFloat = 340
     /// The page's top edge.
     static let top: CGFloat = 28
@@ -79,17 +79,20 @@ private struct VoicesPlace {
 
     private func down(_ y: CGFloat) -> CGFloat { (Self.top + y * scale).rounded() }
 
-    /// The names, Learn voice in the open menu, and the name over the first line.
-    var speaker: CGFloat { down(64) }
-    var learn: CGFloat { down(129) }
-    var next: CGFloat { down(192) }
+    /// The names on top, the avatar that was clicked, who it is in the open menu, and the name over the next line.
+    var names: CGFloat { down(64) }
+    var speaker: CGFloat { down(103) }
+    var pick: CGFloat { down(168) }
+    var next: CGFloat { down(209) }
 
     var lines: Path {
         var path = Path()
         for y in [speaker, next] {
             path.addLines([CGPoint(x: sides.left - 6, y: y), CGPoint(x: sides.leftEnd, y: y)])
         }
-        path.addLines([CGPoint(x: sides.right + 6, y: learn), CGPoint(x: sides.rightEnd, y: learn)])
+        for y in [names, pick] {
+            path.addLines([CGPoint(x: sides.right + 6, y: y), CGPoint(x: sides.rightEnd, y: y)])
+        }
         return path
     }
 }
@@ -104,9 +107,11 @@ private struct IntroVoicesPicture: View {
             .accessibilityHidden(true)
         IntroLines(path: place.lines)
         IntroLabel(sides: place.sides, atLeft: true, y: place.speaker, title: tr("Speaker", "참여자"),
-                   note: tr("Click to assign a name.", "클릭해서 누구인지\n선택해 주세요."))
-        IntroLabel(sides: place.sides, y: place.learn, title: tr("Learn voice", "목소리 학습"),
-                   note: tr("Click the name again and choose Learn voice.", "이름을 다시 눌러\n목소리 학습을 선택해 주세요."))
+                   note: tr("Click to say who it is.", "아이콘을 눌러 누구인지\n선택해 주세요."))
+        IntroLabel(sides: place.sides, y: place.names, title: tr("Names on top", "위쪽 이름"),
+                   note: tr("Click one to see only what they said.", "누르면 그 사람 말만 보여요."))
+        IntroLabel(sides: place.sides, y: place.pick, title: tr("Voice", "목소리"),
+                   note: tr("Learned as you pick the person.", "사람을 선택하면 함께 학습해요."))
         IntroLabel(sides: place.sides, atLeft: true, y: place.next, title: tr("From the next meeting", "다음 회의부터"),
                    note: tr("Names appear automatically.", "이름이 자동으로 표시돼요."))
     }
@@ -117,50 +122,48 @@ private struct IntroVoicesPicture: View {
             Text(Someone.weekly).textRole(.title).frame(height: 24)
             HStack(spacing: 6) {
                 chip(team[0])
-                chip(team[1], open: true)
-                    .overlay(alignment: .topLeading) { menu.offset(y: 31) }
-                SpeakerChip(person: nil, name: tr("Speaker 3", "참여자 3"), number: 3, open: false, action: {})
+                SpeakerChip(person: nil, name: unnamed, number: 2, action: {})
+                chip(team[2])
             }
-            // The open menu hangs over what follows.
-            .zIndex(1)
             .padding(.top, 12)
-            // The first line starts below what the labels beside it say about the menu.
-            .padding(.bottom, 108)
-            IntroLine(speaker: team[0], time: "0:03",
-                      text: tr("Good morning. Let’s start with the launch plan. Alex, where are we with onboarding?",
-                               "좋은 아침입니다. 이번 주 출시 일정부터 볼게요. 민준 님, 온보딩은 어디까지 됐나요?"))
-            IntroLine(speaker: team[1], time: "0:12",
-                      text: tr("Onboarding is done. We went from five screens to three, and the first test group finished in under a minute.",
-                               "온보딩은 끝났습니다. 화면을 다섯 개에서 세 개로 줄였고, 첫 테스트 그룹이 1분 안에 마쳤어요."))
-                .padding(.top, 14)
+            .padding(.bottom, 14)
+            IntroLine(speaker: nil, name: unnamed, time: "0:12",
+                      text: tr("Onboarding is done. We went from five screens to three.",
+                               "온보딩은 끝났습니다. 화면을 다섯 개에서 세 개로 줄였어요."))
+                .frame(height: 106, alignment: .top)
+                .overlay(alignment: .topLeading) { menu.offset(y: 32) }
+                // The open menu hangs over what follows.
+                .zIndex(1)
+            IntroLine(speaker: team[0], name: team[0].name, time: "0:33",
+                      text: tr("Great. What about the pricing page? Last week we were waiting on legal.",
+                               "좋네요. 가격 페이지는요? 지난주에는 법무 검토를 기다리고 있었죠."))
         }
         .padding([.top, .horizontal], Space.standard)
         .frame(width: VoicesPlace.width, height: place.height, alignment: .topLeading)
         .raised(Palette.background, radius: 12)
     }
 
-    private func chip(_ person: Someone, open: Bool = false) -> some View {
-        SpeakerChip(person: Person(name: person.name, colorIndex: person.color), name: person.name, number: 0, open: open, action: {})
+    private var unnamed: String { tr("Speaker 2", "참여자 2") }
+
+    private func chip(_ person: Someone) -> some View {
+        SpeakerChip(person: Person(name: person.name, colorIndex: person.color), name: person.name, number: 0, action: {})
     }
 
     private var menu: some View {
         VStack(spacing: 0) {
-            menuRow("pencil", tr("Change person", "다른 사람으로 변경"), more: true)
-            menuRow("waveform", tr("Learn voice", "목소리 학습"), hot: true)
+            menuRow(Someone.team[3])
+            menuRow(Someone.team[1], hot: true)
         }
         .padding(4)
         .frame(width: 186)
         .raised(Palette.menu, radius: Radius.card)
     }
 
-    private func menuRow(_ icon: String, _ title: String, more: Bool = false, hot: Bool = false) -> some View {
+    private func menuRow(_ person: Someone, hot: Bool = false) -> some View {
         HStack(spacing: 9) {
-            Image(systemName: icon).textRole(.small).foregroundStyle(Palette.secondary).frame(width: 14)
-            Text(title).textRole(.body).lineLimit(1)
+            Avatar(initial: person.avatar.initial, color: Palette.person(person.color), size: 18, ring: .clear)
+            Text(person.name).textRole(.body).lineLimit(1)
             Spacer(minLength: 0)
-            if more {
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
-            }
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
@@ -170,16 +173,23 @@ private struct IntroVoicesPicture: View {
 
 /// Something said, as in a transcript.
 private struct IntroLine: View {
-    let speaker: Someone
+    /// Nil for a voice nobody named yet: its avatar was clicked.
+    let speaker: Someone?
+    let name: String
     let time: String
     let text: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Avatar(initial: speaker.avatar.initial, color: Palette.person(speaker.color), size: 26, ring: .clear)
+            if let speaker {
+                Avatar(initial: speaker.avatar.initial, color: Palette.person(speaker.color), size: 26, ring: .clear)
+            } else {
+                SpeakerAvatar(person: nil, number: 2, size: 26)
+                    .overlay { Circle().inset(by: -3.5).strokeBorder(Palette.outline, lineWidth: 1.5) }
+            }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(speaker.name).textRole(.section)
+                    Text(name).textRole(.section).foregroundStyle(speaker == nil ? Palette.secondary : Palette.text)
                     Text(time).textRole(.small).foregroundStyle(Palette.secondary)
                 }
                 Text(text)

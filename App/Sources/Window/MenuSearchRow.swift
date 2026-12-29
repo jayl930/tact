@@ -15,6 +15,8 @@ struct MenuSearchRow: View {
     var inset = Space.small
     /// For a field that is there to be typed in, like a new name: its caret shows from the start.
     var caretAtOnce = false
+    /// Goes up with a click on a choice beside the field, which then gets the keyboard back.
+    var clicks = 0
     /// Return in the field.
     var submit: (() -> Void)?
     /// Something was typed, or the field was clicked.
@@ -64,13 +66,19 @@ struct MenuSearchRow: View {
         .padding(.horizontal, inset)
         .frame(height: Metrics.control)
         .onChange(of: text) { used = true }
+        .onChange(of: clicks) { returnKeyboard() }
     }
 
-    /// A click beside the field takes the keyboard from it, so the symbol and the × give it back. Only after
-    /// the click, when the window has taken it, and from false, as true again changes nothing. SwiftUI needs
-    /// a turn in between to see the two.
+    /// For the symbol and the ×, which are part of the field: its caret shows too.
     private func takeKeyboard() {
         used = true
+        returnKeyboard()
+    }
+
+    /// A click beside the field takes the keyboard from it, and this gives it back. Only after the click,
+    /// when the window has taken it, and from false, as true again changes nothing. SwiftUI needs a turn
+    /// in between to see the two.
+    private func returnKeyboard() {
         returns += 1
         Task {
             focused = false
