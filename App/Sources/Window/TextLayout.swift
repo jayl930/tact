@@ -353,7 +353,6 @@ final class TextLayout {
     // MARK: What the text says of itself
 
     /// The column is this wide.
-    ///
     /// The first time, the heights are guessed for it and their telling starts, once the text area's height is known too (`begin`). After that the
     /// paragraphs that are drawn follow a new width by themselves, and the others are told again once it has stayed for a moment (`refit`).
     /// A new text doesn't wait for that (`fresh`).
@@ -503,9 +502,11 @@ final class TextLayout {
             redraw()
         }
     }
+}
 
-    // MARK: Where the text goes
+// MARK: Where the text goes
 
+extension TextLayout {
     /// Where the text is, or is on its way to: where it is at that moment says nothing about where a line will be.
     private var resting: CGFloat { course.going(at: .now) ?? sight.minY }
 
@@ -586,8 +587,7 @@ final class TextLayout {
         return glide(to: stop)
     }
 
-    /// Stops the text where it is, when it is on its way somewhere: a sentence that was clicked is in view, and would be carried out of it.
-    /// A line the search found before that is no longer gone to.
+    /// Stops the text on its way somewhere: a clicked sentence is in view, and would be carried out of it. A line found before is no longer gone to.
     func stay() -> Ask? {
         wanted = nil
         missed = nil
