@@ -28,8 +28,9 @@ struct LauncherView: View {
     @State private var phase = RecordPhase.ready
     /// What was recorded, kept while the recorder folds away after Stop.
     @State private var recorded: LaunchDraft?
-    /// The recording just saved, shown under Record. Kept when the next recording starts (which
-    /// clears the recorder's) until the card folds, so it goes in the same motion.
+    /// The recording last saved, shown under Record. Kept when the next recording starts (which
+    /// clears the recorder's) until the card folds, so it goes in the same motion, and when its note is
+    /// opened until the popover has closed.
     @State private var saved: UUID?
     /// The mic-silent warning, set inside the fold so the popover's height follows smoothly.
     @State private var silent = false
@@ -76,6 +77,8 @@ struct LauncherView: View {
                     .background(Palette.background)
                     .padding(.top, -4)
                     .opacity(faded ? 0 : 1)
+                    .allowsHitTesting(!faded && !recording)
+                    .accessibilityHidden(faded)
                     .zIndex(1)
                     .transition(Motion.reveal)
             }
@@ -114,6 +117,14 @@ struct LauncherView: View {
         .onChange(of: recorder.lastSaved) { _, id in
             if let id {
                 withAnimation(Motion.fold) { saved = id }
+            } else if !model.isOpen {
+                dropOpened()
+            }
+        }
+        // Opening the note from here closes the popover, which fades as it is: the row goes once it is gone.
+        .onChange(of: model.isOpen) { _, open in
+            if !open {
+                dropOpened()
             }
         }
         .onChange(of: recorder.micSilent && recording) { _, now in
@@ -138,6 +149,15 @@ struct LauncherView: View {
     /// Under the Record button: why it didn't work.
     private var note: String? {
         recorder.lastError.map { ErrorText.show($0) }
+    }
+
+    /// Takes the row away once its note was opened, out of sight and so without a motion. When a recording
+    /// starts instead, it leaves in the fold.
+    private func dropOpened() {
+        guard recorder.lastSaved == nil, !recorder.isRecording else {
+            return
+        }
+        withAnimation(nil) { saved = nil }
     }
 
     private func follow(_ now: Bool) {

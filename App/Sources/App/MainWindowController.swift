@@ -68,13 +68,16 @@ final class MainWindowController {
         return true
     }
 
-    func show(page: Page? = nil, meeting: UUID? = nil) {
+    func show(page: Page? = nil, meeting: UUID? = nil, transcript: UUID? = nil) {
         if let page {
             navigation.page = page
         }
         if let meeting {
             navigation.meeting = meeting
             navigation.page = .meetings
+        }
+        if let transcript {
+            navigation.open(transcript: transcript)
         }
         letGo?.cancel()
         // Not merely behind other windows, in the Dock or hidden with the app: then it goes on as it was.

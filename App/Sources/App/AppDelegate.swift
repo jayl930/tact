@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.closePopover()
                 self?.window?.show(meeting: id)
             },
+            openTranscript: { [weak self] id in
+                self?.statusItem?.closePopover()
+                self?.window?.show(transcript: id)
+            },
             checkForUpdates: { [weak self] in self?.updates.check() },
             quit: { NSApp.terminate(nil) }
         )
@@ -217,10 +221,13 @@ struct AppActions: Sendable {
     var openWindow: @MainActor @Sendable () -> Void
     var addFolder: @MainActor @Sendable () -> Void
     var openMeeting: @MainActor @Sendable (UUID) -> Void
+    var openTranscript: @MainActor @Sendable (UUID) -> Void
     var checkForUpdates: @MainActor @Sendable () -> Void
     var quit: @MainActor @Sendable () -> Void
 }
 
 extension EnvironmentValues {
-    @Entry var appActions = AppActions(openWindow: {}, addFolder: {}, openMeeting: { _ in }, checkForUpdates: {}, quit: {})
+    @Entry var appActions = AppActions(
+        openWindow: {}, addFolder: {}, openMeeting: { _ in }, openTranscript: { _ in }, checkForUpdates: {}, quit: {}
+    )
 }

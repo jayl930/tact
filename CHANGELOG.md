@@ -2,6 +2,12 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
+## Unreleased
+
+### Menu bar
+
+- Click the last recording under Record to open its note. It leaves the menu bar window once the finished note has been open in Tact, or when the next recording starts.
+
 ## 1.1.1
 
 ### Getting started

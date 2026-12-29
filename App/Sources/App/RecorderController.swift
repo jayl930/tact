@@ -22,8 +22,6 @@ final class RecorderController {
     private(set) var active: LaunchDraft?
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
-    /// The recording saved by the last Stop, until the next one starts. The popover shows how it's doing.
-    private(set) var lastSaved: UUID?
     /// The mic has given nothing since it started, shown under the timer.
     private(set) var micSilent = false
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
@@ -60,6 +58,10 @@ final class RecorderController {
     var state: RecordingFlow.State { flow.state }
     var isRecording: Bool { flow.isActive }
 
+    /// The recording saved by the last Stop, until its transcript has been opened or the next one starts.
+    /// The popover shows how it's doing.
+    var lastSaved: UUID? { settings.lastRecording.id }
+
     /// How loud it is right now, 0...1, for the level bars. Read on every frame they draw, so it is
     /// not observed: the bars' own timeline asks for it.
     var level: Float { isPaused ? 0 : session?.level ?? 0 }
@@ -77,6 +79,16 @@ final class RecorderController {
 
     func clearError() {
         lastError = nil
+    }
+
+    /// The recording is in front of the user in the main window.
+    func opened(_ recording: Recording) {
+        var last = settings.lastRecording
+        last.opened(recording)
+        // Told on every change of what the window shows, which mostly changes nothing here.
+        if last != settings.lastRecording {
+            settings.lastRecording = last
+        }
     }
 
     func start(_ draft: LaunchDraft) {
@@ -115,7 +127,7 @@ final class RecorderController {
         case .startCapture:
             let id = UUID()
             recordingID = id
-            lastSaved = nil
+            settings.lastRecording.nextStarted()
             Task { await startCapture(id) }
         case .pauseCapture:
             session?.pause()
@@ -248,7 +260,7 @@ final class RecorderController {
                 $0.status = status
                 $0.waitReason = reason
             }
-            lastSaved = id
+            settings.lastRecording.saved(id)
             // Automatic turned out to be in person, and the Mac played next to nothing.
             if !keepsSystemTrack {
                 try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))

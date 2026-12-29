@@ -150,6 +150,9 @@ final class AppSettings {
     /// is gone, keeps them in Tact.
     var transcriptFolderID: UUID? { didSet { defaults.set(transcriptFolderID?.uuidString, forKey: "transcriptFolderID") } }
     var summaryFolderID: UUID? { didSet { defaults.set(summaryFolderID?.uuidString, forKey: "summaryFolderID") } }
+    /// The recording under Record in the popover. Kept here so one not looked at yet is still there after
+    /// Tact was quit.
+    var lastRecording: LastRecording { didSet { defaults.set(lastRecording.id?.uuidString, forKey: "lastRecording") } }
     /// Whether recordings made without a meeting get their summary by themselves, and what that waits
     /// for. By hand at first: a summary costs money. Each meeting has its own on the Meetings page.
     var summaryAuto: SummaryAuto {
@@ -217,6 +220,7 @@ final class AppSettings {
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))
         summaryFolderID = defaults.string(forKey: "summaryFolderID").flatMap(UUID.init(uuidString:))
+        lastRecording = LastRecording(id: defaults.string(forKey: "lastRecording").flatMap(UUID.init(uuidString:)))
         summaryAuto = SummaryAuto(rawValue: defaults.string(forKey: "summaryAuto") ?? "") ?? .manual
         summaryWait = SummaryWait(rawValue: defaults.string(forKey: "summaryWait") ?? "") ?? .titleAndNames
         applyLanguage()
