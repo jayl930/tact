@@ -176,6 +176,14 @@ public final class Library {
         return deleted
     }
 
+    /// Takes back what was learned of a person's voice from one transcript: it was someone else.
+    public func forgetVoice(of person: Person.ID, from recording: Recording.ID) throws {
+        _ = try db.write { db in
+            try VoiceClip.filter(Column("personID") == person && Column("recordingID") == recording).deleteAll(db)
+        }
+        reload(VoiceClip.databaseTableName)
+    }
+
     /// Undoes a delete: the record, what went with it and the links to it. A person or meeting whose
     /// name was taken since is refused.
     public func restore(_ deleted: Deleted) throws {

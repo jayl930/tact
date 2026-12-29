@@ -46,6 +46,8 @@ struct MenuPresentation {
     let width: CGFloat
     /// Its right edge lines up with the view's, for a value at the end of a row.
     var trailing = false
+    /// With less than this under the view it opens upward, if there is more room above.
+    let room: CGFloat
     let close: () -> Void
     let content: (_ height: CGFloat) -> AnyView
 }
@@ -61,13 +63,15 @@ private struct MenuPresentationKey: PreferenceKey {
 extension View {
     /// While `isPresented`, the window's menu hangs from this view. Picking a `MenuRow` closes it, as
     /// do a click elsewhere and Esc.
-    func tactMenu(isPresented: Binding<Bool>, width: CGFloat = 220, trailing: Bool = false,
+    /// - Parameter room: The height under which it opens upward, if there is more room above.
+    func tactMenu(isPresented: Binding<Bool>, width: CGFloat = 220, trailing: Bool = false, room: CGFloat = 160,
                   @ViewBuilder content: @escaping (_ height: CGFloat) -> some View) -> some View {
         anchorPreference(key: MenuPresentationKey.self, value: .bounds) { anchor in
             guard isPresented.wrappedValue else {
                 return nil
             }
-            return MenuPresentation(anchor: anchor, width: width, trailing: trailing, close: { isPresented.wrappedValue = false },
+            return MenuPresentation(anchor: anchor, width: width, trailing: trailing, room: room,
+                                    close: { isPresented.wrappedValue = false },
                                     content: { height in AnyView(content(height)) })
         }
     }
@@ -90,7 +94,7 @@ extension View {
                         // itself: the frame it scales in spans the window, so a plain .top would pull a
                         // menu at the right edge in from the left.
                         let below = space.size.height - frame.maxY - 20
-                        let upward = below < 160 && frame.minY > below
+                        let upward = below < menu.room && frame.minY > below
                         Button(action: menu.close) { Color.clear.contentShape(Rectangle()) }
                             .buttonStyle(.plain)
                             .accessibilityHidden(true)

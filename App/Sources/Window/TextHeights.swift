@@ -59,6 +59,8 @@ final class TextHeights {
     /// The column has been another width than the heights are for since they were last told for one. A
     /// paragraph that was drawn at that width was measured at it.
     private(set) var strayed = false
+    /// How much of the text's top the row of people covers (`TextPlace.head`): the first paragraph starts under it.
+    private(set) var head: CGFloat = 0
     /// The layout of the text while it is shown. It is told when heights come in, to keep the text in
     /// its place.
     weak var layout: TextLayout?
@@ -77,6 +79,9 @@ final class TextHeights {
     /// guesses are made from these two.
     private var toldBytes = 0
     private var toldTall: CGFloat = 0
+    /// The heights told for this column of texts that are not among the paragraphs now, as when only one
+    /// speaker's are shown. They are there again when the others are.
+    private var away: [String: CGFloat] = [:]
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Text")
 
     /// Some heights are still guesses. Once the heights are for a width (`column`) and `tell(from:to:)`
@@ -149,6 +154,9 @@ final class TextHeights {
             changed.append(paragraph.id)
             bytes += text.utf8.count
         }
+        for (id, old) in self.known where old.exact && known[id]?.text != old.text {
+            away[old.text] = old.told
+        }
         self.paragraphs = paragraphs
         self.segments = segments
         self.language = language
@@ -171,8 +179,8 @@ final class TextHeights {
 
     /// The heights that were told for this column, by the texts they are of.
     private func toldByText() -> [String: CGFloat] {
-        var heights: [String: CGFloat] = [:]
-        heights.reserveCapacity(known.count)
+        var heights = away
+        heights.reserveCapacity(away.count + known.count)
         for entry in known.values where entry.exact {
             heights[entry.text] = entry.told
         }
@@ -184,6 +192,7 @@ final class TextHeights {
     func fit(_ width: CGFloat) {
         strayed = false
         column = width
+        away = [:]
         toldBytes = 0
         toldTall = 0
         for paragraph in paragraphs {
@@ -219,6 +228,7 @@ final class TextHeights {
         }
         let scale = max(1, column - ParagraphView.aside) / max(1, width - ParagraphView.aside)
         column = width
+        away = [:]
         toldBytes = 0
         toldTall = 0
         for paragraph in paragraphs {
@@ -235,6 +245,12 @@ final class TextHeights {
             }
             known[paragraph.id] = entry
         }
+        stack()
+    }
+
+    /// The row of people covers this much of the text's top.
+    func cover(_ head: CGFloat) {
+        self.head = head
         stack()
     }
 
@@ -290,10 +306,10 @@ final class TextHeights {
 
     // MARK: Telling the heights
 
-    /// Tells the height of the paragraph that an anchor's line is in. How far down its paragraph the line is
+    /// Tells the height of the paragraph that an anchor's line leads to (`place(of:)`). How far down its paragraph the line is
     /// goes by the paragraph's height: from a guess, the place could come out in another paragraph.
     func tell(at anchor: LineAnchor?) {
-        if let anchor, let line = line(of: anchor), let row = Transcript.paragraph(of: line, in: paragraphs) {
+        if let anchor, let line = line(of: anchor), let row = Transcript.paragraph(atOrAfter: line, in: paragraphs) {
             tell(row: row)
         }
     }
@@ -498,7 +514,7 @@ final class TextHeights {
     /// Puts the paragraphs' heights together: where each starts, and how long the text is.
     private func stack() {
         let tall = paragraphs.map { known[$0.id]?.height ?? 0 }
-        table = RowHeights(tall, lead: TextLayout.gap, gap: TextLayout.gap, trail: TextLayout.margin - TextLayout.gap)
+        table = RowHeights(tall, lead: TextLayout.gap + head, gap: TextLayout.gap, trail: TextLayout.margin - TextLayout.gap)
     }
 
     // MARK: Where a line is
@@ -513,10 +529,26 @@ final class TextHeights {
         return table.top(of: row) + table[row] * CGFloat(share)
     }
 
-    /// A place in the text as it is now, told by the line whose paragraph it is in. Nil before the
+    /// The first paragraph seen under the row of people with the text scrolled to a place, and how far
+    /// under the paragraph's start that place is: above 0 only for one that starts over what is in sight.
+    func seen(at place: CGFloat) -> RowAnchor? {
+        guard var row = table.row(at: place + head) else {
+            return nil
+        }
+        // Of a paragraph that ends there only the room under it is seen.
+        if row + 1 < table.count, table.end(of: row) <= place + head + 0.5 {
+            row += 1
+        }
+        return RowAnchor(row: row, under: place - table.top(of: row))
+    }
+
+    /// A place in the text as it is now, told by the first paragraph seen there (`seen`). Nil before the
     /// heights are for a width (`column`).
-    func anchor(at place: CGFloat) -> LineAnchor? {
-        guard column > 0, let top = table.anchor(at: place) else {
+    /// - Parameter line: Its paragraph is taken instead, wherever it is. Nothing for a line that is in none.
+    func anchor(at place: CGFloat, holding line: Int? = nil) -> LineAnchor? {
+        let held = line.flatMap { Transcript.paragraph(of: $0, in: paragraphs) }
+            .map { RowAnchor(row: $0, under: place - table.top(of: $0)) }
+        guard column > 0, let top = held ?? seen(at: place) else {
             return nil
         }
         let line = paragraphs[top.row].id
@@ -534,12 +566,16 @@ final class TextHeights {
         Transcript.line(startingAt: anchor.start, nth: anchor.nth, in: segments)
     }
 
-    /// Where an anchor's place is in the transcript as it is now.
+    /// Where an anchor's place is in the transcript as it is now. When its paragraph isn't shown, as when
+    /// only another speaker's are, it is where the next one that is shown starts right under the row of people.
     func place(of anchor: LineAnchor) -> CGFloat? {
-        guard let now = line(of: anchor), let start = place(of: now) else {
+        guard column > 0, let now = line(of: anchor) else {
             return nil
         }
-        return start + anchor.under
+        if let start = place(of: now) {
+            return start + anchor.under
+        }
+        return Transcript.paragraph(atOrAfter: now, in: paragraphs).map { table.top(of: $0) - head - TextLayout.gap }
     }
 
     /// The number that a line of the transcript as it was has in the transcript as it is now.

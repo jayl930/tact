@@ -45,6 +45,11 @@ public enum Transcript {
         return paragraphs
     }
 
+    /// Only what one speaker says, in any of their voices.
+    public static func paragraphs(_ paragraphs: [TranscriptParagraph], of group: SpeakerGroup) -> [TranscriptParagraph] {
+        paragraphs.filter { group.contains($0.speaker) }
+    }
+
     /// What goes between two words or lines in this language.
     public static func separator(language: String) -> String {
         ["ja", "zh"].contains(language.prefix(2).lowercased()) ? "" : " "
@@ -163,6 +168,13 @@ public enum Transcript {
             }
         }
         return low > 0 && paragraphs[low - 1].lines.contains(line) ? low - 1 : nil
+    }
+
+    /// Where among the paragraphs to go for a line that may be in none of them, as when only one speaker's
+    /// are shown: the one it is in, or the first one that starts after it, or else the last. Nil when
+    /// there are none.
+    public static func paragraph(atOrAfter line: Int, in paragraphs: [TranscriptParagraph]) -> Int? {
+        paragraph(of: line, in: paragraphs) ?? paragraphs.firstIndex { $0.id > line } ?? paragraphs.indices.last
     }
 
     /// How much of a paragraph's text comes before a line of it, from 0 for its first line up to 1:
