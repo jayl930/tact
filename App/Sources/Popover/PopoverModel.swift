@@ -200,9 +200,7 @@ final class PopoverModel {
         app.access.refresh()
         loop.settle(in: meetingIDs)
         question?.prepare()
-        recorded?.prepare()
-        recorded?.joinRow()
-        recorded?.isOpen = true
+        recorded?.opened()
         rest()
     }
 

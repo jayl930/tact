@@ -129,6 +129,14 @@ final class RecorderController {
         send(.startRequested)
     }
 
+    /// What the recording under way was renamed to in the window, since the popover last said what it is.
+    var nameFromWindow: String? {
+        guard let id = recordingID, let filed, let title = library.recording(id)?.title, title != filed.title else {
+            return nil
+        }
+        return title
+    }
+
     /// The recording under way is another meeting, or has other people or other settings. What is captured was
     /// settled at the start.
     func change(_ draft: LaunchDraft) {

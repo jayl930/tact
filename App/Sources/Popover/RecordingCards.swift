@@ -29,6 +29,16 @@ extension PopoverModel {
         return false
     }
 
+    /// The popover opens again over the recording. A name it was given in the window meanwhile is on the card.
+    func opened() {
+        prepare()
+        if meeting == nil, let name = app.recorder.nameFromWindow {
+            typedTitle = AppLanguage.isUntitledMeeting(name) ? "" : name
+        }
+        joinRow()
+        isOpen = true
+    }
+
     /// The recorder has grown and nothing moves: "New meeting" takes its place in the row, where it looks the
     /// same, and can be swiped away with the others.
     func joinRow() {
