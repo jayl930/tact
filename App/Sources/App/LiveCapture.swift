@@ -55,10 +55,15 @@ final class LiveCapture {
         follow()
     }
 
-    /// Other people are there. Captions that have begun go on with the ones they began with; which meeting's
-    /// switch counts stays as it was at the start.
-    func change(attendeeIDs: [Person.ID]) {
-        recording?.draft.attendeeIDs = attendeeIDs
+    /// The recording is something else now. Captions that have begun go on as they began, and ones that begin
+    /// later have the people, the language and the mode of then. Which meeting's switch counts stays as it was
+    /// at the start.
+    func change(_ draft: LaunchDraft) {
+        guard let before = recording?.draft else {
+            return
+        }
+        recording?.draft = draft
+        recording?.draft.meetingID = before.meetingID
     }
 
     func setPaused(_ paused: Bool) {

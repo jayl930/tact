@@ -12,10 +12,8 @@ struct MeetingStrip: View {
     @Environment(PopoverModel.self) private var model
     /// What the card in the middle says: the meeting being recorded, or the one Record would start.
     let shown: LaunchDraft
-    /// The row of settings is out of sight, for a recording.
-    let faded: Bool
-    let folded: Bool
-    let recording: Bool
+    /// Nothing on the cards can be changed: Record or Stop was just pressed.
+    var locked = false
     /// The thin arrows over the neighbours' edges.
     var hasArrows = true
     /// The edge the pointer is nearer to, while it is over the cards.
@@ -25,7 +23,7 @@ struct MeetingStrip: View {
         ZStack(alignment: .topLeading) {
             row
             if model.showsNewOver {
-                MeetingFace(meeting: nil, draft: shown, shape: shape, faded: faded, locked: locked)
+                MeetingFace(meeting: nil, draft: shown, shape: shape, locked: locked)
                     .transition(Motion.dissolve)
             }
         }
@@ -45,16 +43,8 @@ struct MeetingStrip: View {
 
     private var shape: CardShape { model.pickerShown ? .picking : resting }
 
-    /// Without the people picker.
-    private var resting: CardShape { folded ? .folded : .settings }
-
-    /// Nothing can be changed. A recording's own cards can, once they have folded and until Stop.
-    private var locked: Bool {
-        if case .recording = model.role {
-            return !folded || model.isLocked
-        }
-        return faded || recording
-    }
+    /// Without the people picker: every card alike, with or without a recording.
+    private var resting: CardShape { model.showsSettings ? .settings : .folded }
 
     private var row: some View {
         ZStack(alignment: .topLeading) {
@@ -77,7 +67,6 @@ struct MeetingStrip: View {
             draft: mine ? shown : model.launchDraft(of: meeting),
             // Only the shown card opens: a neighbour would open its own picker.
             shape: mine ? shape : resting,
-            faded: faded,
             // A name that was being typed is left with its card.
             locked: locked || !mine
         )

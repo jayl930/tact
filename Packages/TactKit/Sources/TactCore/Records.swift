@@ -390,8 +390,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
 
     /// Gives an automatic recording that is over its real mode, by the seconds of sound that goes on in what
     /// the Mac played (`long`). The system track stays unless next to nothing at all was heard on it (`all`):
-    /// someone who only answers "yes" there makes no long sound. Its file can go once this is saved. Nil when
-    /// it wasn't counted.
+    /// someone who only answers "yes" there makes no long sound. Its file can go once this is saved. `all` is
+    /// nil when it wasn't counted, or when the recording didn't start in Automatic: the track stays then.
     public mutating func settleMode(long: Double?, all: Double?) {
         guard mode == .auto else {
             return

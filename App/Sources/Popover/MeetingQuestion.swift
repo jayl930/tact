@@ -61,7 +61,7 @@ struct MeetingQuestion: View {
     private var title: String { tr("Which meeting was this?", "어떤 회의였나요?") }
 
     private var cards: some View {
-        MeetingStrip(shown: model.draft, faded: false, folded: false, recording: false, hasArrows: !onPage)
+        MeetingStrip(shown: model.draft, hasArrows: !onPage)
     }
 }
 
@@ -80,6 +80,7 @@ struct PageQuestion: View {
             .environment(model)
             .environment(\.appActions, actionsHere)
             .animation(Motion.fold, value: model.pickerShown)
+            .animation(Motion.fold, value: model.showsSettings)
     }
 
     /// A folder added from the card is picked on this card, not in the popover.

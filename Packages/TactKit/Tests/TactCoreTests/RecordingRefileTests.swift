@@ -8,8 +8,8 @@ import Testing
     private let minho = UUID()
     private let usual = "11 Dec morning meeting"
 
-    private func recording(_ title: String, meetingID: Meeting.ID? = nil, people: [Person.ID] = []) -> Recording {
-        Recording(title: title, meetingID: meetingID, startedAt: Date(timeIntervalSince1970: 0), mode: .online, language: "ko",
+    private func recording(_ title: String, meetingID: Meeting.ID? = nil, people: [Person.ID] = [], mode: MeetingMode = .online) -> Recording {
+        Recording(title: title, meetingID: meetingID, startedAt: Date(timeIntervalSince1970: 0), mode: mode, language: "ko",
                   folderID: nil, attendeeIDs: people, audioDirectory: "", hasSystemTrack: true)
     }
 
@@ -31,7 +31,7 @@ import Testing
         #expect(!isIdentified(recording(usual)))
     }
 
-    @Test func becomesAnotherMeetingButKeepsItsMode() {
+    @Test func becomesAnotherMeetingWithItsSettings() {
         let weekly = UUID(), folder = UUID()
         var changed = recording(usual)
         changed.refile(as: MeetingAnswer(meetingID: weekly, title: "Weekly", mode: .inPerson, language: "en",
@@ -41,7 +41,9 @@ import Testing
         #expect(changed.language == "en")
         #expect(changed.folderID == folder)
         #expect(changed.attendeeIDs == [minho])
-        #expect(changed.mode == .online)
+        #expect(changed.mode == .inPerson && changed.modePicked == true)
+        // What the Mac plays is still being recorded.
+        #expect(changed.hasSystemTrack)
     }
 
     @Test func nameGivenInTheWindowStays() {
@@ -50,5 +52,58 @@ import Testing
                                          folderID: nil, attendeeIDs: [minho]), lastTitle: usual)
         #expect(changed.title == "Budget")
         #expect(changed.attendeeIDs == [minho])
+    }
+
+    private func picked(_ mode: MeetingMode) -> MeetingAnswer {
+        MeetingAnswer(meetingID: nil, title: usual, mode: mode, language: "ko", folderID: nil, attendeeIDs: [])
+    }
+
+    @Test func aPickedModeStaysAtStop() {
+        var changed = recording(usual, mode: .auto)
+        changed.refile(as: picked(.online), lastTitle: usual)
+        #expect(changed.mode == .online && changed.modePicked == true)
+        changed.settleMode(long: 0, all: 0)
+        #expect(changed.mode == .online && changed.hasSystemTrack)
+    }
+
+    /// In person picked over Automatic keeps the Mac's track too: it goes only when Automatic finds it silent.
+    @Test func pickingInPersonDeletesNothing() {
+        var changed = recording(usual, mode: .auto)
+        changed.refile(as: picked(.inPerson), lastTitle: usual)
+        changed.settleMode(long: 0, all: 0)
+        #expect(changed.mode == .inPerson && changed.modePicked == true)
+        #expect(changed.hasSystemTrack)
+    }
+
+    @Test func automaticStaysAutomaticUntilStop() {
+        var changed = recording(usual, mode: .auto)
+        changed.refile(as: picked(.auto), lastTitle: usual)
+        #expect(changed.mode == .auto && changed.modePicked == false)
+        changed.settleMode(long: 60, all: 50)
+        #expect(changed.mode == .online && changed.modePicked == false)
+    }
+
+    @Test func backToAutomaticLeavesNothingBehind() {
+        let before = recording(usual, mode: .auto)
+        var changed = before
+        changed.refile(as: picked(.online), lastTitle: usual)
+        changed.refile(as: picked(.auto), lastTitle: usual)
+        #expect(changed == before)
+    }
+
+    @Test func automaticCanBePickedWhileRecording() {
+        var changed = recording(usual, mode: .online)
+        changed.refile(as: picked(.auto), lastTitle: usual)
+        #expect(changed.mode == .auto && changed.modePicked == false)
+        // Started in another mode, the Mac's sound isn't counted against its track.
+        changed.settleMode(long: 0, all: nil)
+        #expect(changed.mode == .inPerson && changed.hasSystemTrack)
+    }
+
+    @Test func anUnchangedModeIsNotMarkedAsPicked() {
+        var changed = recording(usual, mode: .online)
+        changed.modePicked = nil
+        changed.refile(as: picked(.online), lastTitle: usual)
+        #expect(changed.mode == .online && changed.modePicked == nil)
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import TactCore
 
 /// The cards over the recorder: until Stop they say which meeting it is that is being recorded, who is
-/// there and where it is saved.
+/// there, and its mode, its language and where it is saved.
 extension PopoverModel {
     /// The cards of a recording that starts. They lie where the popover's own did, `row`, and "New meeting"
     /// is one of them.
@@ -15,11 +15,21 @@ extension PopoverModel {
             newAttendees = draft.attendeeIDs
         }
         // What was picked for this recording stays with the meeting it was picked for. Another one brings
-        // its own language and folder.
-        overrides[draft.meetingID] = Override(language: draft.language, place: SavePlace(app.library.folder(draft.folderID)))
+        // its own mode, language and folder.
+        overrides[draft.meetingID] = Override(mode: draft.mode, language: draft.language,
+                                              place: SavePlace(app.library.folder(draft.folderID)))
     }
 
-    /// The cards have folded and nothing moves: "New meeting" takes its place in the row, where it looks the
+    /// The recording under way has the mic alone: in another mode it would seem to have the other side too.
+    /// Every card keeps the mode it started in.
+    var isModeFixed: Bool {
+        if case .recording = role {
+            return !app.recorder.takesMacSound
+        }
+        return false
+    }
+
+    /// The recorder has grown and nothing moves: "New meeting" takes its place in the row, where it looks the
     /// same, and can be swiped away with the others.
     func joinRow() {
         if newLiesOver, app.recorder.state != .stopping {

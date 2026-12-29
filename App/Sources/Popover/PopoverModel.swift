@@ -17,7 +17,7 @@ final class PopoverModel {
     enum Role: Equatable {
         /// The popover's own: to start a recording.
         case launching
-        /// To say what the recording under way is. Its mode was settled at the start.
+        /// To say what the recording under way is, which started in this mode.
         case recording(MeetingMode)
         /// To say what a finished recording was.
         case asking(Recording.ID)
@@ -347,7 +347,7 @@ extension PopoverModel {
     /// The same for any card, nil for "New meeting".
     func launchDraft(of meeting: Meeting?) -> LaunchDraft {
         let override = overrides[meeting?.id] ?? Override()
-        let mode: MeetingMode = if case .recording(let started) = role {
+        let mode: MeetingMode = if case .recording(let started) = role, isModeFixed {
             started
         } else {
             override.mode ?? meeting?.mode ?? .auto

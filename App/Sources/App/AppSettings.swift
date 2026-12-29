@@ -76,6 +76,8 @@ final class AppSettings {
     /// The switches at the top of the popover, for "New meeting". A saved meeting has its own.
     var showsLive: Bool { didSet { defaults.set(showsLive, forKey: "showsLive") } }
     var presentation: Bool { didSet { defaults.set(presentation, forKey: Self.presentationKey) } }
+    /// The cards of the popover show mode, language and save to under the people. Its arrow changes it for all of them.
+    var showsCardSettings: Bool { didSet { defaults.set(showsCardSettings, forKey: "showsCardSettings") } }
     /// Where the live text's handle was dragged to.
     var drawerPlace: DrawerPlace { didSet { defaults.set(drawerPlace.stored, forKey: "liveDrawerPlace") } }
     /// Not in Settings: no text is made while recording, and nothing about it shows.
@@ -200,6 +202,7 @@ final class AppSettings {
         voiceCleanup = VoiceCleanup(rawValue: defaults.string(forKey: "voiceCleanup") ?? "") ?? .off
         showsLive = defaults.bool(forKey: "showsLive")
         presentation = Self.presentation(defaults)
+        showsCardSettings = defaults.object(forKey: "showsCardSettings") as? Bool ?? true
         drawerPlace = DrawerPlace(stored: defaults.string(forKey: "liveDrawerPlace"))
         liveTextOff = defaults.bool(forKey: "liveTextOff")
         capturesLiveText = defaults.bool(forKey: "capturesLiveText")
