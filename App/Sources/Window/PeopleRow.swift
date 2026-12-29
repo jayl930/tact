@@ -41,7 +41,8 @@ struct PeopleRow: View {
             .padding(.bottom, Space.medium)
             Hairline()
         }
-        .background(Palette.background)
+        // With no shape given it takes the window's, whose round corners leave the header's line showing.
+        .background(Palette.background, in: Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall in
             height = tall
             measured(tall)
