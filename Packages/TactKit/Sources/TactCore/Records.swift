@@ -215,6 +215,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// It was recorded with Automatic: transcribed again, it hears the language again. Set by its first
     /// transcript, which gives `language` the one it was in.
     public var detectsLanguage: Bool
+    /// The mode was picked, not told by Automatic. Nil in recordings made before this was kept.
+    public var modePicked: Bool?
     /// The folder its transcript is saved in as a file too; nil keeps it in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
@@ -278,6 +280,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.startedAt = startedAt
         self.duration = 0
         self.mode = mode
+        self.modePicked = mode != .auto
         self.language = language
         self.detectsLanguage = false
         self.folderID = folderID
@@ -300,12 +303,12 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         case id, title, meetingID, startedAt, endedAt, duration, mode, language, detectsLanguage, folderID, attendeeIDs,
             audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
             nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryFolderID,
-            summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses
+            summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses, modePicked
     }
 
     /// The people named among its speakers, from the transcript when it is here.
     public var namedSpeakers: [UUID] {
-        result.map { $0.speakers.compactMap(\.personID) } ?? speakerPersonIDs
+        (result?.speakers.compactMap(\.personID) ?? speakerPersonIDs).removingDuplicates()
     }
 
     /// What it is transcribed in: `SpokenLanguage.auto` every time if it was recorded with that.
@@ -330,8 +333,11 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// True once it has a transcript, here or not.
     public var transcribed: Bool { result != nil || hasTranscript }
 
-    /// How many voices it has, from the transcript when it is here.
-    public var voiceCount: Int { result?.speakers.count ?? speakerCount }
+    /// How many speakers it has, from the transcript when it is here.
+    /// The list of an older transcript has a person once for each of their voices.
+    public var voiceCount: Int {
+        result?.groups.count ?? speakerCount - (speakerPersonIDs.count - Set(speakerPersonIDs).count)
+    }
 
     /// A row of `Library.recordings`: read without its transcript and summary, which
     /// are in a table of their own (`RecordingBody`) and `Library.recording(_:)` reads when they are needed.
@@ -340,8 +346,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// Brings the fields the list reads in line with `result` and `summary`.
     mutating func refreshListFields() {
         if let result {
-            speakerPersonIDs = result.speakers.compactMap(\.personID)
-            speakerCount = result.speakers.count
+            speakerPersonIDs = namedSpeakers
+            speakerCount = result.groups.count
             hasTranscript = true
         }
         if summary != nil {
@@ -423,5 +429,12 @@ public struct RecordingPause: Codable, Sendable, Hashable {
     public init(at: Double, length: Double) {
         self.at = at
         self.length = length
+    }
+}
+
+private extension [UUID] {
+    func removingDuplicates() -> [UUID] {
+        var seen: Set<UUID> = []
+        return filter { seen.insert($0).inserted }
     }
 }

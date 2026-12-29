@@ -35,6 +35,10 @@ final class RecorderController {
     @ObservationIgnored var onStartFailed: (() -> Void)?
     /// A recording was stopped, by the user or because it couldn't go on, and is put away.
     @ObservationIgnored var onStopped: (() -> Void)?
+    /// Whether the user is asked which meeting a finished recording was, before it is transcribed.
+    @ObservationIgnored var asksAbout: ((Recording) -> Bool)?
+    /// It is put away, held, and there to be asked about.
+    @ObservationIgnored var onAsk: ((Recording.ID) -> Void)?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
@@ -250,6 +254,7 @@ final class RecorderController {
         let summary = await session.stop()
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
         var (keepsSystemTrack, expectsSystemAudio) = (true, true)
+        var asks = false
         do {
             try library.update(id) {
                 $0.settleMode(long: summary.systemSound?.long, all: summary.systemSound?.all)
@@ -261,6 +266,10 @@ final class RecorderController {
                 $0.waitReason = reason
             }
             settings.lastRecording.saved(id)
+            if let recording = library.recordings.first(where: { $0.id == id }), asksAbout?(recording) == true {
+                asks = true
+                queue.hold(id)
+            }
             // Automatic turned out to be in person, and the Mac played next to nothing.
             if !keepsSystemTrack {
                 try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))
@@ -279,6 +288,9 @@ final class RecorderController {
         }
         send(.stopped)
         queue.kick()
+        if asks {
+            onAsk?(id)
+        }
     }
 
     /// Devices take a moment to start, so a short recording always misses a little.

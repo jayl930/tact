@@ -85,8 +85,10 @@ final class VoiceTeacher {
         }
         recordingID = recording.id
         title = recording.title
+        // A short voice that was found to be another one's has nothing to teach.
+        let heard = result.speakers.filter { $0.joined == nil }
         subtitle = AppLanguage.current.dayAndTime(recording.startedAt)
-            + " · " + Self.summary(recording.duration, voices: result.speakers.count)
+            + " · " + Self.summary(recording.duration, voices: heard.count)
         let names = library.names
         let label = { (index: Int) -> String in
             guard let speaker = result.speakers.first(where: { $0.index == index }) else {
@@ -94,7 +96,7 @@ final class VoiceTeacher {
             }
             return TranscriptRenderer.label(for: speaker, in: result, names: names, language: .current)
         }
-        voices = result.speakers.sorted { $0.talkTime > $1.talkTime }.map { speaker in
+        voices = heard.sorted { $0.talkTime > $1.talkTime }.map { speaker in
             let track = result.segments.first { $0.speaker == speaker.index }?.track ?? .mic
             return Voice(
                 id: speaker.index,
@@ -377,6 +379,17 @@ final class VoiceTeacher {
         let path = track == .system ? recording.systemURL.path : recording.micURL.path
         try await learn(parts, audioPath: path, person: person, source: recording.title, recordingID: recording.id)
         return .learned
+    }
+
+    /// Which of a speaker's voices "Learn voice" takes: the one with the most clear speech.
+    func clearest(of group: SpeakerGroup, in result: MeetingResult) -> Int {
+        guard !group.others.isEmpty else {
+            return group.main.index
+        }
+        let seconds = group.voices.map { voice in
+            (index: voice.index, clear: VoiceParts.seconds(VoiceParts.parts(of: voice.index, in: result) { _ in "" }.filter(\.isClear)))
+        }
+        return seconds.max { $0.clear < $1.clear }?.index ?? group.main.index
     }
 
     /// Whether "Learn voice" has anything to learn from for this speaker.

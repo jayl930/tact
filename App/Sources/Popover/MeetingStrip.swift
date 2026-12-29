@@ -16,6 +16,8 @@ struct MeetingStrip: View {
     let faded: Bool
     let folded: Bool
     let recording: Bool
+    /// The thin arrows over the neighbours' edges.
+    var hasArrows = true
     /// The edge the pointer is nearer to, while it is over the cards.
     @State private var near: HorizontalEdge?
 
@@ -54,7 +56,8 @@ struct MeetingStrip: View {
     private var row: some View {
         ZStack(alignment: .topLeading) {
             ForEach(model.cardPlaces, id: \.self) { place in
-                if let meeting = model.savedMeeting(at: place) {
+                let meeting = model.savedMeeting(at: place)
+                if meeting != nil || model.asking != nil {
                     card(meeting, at: place)
                 }
             }
@@ -63,7 +66,7 @@ struct MeetingStrip: View {
         .modifier(RowPlace())
     }
 
-    private func card(_ meeting: Meeting, at place: Int) -> some View {
+    private func card(_ meeting: Meeting?, at place: Int) -> some View {
         let middle = place == model.loop.place
         let mine = middle && !model.isNew
         return MeetingFace(
@@ -111,7 +114,7 @@ struct MeetingStrip: View {
     }
 
     private func arrow(_ edge: HorizontalEdge) -> some View {
-        let usable = model.canMove && !faded
+        let usable = model.canMove && !faded && hasArrows
         return EdgeArrow(edge: edge, shown: usable && near == edge, moving: model.isMoving) {
             model.move(by: edge == .leading ? -1 : 1)
         }

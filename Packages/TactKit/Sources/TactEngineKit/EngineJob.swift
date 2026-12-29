@@ -150,6 +150,11 @@ public struct Speaker: Codable, Sendable, Hashable {
     public var talkTime: Double
     /// True once the user said who this is, so transcribing again keeps it.
     public var named: Bool?
+    /// Set when this voice speaks too little at a time to be told well: its print made from all its lines
+    /// together, or empty when they are too short even for that.
+    public var shortVoice: [Float]?
+    /// The index of the speaker this voice was found to be, though it was heard as another one.
+    public var joined: Int?
 
     public init(index: Int, personID: UUID?, unknownNumber: Int?, embedding: [Float], talkTime: Double) {
         self.index = index

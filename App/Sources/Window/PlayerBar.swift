@@ -366,11 +366,13 @@ extension PlayerBar {
         number: (Speaker) -> Int
     ) -> [Lane] {
         var parts: [Int: [ClosedRange<Double>]] = [:]
+        let groups = result.groups
+        let mains = Dictionary(groups.flatMap { group in group.voices.map { ($0.index, group.main.index) } }) { first, _ in first }
         for segment in result.segments where segment.end - segment.start >= 0.3 {
-            parts[segment.speaker, default: []].append(segment.start...segment.end)
+            parts[mains[segment.speaker] ?? segment.speaker, default: []].append(segment.start...segment.end)
         }
         let talk = { (stretches: [ClosedRange<Double>]) -> Double in stretches.reduce(0) { $0 + $1.upperBound - $1.lowerBound } }
-        let lanes = result.speakers.compactMap { speaker -> Lane? in
+        let lanes = groups.map(\.main).compactMap { speaker -> Lane? in
             guard let stretches = parts[speaker.index] else { return nil }
             return Lane(id: speaker.index, name: name(speaker), person: person(speaker), number: number(speaker),
                         talk: talk(stretches), stretches: stretches)

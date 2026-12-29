@@ -78,10 +78,12 @@ struct SpeakerMenu: View {
     @Environment(VoiceTeacher.self) private var teacher
     let recording: Recording
     let result: MeetingResult
-    let speaker: Speaker
+    let group: SpeakerGroup
     let height: CGFloat
     /// Nil makes it an unknown speaker again.
     let pick: (UUID?) -> Void
+    /// Takes voices apart that are shown as this one speaker.
+    let split: () -> Void
     @State private var changing = false
     @State private var unclear = false
     /// The engine stopped, so it is worth another try.
@@ -90,7 +92,7 @@ struct SpeakerMenu: View {
     /// Typing the name of someone new.
     @State private var naming = false
 
-    private var person: Person? { speaker.personID.flatMap(library.person) }
+    private var person: Person? { group.personID.flatMap(library.person) }
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -102,11 +104,24 @@ struct SpeakerMenu: View {
                 if !recording.audioDeleted {
                     learnRow(person)
                 }
+                splitRow
             } else {
                 people
+                if person == nil {
+                    splitRow
+                }
             }
         }
         .padding(5)
+    }
+
+    @ViewBuilder
+    private var splitRow: some View {
+        if !group.others.isEmpty {
+            MenuRow(title: tr("Split combined voices", "합친 목소리 나누기")) { split() } icon: {
+                Image(systemName: "arrow.triangle.branch").textRole(.small).frame(width: 14)
+            }
+        }
     }
 
     // MARK: Who it is
@@ -180,7 +195,7 @@ struct SpeakerMenu: View {
     /// Who there is to pick with nothing typed: who it is now, then everyone who isn't another speaker
     /// here, by their last meeting.
     private var candidates: [Person] {
-        let others = Set(result.speakers.filter { $0.index != speaker.index }.compactMap(\.personID))
+        let others = Set(result.speakers.filter { !group.contains($0.index) }.compactMap(\.personID))
         let people = library.peopleByRecentMeeting
         return people.filter { $0.id == person?.id } + people.filter { $0.id != person?.id && !others.contains($0.id) }
     }
@@ -215,8 +230,9 @@ struct SpeakerMenu: View {
 
     private func learnRow(_ person: Person) -> some View {
         let learned = library.learnedVoice(of: person.id, from: recording.id)
-        let learning = teacher.isLearning(recording.id, speaker: speaker.index)
-        let tooUnclear = !learned && (unclear || !teacher.canLearn(from: recording, speaker: speaker.index))
+        let speaker = teacher.clearest(of: group, in: result)
+        let learning = teacher.isLearning(recording.id, speaker: speaker)
+        let tooUnclear = !learned && (unclear || !teacher.canLearn(from: recording, speaker: speaker))
         let title = learned ? tr("Voice learned", "학습 완료")
             : learning ? tr("Learning…", "학습 중…")
             : tooUnclear ? tr("Not enough clear audio", "선명한 음성이 부족해요")
@@ -225,7 +241,7 @@ struct SpeakerMenu: View {
         return MenuRow(title: title, muted: learned || tooUnclear || learning, stays: true) {
             Task {
                 do {
-                    unclear = try await teacher.learnAll(from: recording, speaker: speaker.index, person: person.id) == .unclear
+                    unclear = try await teacher.learnAll(from: recording, speaker: speaker, person: person.id) == .unclear
                     failed = false
                 } catch is CancellationError {
                     // Already learning from this speaker.

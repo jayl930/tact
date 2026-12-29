@@ -239,7 +239,7 @@ private actor Listener: Engine {
         try AppDatabase.migrator.migrate(db, upTo: "v19-meeting-switches")
         var recording = automatic()
         recording.language = "ko"
-        try db.write { try recording.insert($0, without: ["detectsLanguage"]) }
+        try db.write { try recording.insert($0, without: ["detectsLanguage", "modePicked"]) }
         try AppDatabase.migrator.migrate(db)
         let library = Library(db: db)
         #expect(library.recordings.map(\.language) == ["ko"])

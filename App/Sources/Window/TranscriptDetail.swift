@@ -97,12 +97,15 @@ struct TranscriptDetail: View {
             }
         }
         .floatingMenu(width: 220, close: { openSpeaker = nil }, content: { height in
-            if let result = recording.result, let speaker = result.speakers.first(where: { $0.index == openSpeaker }) {
-                SpeakerMenu(recording: recording, result: result, speaker: speaker, height: height) { person in
+            if let result = recording.result, let group = openSpeaker.flatMap(result.group(of:)) {
+                SpeakerMenu(recording: recording, result: result, group: group, height: height) { person in
                     openSpeaker = nil
-                    _ = try? queue.relabel(recording.id, speaker: speaker.index, as: person, languageName: languageName)
+                    _ = try? queue.relabel(recording.id, speaker: group.main.index, as: person, languageName: languageName)
+                } split: {
+                    openSpeaker = nil
+                    _ = try? queue.split(recording.id, speaker: group.main.index, languageName: languageName)
                 }
-                .id(speaker.index)
+                .id(group.main.index)
             }
         })
         .background {
@@ -307,14 +310,16 @@ struct TranscriptDetail: View {
 
     /// One line, so the chips stay put under a speaker's menu; more than fit are counted in "+2".
     private func speakerChips(_ result: MeetingResult) -> some View {
-        OneLineChips(items: result.speakers.sorted { $0.talkTime > $1.talkTime }.map(\.index)) { index, measuring in
-            if let speaker = result.speakers.first(where: { $0.index == index }) {
+        let groups = result.groups
+        return OneLineChips(items: groups.map(\.main.index)) { index, measuring in
+            if let group = groups.first(where: { $0.main.index == index }) {
+                let speaker = group.main
                 let open = openSpeaker == speaker.index
                 SpeakerChip(
                     person: speaker.personID.flatMap(library.person),
                     name: label(speaker, in: result),
                     number: TranscriptRenderer.number(of: speaker, in: result, names: library.names),
-                    talkTime: speaker.talkTime,
+                    talkTime: group.talkTime,
                     open: open && !measuring
                 ) {
                     openSpeaker = open ? nil : speaker.index
@@ -333,7 +338,8 @@ struct TranscriptDetail: View {
     // MARK: Text
 
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph]) -> some View {
-        TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
+        let lit = openSpeaker.flatMap(result.group(of:))
+        return TranscriptText(paragraphs: paragraphs, result: result, language: recording.language, search: navigation.transcriptSearch,
                        found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
                        offered: offered, stamp: RowStamp()) { paragraph in
             row(paragraph, of: result)
@@ -341,7 +347,7 @@ struct TranscriptDetail: View {
                 // animation on the whole paragraph, the paragraphs also slid to their new places when a
                 // speaker was named, while the text around them was put there at once.
                 .animation(Motion.fade) { content in
-                    content.opacity(openSpeaker == nil || openSpeaker == paragraph.speaker ? 1 : 0.35)
+                    content.opacity(lit?.contains(paragraph.speaker) ?? true ? 1 : 0.35)
                 }
         }
     }
@@ -457,9 +463,39 @@ extension TranscriptDetail {
 private struct UnfinishedTranscript: View {
     @Environment(ProcessingQueue.self) private var queue
     @Environment(RecorderController.self) private var recorder
+    @Environment(AppModel.self) private var app
     let recording: Recording
 
     var body: some View {
+        Group {
+            if queue.canAnswer(recording) {
+                VStack(spacing: Space.standard) {
+                    PageQuestion(app: app, recording: recording)
+                        // Moved, renamed or saved elsewhere from the header: the card starts from that.
+                        .id([recording.id.uuidString, recording.title, recording.meetingID?.uuidString, recording.folderID?.uuidString])
+                    if let error = recording.lastError {
+                        errorText(error)
+                    }
+                }
+            } else {
+                progress
+            }
+        }
+        .padding(EdgeInsets(top: 24, leading: 0, bottom: 64, trailing: 0))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+
+    private func errorText(_ error: String) -> some View {
+        Text(ErrorText.show(error))
+            .textRole(.secondary)
+            .lineSpacing(2)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+    }
+
+    private var progress: some View {
         let progress = queue.current.flatMap { $0.recordingID == recording.id ? $0.progress : nil }
         let running = recording.status == .processing || recording.status == .queued
         return VStack(spacing: 10) {
@@ -471,12 +507,7 @@ private struct UnfinishedTranscript: View {
                 }
             }
             if let error = recording.lastError, !running {
-                Text(ErrorText.show(error))
-                    .textRole(.secondary)
-                    .lineSpacing(2)
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 340)
+                errorText(error)
             }
             Group {
                 if running {
@@ -489,9 +520,7 @@ private struct UnfinishedTranscript: View {
             }
             .padding(.top, 6)
         }
-        .padding(EdgeInsets(top: 24, leading: 60, bottom: 64, trailing: 60))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .padding(.horizontal, 60)
     }
 
     private func unfinishedTitle(_ progress: EngineProgress?) -> String {

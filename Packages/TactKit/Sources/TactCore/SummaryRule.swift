@@ -84,7 +84,7 @@ public enum SummaryNeed: Hashable, Sendable {
             needs.append(.title)
         }
         if wait.needsNames {
-            let unnamed = recording.result?.speakers.filter { $0.personID.flatMap { names[$0] } == nil }.count ?? 0
+            let unnamed = recording.result?.groups.filter { $0.personID.flatMap { names[$0] } == nil }.count ?? 0
             if unnamed > 0 {
                 needs.append(.names(unnamed))
             }

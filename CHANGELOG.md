@@ -4,6 +4,18 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+### Recording
+
+- After a new meeting, Tact asks which meeting it was and who was there, on the same card you start from. Transcribe starts at once; × keeps it as a new meeting. With Immediately, it waits up to two minutes for an answer. Nothing is asked in Presentation Mode or about a saved meeting.
+- ⌥⇧R always records a new meeting, so you can start first and say which one it was afterwards.
+- A note that isn't transcribed yet has the same card, to pick the meeting and the people before you transcribe it.
+
+### Speakers
+
+- A person is one speaker, even when Tact heard their voice as two: one name above the transcript, one lane in the player and one in the count.
+- With the people of a meeting picked, a voice that says only a few words at a time joins the person it sounds like, unless it may be someone else on the list. Split combined voices, in the speaker's menu, takes them apart again.
+- Someone with two voices keeps their name on both when you change the meeting or transcribe again.
+
 ### Menu bar
 
 - Click the last recording under Record to open its note. It leaves the menu bar window once the finished note has been open in Tact, or when the next recording starts.

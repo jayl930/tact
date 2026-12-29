@@ -95,6 +95,12 @@ public enum AppDatabase {
                 table.add(column: "detectsLanguage", .boolean).notNull().defaults(to: false)
             }
         }
+        // Whether the user picked the mode. It isn't known of earlier recordings.
+        migrator.registerMigration("v21-mode-picked") { db in
+            try db.alter(table: "recording") { table in
+                table.add(column: "modePicked", .boolean)
+            }
+        }
         return migrator
     }
 

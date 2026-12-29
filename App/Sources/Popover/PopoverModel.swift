@@ -21,6 +21,10 @@ final class PopoverModel {
     }
 
     let app: AppModel
+    /// The finished recording these cards ask about, nil for the popover's own, which start one.
+    let asking: Recording.ID?
+    /// The question about the last recording, with cards of its own. See `question`.
+    var asked: PopoverModel?
     /// Which card is shown: a saved meeting, by its id, or "New meeting".
     private(set) var loop: MeetingLoop
     /// How far the cards are dragged from their place.
@@ -66,9 +70,28 @@ final class PopoverModel {
 
     init(app: AppModel) {
         self.app = app
+        asking = nil
         loop = MeetingLoop(shown: app.library.meetings.first?.id)
         app.recorder.onStartFailed = { [weak self] in self?.startFailed() }
         app.recorder.onStopped = { [weak self] in self?.leaveCall() }
+        app.recorder.asksAbout = { [weak self] in self?.asks(about: $0) ?? false }
+        app.recorder.onAsk = { [weak self] in self?.ask(about: $0) }
+    }
+
+    /// The cards of a question about a finished recording. They start as it was recorded.
+    init(app: AppModel, asking recording: Recording) {
+        self.app = app
+        asking = recording.id
+        startedAt = recording.startedAt
+        loop = MeetingLoop(shown: Self.firstCard(for: recording, in: app))
+        isOpen = true
+        let isSaved = recording.meetingID != nil
+        if !isSaved {
+            newTitle = AppLanguage.isUntitledMeeting(recording.title) ? "" : recording.title
+            newAttendees = recording.attendeeIDs.filter { app.library.person($0)?.isMe == false }
+        }
+        let place = SavePlace(app.library.folder(recording.folderID))
+        overrides[recording.meetingID] = Override(mode: isSaved ? nil : recording.mode, language: recording.language, place: place)
     }
 
     private func startFailed() {
@@ -122,9 +145,15 @@ final class PopoverModel {
     }
 
     private var meetings: [Meeting] { app.library.meetings }
-    private var meetingIDs: [Meeting.ID] { meetings.map(\.id) }
+    /// In a question a new meeting is one of the cards; when recording it is beside them.
+    private var meetingIDs: [Meeting.ID] { (asking == nil ? [] : [Self.newCard]) + meetings.map(\.id) }
+    /// The cards stand still while a recording runs, unless they are about one that is over.
+    private var isLocked: Bool { asking == nil && app.recorder.isRecording }
+    /// When the meeting asked about began, for its usual name.
+    @ObservationIgnored private var startedAt: Date?
     var hasMeetings: Bool { !meetings.isEmpty }
-    var isNew: Bool { loop.isNew(in: meetingIDs) }
+    /// "New meeting" lies over the cards.
+    var isNew: Bool { asking == nil && loop.isNew(in: meetingIDs) }
     var meeting: Meeting? { saved(loop.current(in: meetingIDs)) }
 
     private func saved(_ id: Meeting.ID?) -> Meeting? {
@@ -135,12 +164,14 @@ final class PopoverModel {
         app.models.refresh()
         app.access.refresh()
         loop.settle(in: meetingIDs)
+        question?.prepare()
         rest()
     }
 
     /// The popover is gone: the next opening starts with the people picker closed.
     func closed() {
         isOpen = false
+        asked?.rest()
         rest()
         if !app.recorder.isRecording, !awaitsMicrophone {
             undoCall()
@@ -160,7 +191,7 @@ final class PopoverModel {
     }
 
     func togglePicker() {
-        guard !app.recorder.isRecording, !isDragging else {
+        guard !isLocked, !isDragging else {
             return
         }
         withAnimation(Motion.fold) { pickerShown.toggle() }
@@ -182,13 +213,13 @@ final class PopoverModel {
 
     /// There is another meeting to go to, and nothing in the way of going there.
     var canMove: Bool {
-        meetings.count > 1 && !isNew && !pickerShown && !app.recorder.isRecording
+        meetingIDs.count > 1 && !isNew && !pickerShown && !isLocked
     }
 
     /// The next meeting, or the one before, however it was asked for. "New meeting" goes back to the
     /// one shown before it.
     func move(by step: Int) {
-        guard !pickerShown, !isDragging, !app.recorder.isRecording else {
+        guard !pickerShown, !isDragging, !isLocked else {
             return
         }
         if isNew {
@@ -291,7 +322,7 @@ final class PopoverModel {
     private var newTitleOrDefault: String {
         let typed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         // Read when Record is pressed, so the time of day is the start's.
-        return typed.isEmpty ? AppLanguage.current.untitledMeeting(Date()) : typed
+        return typed.isEmpty ? AppLanguage.current.untitledMeeting(startedAt ?? Date()) : typed
     }
 
     /// Where a meeting is saved unless that was changed on its card.
@@ -427,6 +458,7 @@ final class PopoverModel {
         }
         // The popover shows `recorder.active` from here on, so the next meeting can start clean.
         cleared = picks
+        dropQuestion()
         recorder.start(draft)
         overrides[meeting?.id] = nil
         if isNew {
@@ -438,6 +470,15 @@ final class PopoverModel {
             }
         }
         return true
+    }
+
+    /// Shows an empty new meeting for the next recording alone: what was there is back after it.
+    func showNewForNow() {
+        undoCall()
+        let before = loop
+        loop.show(nil, in: meetingIDs)
+        call = Call(before: before, picks: picks)
+        putBack(Picks(meetingID: nil, override: nil, title: "", attendees: []))
     }
 
     /// Records a meeting in another app: online, unless it is a hybrid one. The popover opens instead
@@ -486,7 +527,11 @@ final class PopoverModel {
         }
     }
 
-    // MARK: Keyboard and trackpad
+}
+
+// MARK: - Keyboard and trackpad
+
+extension PopoverModel {
 
     /// Returns true when the event was used.
     func handle(_ event: NSEvent) -> Bool {
@@ -494,7 +539,10 @@ final class PopoverModel {
         if let editor = event.window?.firstResponder as? NSTextView, editor.isFieldEditor {
             return false
         }
-        guard !app.recorder.isRecording else {
+        if let question {
+            return question.handle(event)
+        }
+        guard !isLocked else {
             return false
         }
         switch event.type {

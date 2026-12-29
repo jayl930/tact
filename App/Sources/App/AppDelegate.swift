@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem?.closePopover()
                 // Asked for from the setting that says where to save: it is picked there at once.
                 if let folder = FolderChooser.choose(for: model.queue) {
-                    popover.pick(folder)
+                    (popover.question ?? popover).pick(folder)
                     popover.reopen?()
                 }
             },
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         makeCards(model: model, popover: popover, statusItem: statusItem)
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
         hotkey = Hotkey { [weak self] in
-            if !popover.toggleRecording() {
+            if !popover.recordNew() {
                 self?.statusItem?.show()
             }
         }
