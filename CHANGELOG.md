@@ -6,7 +6,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ### Recording
 
-- After a new meeting, Tact asks which meeting it was and who was there, on the same card you start from. Transcribe starts at once; × keeps it as a new meeting. With Immediately, it waits up to two minutes for an answer. Nothing is asked in Presentation Mode or about a saved meeting.
+- After a new meeting, Tact asks which meeting it was and who was there, on the same card you start from. ✓ transcribes it at once; × keeps it as a new meeting. With Immediately, it waits up to two minutes for an answer. Nothing is asked in Presentation Mode or about a saved meeting.
 - ⌥⇧R always records a new meeting, so you can start first and say which one it was afterwards.
 - A note that isn't transcribed yet has the same card, to pick the meeting and the people before you transcribe it.
 

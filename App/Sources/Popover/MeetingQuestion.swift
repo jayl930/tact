@@ -94,23 +94,25 @@ struct PageQuestion: View {
     }
 }
 
-/// The white button in Record's place.
+/// In Record's place and drawn like it: one icon in the same outline. A check, because the wave starts a recording.
 private struct TranscribeButton: View {
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            Text(tr("Transcribe", "변환"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.buttonForeground)
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(Palette.buttonBackground.opacity(hovering ? 0.88 : 1), in: Capsule(style: .circular))
-                .contentShape(Capsule())
+        let label = tr("Transcribe", "변환")
+        GrowingBox(grown: false, hovering: hovering) {
+            Button(action: action) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableRow)
+            .help(label)
+            .accessibilityLabel(label)
+            .reportsHover(to: $hovering)
         }
-        .buttonStyle(.pressableRow)
-        .tracksHover($hovering)
     }
 }
 
