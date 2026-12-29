@@ -81,6 +81,12 @@ public struct MeetingLoop: Equatable, Sendable {
         picksNew = false
     }
 
+    /// The shown card lies at another place in the row, and the others around it as before: for cards that
+    /// take over from another row without a jump.
+    public mutating func lie(at place: Int) {
+        self.place = place
+    }
+
     /// Keeps to the meeting that is shown now, when the one before was deleted or none was saved yet.
     public mutating func settle(in ids: [Meeting.ID]) {
         shown = meeting(at: place, in: ids)

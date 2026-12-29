@@ -6,7 +6,7 @@ import TactCore
 /// `recording` and Stop the same way back, each step when the one before has ended, so a fade and a
 /// fold never overlap. With Reduce Motion nothing folds, and Stop goes back at once.
 enum RecordPhase: Comparable {
-    /// The settings, the cards beside the shown one and the Record button.
+    /// The + and the Record button.
     case ready
     /// They have faded. The box is still the button's size.
     case cleared
@@ -15,7 +15,7 @@ enum RecordPhase: Comparable {
 }
 
 /// The popover: the card of one meeting, with the edges of the ones beside it, and the Record button.
-/// On Record the card folds to its name and people, and the button's box grows into the recorder.
+/// On Record the card stays as it is, and can still be changed, and the button's box grows into the recorder.
 struct LauncherView: View {
     @Environment(PopoverModel.self) private var model
     @Environment(RecorderController.self) private var recorder
@@ -36,10 +36,18 @@ struct LauncherView: View {
     @State private var silent = false
 
     private var recording: Bool { recorder.isRecording }
-    /// The settings, the neighbours and the + are out of sight.
+    /// The + and the Record button's wave are out of sight.
     private var faded: Bool { phase != .ready }
     /// The box is the recorder.
     private var folded: Bool { phase == .recording }
+    /// The popover's own cards are locked from Record until the recorder has folded away again. The
+    /// recording's can be changed once the recorder has grown, until Stop.
+    private var locked: Bool {
+        if let cards = model.recorded {
+            return !folded || cards.isLocked
+        }
+        return faded || recording
+    }
 
     var body: some View {
         // Until the models are installed there is nothing to record with: the popover only says so.
@@ -67,9 +75,11 @@ struct LauncherView: View {
     private var launcher: some View {
         VStack(alignment: .leading, spacing: 14) {
             topRow
-            MeetingStrip(shown: shown, faded: faded, folded: folded, recording: recording)
+            MeetingStrip(shown: shown, locked: locked)
+                // The recording has cards of its own, in the same place.
+                .environment(model.recorded ?? model)
             control
-                // 12 pt under the card, and 6 pt once both have folded into one block.
+                // 12 pt under the card, and 6 pt as the recorder, which goes with the card.
                 .padding(.top, folded ? -8 : -2)
                 .zIndex(1)
             if model.asksForMicrophone, !folded {
@@ -82,7 +92,7 @@ struct LauncherView: View {
                     .opacity(faded ? 0 : 1)
                     .transition(Motion.reveal)
             }
-            // Comes and goes with the settings, so the popover changes height once, as the recorder folds.
+            // Comes and goes with the +, so the popover changes height once, as the recorder folds.
             if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
                 SavedRow(recording: saved)
                     .background(Palette.background)
@@ -125,6 +135,12 @@ struct LauncherView: View {
             phase = recording ? .recording : .ready
         }
         .onChange(of: recording) { _, now in follow(now) }
+        // Kept as it is changed, for the way back after Stop.
+        .onChange(of: model.recorded?.draft) { _, draft in
+            if let draft {
+                recorded = draft
+            }
+        }
         .onChange(of: recorder.lastSaved) { _, id in
             if let id {
                 withAnimation(Motion.fold) { saved = id }
@@ -147,7 +163,7 @@ struct LauncherView: View {
 
     /// The meeting being recorded, or the one Record would start.
     private var shown: LaunchDraft {
-        recorder.active ?? (faded ? recorded : nil) ?? model.draft
+        model.recorded?.draft ?? recorder.active ?? (faded ? recorded : nil) ?? model.draft
     }
 
     /// The meeting about to be recorded takes what the Mac plays, and macOS hasn't allowed that. Automatic
@@ -184,13 +200,15 @@ struct LauncherView: View {
                 withAnimation(Motion.fold) {
                     phase = .recording
                     saved = nil
-                    model.pickerShown = false
+                    model.recorded?.pickerShown = false
+                } completion: {
+                    model.recorded?.joinRow()
                 }
             }
         } else if Motion.fold == nil {
             // With Reduce Motion nothing folds, so Stop has no steps to take: everything is in its
-            // place at once. Taking the two steps left an empty button and no settings for a moment. Not
-            // in an animation either: that slid the bottom row down as the card opened.
+            // place at once. Taking the two steps left an empty button for a moment. Not in an animation
+            // either: that slid the bottom row as the recorder went.
             withAnimation(nil) {
                 phase = .ready
                 silent = false
@@ -246,7 +264,7 @@ struct LauncherView: View {
             }
             .buttonStyle(.pressableRow)
             // In the people picker Return picks the person found.
-            .keyboardShortcut(model.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
+            .keyboardShortcut(model.frontCards.pickerShown ? nil : KeyboardShortcut(.return, modifiers: []))
             .disabled(recording)
             // None while a card or a note sits right under the button: the tooltip would cover it.
             .help(model.asksForMicrophone || note != nil ? "" : tr("Start recording", "녹음 시작"))

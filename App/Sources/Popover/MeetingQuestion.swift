@@ -61,7 +61,7 @@ struct MeetingQuestion: View {
     private var title: String { tr("Which meeting was this?", "어떤 회의였나요?") }
 
     private var cards: some View {
-        MeetingStrip(shown: model.draft, faded: false, folded: false, recording: false, hasArrows: !onPage)
+        MeetingStrip(shown: model.draft, hasArrows: !onPage)
     }
 }
 
@@ -80,6 +80,7 @@ struct PageQuestion: View {
             .environment(model)
             .environment(\.appActions, actionsHere)
             .animation(Motion.fold, value: model.pickerShown)
+            .animation(Motion.fold, value: model.showsSettings)
     }
 
     /// A folder added from the card is picked on this card, not in the popover.
@@ -195,8 +196,30 @@ private struct SwipeReader: View {
 // MARK: - Asking
 
 extension PopoverModel {
-    /// Stands for "New meeting" among the cards of a question, where it lies in the row with the others.
+    /// Stands for "New meeting" among the cards about a recording, where it lies in the row with the others.
     static let newCard = UUID()
+
+    /// The cards of a question about a finished recording. They start as it was recorded.
+    convenience init(app: AppModel, asking recording: Recording) {
+        self.init(app: app, role: .asking(recording.id), loop: MeetingLoop(shown: PopoverModel.firstCard(for: recording, in: app)),
+                  startedAt: recording.startedAt)
+        isOpen = true
+        let isSaved = recording.meetingID != nil
+        if !isSaved {
+            newTitle = AppLanguage.isUntitledMeeting(recording.title) ? "" : recording.title
+            newAttendees = recording.attendeeIDs.filter { app.library.person($0)?.isMe == false }
+        }
+        let place = SavePlace(app.library.folder(recording.folderID))
+        overrides[recording.meetingID] = Override(mode: isSaved ? nil : recording.mode, language: recording.language, place: place)
+    }
+
+    /// The finished recording these cards ask about, nil for others.
+    var asking: Recording.ID? {
+        if case .asking(let id) = role {
+            return id
+        }
+        return nil
+    }
 
     /// The card a question starts on: its meeting, the one usually held at that time, or a new one, which
     /// it stays when the user had already named it or said who is there.
@@ -221,9 +244,11 @@ extension PopoverModel {
         }
     }
 
-    /// Whether the end of a recording is asked about: a new meeting, unless its screen is shown to others.
+    /// Whether the end of a recording is asked about: a new meeting nobody has said enough about, unless its
+    /// screen is shown to others.
     func asks(about recording: Recording) -> Bool {
-        recording.meetingID == nil && isSetUp && !app.switches.presentation(in: nil)
+        isSetUp && !recording.isIdentified { app.library.person($0)?.isMe == true }
+            && !app.switches.presentation(in: app.recorder.startedAs)
     }
 
     /// The question the popover shows. It is over once the recording is transcribed, asked for elsewhere
@@ -252,9 +277,7 @@ extension PopoverModel {
         }
         closePicker()
         let draft = draft
-        let answer = MeetingAnswer(meetingID: draft.meetingID, title: draft.title, mode: draft.mode, language: draft.language,
-                                   folderID: draft.folderID, attendeeIDs: draft.attendeeIDs)
-        try? app.queue.answer(asking, with: answer, languageName: Languages.name(draft.language))
+        try? app.queue.answer(asking, with: draft.answer, languageName: Languages.name(draft.language))
     }
 
     func keepAsking() {

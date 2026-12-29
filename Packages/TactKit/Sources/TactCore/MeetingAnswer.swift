@@ -22,6 +22,32 @@ public struct MeetingAnswer: Equatable, Sendable {
     }
 }
 
+extension Recording {
+    /// The user has said what it is, so there is nothing to ask: it is a saved meeting, or a new one with a
+    /// name they gave it and somebody there besides them. `isMe` tells the user among the people.
+    public func isIdentified(isMe: (Person.ID) -> Bool) -> Bool {
+        meetingID != nil || !AppLanguage.isUntitledMeeting(title) && attendeeIDs.contains { !isMe($0) }
+    }
+
+    /// Becomes another meeting while it is recorded, or gets other people or other settings. Automatic can
+    /// be picked too, and leaves nothing of another pick behind: it settles at Stop. The tracks stay as they are
+    /// being recorded. `lastTitle` is the title Tact last gave it; another one is the user's, given in the window
+    /// meanwhile, and stays.
+    public mutating func refile(as answer: MeetingAnswer, lastTitle: String) {
+        if title == lastTitle {
+            title = answer.title
+        }
+        meetingID = answer.meetingID
+        attendeeIDs = answer.attendeeIDs
+        folderID = answer.folderID
+        language = answer.language
+        if answer.mode != mode {
+            mode = answer.mode
+            modePicked = answer.mode != .auto
+        }
+    }
+}
+
 extension ProcessingQueue {
     /// How long a recording that would be transcribed at once waits for the user to say what it was.
     public static let answerTime: TimeInterval = 120

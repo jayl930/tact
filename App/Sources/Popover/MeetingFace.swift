@@ -4,11 +4,11 @@ import TactCore
 
 /// What the card of a meeting is doing, which is what decides its height.
 enum CardShape: Equatable {
-    /// Name, people and the three settings.
+    /// Name, people and the three settings, which the arrow shows and hides.
     case settings
     /// The people picker is in the settings' place.
     case picking
-    /// Name and people only, over the recorder.
+    /// Name and people alone.
     case folded
 
     var height: CGFloat {
@@ -31,9 +31,7 @@ struct MeetingFace: View {
     let meeting: Meeting?
     let draft: LaunchDraft
     let shape: CardShape
-    /// The settings and the picker are out of sight, for a recording.
-    var faded = false
-    /// A recording is on: nothing can be changed.
+    /// The name can't be typed: Record or Stop was just pressed, or another card is shown.
     var locked = false
 
     var body: some View {
@@ -47,7 +45,6 @@ struct MeetingFace: View {
                 if shape == .picking {
                     picker
                         .padding(.top, 8)
-                        .opacity(faded ? 0 : 1)
                         .transition(Motion.trade)
                 }
             }
@@ -72,10 +69,12 @@ struct MeetingFace: View {
             @Bindable var model = model
             // The same field before and during recording, so nothing swaps when Record is pressed.
             TitleField(
-                text: locked ? .constant(draft.title) : $model.newTitle,
+                text: locked ? .constant(givenTitle) : $model.typedTitle,
                 placeholder: tr("New meeting", "새 회의"),
                 label: tr("Meeting name", "회의 이름"),
-                editable: !locked
+                editable: !locked,
+                // Before a recording Return is Record's.
+                endsOnReturn: isRecorded
             )
             // Its line is a little taller than the name's place.
             .frame(height: 24)
@@ -92,7 +91,17 @@ struct MeetingFace: View {
         }
     }
 
-    /// The people, and Done at the other end while they are picked.
+    /// The new meeting's name, empty while it only has the usual one.
+    private var givenTitle: String { AppLanguage.isUntitledMeeting(draft.title) ? "" : draft.title }
+
+    private var isRecorded: Bool {
+        if case .recording = model.role {
+            return true
+        }
+        return false
+    }
+
+    /// The people, and at the other end the arrow, or Done while they are picked.
     private var peopleLine: some View {
         HStack(spacing: 8) {
             Button { model.togglePicker() } label: { people }
@@ -102,10 +111,15 @@ struct MeetingFace: View {
                 .accessibilityHint(tr("Choose meeting attendees", "회의 참여자 선택"))
                 .modifier(MeetingSteps())
             Spacer(minLength: 0)
-            if shape == .picking {
-                DoneButton { model.closePicker() }
-                    .opacity(faded ? 0 : 1)
-                    .transition(Motion.trade)
+            // On each other, so one fades out where it is while the other comes.
+            ZStack(alignment: .trailing) {
+                if shape == .picking {
+                    DoneButton { model.closePicker() }
+                        .transition(Motion.trade)
+                } else {
+                    SettingsArrow()
+                        .transition(Motion.trade)
+                }
             }
         }
         .frame(height: 28)
@@ -135,7 +149,7 @@ struct MeetingFace: View {
     }
 
     private var settings: some View {
-        let away = faded || shape == .picking
+        let away = shape != .settings
         return HStack(spacing: 6) {
             SettingButton(kind: .mode, meeting: meeting, label: tr("Mode", "방식"), value: draft.mode.title(.current),
                           count: model.modes.count)
@@ -145,8 +159,8 @@ struct MeetingFace: View {
                           count: model.places.count)
         }
         .opacity(away ? 0 : 1)
-        // Out before the picker comes, and back in only once it is nearly gone.
-        .animation(shape == .picking ? Motion.swap : Motion.tradeIn, value: shape == .picking)
+        // Out before the picker comes or the card has folded, and back in only once the picker is nearly gone.
+        .animation(away ? Motion.swap : Motion.tradeIn, value: away)
         .allowsHitTesting(!away)
         .accessibilityHidden(away)
     }
@@ -175,6 +189,45 @@ private struct MeetingSteps: ViewModifier {
     }
 }
 
+extension PopoverModel {
+    /// The settings show on every card: before, during and after a recording, until the arrow hides them.
+    var showsSettings: Bool { app.settings.showsCardSettings }
+
+    fileprivate func toggleSettings() {
+        // The end of a drag over the arrow is no click on it.
+        guard !isDragging else {
+            return
+        }
+        withAnimation(Motion.fold) { app.settings.showsCardSettings.toggle() }
+    }
+}
+
+/// Shows and hides the settings, at the end of the people's line. What it draws ends where the settings do.
+private struct SettingsArrow: View {
+    private static let side: CGFloat = 28
+
+    @Environment(PopoverModel.self) private var model
+    @State private var hovering = false
+
+    var body: some View {
+        let isOpen = model.showsSettings
+        let label = isOpen ? tr("Hide settings", "설정 접기") : tr("Show settings", "설정 펼치기")
+        Button { model.toggleSettings() } label: {
+            FoldArrow(isOpen: isOpen)
+                .hoverTint(hovering, rest: Palette.secondary, over: Palette.text)
+                .frame(width: Self.side, height: Self.side)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        // No exit is reported when the popover closes under the pointer.
+        .onChange(of: model.isOpen) { hovering = false }
+        .help(label)
+        .accessibilityLabel(label)
+        .padding(.trailing, (FoldArrow.size.width - Self.side) / 2)
+    }
+}
+
 /// A setting on the card, which goes to the next value in a short list on click, round and round: a small
 /// icon instead of a label, over a value that slides in when it changes. The label is read out by
 /// VoiceOver and shown in the tooltip.
@@ -189,9 +242,32 @@ private struct SettingButton: View {
     @State private var hovering = false
 
     var body: some View {
+        // On each other, so the button fades into its dimmed picture where it is, and back.
+        ZStack {
+            if isFixed {
+                SettingFace(icon: kind.icon, value: value, changed: model.isChangedForNow(kind, of: meeting))
+                    .opacity(0.4)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(label): \(value)")
+                    .help(tr("Tact records only the mic this time, so the mode can't change until you stop.",
+                             "이번 녹음은 마이크만 녹음하고 있어서 정지할 때까지 방식을 바꿀 수 없어요."))
+                    .transition(Motion.dissolve)
+            } else {
+                button
+                    .transition(Motion.dissolve)
+            }
+        }
+        .animation(Motion.swap, value: isFixed)
+        // The button goes from under a still pointer, which reports no exit.
+        .onChange(of: isFixed) { hovering = false }
+    }
+
+    private var isFixed: Bool { kind == .mode && model.isModeFixed }
+
+    private var button: some View {
         let changed = model.isChangedForNow(kind, of: meeting)
         let shape = RoundedRectangle(cornerRadius: 8)
-        Button(action: next) {
+        return Button(action: next) {
             SettingFace(icon: kind.icon, value: value, changed: changed, fill: hovering ? Palette.fillHover : Palette.fill)
                 .contentShape(shape)
         }

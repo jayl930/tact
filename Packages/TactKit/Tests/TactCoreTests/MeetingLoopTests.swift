@@ -130,4 +130,38 @@ import Testing
         loop.show(ids[0], in: [ids[1]])
         #expect(loop.isNew(in: [ids[1]]))
     }
+
+    /// A recording's cards take over where the popover's lie, with "New meeting" among them, and the other
+    /// way round after it.
+    @Test func liesWhereAnotherRowDoes() {
+        let new = UUID()
+        var row = MeetingLoop(shown: ids[0])
+        row.step(1, in: ids)
+        var recorded = row
+        recorded.show(ids[1], in: [new] + ids)
+        #expect(recorded.place == row.place)
+        #expect(recorded.current(in: [new] + ids) == ids[1])
+        recorded.step(-2, in: [new] + ids)
+        #expect(recorded.current(in: [new] + ids) == new)
+        recorded.step(-1, in: [new] + ids)
+        #expect(recorded.current(in: [new] + ids) == ids[2])
+        row.show(ids[2], in: ids)
+        row.lie(at: recorded.place)
+        #expect(row.place == -2)
+        #expect(around(row, in: ids) == [1, 2, 0])
+    }
+
+    /// One that started on "New meeting" lies there too, and goes on from it.
+    @Test func newMeetingIsACardOfARecording() {
+        let all = [UUID()] + ids
+        var row = MeetingLoop(shown: ids[1])
+        row.openNew()
+        row.show(all[0], in: all)
+        #expect(!row.isNew(in: all))
+        #expect(row.current(in: all) == all[0])
+        row.step(1, in: all)
+        #expect(row.current(in: all) == ids[0])
+        // The meeting shown was deleted: it is a new one.
+        #expect(row.current(in: [all[0], ids[1], ids[2]]) == all[0])
+    }
 }

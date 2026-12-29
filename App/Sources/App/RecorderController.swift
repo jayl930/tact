@@ -12,6 +12,11 @@ struct LaunchDraft: Equatable {
     var language: String
     var folderID: UUID?
     var attendeeIDs: [UUID]
+
+    /// As what the user says a recording is.
+    var answer: MeetingAnswer {
+        MeetingAnswer(meetingID: meetingID, title: title, mode: mode, language: language, folderID: folderID, attendeeIDs: attendeeIDs)
+    }
 }
 
 /// Drives the recording state machine and the capture session, and files the result in the library.
@@ -19,7 +24,15 @@ struct LaunchDraft: Equatable {
 @Observable
 final class RecorderController {
     private(set) var flow = RecordingFlow()
+    /// What is being recorded. It can change until Stop; what is captured can't.
     private(set) var active: LaunchDraft?
+    /// The meeting it was when Record was pressed, nil for a new one. Live captions and Presentation Mode go
+    /// by this one to the end: the menu bar must not come back in the middle of a shared screen because
+    /// another meeting's card goes by.
+    private(set) var startedAs: Meeting.ID?
+    /// The recording under way, or the last one, has what the Mac plays too. Settled when Record is pressed,
+    /// or a moment later when Automatic finds that it doesn't start.
+    private(set) var takesMacSound = false
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
     /// The mic has given nothing since it started, shown under the timer.
@@ -33,6 +46,10 @@ final class RecorderController {
     @ObservationIgnored var onActiveChange: ((Bool) -> Void)?
     /// The devices didn't start (a permission is missing, say): nothing was recorded.
     @ObservationIgnored var onStartFailed: (() -> Void)?
+    /// What the recording is as the popover has it now, asked once more as it is put away.
+    @ObservationIgnored var latestDraft: (() -> LaunchDraft?)?
+    /// Stop was pressed, or the recording can't go on: nothing about it can be changed any more.
+    @ObservationIgnored var onStopping: (() -> Void)?
     /// A recording was stopped, by the user or because it couldn't go on, and is put away.
     @ObservationIgnored var onStopped: (() -> Void)?
     /// Whether the user is asked which meeting a finished recording was, before it is transcribed.
@@ -49,6 +66,10 @@ final class RecorderController {
     /// The recording being started or made. A new one on every Record, so anything still arriving from an
     /// earlier one is ignored.
     @ObservationIgnored private var recordingID: UUID?
+    /// What its row in the library was last given; nil until it has one.
+    @ObservationIgnored private var filed: LaunchDraft?
+    /// Record was pressed in Automatic: only then may a silent system track go at Stop.
+    @ObservationIgnored private var startedInAutomatic = false
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Recorder")
 
     init(library: Library, queue: ProcessingQueue, settings: AppSettings, live: LiveCapture, recordingsDirectory: URL) {
@@ -100,8 +121,41 @@ final class RecorderController {
             return
         }
         active = draft
+        startedAs = draft.meetingID
+        startedInAutomatic = draft.mode == .auto
+        // Automatic does without when macOS doesn't allow it, or it doesn't start, and says nothing.
+        takesMacSound = draft.mode.needsSystemAudio || draft.mode.capturesSystemAudio && RecordingAccess.allowsSystemAudio
         lastError = nil
         send(.startRequested)
+    }
+
+    /// What the recording under way was renamed to in the window, since the popover last said what it is.
+    var nameFromWindow: String? {
+        guard let id = recordingID, let filed, let title = library.recording(id)?.title, title != filed.title else {
+            return nil
+        }
+        return title
+    }
+
+    /// The recording under way is another meeting, or has other people or other settings. What is captured was
+    /// settled at the start.
+    func change(_ draft: LaunchDraft) {
+        guard let active, state != .stopping, draft != active else {
+            return
+        }
+        self.active = draft
+        live.change(draft)
+        // While its devices start it has no row yet: it gets one as what it is by then.
+        guard let id = recordingID, let filed else {
+            return
+        }
+        do {
+            try library.update(id) { $0.refile(as: draft.answer, lastTitle: filed.title) }
+            self.filed = draft
+        } catch {
+            // Tried again at the next change, and at Stop.
+            logger.error("Could not change the recording: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func togglePause() {
@@ -145,6 +199,7 @@ final class RecorderController {
             }
             pausedSince = nil
         case .stopCapture:
+            onStopping?()
             live.end()
             Task { await stopCapture() }
         case .notify(let message):
@@ -154,6 +209,8 @@ final class RecorderController {
             live.end()
             micSilent = false
             active = nil
+            startedAs = nil
+            filed = nil
             startedAt = nil
             pausedTotal = 0
             pausedSince = nil
@@ -173,9 +230,7 @@ final class RecorderController {
         do {
             session = try RecordingSession(options: .init(
                 directory: directory,
-                // Automatic does without when macOS doesn't allow it, or it doesn't start, and says nothing.
-                capturesSystemAudio: draft.mode.needsSystemAudio
-                    || draft.mode.capturesSystemAudio && RecordingAccess.allowsSystemAudio,
+                capturesSystemAudio: takesMacSound,
                 systemAudioIsOptional: !draft.mode.needsSystemAudio,
                 voiceProcessing: settings.usesVoiceCleanup(for: draft.mode),
                 microphoneID: settings.microphoneID
@@ -202,8 +257,16 @@ final class RecorderController {
             return
         }
         startedAt = HostClock.now
+        takesMacSound = session.recordsSystemAudio
+        if !takesMacSound {
+            // Another mode may have been picked before that was known.
+            active?.mode = draft.mode
+        }
         do {
-            try save(draft, as: id, from: session)
+            // It may have been changed while the devices started.
+            let latest = active ?? draft
+            try save(latest, as: id, from: session)
+            filed = latest
         } catch {
             logger.error("Could not save the new recording: \(error.localizedDescription, privacy: .public)")
             recordingID = nil
@@ -255,9 +318,16 @@ final class RecorderController {
         let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
         var (keepsSystemTrack, expectsSystemAudio) = (true, true)
         var asks = false
+        active = latestDraft?() ?? active
+        let (latest, last) = (active, filed)
+        // Someone who started in Online and picked Automatic later keeps both tracks, as after Stop.
+        let allSound = startedInAutomatic ? summary.systemSound?.all : nil
         do {
             try library.update(id) {
-                $0.settleMode(long: summary.systemSound?.long, all: summary.systemSound?.all)
+                if let latest, let last, latest != last {
+                    $0.refile(as: latest.answer, lastTitle: last.title)
+                }
+                $0.settleMode(long: summary.systemSound?.long, all: allSound)
                 (keepsSystemTrack, expectsSystemAudio) = ($0.hasSystemTrack, $0.mode.capturesSystemAudio)
                 $0.duration = summary.duration
                 $0.endedAt = Date()
@@ -351,8 +421,8 @@ final class RecorderController {
                              "녹음 중이지만 소리가 들어오지 않아요. 마이크 음소거 여부나 MacBook 덮개가 열려 있는지 확인해 주세요.")
                 )
             }
-        case .sourceSilent(.systemAudio) where active?.mode == .auto:
-            // As it should be in person.
+        case .sourceSilent(.systemAudio) where active?.mode.needsSystemAudio != true:
+            // As it should be in person, which Automatic may turn out to be.
             break
         case .sourceSilent(.systemAudio):
             Notifier.post(

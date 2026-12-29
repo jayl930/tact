@@ -12,6 +12,33 @@ extension PopoverModel.TileKind {
     }
 }
 
+/// The arrow at the end of the people's line, as it is drawn: down while the settings are hidden, up while
+/// they show. Drawn here and not a symbol, which has room at its sides, so it can end where the settings do.
+struct FoldArrow: View {
+    static let size = CGSize(width: 10, height: 5.5)
+
+    let isOpen: Bool
+
+    var body: some View {
+        DownwardAngle()
+            .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+            .frame(width: Self.size.width, height: Self.size.height)
+            .rotationEffect(.degrees(isOpen ? 180 : 0))
+    }
+}
+
+/// An open angle that points down, its line inside the frame.
+private struct DownwardAngle: Shape {
+    func path(in rect: CGRect) -> Path {
+        let inside = rect.insetBy(dx: 0.65, dy: 0.65)
+        return Path { path in
+            path.move(to: CGPoint(x: inside.minX, y: inside.minY))
+            path.addLine(to: CGPoint(x: inside.midX, y: inside.maxY))
+            path.addLine(to: CGPoint(x: inside.maxX, y: inside.minY))
+        }
+    }
+}
+
 /// What is drawn of a setting on a card: a small icon over the value, on a soft fill. The first run's
 /// picture of the popover draws the same.
 struct SettingFace: View {
