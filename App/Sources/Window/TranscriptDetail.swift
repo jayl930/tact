@@ -145,26 +145,38 @@ struct TranscriptDetail: View {
 
     private var header: some View {
         @Bindable var navigation = navigation
-        return HeaderBand {
+        return FittedHeader { narrow in
             EditableTitle(name: recording.title, size: TextRole.title.size, editing: $renaming) { title in
                 _ = try? queue.rename(recording.id, to: title, languageName: languageName)
             }
+            // The first letters stay, whatever is beside them.
+            .frame(minWidth: 44, alignment: .leading)
             Spacer(minLength: Space.small)
             // It searches the conversation, so it leaves while the summary shows. Without speech there
             // is nothing to search, and no text to tell it that the places it knew are gone.
-            if !summaryShown, recording.result.map(Transcript.hasSpeech) == true {
-                FindBar(found: stepping)
+            // In a narrow pane a name being typed has the row, with Cancel and Save.
+            if !summaryShown, !(narrow && renaming), recording.result.map(Transcript.hasSpeech) == true {
+                FindBar(found: stepping, showsText: !narrow)
             }
-            if canSummarize {
-                Segmented(selection: $navigation.showsSummary, options: [false, true], track: .clear, thumb: .clear,
-                          height: Metrics.control, fontSize: TextRole.body.size, inset: 7) {
-                    $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
+            if canSummarize, !(narrow && renaming) {
+                // Beside the search, the smallest window has no room for both in English: the one to go to stays.
+                ViewThatFits(in: .horizontal) {
+                    sides([false, true], selection: $navigation.showsSummary)
+                    sides([!navigation.showsSummary], selection: $navigation.showsSummary)
                 }
-                // In a narrow window the title gives way.
-                .fixedSize()
+                // In a narrow window the title gives way first.
+                .layoutPriority(1)
             }
             moreMenu
         }
+    }
+
+    private func sides(_ options: [Bool], selection: Binding<Bool>) -> some View {
+        Segmented(selection: selection, options: options, track: .clear, thumb: .clear,
+                  height: Metrics.control, fontSize: TextRole.body.size, inset: 7) {
+            $0 ? tr("Summary", "요약") : tr("Transcript", "대화")
+        }
+        .fixedSize()
     }
 
     private var moreMenu: some View {
@@ -493,6 +505,24 @@ extension TranscriptDetail {
             .padding(.leading, 34)
             .transition(Motion.reveal)
         }
+    }
+}
+
+/// The title's band, which tells what is in it whether the pane is narrow. Apart from the page, so that only
+/// the band is made again when that changes, never the text.
+private struct FittedHeader<Content: View>: View {
+    @ViewBuilder let content: (_ narrow: Bool) -> Content
+    @State private var narrow = false
+
+    /// What the English row takes while a name is typed beside the search: 520 with the longest word `FindBar`
+    /// shows and "1 / 1,062", and 260 for the field with Cancel and Save, which are squeezed below that.
+    private static var room: CGFloat { 780 }
+
+    var body: some View {
+        HeaderBand { content(narrow) }
+            // As wide as the pane, whatever is in it: a wider row would push the whole page out of its column.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { $0.size.width < Self.room } action: { narrow = $0 }
     }
 }
 
