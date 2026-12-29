@@ -98,6 +98,8 @@ struct SpeakerMenu: View {
     let height: CGFloat
     /// The pick is for this segment alone.
     @State private var onlyHere = false
+    /// How often that choice was clicked: each click takes the keyboard from the search.
+    @State private var scopeClicks = 0
     @State private var tries = LearnTries()
     @State private var query = ""
     /// Typing the name of someone new.
@@ -125,7 +127,7 @@ struct SpeakerMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if choosesScope {
-                Segmented(selection: $onlyHere, options: [false, true], track: Palette.menuTrack, thumb: Palette.menuThumb,
+                Segmented(selection: scope, options: [false, true], track: Palette.menuTrack, thumb: Palette.menuThumb,
                           height: 22, fontSize: 11.5, fills: true) {
                     $0 ? tr("This segment only", "이 구간만") : tr("All segments", "모든 구간")
                 }
@@ -145,6 +147,14 @@ struct SpeakerMenu: View {
         }
         // The panel around it has the rest.
         .padding(Self.edges / 2 - Space.tight)
+    }
+
+    /// A click on what is already picked counts too.
+    private var scope: Binding<Bool> {
+        Binding { onlyHere } set: { now in
+            onlyHere = now
+            scopeClicks += 1
+        }
     }
 
     private var splitRow: some View {
@@ -172,12 +182,12 @@ struct SpeakerMenu: View {
     @ViewBuilder
     private var people: some View {
         if naming {
-            MenuSearchRow(hint: tr("Name", "이름"), text: $query, symbol: "person", caretAtOnce: true, submit: submit)
+            MenuSearchRow(hint: tr("Name", "이름"), text: $query, symbol: "person", caretAtOnce: true, clicks: scopeClicks, submit: submit)
         } else {
             let candidates = self.candidates
             let matches = typed.isEmpty ? candidates : self.matches
             let taken = library.person(named: typed) != nil
-            MenuSearchRow(hint: tr("Who is this?", "참여자 검색"), text: $query, submit: submit)
+            MenuSearchRow(hint: tr("Who is this?", "참여자 검색"), text: $query, clicks: scopeClicks, submit: submit)
             MenuDivider()
             Group {
                 if matches.isEmpty {
