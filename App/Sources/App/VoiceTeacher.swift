@@ -374,14 +374,14 @@ final class VoiceTeacher {
     }
 
     /// Learns the voice of whoever the speaker is by now: they may have been named again while this waited.
-    /// Only a name the user gave counts: one that Tact found itself could teach a voice to the wrong person.
+    /// Only the voices the user named count: one that Tact found itself could teach a voice to the wrong person.
     private func learnByItself(_ speaker: Int, in id: Recording.ID) async {
         guard let recording = library.recording(id), let result = recording.result, let group = result.group(of: speaker),
-              group.main.named == true, let person = group.personID, !library.learnedVoice(of: person, from: id) else {
+              let person = group.personID, !library.learnedVoice(of: person, from: id) else {
             return
         }
-        let voice = clearest(of: group, in: result)
-        guard canLearn(from: recording, speaker: voice) else {
+        guard let voice = clearest(among: group.voices.filter { $0.named == true }, in: result),
+              canLearn(from: recording, speaker: voice) else {
             return
         }
         _ = try? await learnAll(from: recording, speaker: voice, person: person)
@@ -423,13 +423,17 @@ final class VoiceTeacher {
 
     /// Which of a speaker's voices "Learn voice" takes: the one with the most clear speech.
     func clearest(of group: SpeakerGroup, in result: MeetingResult) -> Int {
-        guard !group.others.isEmpty else {
-            return group.main.index
+        clearest(among: group.voices, in: result) ?? group.main.index
+    }
+
+    private func clearest(among voices: [Speaker], in result: MeetingResult) -> Int? {
+        guard voices.count > 1 else {
+            return voices.first?.index
         }
-        let seconds = group.voices.map { voice in
+        let seconds = voices.map { voice in
             (index: voice.index, clear: VoiceParts.seconds(VoiceParts.parts(of: voice.index, in: result) { _ in "" }.filter(\.isClear)))
         }
-        return seconds.max { $0.clear < $1.clear }?.index ?? group.main.index
+        return seconds.max { $0.clear < $1.clear }?.index
     }
 
     /// Whether "Learn voice" has anything to learn from for this speaker.
