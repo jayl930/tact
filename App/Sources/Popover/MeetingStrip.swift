@@ -24,7 +24,7 @@ struct MeetingStrip: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             row
-            if model.isNew {
+            if model.showsNewOver {
                 MeetingFace(meeting: nil, draft: shown, shape: shape, faded: faded, locked: locked)
                     .transition(Motion.dissolve)
             }
@@ -71,7 +71,7 @@ struct MeetingStrip: View {
 
     private func card(_ meeting: Meeting?, at place: Int) -> some View {
         let middle = place == model.loop.place
-        let mine = middle && !model.isNew
+        let mine = middle && !model.showsNewOver
         return MeetingFace(
             meeting: meeting,
             draft: mine ? shown : model.launchDraft(of: meeting),
@@ -97,7 +97,7 @@ struct MeetingStrip: View {
             return 0
         }
         if middle {
-            return 1
+            return model.newLiesOver ? 0 : 1
         }
         return model.pickerShown ? 0 : 0.5
     }

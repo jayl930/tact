@@ -194,6 +194,8 @@ struct LauncherView: View {
                     phase = .recording
                     saved = nil
                     model.recorded?.pickerShown = false
+                } completion: {
+                    model.recorded?.joinRow()
                 }
             }
         } else if Motion.fold == nil {

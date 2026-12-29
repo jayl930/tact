@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import TactCore
 
 /// The cards over the recorder: until Stop they say which meeting it is that is being recorded, and who
@@ -17,6 +17,33 @@ extension PopoverModel {
         // What was picked for this recording stays with the meeting it was picked for. Another one brings
         // its own language and folder.
         overrides[draft.meetingID] = Override(language: draft.language, place: SavePlace(app.library.folder(draft.folderID)))
+    }
+
+    /// The cards have folded and nothing moves: "New meeting" takes its place in the row, where it looks the
+    /// same, and can be swiped away with the others.
+    func joinRow() {
+        if newLiesOver, app.recorder.state != .stopping {
+            atOnce { newLiesOver = false }
+        }
+    }
+
+    /// Stop was pressed: "New meeting" lies over the row again, as it will in the popover's own cards. The
+    /// picker closes a turn later, on the card that is there to fold.
+    func leaveRow() {
+        guard meeting == nil, isOpen else {
+            closePicker()
+            return
+        }
+        atOnce { newLiesOver = true }
+        DispatchQueue.main.async { [weak self] in
+            self?.closePicker()
+        }
+    }
+
+    private func atOnce(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     /// The cards the keyboard is for.

@@ -37,6 +37,9 @@ final class PopoverModel {
     private(set) var recorded: PopoverModel?
     /// Which card is shown: a saved meeting, by its id, or "New meeting".
     private(set) var loop: MeetingLoop
+    /// The recording's "New meeting" lies over the row, as the popover's own does: while Record folds the
+    /// cards and from Stop on. One card is drawn all the way then, so it folds instead of being swapped.
+    var newLiesOver = false
     /// How far the cards are dragged from their place.
     private(set) var dragged: CGFloat = 0
     /// The pointer is dragging the cards, until its button is up: what is under it then is not clicked.
@@ -90,7 +93,7 @@ final class PopoverModel {
         self.init(app: app, role: .launching, loop: MeetingLoop(shown: app.library.meetings.first?.id))
         app.recorder.onStartFailed = { [weak self] in self?.startFailed() }
         app.recorder.latestDraft = { [weak self] in self?.recorded?.finalDraft }
-        app.recorder.onStopping = { [weak self] in self?.recorded?.closePicker() }
+        app.recorder.onStopping = { [weak self] in self?.recorded?.leaveRow() }
         app.recorder.onStopped = { [weak self] in self?.recordingIsOver() }
         app.recorder.asksAbout = { [weak self] in self?.asks(about: $0) ?? false }
         app.recorder.onAsk = { [weak self] in self?.ask(about: $0) }
@@ -175,7 +178,7 @@ final class PopoverModel {
     var isLocked: Bool {
         switch role {
         case .launching: app.recorder.isRecording
-        case .recording: app.recorder.state == .stopping || !app.recorder.isRecording
+        case .recording: newLiesOver || app.recorder.state == .stopping || !app.recorder.isRecording
         case .asking: false
         }
     }
@@ -184,6 +187,8 @@ final class PopoverModel {
     var hasMeetings: Bool { !meetings.isEmpty }
     /// "New meeting" lies over the cards.
     var isNew: Bool { !hasNewCard && loop.isNew(in: meetingIDs) }
+    /// The card that lies over the row is shown, before, during or after a recording.
+    var showsNewOver: Bool { isNew || newLiesOver }
     var meeting: Meeting? { saved(loop.current(in: meetingIDs)) }
 
     private func saved(_ id: Meeting.ID?) -> Meeting? {
@@ -196,6 +201,7 @@ final class PopoverModel {
         loop.settle(in: meetingIDs)
         question?.prepare()
         recorded?.prepare()
+        recorded?.joinRow()
         recorded?.isOpen = true
         rest()
     }
@@ -519,6 +525,7 @@ extension PopoverModel {
         cards.isOpen = isOpen
         // An open picker is theirs too, and closes as the card folds.
         cards.pickerShown = pickerShown
+        cards.newLiesOver = isOpen && isNew
         pickerShown = false
         recorded = cards
         recorder.start(draft)
