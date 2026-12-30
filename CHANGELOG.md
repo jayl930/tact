@@ -17,6 +17,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Click a name above the transcript to see only what that person said. Show in conversation, next to a line, brings back what was said around it.
 - Tact learns a person's voice from the clear parts when you name them in a transcript, and takes that back when you pick someone else.
 - Transcript and Summary moved up beside the title. The names above the transcript fold away while you read and come back when you scroll up a little.
+- The ⋯ menu of a note shows its recording in Finder, to share it or use it again. An online recording has two files: your mic and the Mac's sound.
 
 ## 1.1.2
 

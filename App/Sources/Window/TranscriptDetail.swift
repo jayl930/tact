@@ -123,6 +123,14 @@ struct TranscriptDetail: View {
     /// Being recorded, its files are still growing.
     private var hasAudio: Bool { !recording.audioDeleted && recording.status != .recording }
 
+    /// The recording's audio on the disk: the mic, and what the Mac played when it was online.
+    private var audioFiles: [URL] {
+        guard hasAudio else {
+            return []
+        }
+        return recording.tracks.map(\.path).filter(FileManager.default.fileExists(atPath:)).map { URL(fileURLWithPath: $0) }
+    }
+
     /// Whether the recording can be played. It is taken to be so while its audio is being opened, and
     /// only once that has failed is it not. So the player bar is there from the start, and every
     /// sentence is a link from the start: made links only when the audio was open, the whole text was
@@ -199,6 +207,11 @@ struct TranscriptDetail: View {
                     let file = URL(fileURLWithPath: path)
                     let shown = FileManager.default.fileExists(atPath: path) ? file : file.deletingLastPathComponent()
                     NSWorkspace.shared.activateFileViewerSelecting([shown])
+                }
+            }
+            if !audioFiles.isEmpty {
+                MenuRow(tr("Show recording in Finder", "Finder에서 녹음 파일 보기")) {
+                    NSWorkspace.shared.activateFileViewerSelecting(audioFiles)
                 }
             }
             if recording.status == .processing || recording.status == .queued {
