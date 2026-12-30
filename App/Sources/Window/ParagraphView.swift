@@ -112,7 +112,7 @@ struct ParagraphView: View {
 
     /// Whether the avatar and the name show that they can be clicked: both do, whichever the pointer is over.
     private var lit: Bool { canEdit && (overAvatar || overName || choosing) }
-    private var hint: String { tr("Choose who this is", "참여자 선택") }
+    private var hint: String { tr("Choose who this is", "사람 선택") }
 
     private var avatar: some View {
         Button { choosing.toggle() } label: {
@@ -131,9 +131,9 @@ struct ParagraphView: View {
         .help(canEdit ? hint : "")
         .accessibilityLabel(name)
         .accessibilityHint(hint)
-        .tactMenu(isPresented: $choosing, width: SpeakerMenu.width, room: SpeakerMenu.room) { height in
+        .tactMenu(isPresented: $choosing, width: LineMenu.width, room: LineMenu.room) { height in
             if let group = result.group(of: paragraph.speaker) {
-                SpeakerMenu(recording: recording, result: result, group: group, lines: paragraph.lines, height: height)
+                LineMenu(recording: recording, result: result, group: group, lines: paragraph.lines, height: height)
             }
         }
     }

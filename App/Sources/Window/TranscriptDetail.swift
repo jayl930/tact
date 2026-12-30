@@ -332,7 +332,8 @@ struct TranscriptDetail: View {
         .overlay(alignment: .top) { Hairline() }
         .overlay(alignment: .top) {
             if !summaryShown, !paragraphs.isEmpty, !result.speakers.isEmpty {
-                PeopleRow(recording: recording, result: result, picked: spoken?.group, canEdit: canEdit, fold: place.fold, pick: show) { tall in
+                PeopleRow(recording: recording, result: result, picked: spoken?.group, canEdit: canEdit, fold: place.fold,
+                          names: place.names, pick: show) { tall in
                     if abs(tall - head) > 0.5 {
                         head = tall
                     }
@@ -350,6 +351,7 @@ struct TranscriptDetail: View {
                               found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
                               offered: offered, stamp: RowStamp()) { paragraph in
             row(paragraph, of: result, alone: alone)
+                .modifier(StandsOut(names: place.names, speaker: paragraph.speaker))
         }
     }
 }

@@ -3,61 +3,76 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// One speaker above the transcript. A click shows only what they say, and another one everything again.
+/// One speaker above the transcript. A click opens the menu of what can be done with them. While only their
+/// words are shown the chip is filled, and its × shows everything again.
 struct SpeakerChip: View {
     let person: Person?
     let name: String
     let number: Int
     /// Seconds they spoke: the chips are in that order, and the tooltip says it.
     var talkTime: Double = 0
+    /// Their menu is open.
+    var open = false
     /// Only their words are shown.
     var picked = false
-    /// Someone else is picked.
+    /// Only someone else's are.
     var dimmed = false
     let action: () -> Void
+    /// Shows everything again.
+    var clear: () -> Void = {}
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                SpeakerAvatar(person: person, number: number, size: 16, background: Palette.off, foreground: Palette.text)
-                Text(name)
-                    .textRole(.secondary)
-                    .foregroundStyle(picked ? Palette.buttonForeground : person == nil ? Palette.secondary : Palette.text)
-                    .lineLimit(1)
-                    .contentTransition(.identity)
-                if picked {
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    SpeakerAvatar(person: person, number: number, size: 16, background: Palette.off, foreground: Palette.text)
+                    Text(name)
+                        .textRole(.secondary)
+                        .foregroundStyle(picked ? Palette.buttonForeground : person == nil ? Palette.secondary : Palette.text)
+                        .lineLimit(1)
+                        .contentTransition(.identity)
+                    if !picked {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(Palette.secondary)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.leading, 4)
+                .padding(.trailing, picked ? 0 : 8)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(Self.spoke(talkTime))
+            .accessibilityHint(person == nil ? tr("Choose person", "사람 선택") : tr("Change person", "다른 사람으로 바꾸기"))
+            .accessibilityAddTraits(picked ? .isSelected : [])
+            if picked {
+                Button(action: clear) {
                     Image(systemName: "xmark")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(Palette.buttonForeground)
-                        .accessibilityHidden(true)
+                        .frame(width: 22, height: 24)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help(tr("Show everything", "전체 보기"))
+                .accessibilityLabel(tr("Show everything", "전체 보기"))
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 8)
-            .frame(height: 24)
-            .background(picked ? Palette.buttonBackground : Palette.tile, in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .opacity(dimmed && !hovering ? 0.55 : 1)
+        .background(picked ? Palette.buttonBackground : open ? Palette.rowHover : Palette.tile, in: Capsule())
+        .overlay(Capsule(style: .circular).inset(by: -1.5).strokeBorder(open ? Palette.outline : .clear, lineWidth: 1.5))
+        .opacity(dimmed && !hovering && !open ? 0.55 : 1)
+        .animation(Motion.swap, value: open)
         .tracksHover($hovering)
-        .help("\(hint) · \(Self.spoke(talkTime))")
-        .accessibilityHint(hint)
-        .accessibilityAddTraits(picked ? .isSelected : [])
-    }
-
-    private var hint: String {
-        guard !picked else {
-            return tr("Show everything", "전체 대화 보기")
-        }
-        return tr("Show only what \(name) said", person == nil ? "\(name)의 말만 보기" : "\(name) 님의 말만 보기")
     }
 
     /// "12 min": why the one who spoke most comes first.
     static func spoke(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())
-        return minutes < 1 ? tr("Under 1 min", "1분 미만 발언") : tr("\(minutes) min", "\(minutes)분 발언")
+        return minutes < 1 ? tr("Under 1 min", "1분 미만") : tr("\(minutes) min", "\(minutes)분 말함")
     }
 }
 
@@ -83,59 +98,50 @@ struct SpeakerAvatar: View {
     }
 }
 
-/// Says who a speaker is. It opens from the name left of a line, where it can also be about that segment
-/// only, and from the row of people over the transcript.
+/// Opens under a name above the transcript. Someone named: change who it is, or learn their voice from here.
+/// Nobody yet: pick who it is. For both: show only what they say.
 struct SpeakerMenu: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
     @Environment(VoiceTeacher.self) private var teacher
-    @Environment(\.closeMenu) private var closeMenu
     let recording: Recording
     let result: MeetingResult
     let group: SpeakerGroup
-    /// The lines of the paragraph it was opened from. None from the row of people, which is about the speaker.
-    var lines: [Int]?
     let height: CGFloat
-    /// The pick is for this segment alone.
-    @State private var onlyHere = false
+    /// Only their words are shown.
+    let picked: Bool
+    /// Shows only their words, or everything again.
+    let pick: () -> Void
+    @State private var changing = false
     @State private var tries = LearnTries()
 
     static let width: CGFloat = 220
-    /// The height it wants under what it opens from: all of its rows, and four people. With less it opens upward,
-    /// if there is more room there.
-    static let room: CGFloat = scopeHeight + SpeakerPeople.room + 2 * Metrics.control + SpeakerPeople.divider + edges
-    /// The choice at the top with the room around it.
-    private static let scopeHeight: CGFloat = 33
+    /// The height it wants under what it opens from. With less it opens upward, if there is more room there.
+    static let room: CGFloat = SpeakerPeople.room + SpeakerPeople.divider + 2 * Metrics.control + edges
     /// Over and under the rows, together with what the menu's panel adds.
-    private static let edges: CGFloat = 10
+    fileprivate static let edges: CGFloat = 10
 
     private var person: Person? { group.personID.flatMap(library.person) }
-    private var languageName: String { Languages.name(recording.language) }
-    /// A speaker nobody named is named as a whole.
-    private var choosesScope: Bool { lines != nil && person != nil }
-    private var learns: Bool { lines != nil && person != nil && !onlyHere && !recording.audioDeleted }
     private var splits: Bool { !group.others.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if choosesScope {
-                Segmented(selection: $onlyHere, options: [false, true], track: Palette.menuTrack, thumb: Palette.menuThumb,
-                          height: 22, fontSize: 11.5, fills: true) {
-                    $0 ? tr("This segment only", "이 구간만") : tr("All segments", "모든 구간")
+            if let person, !changing {
+                MenuRow(title: tr("Change person", "다른 사람으로 바꾸기"), trailing: "chevron.right") { changing = true } icon: {
+                    MenuSymbol("pencil")
                 }
-                .padding(.horizontal, 3)
-                .frame(height: Self.scopeHeight)
-            }
-            SpeakerPeople(recording: recording, result: result, group: group, lines: onlyHere ? lines : nil,
-                          height: height - around)
-            if person != nil, learns || splits {
-                MenuDivider()
-            }
-            if learns, let person {
-                learnRow(person)
-            }
-            if splits {
+                if !recording.audioDeleted {
+                    learnRow(person)
+                }
                 splitRow
+                pickRow
+            } else {
+                SpeakerPeople(recording: recording, result: result, group: group, height: height - around)
+                if person == nil {
+                    MenuDivider()
+                    splitRow
+                    pickRow
+                }
             }
         }
         // The panel around it has the rest.
@@ -144,16 +150,22 @@ struct SpeakerMenu: View {
 
     /// What is around the list of people.
     private var around: CGFloat {
-        let below = (learns ? 1 : 0) + (splits ? 1 : 0)
-        return CGFloat(below) * Metrics.control + (person != nil && below > 0 ? SpeakerPeople.divider : 0) + Self.edges
-            + (choosesScope ? Self.scopeHeight : 0)
+        person == nil ? Self.edges + SpeakerPeople.divider + CGFloat(splits ? 2 : 1) * Metrics.control : Self.edges
     }
 
-    private var splitRow: some View {
-        MenuRow(title: tr("Split combined voices", "합친 목소리 나누기")) {
-            _ = try? queue.split(recording.id, speaker: group.main.index, languageName: languageName)
-        } icon: {
-            Image(systemName: "arrow.triangle.branch").textRole(.small).frame(width: 14)
+    @ViewBuilder private var splitRow: some View {
+        if splits {
+            MenuRow(title: tr("Split combined voices", "목소리 다시 나누기")) {
+                _ = try? queue.split(recording.id, speaker: group.main.index, languageName: Languages.name(recording.language))
+            } icon: {
+                MenuSymbol("arrow.triangle.branch")
+            }
+        }
+    }
+
+    private var pickRow: some View {
+        MenuRow(title: picked ? tr("Show everything", "전체 보기") : tr("Show only this person", "이 사람만 보기"), action: pick) {
+            MenuSymbol("line.3.horizontal.decrease")
         }
     }
 
@@ -166,6 +178,61 @@ struct SpeakerMenu: View {
         }
         .disabled(learning.muted)
         .help(SpeakerLearning.help)
+    }
+}
+
+/// Opens from the icon or the name left of a line: says who it is, for everything they said or for this segment.
+struct LineMenu: View {
+    @Environment(Library.self) private var library
+    let recording: Recording
+    let result: MeetingResult
+    let group: SpeakerGroup
+    /// The lines of the paragraph it was opened from.
+    let lines: [Int]
+    let height: CGFloat
+    /// What the people are listed for. Nil: not picked yet.
+    @State private var scope: Scope?
+
+    private enum Scope {
+        case speaker
+        case segment
+    }
+
+    static let width = SpeakerMenu.width
+    /// The people's, also while its two rows are shown: the menu stays on its side when they come.
+    static let room: CGFloat = SpeakerPeople.room + SpeakerMenu.edges
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let scope {
+                SpeakerPeople(recording: recording, result: result, group: group, lines: scope == .segment ? lines : nil,
+                              height: height - SpeakerMenu.edges)
+            } else {
+                MenuRow(title: named ? tr("Change person", "다른 사람으로 바꾸기") : tr("Choose person", "사람 선택"),
+                        trailing: "chevron.right") { scope = .speaker } icon: {
+                    MenuSymbol("pencil")
+                }
+                MenuRow(title: tr("Change this segment only", "이 구간만 바꾸기"), trailing: "chevron.right") { scope = .segment } icon: {
+                    MenuSymbol("text.alignleft")
+                }
+            }
+        }
+        .padding(SpeakerMenu.edges / 2 - Space.tight)
+    }
+
+    private var named: Bool { group.personID.flatMap(library.person) != nil }
+}
+
+/// The symbol at the start of a row in these menus.
+private struct MenuSymbol: View {
+    let name: String
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    var body: some View {
+        Image(systemName: name).textRole(.small).frame(width: 14)
     }
 }
 
