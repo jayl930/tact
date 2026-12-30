@@ -48,6 +48,7 @@ struct TranscriptDetail: View {
     }
 
     var body: some View {
+        let alone = self.alone
         VStack(alignment: .leading, spacing: 0) {
             header
             TranscriptHeading(recording: recording, showsSummary: summaryShown)
@@ -60,7 +61,7 @@ struct TranscriptDetail: View {
             if let result = recording.result {
                 area(result)
                 if !summaryShown, canPlay {
-                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
+                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result), alone: alone?.stretches,
                               timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
             } else {
@@ -69,7 +70,8 @@ struct TranscriptDetail: View {
         }
         .background {
             if let segments = recording.result?.segments {
-                CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
+                CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor,
+                              alone: alone?.group)
             }
             PlayTracker(player: player) { following.on = true }
         }
@@ -286,7 +288,7 @@ struct TranscriptDetail: View {
             }
         default:
             if player.duration > 0 {
-                player.seek(to: min(max(0, player.position(at: .now) + (command == .back ? -5 : 5)), player.duration))
+                player.skip(by: command == .back ? -5 : 5)
             }
         }
     }
@@ -365,6 +367,12 @@ extension TranscriptDetail {
         }
         let theirs = Transcript.paragraphs(paragraphs, of: group)
         return theirs.isEmpty ? nil : (group: group, paragraphs: theirs)
+    }
+
+    /// The same speaker for the player, which plays nobody else meanwhile.
+    private var alone: SpokenAlone? {
+        guard spokenBy != nil, let result = recording.result else { return nil }
+        return spoken(in: result, of: Transcript.paragraphs(result)).map { SpokenAlone($0.group, in: result) }
     }
 
     /// Shows only what this speaker says, or everything again.
