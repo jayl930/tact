@@ -110,7 +110,11 @@ private struct VoiceRow: View {
             }
             Hairline()
         }
+        // For what opens and closes. A little wider than the row: the ring of a segment picked by keyboard is
+        // drawn around it.
+        .padding(.horizontal, Space.tight)
         .clipped()
+        .padding(.horizontal, -Space.tight)
     }
 
     /// The name, and a way to change who it is: a wrong pick can be put right here.
