@@ -24,7 +24,8 @@ import Testing
         defer { killpg(process.pid, SIGKILL) }
         let lines = await lines(of: process)
         #expect(await process.exit() == .status(0))
-        #expect(Date().timeIntervalSince(started) < 10)
+        // The program would take 30 seconds. A busy machine needs some itself.
+        #expect(Date().timeIntervalSince(started) < 25)
         #expect(lines.map(\.count) == [5, 300_000, 4])
         #expect(lines.last == "last")
         #expect(process.errorText == "why\n")

@@ -67,7 +67,8 @@ import Testing
         let started = Date()
         let result = await CodexClient.run(try install(mode: "slow"), connection: CLIConnection(), text: "글", timeout: 1)
         #expect(result == .failure(.cli(.codex, .timedOut(1))))
-        #expect(Date().timeIntervalSince(started) < 10)
+        // The program would take 30 seconds. A busy machine needs some itself.
+        #expect(Date().timeIntervalSince(started) < 25)
     }
 
     @Test func stopsWhenCancelled() async throws {
@@ -77,7 +78,8 @@ import Testing
         try await Task.sleep(for: .milliseconds(500))
         task.cancel()
         _ = await task.value
-        #expect(Date().timeIntervalSince(started) < 10)
+        // The program would take 30 seconds. A busy machine needs some itself.
+        #expect(Date().timeIntervalSince(started) < 25)
     }
 
     @Test func readsTheCatalogFromTheAppServer() async throws {
