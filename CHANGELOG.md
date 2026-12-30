@@ -13,9 +13,12 @@ The notes of a version are also what people see when Tact offers the update.
 
 ### Notes
 
-- Click the icon or the name left of a line to say who it is: for everything they said, or for that segment only.
-- Click a name above the transcript to see only what that person said. Show in conversation, next to a line, brings back what was said around it.
+- Click a name above the transcript for its menu: change who it is, learn their voice, take combined voices apart, or show only what they said. While the menu is open everyone else's lines are dimmed, and when nothing that person said is in sight, the text goes to the nearest line of theirs.
+- Click the icon or the name left of a line to change who it is, for everything they said or for that segment only.
+- Show only this person leaves just their words, and playback then plays only their parts, one after another. The bar shows where they speak. × on the name brings everything back, and Show in conversation, next to a line, brings back what was said around it.
+- Teach voices is at the top of a note now, beside the folder. It lists everyone who spoke: listen to a voice, say whose it is, learn one voice or all of them. Choose segments opens the page where you pick the parts to learn from.
 - Tact learns a person's voice from the clear parts when you name them in a transcript, and takes that back when you pick someone else.
+- Teach voices in People is only for learning from an audio file. It and the one in a note no longer interrupt each other.
 - Transcript and Summary moved up beside the title. The names above the transcript fold away while you read and come back when you scroll up a little.
 
 ## 1.1.2
