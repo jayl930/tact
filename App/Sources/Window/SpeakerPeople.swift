@@ -47,17 +47,16 @@ struct SpeakerPeople: View {
     @ViewBuilder
     private var people: some View {
         if naming {
-            MenuSearchRow(hint: tr("Name", "이름"), text: $query, symbol: "person", caretAtOnce: true, submit: submit)
+            MenuSearchRow(hint: tr("Name", "이름 입력"), text: $query, symbol: "person", caretAtOnce: true, submit: submit)
         } else {
             let candidates = self.candidates
-            let matches = typed.isEmpty ? candidates : self.matches
+            let matches = candidates.matching(typed)
             let taken = library.person(named: typed) != nil
-            MenuSearchRow(hint: tr("Who is this?", "참여자 검색"), text: $query, submit: submit)
+            MenuSearchRow(hint: tr("Who is this?", "이름 검색"), text: $query, submit: submit)
             MenuDivider()
             Group {
                 if matches.isEmpty {
-                    Text(typed.isEmpty ? tr("No one else available", "선택할 수 있는 사람이 없어요")
-                        : tr("No one with that name yet", "등록되지 않은 이름이에요"))
+                    Text(nobody)
                         .textRole(.secondary)
                         .foregroundStyle(Palette.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,7 +72,7 @@ struct SpeakerPeople: View {
                 }
             }
             // With no one new to add, the list takes the room of that row and its divider.
-            .frame(height: listHeight(for: candidates.count) + (taken ? Metrics.control + Self.divider : 0))
+            .frame(height: listHeight(for: candidates.all.count) + (taken ? Metrics.control + Self.divider : 0))
             if !taken {
                 MenuDivider()
                 newPersonRow(lit: !typed.isEmpty && matches.isEmpty)
@@ -89,7 +88,7 @@ struct SpeakerPeople: View {
         return min(CGFloat(max(count, 2)) * Metrics.control, 210, max(Metrics.control, height - around))
     }
 
-    private func row(_ candidate: Candidate, first: Bool) -> some View {
+    private func row(_ candidate: SpeakerCandidate, first: Bool) -> some View {
         let current = isCurrent(candidate.id)
         return MenuRow(title: candidate.name, trailing: current ? "checkmark" : nil, stays: stays, typed: typed,
                        lit: first && !typed.isEmpty) {
@@ -107,11 +106,11 @@ struct SpeakerPeople: View {
                 SpeakerAvatar(person: nil, number: number, size: 18)
             }
         }
-        .help(current && !onlyHere ? tr("Click to unassign this speaker", "클릭하면 이름 지정을 해제해요") : "")
+        .help(current && !onlyHere ? tr("Click to unassign this speaker", "이름 해제") : "")
     }
 
     private func newPersonRow(lit: Bool) -> some View {
-        let title = typed.isEmpty ? tr("New person", "새 사람") : tr("New person \"\(typed)\"", "새 사람 \"\(typed)\"")
+        let title = typed.isEmpty ? tr("New person", "새로 추가") : tr("New person \"\(typed)\"", "\"\(typed)\" 추가")
         return MenuRow(title: title, muted: typed.isEmpty, stays: stays || typed.isEmpty, lit: lit) {
             if typed.isEmpty {
                 naming = true
@@ -123,60 +122,21 @@ struct SpeakerPeople: View {
         }
     }
 
-    // MARK: Who there is to pick
-
-    /// Someone to pick: a person, or for one segment also a speaker of the transcript nobody named.
-    private enum Candidate: Identifiable {
-        case person(Person)
-        case voice(Int, number: Int, name: String)
-
-        var id: LineOwner {
-            switch self {
-            case .person(let person): .person(person.id)
-            case .voice(let speaker, _, _): .speaker(speaker)
-            }
-        }
-
-        var name: String {
-            switch self {
-            case .person(let person): person.name
-            case .voice(_, _, let name): name
-            }
-        }
-    }
-
     private func isCurrent(_ owner: LineOwner) -> Bool {
         person.map { owner == .person($0.id) } ?? false
     }
 
-    private var otherGroups: [SpeakerGroup] {
-        result.groups.filter { $0.main.index != group.main.index }
+    private var candidates: SpeakerCandidates {
+        SpeakerCandidates(for: group, forLines: onlyHere, in: result, people: library.peopleByRecentMeeting, language: .current)
     }
 
-    /// Who there is to pick with nothing typed: who it is now, then everyone by their last meeting. For the
-    /// whole speaker that is without the other speakers here. A segment often belongs to one of those, so
-    /// for one segment they come first.
-    private var candidates: [Candidate] {
-        let here = Set(otherGroups.compactMap(\.personID))
-        let known = library.peopleByRecentMeeting
-        let now = known.filter { $0.id == person?.id }
-        let speaking = onlyHere ? otherGroups.compactMap { $0.personID.flatMap(library.person) } : []
-        let others = known.filter { $0.id != person?.id && !here.contains($0.id) }
-        return (now + speaking).map(Candidate.person) + (onlyHere ? voices : []) + others.map(Candidate.person)
-    }
-
-    /// The other speakers here that nobody named.
-    private var voices: [Candidate] {
-        otherGroups.filter { $0.personID.flatMap(library.person) == nil }.map { other in
-            .voice(other.main.index, number: TranscriptRenderer.number(of: other.main, in: result, names: library.names),
-                   name: TranscriptRenderer.label(for: other.main, in: result, names: library.names, language: .current))
+    /// Why the list is empty.
+    private var nobody: String {
+        guard typed.isEmpty else {
+            return tr("No one with that name yet", "일치하는 이름이 없어요")
         }
-    }
-
-    /// Searching finds the other speakers too, for a voice that was split in two.
-    private var matches: [Candidate] {
-        (library.peopleByRecentMeeting.map(Candidate.person) + (onlyHere ? voices : []))
-            .filter { $0.name.localizedCaseInsensitiveContains(typed) }
+        return library.people.isEmpty ? tr("No one else available", "등록된 사람이 없어요")
+            : tr("No one else to add", "더 등록된 사람이 없어요")
     }
 
     // MARK: Picking
@@ -189,7 +149,7 @@ struct SpeakerPeople: View {
         if !stays {
             closeMenu?()
         }
-        if !naming, let first = matches.first {
+        if !naming, let first = candidates.matching(typed).first {
             pick(first.id)
         } else {
             addPerson()
