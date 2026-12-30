@@ -57,7 +57,7 @@ struct PeopleRow: View {
     private var chips: some View {
         let groups = result.groups
         let picked = self.picked?.main.index
-        return OneLineChips(items: groups.map(\.main.index), keeping: picked) { index, measuring in
+        return OneLineChips(items: groups.map(\.main.index), keeping: picked, open: names.group?.main.index, left: names.close) { index, measuring in
             if let group = groups.first(where: { $0.main.index == index }) {
                 let open = !measuring && names.group?.main.index == index
                 SpeakerChip(

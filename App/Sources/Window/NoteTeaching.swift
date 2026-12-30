@@ -8,6 +8,7 @@ import TactCore
 struct NotePages: ViewModifier {
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(VoiceListener.self) private var listener
+    @Environment(Navigation.self) private var navigation
     let recording: Recording
     let player: TrackPlayer
     @Binding var choosesSegments: Bool
@@ -35,6 +36,13 @@ struct NotePages: ViewModifier {
                 choosesSegments = false
             }
         }
+        // The list was searched and this note is still the one shown: it was found, and what was found is in it.
+        .onChange(of: navigation.transcriptQuery) { _, query in
+            if !query.isEmpty {
+                choosesSegments = false
+            }
+        }
+        .onRequest([.showNote]) { _ in choosesSegments = false }
         // One sound at a time: a voice from the panel or the page, or the note itself.
         .onChange(of: listener.playing == nil) { _, silent in
             if !silent {

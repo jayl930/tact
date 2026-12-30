@@ -241,6 +241,10 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
     var spacing: CGFloat = 6
     /// A chip that is always shown, whichever fit.
     var keeping: Item?
+    /// The chip whose menu is open.
+    var open: Item?
+    /// That chip isn't among the shown ones any more, and its menu went with it.
+    var left: () -> Void = {}
     /// A chip; `measuring` is true for the hidden copy that is only measured, which must not anchor a menu.
     @ViewBuilder let chip: (_ item: Item, _ measuring: Bool) -> Chip
     @State private var widths: [Item: CGFloat] = [:]
@@ -249,13 +253,14 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
 
     var body: some View {
         let fitting = fitting
-        let left = expanded ? 0 : items.count - fitting.count
+        let more = expanded ? 0 : items.count - fitting.count
+        let gone = open.map { !(more > 0 ? fitting : items).contains($0) } ?? false
         Group {
-            if left > 0 {
+            if more > 0 {
                 HStack(spacing: spacing) {
                     ForEach(fitting, id: \.self) { chip($0, false) }
                     Button { withAnimation(Motion.expand) { expanded = true } } label: {
-                        Text(verbatim: "+\(left)")
+                        Text(verbatim: "+\(more)")
                             .textRole(.secondary)
                             .foregroundStyle(Palette.secondary)
                             .padding(.horizontal, 9)
@@ -264,7 +269,7 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.pressable)
-                    .accessibilityLabel(tr("Show \(left) more", "\(left)명 더 보기"))
+                    .accessibilityLabel(tr("Show \(more) more", "\(more)명 더 보기"))
                 }
             } else {
                 FlowLayout(spacing: spacing) {
@@ -273,8 +278,13 @@ struct OneLineChips<Item: Hashable, Chip: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Esc folds the chips shown in full back into the "+2".
-        .onEscape(expanded && fitting.count < items.count) { withAnimation(Motion.expand) { expanded = false } }
+        // Esc folds the chips shown in full back into the "+2", but closes an open menu first.
+        .onEscape(expanded && open == nil && fitting.count < items.count) { withAnimation(Motion.expand) { expanded = false } }
+        .onChange(of: gone) { _, now in
+            if now {
+                left()
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
         .background(alignment: .topLeading) {
             HStack(spacing: spacing) {

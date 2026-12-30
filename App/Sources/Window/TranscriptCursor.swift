@@ -57,10 +57,18 @@ struct CursorTracker: View {
 /// Whether a transcript's text keeps the line being played in sight. The page turns it on when the
 /// user plays, seeks or clicks a sentence, and the text turns it off when the user moves it.
 @MainActor
+@Observable
 final class TextFollowing {
-    var on = true
+    @ObservationIgnored var on = true
     /// A sentence that was clicked is in view already, so the text stays where it is for it.
-    var clicked: Int?
+    @ObservationIgnored var clicked: Int?
+    /// Counted up to have the line being played brought into view now, not only when the next one starts.
+    private(set) var returns = 0
+
+    func comeBack() {
+        on = true
+        returns += 1
+    }
 }
 
 /// Tells when playback starts. A view of its own, so that the page around it isn't made again at Play and
