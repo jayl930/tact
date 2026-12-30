@@ -9,6 +9,10 @@ extension TextLayout {
     /// The middle of what is in sight, as shares of its height. The line being played is left alone
     /// while it is there, and brought to where the middle starts when it leaves.
     nonisolated static let middle: ClosedRange<CGFloat> = 0.3...0.7
+    /// How far down what is in sight someone's line is put when their menu opens: under most of the menu.
+    nonisolated static let underMenu: CGFloat = 0.45
+    /// This much of a paragraph has to be in sight for it to be seen: about a line of its text.
+    nonisolated static let seen: CGFloat = 24
     /// How long the column's width has to stay as it is before the heights of the paragraphs that
     /// aren't drawn are told again for it. Dragging the window's edge changes it on every frame.
     nonisolated static let settle: Duration = .milliseconds(200)
@@ -39,6 +43,12 @@ extension TextLayout {
             return
         }
         last = CGSize(width: width, height: height)
+    }
+
+    /// A line to go to, and how far down what is in sight it is to be, as a share of its height.
+    struct Goal {
+        var line: Int
+        var share: CGFloat
     }
 
     /// Something to do with the text's place: put it there at once, or move it there with

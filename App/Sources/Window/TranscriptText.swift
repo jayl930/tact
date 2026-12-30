@@ -26,6 +26,7 @@ struct TranscriptText<Row: View>: View {
     /// How much of the text's top the row of people covers.
     private let head: CGFloat
     private let fold: PeopleFold
+    private let names: OpenName
     @State private var layout: TextLayout
     @State private var position = ScrollPosition()
     /// Counted up each time the text is put somewhere (`act`). The layout is asked for a line that waits
@@ -61,6 +62,7 @@ struct TranscriptText<Row: View>: View {
         self.row = row
         head = place.head
         fold = place.fold
+        names = place.names
         // Only the first one is kept, for as long as the text is shown.
         _layout = State(initialValue: TextLayout(place: place))
     }
@@ -145,6 +147,7 @@ struct TranscriptText<Row: View>: View {
         }
         .background {
             LineTracker(cursor: cursor) { played($0) }
+            OpenNameTracker(names: names, opened: opened)
         }
         // Last, so that it is the scroll view with all of the above that fills its room.
         .filled()
@@ -176,6 +179,16 @@ struct TranscriptText<Row: View>: View {
         } else if following.on, let line {
             act(layout.aim(at: line))
         }
+    }
+
+    /// Someone's menu opened: with nothing they say in sight, the text goes to the nearest of it and stays
+    /// there, also when playback had it follow.
+    private func opened(_ group: SpeakerGroup) {
+        guard let line = layout.nearest(to: group) else {
+            return
+        }
+        following.on = false
+        act(layout.find(line, at: TextLayout.underMenu))
     }
 
     /// The scroll view said where the text is.

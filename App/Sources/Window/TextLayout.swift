@@ -35,8 +35,8 @@ final class TextLayout {
     @ObservationIgnored private var askedFrom: CGFloat = 0
     /// Where the text is on its way to, after it was sent somewhere.
     @ObservationIgnored private var course = ScrollCourse()
-    /// A line the search found, to go to as soon as the text can be sent (`waiting`), until it is there or something newer is asked of the text.
-    @ObservationIgnored private var wanted: Int?
+    /// A line the search or a name found, to go to as soon as the text can be sent (`waiting`), until it is there or something newer is asked of the text.
+    @ObservationIgnored private var wanted: Goal?
     /// Where the text was, and how long the scroll view had it to be, when it was last sent there.
     @ObservationIgnored private var sentFrom: TextSight?
     /// The line being played, when the text could not be sent to it yet (`aim`): it is brought into view once it can be.
@@ -47,7 +47,7 @@ final class TextLayout {
     /// Where the page has the text to be, written here as the text moves.
     @ObservationIgnored private let kept: TextPlace
     /// The transcript and its paragraphs' heights, which the page keeps.
-    @ObservationIgnored private let heights: TextHeights
+    @ObservationIgnored let heights: TextHeights
     /// When the heights were first guessed here (`begin`). None for a text that came back with its heights.
     @ObservationIgnored private var began: ContinuousClock.Instant?
     /// Where the text belongs when it comes back, until its scroll view first says where it is and the text is put there (`show`).
@@ -169,7 +169,7 @@ final class TextLayout {
         heights.read(paragraphs, in: segments, language: language, drawn: drawn)
         reads += 1
         // Lines that were waiting are known again by when they start: a correction may have given them other numbers.
-        wanted = heights.line(wanted, of: old)
+        wanted = wanted.flatMap { goal in heights.line(goal.line, of: old).map { Goal(line: $0, share: goal.share) } }
         missed = heights.line(missed, of: old)
         // The heights where the text will be are told before it is put there.
         heights.tell(at: held)
@@ -276,7 +276,7 @@ final class TextLayout {
 
     /// What is in sight, where the text was last put: the scroll view says so a moment later. When it says nothing for longer than that, the text
     /// is where it last said. Put further down than it goes, as when its paragraphs turned out shorter since, it is at its end.
-    private var sight: CGRect {
+    var sight: CGRect {
         var sight = visible
         if let asked, ContinuousClock.now < askedUntil {
             sight.origin.y = table.stop(asked, visible: sight.height)
@@ -508,7 +508,7 @@ final class TextLayout {
 
 extension TextLayout {
     /// Where the text is, or is on its way to: where it is at that moment says nothing about where a line will be.
-    private var resting: CGFloat { course.going(at: .now) ?? sight.minY }
+    var resting: CGFloat { course.going(at: .now) ?? sight.minY }
 
     /// Sends the text to a place with `Motion.scroll`: at once with Reduce Motion, or just come back (`landing`).
     private func glide(to place: CGFloat) -> Ask {
@@ -550,9 +550,9 @@ extension TextLayout {
         return glide(to: stop)
     }
 
-    /// Goes to a line the search found, to have it in the middle of what is in sight, or keeps the line until the text can be sent (`waiting`).
-    func find(_ line: Int) -> Ask? {
-        wanted = line
+    /// Goes to a line, the middle of what is in sight for one the search found, or keeps the line until the text can be sent (`waiting`).
+    func find(_ line: Int, at share: CGFloat = 0.5) -> Ask? {
+        wanted = Goal(line: line, share: share)
         missed = nil
         return waiting()
     }
@@ -562,14 +562,14 @@ extension TextLayout {
     /// is sent again when the scroll view says how long it is. On its way somewhere, the text is judged by where it is going. Before the scroll view
     /// says that it moves at all, it still seems to be at the line it is just leaving.
     private func waiting() -> Ask? {
-        guard let line = wanted, ready, visible.height > 0, !putting else {
+        guard let goal = wanted, ready, visible.height > 0, !putting else {
             return nil
         }
-        guard let start = heights.place(of: line) else {
+        guard let start = heights.place(of: goal.line) else {
             wanted = nil
             return nil
         }
-        let stop = table.stop(start - visible.height / 2, visible: visible.height)
+        let stop = table.stop(start - visible.height * goal.share, visible: visible.height)
         if let going = course.going(at: .now) {
             if abs(going - stop) <= 0.5 {
                 // On its way there, unless it never set off.
@@ -580,7 +580,7 @@ extension TextLayout {
             // On its way elsewhere, it is sent here instead.
         } else if abs(stop - sight.minY) <= 0.5 {
             // There. But a text that has only just come back has yet to hear how tall its area is now, and asks for the line again then (`show`).
-            wanted = resumed == nil ? nil : line
+            wanted = resumed == nil ? nil : goal
             return nil
         }
         sentFrom = TextSight(rect: visible, length: length)
