@@ -361,7 +361,7 @@ struct TranscriptDetail: View {
                               found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
                               offered: offered, stamp: RowStamp()) { paragraph in
             row(paragraph, of: result, alone: alone)
-                .modifier(StandsOut(names: place.names, speaker: paragraph.speaker))
+                .modifier(StandsOut(names: place.names, speaker: paragraph.speaker, alone: alone))
         }
     }
 }

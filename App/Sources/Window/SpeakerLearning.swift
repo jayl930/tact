@@ -20,7 +20,7 @@ struct SpeakerLearning {
     }
 
     init(_ group: SpeakerGroup, as person: Person.ID, in recording: Recording, result: MeetingResult,
-         library: Library, teacher: VoiceTeacher, tries: LearnTries) {
+         library: Library, teacher: VoiceTeacher) {
         let lesson = teacher.lesson(of: group, in: recording, result: result)
         speaker = lesson.speaker
         self.person = person
@@ -36,12 +36,7 @@ struct SpeakerLearning {
         }
     }
 
-    func learn(from recording: Recording, teacher: VoiceTeacher, tries: LearnTries) {
+    func learn(from recording: Recording, teacher: VoiceTeacher) {
         Task { await teacher.learn(from: recording, speaker: speaker, as: person) }
     }
 }
-
-/// How a try went is kept by the `VoiceTeacher` now, for every place that shows it. This only stands in the
-/// calls of the speaker's menu.
-@MainActor
-final class LearnTries {}

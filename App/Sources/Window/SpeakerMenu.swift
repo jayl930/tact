@@ -113,7 +113,6 @@ struct SpeakerMenu: View {
     /// Shows only their words, or everything again.
     let pick: () -> Void
     @State private var changing = false
-    @State private var tries = LearnTries()
 
     static let width: CGFloat = 220
     /// The height it wants under what it opens from. With less it opens upward, if there is more room there.
@@ -170,9 +169,9 @@ struct SpeakerMenu: View {
     }
 
     private func learnRow(_ person: Person) -> some View {
-        let learning = SpeakerLearning(group, as: person.id, in: recording, result: result, library: library, teacher: teacher, tries: tries)
+        let learning = SpeakerLearning(group, as: person.id, in: recording, result: result, library: library, teacher: teacher)
         return MenuRow(title: learning.title, muted: learning.muted, stays: true) {
-            learning.learn(from: recording, teacher: teacher, tries: tries)
+            learning.learn(from: recording, teacher: teacher)
         } icon: {
             Image(systemName: learning.symbol).textRole(.small).symbolSwap(learning.learned).frame(width: 14)
         }

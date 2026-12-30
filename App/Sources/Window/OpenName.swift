@@ -22,12 +22,15 @@ final class OpenName {
 }
 
 /// Lets the lines of the one whose menu is open stand out: a paragraph of anyone else is dimmed meanwhile.
+/// Not while one speaker is shown alone: anyone else's menu would dim all there is to read.
 struct StandsOut: ViewModifier {
     let names: OpenName
     let speaker: Int
+    /// Only one speaker's words are shown.
+    let alone: Bool
 
     func body(content: Content) -> some View {
-        let lit = names.group?.contains(speaker) ?? true
+        let lit = alone || names.group?.contains(speaker) ?? true
         // Only the dimming fades: with the animation on the whole paragraph, the paragraphs also slid to their
         // new places when a speaker was named, while the text around them was put there at once.
         content.animation(Motion.fade) { $0.opacity(lit ? 1 : 0.35) }
