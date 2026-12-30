@@ -431,6 +431,25 @@ private final class HearingEngine: Engine {
         #expect(page.nextToLearn(after: 0) == nil)
     }
 
+    @Test func aVoiceWithTooLittleTickedIsOnlyLearnedByItself() async throws {
+        let note = try note([(people[0], 3), (people[1], 1), (people[2], 3)])
+        let page = TeachingSession(teacher: teacher)
+        page.start(note)
+        page.toggle(4, of: 2)
+        page.toggle(5, of: 2)
+        #expect(page.voices.map(page.needsLearning) == [true, false, false])
+        await page.addAll()?.value
+        #expect(page.voices.map(page.isLearned) == [true, false, false])
+        #expect(page.nextToLearn(after: 0) == nil)
+
+        // Enough of it ticked again, it joins the others.
+        page.toggle(5, of: 2)
+        #expect(page.nextToLearn(after: 0) == 2)
+        #expect(page.canAdd(page.voices[1]))
+        await page.add(page.voices[1])?.value
+        #expect(page.isLearned(page.voices[1]))
+    }
+
     @Test func aFailureStaysOnThePage() async throws {
         let note = try note([(people[0], 5)])
         engine.fail(note.micURL.lastPathComponent, with: .crashed)

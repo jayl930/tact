@@ -280,9 +280,11 @@ public final class TeachingSession: Identifiable {
         voice.personID != nil && !isLearned(voice) && !isLearning(voice) && !(kept[voice.id] ?? []).isEmpty
     }
 
-    /// Can be added, and the person's voice isn't strong yet: what "Learn all" takes.
+    /// Can be added, enough is ticked, and the person's voice isn't strong yet: what "Learn all" takes, here as in
+    /// the note. With less ticked, it is still learned when asked for by itself.
     public func needsLearning(_ voice: Voice) -> Bool {
-        guard canAdd(voice), let person = voice.personID else {
+        guard canAdd(voice), let person = voice.personID,
+              VoiceParts.seconds(parts(of: voice).kept) >= VoiceParts.minimumToLearn else {
             return false
         }
         return library.voiceStrength(of: person) != .strong
