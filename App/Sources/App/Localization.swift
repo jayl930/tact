@@ -83,7 +83,7 @@ enum ErrorText {
         "The transcription model is not installed. Download it in Settings.": "변환 모델이 없어요. 설정에서 다운로드해 주세요.",
         "Could not load the transcription model.": "변환 모델을 불러오지 못했어요.",
         "No speech in the selected segments.": "선택한 구간에 말소리가 없어요.",
-        "Couldn't learn a voice from the selected segments.": "선택한 구간으로는 목소리를 학습할 수 없어요.",
+        "Couldn't learn a voice from the selected segments.": "이 구간으로는 학습하기 어려워요",
         "This audio format isn't supported.": "지원하지 않는 오디오 형식이에요.",
         "No microphone is available.": "사용할 수 있는 마이크가 없어요.",
         "Tact needs microphone access. Allow it in System Settings › Privacy & Security › Microphone.":

@@ -75,7 +75,7 @@ final class Navigation {
     var groupList = ListMemory()
     /// People shows its Groups tab.
     var showsGroups = false
-    /// Teach voices is open over People; how far it got is kept by the voice teacher.
+    /// Teach voices is open over People; how far it got is kept by its session.
     var teaching = false
     /// The picked folder, the picked plugin, and the Settings section showing.
     var folder: UUID?

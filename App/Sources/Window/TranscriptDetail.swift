@@ -37,6 +37,8 @@ struct TranscriptDetail: View {
     /// True once the player has looked at the audio, which may be gone from the disk.
     @State private var loaded = false
     @State private var found = FoundPlaces()
+    /// The page for picking the segments its voices are learned from is in the note's place.
+    @State private var choosesSegments = false
 
     private var languageName: String { Languages.name(recording.language) }
 
@@ -50,7 +52,7 @@ struct TranscriptDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            TranscriptHeading(recording: recording, showsSummary: summaryShown)
+            TranscriptHeading(recording: recording, showsSummary: summaryShown, choosesSegments: $choosesSegments)
                 .findsFiles(of: recording.id)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
@@ -67,6 +69,7 @@ struct TranscriptDetail: View {
                 UnfinishedTranscript(recording: recording)
             }
         }
+        .modifier(NotePages(recording: recording, player: player, choosesSegments: $choosesSegments))
         .background {
             if let segments = recording.result?.segments {
                 CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
@@ -104,7 +107,7 @@ struct TranscriptDetail: View {
                 player.pause()
             }
         }
-        .onChange(of: summaryShown) {
+        .onChange(of: [summaryShown, choosesSegments]) {
             saveEdit()
             player.pause()
         }
@@ -269,6 +272,11 @@ struct TranscriptDetail: View {
     /// Asked in place, like every other delete, under the title, time and speakers it is about.
     /// Return, ⌘⌫, Space and ← → from the keyboard or the menu bar.
     private func command(_ command: Navigation.Command) {
+        // That page has no name, question or player of its own: the note comes back for the first two.
+        guard !choosesSegments || command == .rename || command == .delete else {
+            return
+        }
+        choosesSegments = false
         switch command {
         case .rename:
             renaming = true
