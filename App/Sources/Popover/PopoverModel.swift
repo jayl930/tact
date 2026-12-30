@@ -54,6 +54,8 @@ final class PopoverModel {
     /// the same small, see-through state (PopoverRoot).
     var isOpen = false
     var newAttendees: [UUID] = []
+    /// How many come to the new meeting besides them, as `Meeting.others`.
+    var newOthers: Int?
     /// What the new meeting is called; "Meeting" when left empty.
     var newTitle = ""
     var overrides: [UUID?: Override] = [:]
@@ -63,6 +65,7 @@ final class PopoverModel {
         var override: Override?
         var title: String
         var attendees: [UUID]
+        var others: Int?
     }
     /// What Record cleared for the next meeting, given back if the recording doesn't start.
     private var cleared: Picks?
@@ -137,7 +140,8 @@ final class PopoverModel {
     }
 
     private var picks: Picks {
-        Picks(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees)
+        Picks(meetingID: meeting?.id, override: overrides[meeting?.id], title: newTitle, attendees: newAttendees,
+              others: newOthers)
     }
 
     private func putBack(_ picks: Picks) {
@@ -145,6 +149,7 @@ final class PopoverModel {
         if picks.meetingID == nil {
             newTitle = picks.title
             newAttendees = picks.attendees
+            newOthers = picks.others
         }
     }
 
@@ -353,13 +358,15 @@ extension PopoverModel {
         let language = Languages.offered(override.language ?? meeting?.language ?? SpokenLanguage.auto)
         // One picked here, unless it was taken off the list since.
         let folder = override.place == .tact ? nil : app.library.folder(override.place?.folderID)?.id ?? usualFolderID(of: meeting)
+        let attendees = meeting.map { app.library.attendees(of: $0).map(\.id) } ?? newAttendees
         return LaunchDraft(
             meetingID: meeting?.id,
             title: meeting?.name ?? newTitleOrDefault,
             mode: mode,
             language: language,
             folderID: folder,
-            attendeeIDs: meeting.map { app.library.attendees(of: $0).map(\.id) } ?? newAttendees
+            attendeeIDs: attendees,
+            others: AttendeeLimit.others(meeting == nil ? newOthers : meeting?.others, with: attendees.count)
         )
     }
 
@@ -393,26 +400,9 @@ extension PopoverModel {
     }
 
     /// The recording under way is what its cards say, at every change.
-    private func tellRecorder() {
+    func tellRecorder() {
         if case .recording = role {
             app.recorder.change(draft)
-        }
-    }
-
-    /// Who is in the shown meeting. For a saved meeting the change is kept with the meeting, so the
-    /// next time it is recorded the same people are there; people come and go in recurring meetings.
-    var attendeeIDs: [UUID] {
-        get { draft.attendeeIDs }
-        set {
-            defer { tellRecorder() }
-            guard var meeting else {
-                newAttendees = newValue
-                return
-            }
-            // The user is never on the picker; keep them if an older list had them.
-            let me = meeting.attendeeIDs.filter { app.library.person($0)?.isMe == true }
-            meeting.attendeeIDs = newValue + me
-            try? app.library.update(meeting)
         }
     }
 
@@ -533,6 +523,7 @@ extension PopoverModel {
         if isNew {
             newTitle = ""
             newAttendees = []
+            newOthers = nil
             // What was typed before the call is still for the user's own next new meeting.
             if let call {
                 putBack(call.picks)
@@ -547,7 +538,7 @@ extension PopoverModel {
         let before = loop
         loop.show(nil, in: meetingIDs)
         call = Call(before: before, picks: picks)
-        putBack(Picks(meetingID: nil, override: nil, title: "", attendees: []))
+        putBack(Picks(meetingID: nil, override: nil, title: "", attendees: [], others: nil))
     }
 
     /// Records a meeting in another app: online, unless it is a hybrid one. The popover opens instead
@@ -561,7 +552,7 @@ extension PopoverModel {
         loop.show(id, in: meetingIDs)
         call = Call(before: before, picks: picks)
         if isNew {
-            putBack(Picks(meetingID: nil, override: nil, title: "", attendees: []))
+            putBack(Picks(meetingID: nil, override: nil, title: "", attendees: [], others: nil))
         }
         if !draft.mode.needsSystemAudio {
             overrides[meeting?.id, default: Override()].mode = .online

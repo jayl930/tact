@@ -110,6 +110,8 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
     /// The folder its transcripts are saved in as files too; nil keeps them in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
+    /// How many people come besides the ones listed, 0 for nobody. Nil: the voices tell. See `AttendeeLimit`.
+    public var others: Int?
     public var position: Int
     /// Its transcripts' file name, as `FileNameTemplate.stored`; nil for the standard one.
     public var fileName: String?
@@ -129,6 +131,7 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
         language: String = SpokenLanguage.auto,
         folderID: UUID?,
         attendeeIDs: [UUID] = [],
+        others: Int? = nil,
         position: Int,
         showsLive: Bool = false,
         presentation: Bool = false
@@ -140,6 +143,7 @@ public struct Meeting: Codable, Sendable, Identifiable, Hashable, FetchableRecor
         self.language = language
         self.folderID = folderID
         self.attendeeIDs = attendeeIDs
+        self.others = others
         self.position = position
         self.showsLive = showsLive
         self.presentation = presentation
@@ -220,6 +224,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// The folder its transcript is saved in as a file too; nil keeps it in Tact.
     public var folderID: UUID?
     public var attendeeIDs: [UUID]
+    /// As `Meeting.others`.
+    public var others: Int?
     /// Directory under Application Support holding mic.aac and, with `hasSystemTrack`, system.aac
     /// (.m4a in recordings made before the switch to crash-safe files).
     public var audioDirectory: String
@@ -270,6 +276,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         language: String,
         folderID: UUID?,
         attendeeIDs: [UUID],
+        others: Int? = nil,
         audioDirectory: String,
         micFileName: String = "mic.aac",
         hasSystemTrack: Bool
@@ -285,6 +292,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         self.detectsLanguage = false
         self.folderID = folderID
         self.attendeeIDs = attendeeIDs
+        self.others = others
         self.audioDirectory = audioDirectory
         self.micFileName = micFileName
         self.hasSystemTrack = hasSystemTrack
@@ -303,7 +311,8 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         case id, title, meetingID, startedAt, endedAt, duration, mode, language, detectsLanguage, folderID, attendeeIDs,
             audioDirectory, micFileName, hasSystemTrack, audioDeleted, status, waitReason, attempts, lastError,
             nextAttemptAt, modelUsed, exportPath, exportHash, exportBookmark, summaryFolderID,
-            summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses, modePicked
+            summaryPath, summaryHash, summaryBookmark, summaryWaiting, speakerPersonIDs, speakerCount, hasTranscript, hasSummary, pauses, modePicked,
+            others
     }
 
     /// The people named among its speakers, from the transcript when it is here.

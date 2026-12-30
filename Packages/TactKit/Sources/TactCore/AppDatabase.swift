@@ -101,6 +101,12 @@ public enum AppDatabase {
                 table.add(column: "modePicked", .boolean)
             }
         }
+        // How many people besides the ones listed; nobody had said so before.
+        migrator.registerMigration("v22-others") { db in
+            for table in ["meeting", "recording"] {
+                try db.alter(table: table) { $0.add(column: "others", .integer) }
+            }
+        }
         return migrator
     }
 

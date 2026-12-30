@@ -208,6 +208,7 @@ extension PopoverModel {
         if !isSaved {
             newTitle = AppLanguage.isUntitledMeeting(recording.title) ? "" : recording.title
             newAttendees = recording.attendeeIDs.filter { app.library.person($0)?.isMe == false }
+            newOthers = recording.others
         }
         let place = SavePlace(app.library.folder(recording.folderID))
         overrides[recording.meetingID] = Override(mode: isSaved ? nil : recording.mode, language: recording.language, place: place)
@@ -228,7 +229,7 @@ extension PopoverModel {
         if let id = recording.meetingID, ids.contains(id) {
             return id
         }
-        let isUntouched = AppLanguage.isUntitledMeeting(recording.title) && recording.attendeeIDs.isEmpty
+        let isUntouched = AppLanguage.isUntitledMeeting(recording.title) && recording.attendeeIDs.isEmpty && recording.others == nil
         let guess = MeetingGuess.meetingID(at: recording.startedAt, in: app.library.recordings)
         return guess.flatMap { isUntouched && ids.contains($0) ? $0 : nil } ?? newCard
     }

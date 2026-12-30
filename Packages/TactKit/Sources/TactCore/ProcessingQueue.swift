@@ -227,7 +227,7 @@ public final class ProcessingQueue {
         let named = namedVoices(in: recording)
         let expected = library.expectedPeople(in: recording)
         let job = EngineJob.transcribeMeeting(MeetingJob(
-            tracks: recording.tracks,
+            tracks: library.boundedTracks(of: recording),
             language: recording.languageToHear,
             fallbackLanguage: recording.languageToHear == SpokenLanguage.auto ? appLanguage.rawValue : nil,
             modelID: context.modelID,

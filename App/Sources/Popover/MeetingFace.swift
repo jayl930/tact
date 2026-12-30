@@ -14,7 +14,7 @@ enum CardShape: Equatable {
     var height: CGFloat {
         switch self {
         case .settings: 134
-        case .picking: 276
+        case .picking: 318
         case .folded: 72
         }
     }
@@ -133,12 +133,12 @@ struct MeetingFace: View {
                     .font(.system(size: 9, weight: .semibold))
                     .frame(width: 20, height: 20)
                     .overlay(Circle().strokeBorder(Palette.secondary, style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
-                Text(tr("Add people", "사람 추가"))
+                peopleText
             } else {
                 PeopleAvatars(ids: draft.attendeeIDs, ring: meeting == nil ? Palette.background : Palette.tile)
                     // Fades as one picture: on a card at half strength each avatar showed through the next.
                     .compositingGroup()
-                Text(AppLanguage.people(draft.attendeeIDs.count))
+                peopleText
             }
         }
         .font(.system(size: 12))
@@ -146,6 +146,11 @@ struct MeetingFace: View {
         .padding(.trailing, 8)
         .frame(height: 28)
         .contentShape(Rectangle())
+    }
+
+    private var peopleText: some View {
+        Text(AppLanguage.people(draft.attendeeIDs.count, others: draft.others, nobody: tr("Add people", "사람 추가")))
+            .lineLimit(1)
     }
 
     private var settings: some View {
@@ -169,7 +174,8 @@ struct MeetingFace: View {
 
     private var picker: some View {
         @Bindable var model = model
-        return PeoplePicker(ids: $model.attendeeIDs, inCard: true, track: meeting == nil ? Palette.tile : Palette.background) {
+        return PeoplePicker(ids: $model.attendeeIDs, others: $model.others, inCard: true,
+                            track: meeting == nil ? Palette.tile : Palette.background) {
             model.closePicker()
         }
     }

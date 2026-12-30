@@ -66,6 +66,7 @@ extension ProcessingQueue {
         for person in named where !moved.attendeeIDs.contains(person) {
             moved.attendeeIDs.append(person)
         }
+        moved.others = meeting?.others
         // A file stays when the new meeting keeps its transcripts in Tact: nobody asked for it to go.
         if let meeting, library.folder(meeting.folderID) != nil || recording.exportPath == nil {
             moved.folderID = library.folder(meeting.folderID)?.id
@@ -78,6 +79,7 @@ extension ProcessingQueue {
             $0.meetingID = moved.meetingID
             $0.title = moved.title
             $0.attendeeIDs = moved.attendeeIDs
+            $0.others = moved.others
             $0.folderID = moved.folderID
             $0.result = moved.result
         }
@@ -114,13 +116,14 @@ extension ProcessingQueue {
     /// Puts voices together that are one person's, as far as who was there tells it.
     func join(_ result: MeetingResult, in recording: Recording) -> MeetingResult {
         let expected = library.expectedPeople(in: recording)
-        let meeting = library.meetings.first { $0.id == recording.meetingID }
-        let online = recording.mode == .online && recording.hasSystemTrack && (recording.modePicked == true || meeting?.mode == .online)
+        let others = library.others(in: recording)
         var result = result
-        if online, let me = library.me, expected.count == 2, expected.contains(me), let other = expected.first(where: { $0 != me }) {
-            result = VoiceJoining.joinCall(result, me: me, other: other)
+        if library.isSurelyOnline(recording), let me = library.me, expected.count == 2, expected.contains(me),
+           let other = expected.first(where: { $0 != me }) {
+            result = others == 0 ? VoiceJoining.joinCall(result, me: me, other: other)
+                : VoiceJoining.joinOpenCall(result, me: me, other: others == nil ? other : nil)
         }
-        return VoiceJoining.join(result, expected: expected, voiceprints: library.voiceprints)
+        return VoiceJoining.join(result, expected: expected, others: others ?? 0, voiceprints: library.voiceprints)
     }
 
     /// The file Tact wrote goes to its new meeting's folder, or stays where it is when that has none, under

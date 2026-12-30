@@ -20,13 +20,14 @@ struct FluidDiarizer: TactEngineKit.Diarizer {
         try await FluidRuntime.shared.install(models: Self.modelsDirectory, progress: progress)
     }
 
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         guard audio.duration > 0 else {
             return Diarization(turns: [], embeddings: [:])
         }
         let result: DiarizationResult
         do {
-            result = try await FluidRuntime.shared.diarize(audio.samples, models: Self.modelsDirectory, progress: progress)
+            result = try await FluidRuntime.shared.diarize(audio.samples, speakers: speakers, models: Self.modelsDirectory, progress: progress)
         } catch OfflineDiarizationError.noSpeechDetected {
             // Not a failure: there is nobody to tell apart.
             return Diarization(turns: [], embeddings: [:])
@@ -71,17 +72,36 @@ final class FluidRuntime: @unchecked Sendable {
     private let lock = NSLock()
     private var last: Task<Void, Never>?
     private var manager: OfflineDiarizerManager?
+    private var loadedModels: OfflineDiarizerModels?
 
     func diarize(
         _ samples: [Float],
+        speakers: SpeakerBounds?,
         models: URL,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> DiarizationResult {
         try await serially {
-            try await self.loaded(models, progress: nil).process(audio: samples) { done, total in
+            try await self.manager(for: speakers, models: models).process(audio: samples) { done, total in
                 progress(Double(done) / Double(max(total, 1)))
             }
         }
+    }
+
+    /// Bounds get a manager of their own over the same models, so they end with the call they are for.
+    private func manager(for speakers: SpeakerBounds?, models: URL) async throws -> OfflineDiarizerManager {
+        let usual = try await loaded(models, progress: nil)
+        guard let speakers, let loadedModels else {
+            return usual
+        }
+        let manager = OfflineDiarizerManager(config: Self.config.withSpeakers(min: speakers.least, max: speakers.most))
+        manager.initialize(models: loadedModels)
+        return manager
+    }
+
+    private static var config: OfflineDiarizerConfig {
+        var config = OfflineDiarizerConfig()
+        config.exclusiveSegments = true
+        return config
     }
 
     func embed(_ samples: [Float], spans: [Range<TimeInterval>], models: URL) async throws -> [[Float]] {
@@ -129,14 +149,13 @@ final class FluidRuntime: @unchecked Sendable {
         if let manager {
             return manager
         }
-        var config = OfflineDiarizerConfig()
-        config.exclusiveSegments = true
-        let manager = OfflineDiarizerManager(config: config)
+        let manager = OfflineDiarizerManager(config: Self.config)
         let loaded = try await OfflineDiarizerModels.load(from: models) { update in
             progress?(update.fractionCompleted)
         }
         manager.initialize(models: loaded)
         self.manager = manager
+        loadedModels = loaded
         return manager
     }
 }

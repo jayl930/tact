@@ -123,8 +123,9 @@ private struct NoEngine: Engine {
         #expect(world.queue.canAnswer(held))
 
         try world.queue.answer(world.id, with: MeetingAnswer(meetingID: world.design.id, title: "Design", mode: .online, language: "en",
-                                                             folderID: nil, attendeeIDs: [world.haneul.id]), languageName: "English")
+                                                             folderID: nil, attendeeIDs: [world.haneul.id], others: 3), languageName: "English")
         let recording = try #require(world.recording)
+        #expect(recording.others == 3)
         #expect(recording.meetingID == world.design.id && recording.title == "Design")
         #expect(recording.attendeeIDs == [world.haneul.id])
         #expect(recording.language == "en" && recording.mode == .online && recording.modePicked == true)
@@ -202,6 +203,48 @@ private struct NoEngine: Engine {
         #expect(world.voices == [world.minho.id, world.jisoo.id, nil])
         #expect(recording.exportPath == before.exportPath)
         #expect(try files(in: world.designFolder).isEmpty)
+    }
+
+    @Test func takesHowManyOthersTheNewMeetingHas() throws {
+        let world = try make()
+        var design = world.design
+        design.others = 2
+        try world.library.update(design)
+        try world.queue.changeMeeting(world.id, to: design.id, languageName: "한국어")
+        #expect(world.recording?.others == 2)
+        try world.queue.changeMeeting(world.id, to: nil, languageName: "한국어")
+        #expect(world.recording?.others == nil)
+    }
+
+    /// Moved while it was transcribed: the voices are the new meeting's people, with its number of others.
+    @Test func settlesVoicesInTheMeetingItIsInNow() throws {
+        let world = try make()
+        var design = world.design
+        design.mode = .online
+        design.attendeeIDs = [world.haneul.id]
+        try world.library.update(design)
+        let me = try #require(world.library.people.first { $0.isMe }).id
+        let heard = MeetingResult(
+            segments: (0..<3).map { Segment(start: Double($0), end: Double($0) + 1, text: "a", speaker: $0, track: $0 == 0 ? .mic : .system) },
+            speakers: (0..<3).map { index in
+                Speaker(index: index, personID: nil, unknownNumber: nil, embedding: (0..<4).map { $0 == index ? 1 : 0 }, talkTime: 20)
+            },
+            modelID: "m", embeddingModelID: "other"
+        )
+        try world.library.update(world.id) {
+            $0.mode = .online
+            $0.hasSystemTrack = true
+            $0.result = heard
+            $0.status = .processing
+        }
+        for (others, people) in [(nil, [me, nil, nil]), (0, [me, world.haneul.id, world.haneul.id])] as [(Int?, [UUID?])] {
+            design.others = others
+            try world.library.update(design)
+            try world.library.update(world.id) { $0.meetingID = world.weekly.id }
+            try world.queue.changeMeeting(world.id, to: design.id, languageName: "한국어")
+            let moved = world.queue.matchMoved(heard, in: world.id, expected: [world.minho.id], named: [])
+            #expect(world.queue.settleVoices(moved, of: world.id, replacing: nil).speakers.map(\.personID) == people)
+        }
     }
 
     @Test func aTitleTheUserGaveStays() throws {

@@ -18,6 +18,25 @@ extension AppLanguage {
         tr(count == 1 ? "1 person" : "\(count) people", "\(count)명")
     }
 
+    /// Who comes to a meeting: the people listed, or `nobody` in their place, and how many others.
+    @MainActor static func people(_ count: Int, others: Int?, nobody: String) -> String {
+        let listed = count == 0 ? nobody : people(count)
+        return switch others {
+        case nil: count == 0 ? listed : listed + " + α"
+        case 0?: listed
+        case let others?: listed + " + " + tr("\(others)", "\(others)명")
+        }
+    }
+
+    /// One choice of how many others come.
+    @MainActor static func others(_ count: Int?) -> String {
+        switch count {
+        case nil: tr("Auto", "자동")
+        case 0?: tr("None", "없음")
+        case let count?: tr("\(count)", "\(count)명")
+        }
+    }
+
     /// A recording with all that belongs to it is a note in the app; the text alone is its transcript.
     @MainActor static func transcripts(_ count: Int) -> String {
         tr(count == 1 ? "1 note" : "\(count) notes", "기록 \(count)개")

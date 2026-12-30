@@ -499,7 +499,8 @@ struct MeetingEditor: View {
             if adding {
                 // The popover's People | Groups grid: one way to pick people everywhere.
                 // As wide as the rows above it: a narrow box left the right half of the page empty.
-                PeoplePicker(ids: Binding(get: { ids }, set: { set($0) })) { showPicker(false) }
+                PeoplePicker(ids: Binding(get: { ids }, set: { set($0) }),
+                             others: Binding(get: { meeting.others }, set: { others in change { $0.others = others } })) { showPicker(false) }
                     .frame(maxWidth: .infinity)
                     // Esc closes it when its search field doesn't have the focus too.
                     .onEscape(adding) { showPicker(false) }
@@ -510,6 +511,11 @@ struct MeetingEditor: View {
                 Text(limit)
                     .textRole(.small)
                     .foregroundStyle(ids.count > AttendeeLimit.comfortable ? Palette.text : Palette.secondary)
+            }
+            // The picker has it too.
+            if !adding {
+                MeetingOthers(others: meeting.others, listed: ids.count) { others in change { $0.others = others } }
+                    .transition(Motion.arrival)
             }
         } accessory: {
             // Stays in its place while the picker is open, so the header doesn't lose its button.
@@ -524,7 +530,10 @@ struct MeetingEditor: View {
     }
 
     private func set(_ ids: [UUID]) {
-        change { $0.attendeeIDs = ids }
+        change {
+            $0.attendeeIDs = ids
+            $0.others = OtherPeople.kept($0.others, with: ids.count)
+        }
     }
 
     /// In one animation for the whole page, so the sections below move with the picker's height instead
@@ -558,40 +567,5 @@ struct MeetingEditor: View {
                 }
             }
         }
-    }
-}
-
-/// Someone in a saved meeting: their avatar over their name. The avatar turns into an × under the pointer.
-private struct AttendeeCell: View {
-    let person: Person
-    let remove: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Button {
-                if RemoveGuard.allows() {
-                    remove()
-                }
-            } label: {
-                Avatar(initial: person.initial, color: Palette.person(person.colorIndex), size: 28, ring: .clear)
-                    .opacity(hovering ? 0 : 1)
-                    .overlay {
-                        if hovering {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .frame(width: 28, height: 28)
-                                .background(Palette.control, in: Circle())
-                        }
-                    }
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.pressable)
-            .help(tr("Remove \(person.name)", "\(person.name) 제거"))
-            .accessibilityLabel(tr("Remove \(person.name)", "\(person.name) 제거"))
-            Text(person.name).textRole(.small).lineLimit(1).truncationMode(.tail)
-        }
-        .frame(width: 64)
-        .tracksHover($hovering)
     }
 }
