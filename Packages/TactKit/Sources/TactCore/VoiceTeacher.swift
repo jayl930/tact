@@ -144,8 +144,8 @@ public final class VoiceTeacher {
     /// The user just said who a speaker of a transcript is, or that it is nobody they know. What was
     /// learned from it for the person it was before goes, and the new one's voice is learned by itself.
     public func named(_ speaker: Int, in recording: Recording.ID, insteadOf old: Person.ID?) {
-        if let old, let result = library.recording(recording)?.result, !result.speakers.contains(where: { $0.personID == old }) {
-            try? library.forgetVoice(of: old, from: recording)
+        if let old {
+            try? takeBack(old, from: recording, for: person(of: speaker, in: recording))
         }
         // Shown as being learned from this moment, also while it waits.
         let turn = UUID()
@@ -156,6 +156,49 @@ public final class VoiceTeacher {
             await self.learnByItself(speaker, in: recording)
             self.waiting[turn] = nil
         }
+    }
+
+    /// Some lines of a transcript went from this person to someone else. If those were all they had, what was
+    /// learned from it for them was someone else's voice.
+    public func linesTaken(from old: Person.ID, in recording: Recording.ID) {
+        try? takeBack(old, from: recording, for: nil)
+    }
+
+    /// Takes back what was learned from a transcript for someone who isn't in it any more. With the audio gone it
+    /// can't be learned again: it goes to the person who is there instead, or stays when that is nobody.
+    private func takeBack(_ old: Person.ID, from id: Recording.ID, for new: Person.ID?) throws {
+        guard let recording = library.recording(id), let result = recording.result,
+              !result.speakers.contains(where: { $0.personID == old }) else {
+            return
+        }
+        if !recording.audioDeleted {
+            try library.forgetVoice(of: old, from: id)
+        } else if let new {
+            try handOver(old, to: new, in: id)
+        }
+    }
+
+    /// Gives what was learned from a transcript for one person to another. One sample of a note is enough.
+    func handOver(_ old: Person.ID, to new: Person.ID, in recording: Recording.ID) throws {
+        guard !library.learnedVoice(of: new, from: recording) else {
+            try library.forgetVoice(of: old, from: recording)
+            return
+        }
+        for var clip in library.clips(of: old) where clip.recordingID == recording {
+            clip.personID = new
+            try library.update(clip)
+        }
+    }
+
+    /// The voices of a speaker were taken apart. What was learned for the person may be one of the others, so it
+    /// is learned again from the voice that kept the name.
+    public func wasSplit(_ group: SpeakerGroup, in id: Recording.ID) {
+        guard let person = group.personID, library.recording(id)?.audioDeleted == false,
+              self.person(of: group.main.index, in: id) == person, library.learnedVoice(of: person, from: id) else {
+            return
+        }
+        try? library.forgetVoice(of: person, from: id)
+        learn(group.main.index, in: id, as: person)
     }
 
     /// "Learn all": every voice that is left, one after another. One that fails doesn't keep the rest.

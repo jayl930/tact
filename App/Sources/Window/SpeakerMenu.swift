@@ -155,7 +155,10 @@ struct SpeakerMenu: View {
     @ViewBuilder private var splitRow: some View {
         if splits {
             MenuRow(title: tr("Split combined voices", "목소리 다시 나누기")) {
-                _ = try? queue.split(recording.id, speaker: group.main.index, languageName: Languages.name(recording.language))
+                let language = Languages.name(recording.language)
+                if (try? queue.split(recording.id, speaker: group.main.index, languageName: language)) != nil {
+                    teacher.wasSplit(group, in: recording.id)
+                }
             } icon: {
                 MenuSymbol("arrow.triangle.branch")
             }

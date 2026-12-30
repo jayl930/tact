@@ -236,14 +236,7 @@ public final class TeachingSession: Identifiable {
         guard library.recording(recording)?.result?.speakers.contains(where: { $0.personID == old }) == false else {
             return
         }
-        guard !library.learnedVoice(of: person, from: recording) else {
-            try library.forgetVoice(of: old, from: recording)
-            return
-        }
-        for var clip in library.clips(of: old) where clip.recordingID == recording {
-            clip.personID = person
-            try library.update(clip)
-        }
+        try teacher.handOver(old, to: person, in: recording)
     }
 
     /// The transcript's speakers as they are by now: two named as the same person are one. What was ticked for
