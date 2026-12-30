@@ -34,18 +34,18 @@ folder you choose. Runs locally on your Mac with no account, server, or audio up
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/shot-2-presets.png" alt="A saved meeting in the popover, with its attendees picker open"></td>
-<td width="50%"><img src="docs/screenshots/shot-3-speakers.png" alt="A transcript with a speaker menu open on Learn voice"></td>
+<td width="50%"><img src="docs/screenshots/shot-3-speakers.png" alt="A transcript with an unnamed speaker clicked, and a list of people to say who it is"></td>
 </tr>
 <tr>
 <td><b>Meeting presets.</b> Attendees, language, and where to save stay set for recurring calls.</td>
 <td><b>Speaker recognition.</b> Label a voice once and Tact identifies that speaker in future meetings.</td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/shot-4-summaries.png" alt="A meeting summary made by Codex, next to the transcript tab"></td>
+<td><img src="docs/screenshots/shot-4-summaries.png" alt="A meeting summary made by Codex, in the main window"></td>
 <td><img src="docs/screenshots/shot-5-vocabulary.png" alt="A corrected word in a transcript, with Save and Replace all buttons"></td>
 </tr>
 <tr>
-<td><b>Summaries.</b> Send transcripts to Codex or Alli manually, or run them automatically after each call.</td>
+<td><b>Summaries.</b> Send transcripts to Codex, Claude Code, or Alli manually, or run them automatically after each call.</td>
 <td><b>Custom vocabulary.</b> Fix a name or acronym once to replace it across the transcript and save it for future recordings.</td>
 </tr>
 <tr>
@@ -61,8 +61,8 @@ folder you choose. Runs locally on your Mac with no account, server, or audio up
 - **In-person, online, and hybrid.** Online and hybrid meetings record your microphone and system
   audio on separate tracks; hybrid mode removes echo from the remote side. Automatic, the default,
   tells in-person from online by what the Mac plays.
-- **Playback and search.** Click any sentence to jump to its audio, rename speakers, and search
-  across transcripts.
+- **Playback and search.** Click any sentence to jump to its audio, show and play only what one
+  person said, and search across transcripts.
 - **Import.** Transcribe audio or video files recorded elsewhere.
 - **Presentation Mode.** Hides the menu bar while recording.
 - **Global shortcut.** <kbd>⌥</kbd><kbd>⇧</kbd><kbd>R</kbd> starts and stops recording.
