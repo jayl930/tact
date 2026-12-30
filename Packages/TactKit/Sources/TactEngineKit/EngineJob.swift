@@ -291,17 +291,32 @@ public enum EngineError: Error, Sendable, Equatable, LocalizedError {
     case cancelled
     /// The audio can't be decoded. Retrying won't help.
     case unreadableAudio
+    /// The parts a voice is to be learned from hold no speech, or too little to tell the voice.
+    case noSpeech
+    case unclearVoice
     case failed(String)
 
     /// What the helper replies instead of a result for errors the app handles specially.
     public static let cancelledReply = "cancelled"
     public static let unreadableReply = "unreadable"
 
+    /// What the helper's reply says went wrong. Any other error arrives as its description.
+    public init(reply: String?) {
+        let known: [Self] = [.noSpeech, .unclearVoice]
+        self = switch reply {
+        case Self.cancelledReply: .cancelled
+        case Self.unreadableReply: .unreadableAudio
+        default: known.first { $0.errorDescription == reply } ?? .failed(reply ?? "The transcription engine returned no result.")
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .crashed: "The transcription engine stopped unexpectedly."
         case .cancelled: "Cancelled."
         case .unreadableAudio: "Tact can't read audio from this file."
+        case .noSpeech: "No speech in the selected segments."
+        case .unclearVoice: "Couldn't learn a voice from the selected segments."
         case .failed(let message): message
         }
     }

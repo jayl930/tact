@@ -79,12 +79,8 @@ public final class EngineClient: Engine {
                     state.withLock { _ = $0.stopping.remove(id) }
                     if let resultData, let result = try? EngineCoding.decode(EngineResult.self, from: resultData) {
                         finish(id, .success(result))
-                    } else if message == EngineError.cancelledReply {
-                        finish(id, .failure(EngineError.cancelled))
-                    } else if message == EngineError.unreadableReply {
-                        finish(id, .failure(EngineError.unreadableAudio))
                     } else {
-                        finish(id, .failure(EngineError.failed(message ?? "The transcription engine returned no result.")))
+                        finish(id, .failure(EngineError(reply: message)))
                     }
                 }
                 // Cancelled before the job was registered: `onCancel` had nothing to stop then.

@@ -186,8 +186,8 @@ public final class VoiceTeacher {
             logger.error("Learning a voice failed: \(error.localizedDescription, privacy: .public)")
             // What the engine says of the audio stays true. Anything else may go better another time.
             let unclear = switch error as? EngineError {
-            case .failed, .unreadableAudio: true
-            case .crashed, .cancelled, nil: false
+            case .noSpeech, .unclearVoice, .unreadableAudio: true
+            case .failed, .crashed, .cancelled, nil: false
             }
             troubles[key] = Trouble(kind: unclear ? .unclear : .failed, segments: segments)
         }

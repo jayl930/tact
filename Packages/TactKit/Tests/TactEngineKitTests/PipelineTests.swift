@@ -449,3 +449,22 @@ struct FakeDiarizer: Diarizer {
         #expect(result.segments.map(\.quality) == [0.9, 0.2])
     }
 }
+
+@Suite struct TooLittleSpeechTests {
+    private func learn(_ part: TimeRange) async throws -> VoiceEmbedding {
+        let pipeline = EnginePipeline(transcriber: nil, diarizer: OneVoice(), loader: FakeLoader(seconds: 4))
+        return try await pipeline.run(PartsJob(path: "", parts: [part])) { _ in }
+    }
+
+    /// The helper replies with words. What they say of a voice is the same error again in the app.
+    @Test func tooLittleSpeechArrivesAsItWasThrown() async throws {
+        await #expect(throws: EngineError.noSpeech) { try await learn(TimeRange(start: 5, end: 9)) }
+        await #expect(throws: EngineError.unclearVoice) { try await learn(TimeRange(start: 0, end: 3)) }
+        for error in [EngineError.noSpeech, .unclearVoice, .failed("No models")] {
+            #expect(EngineError(reply: error.localizedDescription) == error)
+        }
+        #expect(EngineError(reply: EngineError.cancelledReply) == .cancelled)
+        #expect(EngineError(reply: EngineError.unreadableReply) == .unreadableAudio)
+        #expect(EngineError(reply: nil) == .failed("The transcription engine returned no result."))
+    }
+}

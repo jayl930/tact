@@ -199,12 +199,22 @@ private final class HearingEngine: Engine {
         #expect(engine.heard.count == 4)
     }
 
-    @Test func aVoiceTheEngineCannotTellIsUnclear() async throws {
+    /// Only what the engine says of the audio is final. The rest can be tried again, and isn't done.
+    @Test(arguments: [EngineError.noSpeech, .unclearVoice, .unreadableAudio, .failed("No models"), .crashed])
+    func onlyTooLittleSpeechIsFinal(_ error: EngineError) async throws {
         let note = try note([(people[0], 5)])
-        engine.fail(note.micURL.lastPathComponent, with: .failed("Couldn't learn a voice from the selected segments."))
+        engine.fail(note.micURL.lastPathComponent, with: error)
+        await teacher.learn(from: note, speaker: 0, as: people[0].id)
+        let isFinal = [EngineError.noSpeech, .unclearVoice, .unreadableAudio].contains(error)
+        #expect(try states(of: note) == [isFinal ? .unclear : .failed])
+        #expect(try lessons(of: note).areDone == isFinal)
+    }
+
+    @Test func otherLinesMayDoBetter() async throws {
+        let note = try note([(people[0], 5)])
+        engine.fail(note.micURL.lastPathComponent, with: .unclearVoice)
         await teacher.learn(from: note, speaker: 0, as: people[0].id)
         #expect(try states(of: note) == [.unclear])
-        // Other lines may do better.
         var other = try #require(note.result)
         other.segments.removeLast()
         try library.update(note.id) { $0.result = other }
