@@ -12,10 +12,13 @@ struct LaunchDraft: Equatable {
     var language: String
     var folderID: UUID?
     var attendeeIDs: [UUID]
+    /// How many people come besides them, as `Meeting.others`.
+    var others: Int?
 
     /// As what the user says a recording is.
     var answer: MeetingAnswer {
-        MeetingAnswer(meetingID: meetingID, title: title, mode: mode, language: language, folderID: folderID, attendeeIDs: attendeeIDs)
+        MeetingAnswer(meetingID: meetingID, title: title, mode: mode, language: language, folderID: folderID, attendeeIDs: attendeeIDs,
+                      others: others)
     }
 }
 
@@ -296,6 +299,7 @@ final class RecorderController {
             language: draft.language,
             folderID: draft.folderID,
             attendeeIDs: draft.attendeeIDs,
+            others: draft.others,
             audioDirectory: directory.path,
             micFileName: RecordingSession.micURL(in: directory).lastPathComponent,
             hasSystemTrack: session.recordsSystemAudio

@@ -10,6 +10,11 @@ The notes of a version are also what people see when Tact offers the update.
 - A recording that takes only the mic, like one started in In person, keeps its mode until you stop.
 - The arrow beside the people hides mode, language and folder, and shows them again. The card stays that way before, during and after a recording.
 - When you have picked a saved meeting by the time you stop, or named a new one and added its people, Tact no longer asks which meeting it was.
+- Under the people you pick, Other people says how many more came: Auto, None or a number.
+
+### Speakers
+
+- With Auto, people you haven't listed stay apart as Speaker 1, 2 and 3, also in an online meeting with only one person listed. A number or None tells Tact how many voices to expect.
 
 ### Notes
 

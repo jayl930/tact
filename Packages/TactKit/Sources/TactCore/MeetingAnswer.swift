@@ -11,22 +11,26 @@ public struct MeetingAnswer: Equatable, Sendable {
     public var language: String
     public var folderID: Folder.ID?
     public var attendeeIDs: [Person.ID]
+    public var others: Int?
 
-    public init(meetingID: Meeting.ID?, title: String, mode: MeetingMode, language: String, folderID: Folder.ID?, attendeeIDs: [Person.ID]) {
+    public init(meetingID: Meeting.ID?, title: String, mode: MeetingMode, language: String, folderID: Folder.ID?, attendeeIDs: [Person.ID],
+                others: Int? = nil) {
         self.meetingID = meetingID
         self.title = title
         self.mode = mode
         self.language = language
         self.folderID = folderID
         self.attendeeIDs = attendeeIDs
+        self.others = others
     }
 }
 
 extension Recording {
     /// The user has said what it is, so there is nothing to ask: it is a saved meeting, or a new one with a
-    /// name they gave it and somebody there besides them. `isMe` tells the user among the people.
+    /// name they gave it and somebody there besides them, listed or not. `isMe` tells the user among the people.
     public func isIdentified(isMe: (Person.ID) -> Bool) -> Bool {
-        meetingID != nil || !AppLanguage.isUntitledMeeting(title) && attendeeIDs.contains { !isMe($0) }
+        let someoneCame = (others ?? 0) > 0 || attendeeIDs.contains { !isMe($0) }
+        return meetingID != nil || !AppLanguage.isUntitledMeeting(title) && someoneCame
     }
 
     /// Becomes another meeting while it is recorded, or gets other people or other settings. Automatic can
@@ -39,6 +43,7 @@ extension Recording {
         }
         meetingID = answer.meetingID
         attendeeIDs = answer.attendeeIDs
+        others = answer.others
         folderID = answer.folderID
         language = answer.language
         if answer.mode != mode {
@@ -108,6 +113,7 @@ extension ProcessingQueue {
                 $0.title = answer.title
             }
             $0.attendeeIDs = answer.attendeeIDs
+            $0.others = answer.others
             $0.folderID = answer.folderID
             $0.language = answer.language
             $0.detectsLanguage = false

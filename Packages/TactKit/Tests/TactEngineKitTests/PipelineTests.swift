@@ -36,7 +36,8 @@ final class Box<Value: Sendable>: @unchecked Sendable {
 
 struct FailingDiarizer: Diarizer {
     let embeddingModelID = "fail"
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         throw EngineError.failed("no models")
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
@@ -81,7 +82,8 @@ private struct HalfLoader: AudioLoading {
 /// One voice, the same on every track.
 private struct OneVoice: Diarizer {
     let embeddingModelID = "m"
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         Diarization(turns: [SpeakerTurn(start: 0, end: 4, speaker: 0)], embeddings: [0: [1, 0]])
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] { [] }
@@ -188,7 +190,8 @@ struct FakeDiarizer: Diarizer {
     var result: Diarization
     /// What `embed` returns for a span starting at each second; [1, 0] otherwise.
     var spanEmbeddings: [Double: [Float]] = [:]
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         result
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
@@ -397,6 +400,35 @@ struct FakeDiarizer: Diarizer {
         #expect(bySegment[0].unknownNumber == 1)
         #expect(bySegment[1].personID == ana)
         #expect(bySegment[2].unknownNumber == 2)
+    }
+
+    /// A line of each length, each by a speaker of its own: the short print every voice got.
+    private func shortVoices(of lengths: [Double]) async throws -> [[Float]?] {
+        let lines = lengths.enumerated().map { Utterance(start: Double($0) * 10, end: Double($0) * 10 + $1, text: "네") }
+        let pipeline = EnginePipeline(
+            transcriber: FakeTranscriber(lines: lines),
+            diarizer: FakeDiarizer(result: Diarization(
+                turns: lines.enumerated().map { SpeakerTurn(start: $1.start, end: $1.end, speaker: $0) },
+                embeddings: Dictionary(uniqueKeysWithValues: lines.indices.map { ($0, [0, 1]) })
+            )),
+            loader: FakeLoader(seconds: 60)
+        )
+        let job = MeetingJob(tracks: [Track(kind: .mic, path: "/x")], language: "ko", modelID: "fake", modelDirectory: "/m")
+        return try await pipeline.run(job) { _ in }.speakers.map(\.shortVoice)
+    }
+
+    @Test func amongOnlyShortVoicesTheOneThatSpeaksMostIsClear() async throws {
+        #expect(try await shortVoices(of: [1, 3.5, 3]) == [[], nil, [1, 0]])
+        #expect(try await shortVoices(of: [2, 2]) == [nil, []])
+        #expect(try await shortVoices(of: [1]) == [nil])
+        #expect(try await shortVoices(of: [1, 12]) == [[], nil])
+    }
+
+    @Test func aJobWithoutBoundsIsRead() throws {
+        let job = EngineJob.transcribeMeeting(MeetingJob(tracks: [Track(kind: .mic, path: "/x")], language: "ko", modelID: "m", modelDirectory: "/m"))
+        let data = try JSONEncoder().encode(job)
+        #expect(String(bytes: data, encoding: .utf8)?.contains("speakers") == false)
+        #expect(try JSONDecoder().decode(EngineJob.self, from: data) == job)
     }
 
     @Test func voiceprintsFromAnotherEmbeddingModelAreIgnored() async throws {

@@ -13,6 +13,7 @@ extension PopoverModel {
         if draft.meetingID == nil {
             newTitle = AppLanguage.isUntitledMeeting(draft.title) ? "" : draft.title
             newAttendees = draft.attendeeIDs
+            newOthers = draft.others
         }
         // What was picked for this recording stays with the meeting it was picked for. Another one brings
         // its own mode, language and folder.

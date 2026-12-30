@@ -10,6 +10,25 @@ public enum AttendeeLimit {
     public static func fits(_ ids: some Sequence<UUID>, with chosen: [UUID]) -> Bool {
         Set(chosen).union(ids).count <= maximum
     }
+
+    /// What `others` comes to beside `listed` people. Nobody else means nothing when nobody is listed, and
+    /// a number gives way to the people who are added.
+    public static func others(_ others: Int?, with listed: Int) -> Int? {
+        guard let others else {
+            return nil
+        }
+        if others <= 0 {
+            return listed > 0 ? 0 : nil
+        }
+        let room = min(others, maximum - 1, maximum - listed)
+        return room > 0 ? room : nil
+    }
+
+    /// What can be picked beside `listed` people, in order: nobody else, automatic (nil), then 1 and up.
+    public static func othersChoices(with listed: Int) -> [Int?] {
+        let numbers = (1..<maximum).filter { $0 + listed <= maximum }.map(Optional.some)
+        return (listed > 0 ? [0] : []) + [nil] + numbers
+    }
 }
 
 /// Groups and attendee lists keep ids only, so these skip people who were deleted since.
