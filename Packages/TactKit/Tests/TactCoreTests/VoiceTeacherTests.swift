@@ -159,13 +159,13 @@ private final class HearingEngine: Engine {
         #expect(!note.teachesVoices)
     }
 
-    /// The quick measure finds what comparing every line with every other does.
-    @Test func measuresTheSameClearSpeechAsTheParts() {
-        var random = SeededRandom(state: 7)
+    /// The quick way finds what comparing every line with every other does.
+    @Test(arguments: [7, 8, 9]) func findsTheSameOverlapsAsHoldingEachLineAgainstAll(_ seed: UInt64) {
+        var random = SeededRandom(state: seed)
         var segments: [Segment] = []
         var start = 0.0
         for _ in 0..<400 {
-            start += Double.random(in: 0...6, using: &random)
+            start += Double.random(in: 0...12, using: &random)
             segments.append(Segment(start: start, end: start + Double.random(in: 0.5...15, using: &random), text: "t",
                                     speaker: Int.random(in: 0..<4, using: &random), track: .mic,
                                     quality: Float.random(in: 0.3...1, using: &random)))
@@ -174,7 +174,15 @@ private final class HearingEngine: Engine {
         let result = MeetingResult(segments: segments, speakers: [], modelID: "m", embeddingModelID: "e")
         let speech = ClearSpeech(segments)
         for speaker in 0..<4 {
-            let clear = VoiceParts.seconds(VoiceParts.parts(of: speaker, in: result) { _ in "" }.filter(\.isClear))
+            let parts = VoiceParts.parts(of: speaker, in: result) { "\($0)" }
+            let others = segments.filter { $0.speaker != speaker }
+            #expect(parts == segments.enumerated().filter { $0.element.speaker == speaker }.map { position, line in
+                let over = others.first { VoiceParts.overlap(line, $0) }
+                let range = TimeRange(start: line.start, end: line.end, quality: line.quality)
+                return VoicePart(id: position, range: range, text: line.text,
+                                 problem: VoiceParts.problem(range, overlapping: over.map { "\($0.speaker)" }))
+            })
+            let clear = VoiceParts.seconds(parts.filter(\.isClear))
             #expect(clear > 0)
             #expect(abs(speech.seconds(of: speaker) - clear) < 0.001)
         }
