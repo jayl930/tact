@@ -37,6 +37,6 @@ struct SpeakerLearning {
     }
 
     func learn(from recording: Recording, teacher: VoiceTeacher) {
-        Task { await teacher.learn(from: recording, speaker: speaker, as: person) }
+        teacher.learn(speaker, in: recording.id, as: person)
     }
 }

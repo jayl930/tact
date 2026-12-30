@@ -30,9 +30,21 @@ public final class TeachingSession: Identifiable {
         let speakers: [Int]
     }
 
+    /// A voice being added, and whose it is by now. It outlasts the page.
+    private final class Addition {
+        let voice: Int
+        var person: Person.ID
+
+        init(voice: Int, person: Person.ID) {
+            self.voice = voice
+            self.person = person
+        }
+    }
+
     /// Tells what plays on this page from what plays elsewhere.
     public let id = UUID()
     public private(set) var phase: Phase = .idle
+    /// What is taught from: while a file is split by voice, and if that fails, only its name.
     public private(set) var subtitle = ""
     public private(set) var voices: [Voice] = []
     /// Voice id -> ids of the parts the user keeps.
@@ -55,6 +67,7 @@ public final class TeachingSession: Identifiable {
     @ObservationIgnored private(set) var analyzing: Task<Void, Never>?
     /// A new one on every reset, so a voice still being added then doesn't show up in the next recording.
     @ObservationIgnored private var run = UUID()
+    @ObservationIgnored private var addition: Addition?
 
     private var library: Library { teacher.library }
     private var language: AppLanguage { teacher.language }
@@ -109,6 +122,7 @@ public final class TeachingSession: Identifiable {
     public func analyze(_ url: URL) {
         reset()
         title = url.deletingPathExtension().lastPathComponent
+        subtitle = title
         phase = .analyzing(0)
         let run = run
         analyzing = Task {
@@ -165,6 +179,7 @@ public final class TeachingSession: Identifiable {
         kept = [:]
         added = [:]
         adding = nil
+        addition = nil
         errors = [:]
         run = UUID()
     }
@@ -202,6 +217,9 @@ public final class TeachingSession: Identifiable {
             } else {
                 voices[position].personID = person
                 voices[position].label = library.person(person)?.name ?? voices[position].label
+                if let addition, addition.voice == voice {
+                    addition.person = person
+                }
                 if var clip = added[voice], clip.personID != person {
                     clip.personID = person
                     try library.update(clip)
@@ -270,6 +288,12 @@ public final class TeachingSession: Identifiable {
         return library.voiceStrength(of: person) != .strong
     }
 
+    /// The first voice left to learn after another, from the top again when there is none below it.
+    public func nextToLearn(after voice: Int? = nil) -> Int? {
+        let position = voices.firstIndex { $0.id == voice }.map { $0 + 1 } ?? 0
+        return (voices[position...] + voices[..<position]).first(where: needsLearning)?.id
+    }
+
     /// Learns from the kept parts and adds them to the person's voice as one sample.
     @discardableResult
     public func add(_ voice: Voice) -> Task<Void, Never>? {
@@ -310,6 +334,8 @@ public final class TeachingSession: Identifiable {
                 teacher.end(voice.speaker, in: recording)
             }
         }
+        let addition = Addition(voice: voice.id, person: person)
+        self.addition = addition
         adding = voice.id
         errors[voice.id] = nil
         var problem: String?
@@ -317,12 +343,11 @@ public final class TeachingSession: Identifiable {
         do {
             var heard = try await teacher.listen(to: parts(of: voice).kept, audioPath: voice.audioPath, person: person,
                                                  source: title, recordingID: recording)
-            // Whose it is by now: the name may have been put right meanwhile. A transcript knows that also
-            // once the page is closed.
+            // Whose it is by now: the name may have been put right meanwhile, also if the page is closed since.
             let now = if let recording {
                 teacher.person(of: voice.speaker, in: recording)
             } else {
-                run == self.run ? voices.first { $0.id == voice.id }?.personID : person
+                addition.person
             }
             if let now, recording.map({ !library.learnedVoice(of: now, from: $0) }) ?? true {
                 heard.personID = now
@@ -337,6 +362,7 @@ public final class TeachingSession: Identifiable {
             return
         }
         adding = nil
+        self.addition = nil
         errors[voice.id] = problem
         added[voice.id] = clip
     }

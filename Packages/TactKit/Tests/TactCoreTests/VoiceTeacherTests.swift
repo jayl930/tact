@@ -159,13 +159,13 @@ private final class HearingEngine: Engine {
         #expect(!note.teachesVoices)
     }
 
-    /// The quick measure finds what comparing every line with every other does.
-    @Test func measuresTheSameClearSpeechAsTheParts() {
-        var random = SeededRandom(state: 7)
+    /// The quick way finds what comparing every line with every other does.
+    @Test(arguments: [7, 8, 9]) func findsTheSameOverlapsAsHoldingEachLineAgainstAll(_ seed: UInt64) {
+        var random = SeededRandom(state: seed)
         var segments: [Segment] = []
         var start = 0.0
         for _ in 0..<400 {
-            start += Double.random(in: 0...6, using: &random)
+            start += Double.random(in: 0...12, using: &random)
             segments.append(Segment(start: start, end: start + Double.random(in: 0.5...15, using: &random), text: "t",
                                     speaker: Int.random(in: 0..<4, using: &random), track: .mic,
                                     quality: Float.random(in: 0.3...1, using: &random)))
@@ -174,7 +174,15 @@ private final class HearingEngine: Engine {
         let result = MeetingResult(segments: segments, speakers: [], modelID: "m", embeddingModelID: "e")
         let speech = ClearSpeech(segments)
         for speaker in 0..<4 {
-            let clear = VoiceParts.seconds(VoiceParts.parts(of: speaker, in: result) { _ in "" }.filter(\.isClear))
+            let parts = VoiceParts.parts(of: speaker, in: result) { "\($0)" }
+            let others = segments.filter { $0.speaker != speaker }
+            #expect(parts == segments.enumerated().filter { $0.element.speaker == speaker }.map { position, line in
+                let over = others.first { VoiceParts.overlap(line, $0) }
+                let range = TimeRange(start: line.start, end: line.end, quality: line.quality)
+                return VoicePart(id: position, range: range, text: line.text,
+                                 problem: VoiceParts.problem(range, overlapping: over.map { "\($0.speaker)" }))
+            })
+            let clear = VoiceParts.seconds(parts.filter(\.isClear))
             #expect(clear > 0)
             #expect(abs(speech.seconds(of: speaker) - clear) < 0.001)
         }
@@ -194,17 +202,32 @@ private final class HearingEngine: Engine {
 
         // Tried again, only that one is learned.
         engine.fail(note.systemURL.lastPathComponent, with: nil)
-        await teacher.learn(from: note, speaker: 1, as: people[1].id)
+        teacher.learn(1, in: note.id, as: people[1].id)
+        await teacher.finishLessons(of: note.id)
         #expect(try states(of: note) == [.learned, .learned, .learned])
         #expect(engine.heard.count == 4)
     }
 
-    @Test func aVoiceTheEngineCannotTellIsUnclear() async throws {
+    /// Only what the engine says of the audio is final. The rest can be tried again, and isn't done.
+    @Test(arguments: [EngineError.noSpeech, .unclearVoice, .unreadableAudio, .failed("No models"), .crashed])
+    func onlyTooLittleSpeechIsFinal(_ error: EngineError) async throws {
         let note = try note([(people[0], 5)])
-        engine.fail(note.micURL.lastPathComponent, with: .failed("Couldn't learn a voice from the selected segments."))
-        await teacher.learn(from: note, speaker: 0, as: people[0].id)
+        engine.fail(note.micURL.lastPathComponent, with: error)
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await teacher.finishLessons(of: note.id)
+        let isFinal = [EngineError.noSpeech, .unclearVoice, .unreadableAudio].contains(error)
+        #expect(try states(of: note) == [isFinal ? .unclear : .failed])
+        #expect(try lessons(of: note).areDone == isFinal)
+    }
+
+    @Test func otherLinesMayDoBetter() async throws {
+        let note = try note([(people[0], 5)])
+        engine.fail(note.micURL.lastPathComponent, with: .unclearVoice)
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await teacher.finishLessons(of: note.id)
+        // The window closed since: what went wrong is still known.
+        teacher.dropMeasured()
         #expect(try states(of: note) == [.unclear])
-        // Other lines may do better.
         var other = try #require(note.result)
         other.segments.removeLast()
         try library.update(note.id) { $0.result = other }
@@ -229,6 +252,63 @@ private final class HearingEngine: Engine {
         #expect(library.voiceClips.isEmpty)
     }
 
+    private func waitUntilHeard(_ count: Int = 1) async {
+        while engine.heard.count < count {
+            await Task.yield()
+        }
+    }
+
+    @Test func quickClicksAreLearnedOneAfterAnother() async throws {
+        let note = try note([(people[0], 5), (people[1], 4), (people[2], 3)])
+        engine.hold()
+        for index in 0..<3 {
+            teacher.learn(index, in: note.id, as: people[index].id)
+            teacher.learn(index, in: note.id, as: people[index].id)
+        }
+        #expect(try states(of: note) == [.learning, .learning, .learning])
+        await waitUntilHeard()
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(engine.heard.count == 1)
+        engine.letGo()
+        await teacher.finishLessons(of: note.id)
+        #expect(try states(of: note) == [.learned, .learned, .learned])
+        #expect(engine.heard.count == 3)
+    }
+
+    @Test func aSecondVoiceOfTheSamePersonAddsNoSecondSample() async throws {
+        let note = try note([(people[0], 5), (people[1], 4)])
+        let page = TeachingSession(teacher: teacher)
+        page.start(note)
+        engine.hold()
+        let adding = page.add(page.voices[1])
+        await waitUntilHeard()
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await waitUntilHeard(2)
+        _ = try queue.relabel(note.id, speaker: 1, as: people[0].id, languageName: "")
+        engine.letGo()
+        await adding?.value
+        await teacher.finishLessons(of: note.id)
+        #expect(library.voiceClips.map(\.personID) == [people[0].id])
+    }
+
+    @Test func aSpeakerNamedOtherwiseWhileTheyAreLearnedTeachesOnlyTheNewPerson() async throws {
+        for other in [people[1], nil] {
+            let note = try note([(people[0], 5)])
+            engine.hold()
+            teacher.learn(0, in: note.id, as: people[0].id)
+            await waitUntilHeard(engine.heard.count + 1)
+            _ = try queue.relabel(note.id, speaker: 0, as: other?.id, languageName: "")
+            engine.letGo()
+            await teacher.finishLessons(of: note.id)
+            // Someone else gets a turn of their own, asked for only then.
+            await teacher.finishLessons(of: note.id)
+            #expect(try states(of: note) == [other == nil ? .unnamed : .learned])
+            #expect(library.voiceClips.filter { $0.recordingID == note.id }.map(\.personID) == [other?.id].compactMap(\.self))
+        }
+    }
+
     // MARK: Pages
 
     @Test func tickedPartsMoveBetweenTheTwoHeadingsInOrderOfTime() throws {
@@ -248,6 +328,7 @@ private final class HearingEngine: Engine {
         let note = try note([(people[0], 5), (nil, 3)])
         let file = TeachingSession(teacher: teacher), page = TeachingSession(teacher: teacher)
         file.analyze(URL(fileURLWithPath: "/tmp/강연.m4a"))
+        #expect(file.subtitle == "강연")
         await file.analyzing?.value
         #expect(file.phase == .ready)
         #expect(file.subtitle == "강연 · 10분 · 2명")
@@ -277,9 +358,7 @@ private final class HearingEngine: Engine {
         page.start(note)
         engine.hold()
         let adding = page.addAll()
-        while engine.heard.isEmpty {
-            await Task.yield()
-        }
+        await waitUntilHeard()
         #expect(try states(of: note) == [.learning, .ready])
         // Closed, it goes on, and is asked for no second time.
         page.reset()
@@ -308,6 +387,48 @@ private final class HearingEngine: Engine {
         _ = try queue.relabel(note.id, speaker: 1, as: people[1].id, languageName: "")
         page.setPerson(people[1].id, for: 1)
         #expect(page.voices.count == 1)
+    }
+
+    @Test func aNamePutRightWhileAFileIsLearnedHoldsOnceThePageIsClosed() async throws {
+        let page = TeachingSession(teacher: teacher)
+        page.analyze(URL(fileURLWithPath: "/tmp/강연.m4a"))
+        await page.analyzing?.value
+        page.setPerson(people[0].id, for: 0)
+        engine.hold()
+        let adding = page.add(page.voices[0])
+        await waitUntilHeard()
+        page.setPerson(people[1].id, for: 0)
+        page.reset()
+        engine.letGo()
+        await adding?.value
+        #expect(library.voiceClips.map(\.personID) == [people[1].id])
+        #expect(page.phase == .idle)
+    }
+
+    @Test func aSpeakerNamedOtherwiseWhileThePageLearnsThemKeepsTheVoice() async throws {
+        for other in [people[1], nil] {
+            let note = try note([(people[0], 5)])
+            let page = TeachingSession(teacher: teacher)
+            page.start(note)
+            engine.hold()
+            let adding = page.add(page.voices[0])
+            await waitUntilHeard(engine.heard.count + 1)
+            _ = try queue.relabel(note.id, speaker: 0, as: other?.id, languageName: "")
+            engine.letGo()
+            await adding?.value
+            #expect(library.voiceClips.filter { $0.recordingID == note.id }.map(\.personID) == [other?.id].compactMap(\.self))
+            #expect(page.adding == nil)
+        }
+    }
+
+    @Test func theNextVoiceLeftToLearnIsBelowOrFromTheTopAgain() async throws {
+        let page = TeachingSession(teacher: teacher)
+        page.start(try note([(people[0], 6), (nil, 5), (people[1], 4), (people[2], 3)]))
+        #expect(page.nextToLearn() == 0)
+        #expect(page.nextToLearn(after: 0) == 2)
+        #expect(page.nextToLearn(after: 3) == 0)
+        await page.addAll()?.value
+        #expect(page.nextToLearn(after: 0) == nil)
     }
 
     @Test func aFailureStaysOnThePage() async throws {

@@ -37,6 +37,16 @@ struct TeachVoices: View {
             .animation(Motion.expand, value: picking)
         }
         .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { compact = $0 }
+        // Its parts can't be changed any more: on to the next one, or none.
+        .onChange(of: isOpenLearned) { _, learned in
+            if learned {
+                open = session.nextToLearn(after: open)
+            }
+        }
+    }
+
+    private var isOpenLearned: Bool {
+        session.voices.first { $0.id == open }.map(session.isLearned) ?? false
     }
 }
 
@@ -100,7 +110,11 @@ private struct VoiceRow: View {
             }
             Hairline()
         }
+        // For what opens and closes. A little wider than the row: the ring of a segment picked by keyboard is
+        // drawn around it.
+        .padding(.horizontal, Space.tight)
         .clipped()
+        .padding(.horizontal, -Space.tight)
     }
 
     /// The name, and a way to change who it is: a wrong pick can be put right here.
@@ -174,13 +188,14 @@ private struct VoiceRow: View {
     }
 
     /// The ticked parts first, so what will be learned is in sight; then the others. One that is ticked or
-    /// unticked moves to where it belongs, as the same row.
+    /// unticked moves to where it belongs, as the same row. Lazy: a long note has hundreds.
     private func parts(_ kept: [VoicePart], _ others: [VoicePart]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let playing = listener.playing.flatMap { $0.owner == session.id && $0.voice == voice.id ? $0.part : nil }
+        return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(PartLine.lines(kept, others)) { line in
                 switch line {
-                case .part(let part):
-                    PartRow(session: session, voice: voice, part: part)
+                case .part(let part, let isKept):
+                    PartRow(session: session, voice: voice, part: part, isKept: isKept, isPlaying: playing == part.id)
                 case .heading:
                     Text(tr("Not selected", "선택 안 한 구간"))
                         .textRole(.small)
@@ -246,10 +261,11 @@ private struct PartRow: View {
     let session: TeachingSession
     let voice: TeachingSession.Voice
     let part: VoicePart
+    /// Told from outside: a row that asked itself would be drawn again with every other one's tick.
+    let isKept: Bool
+    let isPlaying: Bool
 
     var body: some View {
-        let isKept = session.kept[voice.id]?.contains(part.id) ?? false
-        let isPlaying = listener.playing == VoiceListener.Place(owner: session.id, voice: voice.id, part: part.id)
         HoverRow(radius: 8, selected: isPlaying) {
             session.toggle(part.id, of: voice.id)
         } content: {
@@ -292,18 +308,18 @@ private struct PartRow: View {
 
 /// What is listed under a voice: its parts, and the heading over the ones that aren't ticked.
 private enum PartLine: Identifiable {
-    case part(VoicePart)
+    case part(VoicePart, isKept: Bool)
     case heading
 
     var id: Int {
         switch self {
-        case .part(let part): part.id
+        case .part(let part, _): part.id
         case .heading: -1
         }
     }
 
     static func lines(_ kept: [VoicePart], _ others: [VoicePart]) -> [PartLine] {
-        kept.map(PartLine.part) + (others.isEmpty ? [] : [.heading]) + others.map(PartLine.part)
+        kept.map { .part($0, isKept: true) } + (others.isEmpty ? [] : [.heading]) + others.map { .part($0, isKept: false) }
     }
 }
 
