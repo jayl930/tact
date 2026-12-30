@@ -56,7 +56,8 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
     /// a deck with it, every time a view is rebuilt. Only touched on `queue`, like all below.
     private var graph: PlaybackGraph?
     private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
-    /// What hands over the stretches that play, and the files it reads, opened when first needed.
+    /// What hands over the stretches that play, and the files it reads, opened when first needed. They are
+    /// opened on `queue` too, so they always belong to the open tracks.
     private var feed: StretchFeed?
     private var feedTracks: [StretchFeed.Track] = []
     private var observer: (any NSObjectProtocol)?
@@ -117,20 +118,23 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
     }
 
     @MainActor func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
-        play(started: started) { deck, _ in deck.start(from: seconds) }
+        play(started: started, start: { deck, _ in deck.start(from: seconds) })
     }
 
     @MainActor func play(_ stretches: PlayStretches, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
-        play(started: started) { deck, request in deck.start(stretches, in: request) }
+        play(started: started, opening: { $0.openFeedTracks() }, start: { deck, request in deck.start(stretches, in: request) })
     }
 
+    /// What `opening` does goes on under the sound before, which plays until everything is there for the next.
     @MainActor private func play(started: @escaping @MainActor @Sendable (PlayingSound?) -> Void,
+                                 opening: @escaping @Sendable (AudioDeck) -> Void = { _ in },
                                  start: @escaping @Sendable (AudioDeck, _ request: Int) -> PlayingSound?) {
         let request = takeNumber()
         Self.queue.async { [self] in
             guard isLast(request) else {
                 return
             }
+            opening(self)
             let ready = makeReady()
             // Looked at again: a pause or another place may have been asked for while the device started.
             guard isLast(request) else {
@@ -200,13 +204,21 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         return start(nodes)
     }
 
+    /// Opens the files the stretches are read from, once for the open tracks. Asking for the length is what
+    /// takes long, 12 ms for three hours: a recording's file has to be gone through for it.
+    private func openFeedTracks() {
+        guard feedTracks.isEmpty else {
+            return
+        }
+        feedTracks = tracks.map { track in
+            let file = (try? AVAudioFile(forReading: track.file.url)) ?? track.file
+            _ = file.length
+            return StretchFeed.Track(file: file, node: track.node)
+        }
+    }
+
     /// Starts every track with these stretches. The first second is ready before that, the rest follows.
     private func start(_ stretches: PlayStretches, in request: Int) -> PlayingSound? {
-        if feedTracks.isEmpty {
-            feedTracks = tracks.map { track in
-                StretchFeed.Track(file: (try? AVAudioFile(forReading: track.file.url)) ?? track.file, node: track.node)
-            }
-        }
         // Held weakly: the nodes keep this, and the deck keeps the nodes.
         let feed = StretchFeed(tracks: feedTracks, stretches: stretches) { [weak self] end in
             Self.queue.async { [weak self] in self?.goOn(after: end, in: request) }
