@@ -175,7 +175,13 @@ final class MainWindowController {
                     return true
                 }
                 guard let self, let window, event.window === window, !(window.firstResponder is NSText),
-                      let command = Self.command(for: event), self.navigation.takes(command) else {
+                      let command = Self.command(for: event) else {
+                    return false
+                }
+                if self.navigation.menuOpen {
+                    return self.holds(command, under: window)
+                }
+                guard self.navigation.takes(command) else {
                     return false
                 }
                 self.navigation.send(command)
@@ -183,6 +189,19 @@ final class MainWindowController {
             }
             return taken ? nil : event
         }
+    }
+
+    /// A key pressed while a menu is open does nothing to the page behind it, and doesn't beep. Space stops a
+    /// voice that is heard. With the keyboard going from button to button, Space presses the one it is on.
+    private func holds(_ command: Navigation.Command, under window: NSWindow) -> Bool {
+        guard command == .playPause else {
+            return true
+        }
+        if NSApp.isFullKeyboardAccessEnabled, window.firstResponder !== window {
+            return false
+        }
+        model.listener.stop()
+        return true
     }
 
     private static func command(for event: NSEvent) -> Navigation.Command? {

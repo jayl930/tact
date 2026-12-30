@@ -53,6 +53,8 @@ final class Navigation {
     var choosingFilter = false
     /// The panel that adds a favorite is open, over any page.
     var addingFavorite = false
+    /// A menu hangs over the page (`menuHost`). Only keys ask, so nothing is drawn again for it.
+    @ObservationIgnored var menuOpen = false
     var filterTab = FilterTab.days
     /// The picked transcript.
     var transcript: UUID?
@@ -98,8 +100,8 @@ final class Navigation {
 
     /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
     func takes(_ command: Command) -> Bool {
-        // The page is behind the intro or the panel.
-        guard !showsIntro, !addingFavorite else {
+        // The page is behind the intro, the panel or a menu.
+        guard !showsIntro, !addingFavorite, !menuOpen else {
             return false
         }
         return switch command {
@@ -247,7 +249,7 @@ struct MainWindow: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
                 .padding([.top, .trailing, .bottom], 8)
         }
-        .menuHost()
+        .menuHost { navigation.menuOpen = $0 }
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
         .ignoresSafeArea()
