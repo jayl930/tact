@@ -59,7 +59,8 @@ import Testing
     }
 
     /// Plays the stretches of these files, handing over more only as they are played.
-    private func play(_ urls: [URL], speed: Float = 1, fade: Double = StretchFeed.fade) throws -> [Float] {
+    private func play(_ urls: [URL], only places: [ClosedRange<Double>]? = nil, speed: Float = 1,
+                      fade: Double = StretchFeed.fade) throws -> [Float] {
         let graph = try graph(speed: speed)
         let tracks = try urls.map { url in
             let track = StretchFeed.Track(file: try AVAudioFile(forReading: url), node: AVAudioPlayerNode())
@@ -68,7 +69,7 @@ import Testing
             return track
         }
         defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
-        let stretches = try #require(PlayStretches(places, duration: duration))
+        let stretches = try #require(PlayStretches(places ?? self.places, duration: duration))
         let feed = StretchFeed(tracks: tracks, stretches: stretches, fade: fade) { _ in }
         try #require(graph.startAnew())
         defer { graph.engine.stop() }
@@ -133,6 +134,44 @@ import Testing
     @Test func hardlyAnythingOfTheOthersIsHeardInARecording() throws {
         let heard = try play([track(theirs: 0, others: 0.9, aac: true)])
         #expect(loudest(heard) < 0.05)
+    }
+
+    /// A long stretch is read in pieces. In a recording they have to fit together as if it was read in one go.
+    @Test(arguments: [44_100, 48_000] as [Double]) func aLongStretchIsTheFileItself(rate: Double) throws {
+        let url = try track(theirs: 0.5, others: 0.9, rate: rate, aac: true)
+        let whole = try AVAudioFile(forReading: url)
+        let format = whole.processingFormat
+        let skipped = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
+        let straight = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(8 * rate)))
+        try read(whole, into: skipped)
+        try read(whole, into: straight)
+        let graph = try graph(speed: 1)
+        let node = AVAudioPlayerNode()
+        graph.engine.attach(node)
+        graph.engine.connect(node, to: graph.mixer, format: format)
+        try #require(graph.startAnew())
+        defer { graph.engine.stop() }
+        node.scheduleBuffer(straight)
+        node.play()
+        let expected = try render(graph, seconds: 8.2)
+        let heard = try play([url], only: [1...9], fade: 0)
+        try #require(heard.count == expected.count)
+        #expect(loudest(expected) > 0.3)
+        // The mixer rounds, to a few ten-millionths.
+        let wrong = heard.indices.filter { abs(heard[$0] - expected[$0]) > 0.00001 }
+        #expect(wrong.isEmpty, "\(wrong.count) samples, from \(wrong.first ?? 0) to \(wrong.last ?? 0)")
+    }
+
+    /// Fills the buffer from where the file is.
+    private func read(_ file: AVAudioFile, into buffer: AVAudioPCMBuffer) throws {
+        let part = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: buffer.frameCapacity))
+        let (from, into) = (try #require(part.floatChannelData)[0], try #require(buffer.floatChannelData)[0])
+        while buffer.frameLength < buffer.frameCapacity {
+            try file.read(into: part, frameCount: buffer.frameCapacity - buffer.frameLength)
+            try #require(part.frameLength > 0)
+            (into + Int(buffer.frameLength)).update(from: from, count: Int(part.frameLength))
+            buffer.frameLength += part.frameLength
+        }
     }
 
     /// The deck itself, from being asked to the last sample.
