@@ -294,7 +294,8 @@ struct PlaybackGraph: @unchecked Sendable {
 }
 
 /// The nodes of one sound, for telling how far it is. Safe to hand over, because the main actor only reads
-/// their clock, and only between the deck's answer and its own next request, when the queue leaves them alone.
+/// their clock. The queue may hand them more stretches at the same time, which a node allows, and it stops them
+/// only after the player has asked for something else and let go of this.
 private struct PlayingNodes: @unchecked Sendable {
     let nodes: [AVAudioPlayerNode]
 
