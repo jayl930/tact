@@ -58,11 +58,12 @@ public enum VoiceJoining {
 
     /// The same call when nobody said that no one else came: people who aren't listed may be in it. One clear
     /// voice on a side is the side's person, with its short voices; several are several people, and which of
-    /// them is the one listed is anyone's guess.
-    public static func joinOpenCall(_ result: MeetingResult, me: UUID, other: UUID) -> MeetingResult {
+    /// them is the one listed is anyone's guess. Without `other`, when a number of them came for sure, only
+    /// the user's side is settled: the mic is the user's however many there are on the other.
+    public static func joinOpenCall(_ result: MeetingResult, me: UUID, other: UUID?) -> MeetingResult {
         var result = result
         let tracks = tracks(in: result)
-        for (track, person) in [(TrackKind.mic, me), (.system, other)] {
+        for case let (track, person?) in [(TrackKind.mic, me), (.system, other)] {
             let own = result.speakers.indices.filter {
                 tracks[result.speakers[$0].index] == track && result.speakers[$0].joined == nil
             }

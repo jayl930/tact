@@ -118,10 +118,10 @@ extension ProcessingQueue {
         let expected = library.expectedPeople(in: recording)
         let others = library.others(in: recording)
         var result = result
-        if others ?? 0 == 0, library.isSurelyOnline(recording), let me = library.me, expected.count == 2, expected.contains(me),
+        if library.isSurelyOnline(recording), let me = library.me, expected.count == 2, expected.contains(me),
            let other = expected.first(where: { $0 != me }) {
-            result = others == nil ? VoiceJoining.joinOpenCall(result, me: me, other: other)
-                : VoiceJoining.joinCall(result, me: me, other: other)
+            result = others == 0 ? VoiceJoining.joinCall(result, me: me, other: other)
+                : VoiceJoining.joinOpenCall(result, me: me, other: others == nil ? other : nil)
         }
         return VoiceJoining.join(result, expected: expected, others: others ?? 0, voiceprints: library.voiceprints)
     }

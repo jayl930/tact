@@ -176,8 +176,21 @@ private actor Recorder: Engine {
 
     // MARK: A number
 
-    @Test func aNumberNeverMakesACallOfTwo() {
-        #expect(join(call(1), recording([ana], others: 1)) == call(1))
+    /// The mic is the user's, but the one voice of the other side needn't be the person listed.
+    @Test func aNumberNamesOnlyTheUser() {
+        #expect(join(call(1), recording([ana], others: 1)).speakers.map(\.personID) == [me, nil])
+        #expect(join(call(3), recording([ana], others: 2)).speakers.map(\.personID) == [me, nil, nil, nil])
+    }
+
+    /// With a number, a short piece of the user's own voice became one more participant and the user lost the name.
+    @Test func aNumberKeepsTheUsersShortVoiceTheirs() {
+        let heard = result([voice(0, Self.voices[0], talk: 400), voice(1, Self.voices[0], talk: 11, short: Self.voices[0])]
+            + (2..<5).map { voice($0, Self.voices[$0]) }, mic: 2)
+        for others in [1, 2, 3, 4] {
+            let speakers = join(heard, recording([ana], others: others)).speakers
+            #expect(speakers.map(\.joined) == [nil, 0, nil, nil, nil])
+            #expect(speakers.map(\.personID) == [me, me, nil, nil, nil])
+        }
     }
 
     /// The user's voice in two on the mic, and `count` others.
@@ -188,9 +201,9 @@ private actor Recorder: Engine {
 
     @Test func aNumberMakesRoomBeforeItIsCrowded() {
         // The user, Ana and one more: a fourth voice is one too many, a third isn't.
-        #expect(join(splitVoice(others: 2), recording([ana], others: 1)).speakers[1].joined == 0)
-        #expect(join(splitVoice(others: 1), recording([ana], others: 1)).speakers[1].joined == nil)
-        #expect(join(splitVoice(others: 2), recording([ana], others: 2)).speakers[1].joined == nil)
+        #expect(join(splitVoice(others: 2), recording([ana], others: 1, mode: .hybrid)).speakers[1].joined == 0)
+        #expect(join(splitVoice(others: 1), recording([ana], others: 1, mode: .hybrid)).speakers[1].joined == nil)
+        #expect(join(splitVoice(others: 2), recording([ana], others: 2, mode: .hybrid)).speakers[1].joined == nil)
     }
 
     /// Ana is missing and known not to be the short voice. It can still be someone who isn't listed.
