@@ -93,6 +93,7 @@ final class MainWindowController {
                 .environment(model.models)
                 .environment(model.neuralEngine)
                 .environment(model.voices)
+                .environment(model.listener)
                 .environment(model.uploader)
                 .environment(model.plugins)
                 .environment(model.summarizer)
