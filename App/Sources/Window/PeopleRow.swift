@@ -42,7 +42,7 @@ struct PeopleRow: View {
             height = tall
             measured(tall)
         }
-        .offset(y: away ? -height : 0)
+        .offset(y: away ? -height - RowClip.over : 0)
         .animation(Motion.expand, value: away)
         .allowsHitTesting(!away)
         .onChange(of: canEdit) {
@@ -81,5 +81,15 @@ struct PeopleRow: View {
                 }
             }
         }
+    }
+}
+
+/// Clips the text and the row over it, a little above their top: the chips start right there, and the ring of
+/// one whose menu is open goes round it.
+struct RowClip: Shape {
+    static let over: CGFloat = Space.tight
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - Self.over, width: rect.width, height: rect.height + Self.over))
     }
 }

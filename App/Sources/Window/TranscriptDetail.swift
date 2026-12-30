@@ -364,7 +364,7 @@ struct TranscriptDetail: View {
             }
         }
         // The row folds away under the header, not over it.
-        .clipped()
+        .clipShape(RowClip())
     }
 
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph], alone: Bool) -> some View {
