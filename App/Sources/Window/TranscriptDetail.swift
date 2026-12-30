@@ -391,6 +391,10 @@ extension TranscriptDetail {
         place.stay()
         spokenBy = speaker.map { SpokenBy(speaker: $0, search: navigation.transcriptSearch) }
         place.fold.open()
+        // Opening the menu may have taken the text away from what is played.
+        if speaker != nil, player.isPlaying {
+            following.comeBack()
+        }
     }
 
     /// Shows everything again around a paragraph, which stays where it is on screen.

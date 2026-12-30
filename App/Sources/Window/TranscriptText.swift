@@ -127,6 +127,11 @@ struct TranscriptText<Row: View>: View {
             act(layout.settled())
             rest.stirs(in: layout)
         }
+        .onChange(of: following.returns) {
+            if let line = cursor.line {
+                act(layout.aim(at: line))
+            }
+        }
         .task(id: layout.width) {
             try? await Task.sleep(for: TextLayout.settle)
             if !Task.isCancelled {
