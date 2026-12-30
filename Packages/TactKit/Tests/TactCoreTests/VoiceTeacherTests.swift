@@ -378,6 +378,38 @@ private final class HearingEngine: Engine {
         #expect(page.voices.count == 1)
     }
 
+    @Test func aNamePutRightWhileAFileIsLearnedHoldsOnceThePageIsClosed() async throws {
+        let page = TeachingSession(teacher: teacher)
+        page.analyze(URL(fileURLWithPath: "/tmp/강연.m4a"))
+        await page.analyzing?.value
+        page.setPerson(people[0].id, for: 0)
+        engine.hold()
+        let adding = page.add(page.voices[0])
+        await waitUntilHeard()
+        page.setPerson(people[1].id, for: 0)
+        page.reset()
+        engine.letGo()
+        await adding?.value
+        #expect(library.voiceClips.map(\.personID) == [people[1].id])
+        #expect(page.phase == .idle)
+    }
+
+    @Test func aSpeakerNamedOtherwiseWhileThePageLearnsThemKeepsTheVoice() async throws {
+        for other in [people[1], nil] {
+            let note = try note([(people[0], 5)])
+            let page = TeachingSession(teacher: teacher)
+            page.start(note)
+            engine.hold()
+            let adding = page.add(page.voices[0])
+            await waitUntilHeard(engine.heard.count + 1)
+            _ = try queue.relabel(note.id, speaker: 0, as: other?.id, languageName: "")
+            engine.letGo()
+            await adding?.value
+            #expect(library.voiceClips.filter { $0.recordingID == note.id }.map(\.personID) == [other?.id].compactMap(\.self))
+            #expect(page.adding == nil)
+        }
+    }
+
     @Test func aFailureStaysOnThePage() async throws {
         let note = try note([(people[0], 5)])
         engine.fail(note.micURL.lastPathComponent, with: .crashed)
