@@ -25,7 +25,11 @@ final class Uploader {
         var meetingID: UUID?
         var isNew = false
         var name = ""
-        var attendeeIDs: [UUID] = []
+        var attendeeIDs: [UUID] = [] {
+            didSet { others = OtherPeople.kept(others, with: attendeeIDs.count) }
+        }
+        /// How many people come besides them, as `Meeting.others`.
+        var others: Int?
         /// Nil goes with the meeting.
         var language: String?
         var place: SavePlace?
@@ -107,6 +111,7 @@ final class Uploader {
                     language: draft.language,
                     folderID: library.folder(draft.folderID)?.id,
                     attendeeIDs: draft.attendeeIDs,
+                    others: draft.others,
                     audioDirectory: directory.path,
                     micFileName: target.lastPathComponent,
                     hasSystemTrack: false
@@ -152,6 +157,7 @@ final class Uploader {
             // The next file is likely from the same meeting, so only its name and people start over.
             choice.name = ""
             choice.attendeeIDs = []
+            choice.others = nil
             return id
         case .failed:
             error = library.recording(id)?.lastError

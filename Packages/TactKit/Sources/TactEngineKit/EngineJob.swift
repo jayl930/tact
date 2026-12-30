@@ -37,15 +37,29 @@ public enum TrackKind: String, Codable, Sendable, CaseIterable {
     case system
 }
 
+/// How many speakers a track can have. Nil leaves that end open.
+public struct SpeakerBounds: Codable, Sendable, Equatable {
+    public var least: Int?
+    public var most: Int?
+
+    public init(least: Int? = nil, most: Int? = nil) {
+        self.least = least
+        self.most = most
+    }
+}
+
 /// One recorded track. All tracks of a meeting start at the same instant (the writer pads with silence),
 /// so no offsets are needed.
 public struct Track: Codable, Sendable, Equatable {
     public var kind: TrackKind
     public var path: String
+    /// Nil: the voices alone tell how many there are.
+    public var speakers: SpeakerBounds?
 
-    public init(kind: TrackKind, path: String) {
+    public init(kind: TrackKind, path: String, speakers: SpeakerBounds? = nil) {
         self.kind = kind
         self.path = path
+        self.speakers = speakers
     }
 }
 

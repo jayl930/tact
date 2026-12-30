@@ -407,6 +407,7 @@ private func result(_ segments: [Segment]) -> MeetingResult {
         try db.write { db in
             var values = try meeting.databaseDictionary
             values["fileName"] = nil
+            values["others"] = nil
             values["summaryRule"] = nil
             values["showsLive"] = nil
             values["presentation"] = nil

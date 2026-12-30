@@ -320,7 +320,7 @@ import TactEngineKit
             for (index, id) in meetings.enumerated() {
                 let own = index == 1 ? folders.last?.id : nil
                 try Meeting(id: id, name: "\(index)", colorIndex: 0, mode: .inPerson, language: "en", folderID: own, position: index)
-                    .insert(db, without: ["showsLive", "presentation"])
+                    .insert(db, without: ["showsLive", "presentation", "others"])
                 try db.execute(sql: "UPDATE meeting SET summaryRule = ? WHERE id = ?", arguments: [rules[index], id])
             }
             for (row, id) in zip(rows, recordings) {
@@ -333,7 +333,7 @@ import TactEngineKit
                 recording.lastError = row.file == nil ? Recording.fileErrorPrefix + "Add a folder first." : nil
                 recording.exportPath = row.file
                 recording.summaryPath = row.summary
-                try recording.insert(db, without: ["summaryFolderID", "detectsLanguage", "modePicked"])
+                try recording.insert(db, without: ["summaryFolderID", "detectsLanguage", "modePicked", "others"])
             }
         }
         return Old(db: db, meetings: meetings, recordings: recordings)

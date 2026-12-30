@@ -185,7 +185,7 @@ struct IntroPopover: View {
             Text(Someone.weekly).font(.system(size: 17, weight: .semibold)).kerning(-0.2).frame(height: 20)
             HStack(spacing: 7) {
                 AvatarStack(Someone.team.map(\.avatar), ring: Palette.tile)
-                Text(AppLanguage.people(4)).textRole(.secondary).foregroundStyle(Palette.secondary)
+                Text(AppLanguage.people(4, others: nil, nobody: "")).textRole(.secondary).foregroundStyle(Palette.secondary)
                 Spacer(minLength: 0)
                 FoldArrow(isOpen: true).foregroundStyle(Palette.secondary)
             }
