@@ -150,7 +150,7 @@ private func automatic(hasSystemTrack: Bool = true) -> Recording {
         try db.write { db in
             for (position, mode) in [MeetingMode.inPerson, .online, .hybrid].enumerated() {
                 try Meeting(name: mode.rawValue, colorIndex: 0, mode: mode, language: position == 0 ? "ko" : "en",
-                            folderID: nil, position: position).insert(db, without: ["showsLive", "presentation"])
+                            folderID: nil, position: position).insert(db, without: ["showsLive", "presentation", "others"])
             }
         }
         try AppDatabase.migrator.migrate(db)
@@ -239,7 +239,7 @@ private actor Listener: Engine {
         try AppDatabase.migrator.migrate(db, upTo: "v19-meeting-switches")
         var recording = automatic()
         recording.language = "ko"
-        try db.write { try recording.insert($0, without: ["detectsLanguage", "modePicked"]) }
+        try db.write { try recording.insert($0, without: ["detectsLanguage", "modePicked", "others"]) }
         try AppDatabase.migrator.migrate(db)
         let library = Library(db: db)
         #expect(library.recordings.map(\.language) == ["ko"])

@@ -194,13 +194,17 @@ public struct EnginePipeline: Sendable {
     }
 
     /// A voice of short lines alone gets a second print from all of them in one piece: a word at a time is
-    /// too little to tell whose it is. Left out when a track has no other voice it could be.
+    /// too little to tell whose it is. Left out when a track has no other voice it could be. With only short
+    /// voices on a track, the one that speaks most is the clear one.
     private func listenAgain(to outputs: inout [TrackOutput]) async throws {
         for index in outputs.indices {
             let output = outputs[index]
             let lines = Dictionary(grouping: output.utterances) { SpeakerAssignment.speaker(for: $0, in: output.diarization.turns) ?? 0 }
-            let short = lines.filter { ShortVoice.isShort($0.value) }
-            guard !short.isEmpty, short.count < lines.count else {
+            var short = lines.filter { ShortVoice.isShort($0.value) }
+            if short.count == lines.count, let clear = Self.mostSpeech(in: lines) {
+                short[clear] = nil
+            }
+            guard !short.isEmpty else {
                 continue
             }
             try Task.checkCancellation()
@@ -215,6 +219,12 @@ public struct EnginePipeline: Sendable {
                 outputs[index].shortVoices[speaker] = voice
             }
         }
+    }
+
+    private static func mostSpeech(in lines: [Int: [Utterance]]) -> Int? {
+        let seconds = lines.mapValues { $0.reduce(0) { $0 + max(0, $1.end - $1.start) } }
+        // In order, so the same recording always gives the same one.
+        return seconds.sorted { $0.key < $1.key }.max { $0.value < $1.value }?.key
     }
 
     /// Puts the tracks on one timeline and gives every (track, local speaker) a global index, matched

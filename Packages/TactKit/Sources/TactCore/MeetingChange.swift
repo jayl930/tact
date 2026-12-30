@@ -116,13 +116,14 @@ extension ProcessingQueue {
     /// Puts voices together that are one person's, as far as who was there tells it.
     func join(_ result: MeetingResult, in recording: Recording) -> MeetingResult {
         let expected = library.expectedPeople(in: recording)
-        let meeting = library.meetings.first { $0.id == recording.meetingID }
-        let online = recording.mode == .online && recording.hasSystemTrack && (recording.modePicked == true || meeting?.mode == .online)
+        let others = library.others(in: recording)
         var result = result
-        if online, let me = library.me, expected.count == 2, expected.contains(me), let other = expected.first(where: { $0 != me }) {
-            result = VoiceJoining.joinCall(result, me: me, other: other)
+        if others ?? 0 == 0, library.isSurelyOnline(recording), let me = library.me, expected.count == 2, expected.contains(me),
+           let other = expected.first(where: { $0 != me }) {
+            result = others == nil ? VoiceJoining.joinOpenCall(result, me: me, other: other)
+                : VoiceJoining.joinCall(result, me: me, other: other)
         }
-        return VoiceJoining.join(result, expected: expected, voiceprints: library.voiceprints)
+        return VoiceJoining.join(result, expected: expected, others: others ?? 0, voiceprints: library.voiceprints)
     }
 
     /// The file Tact wrote goes to its new meeting's folder, or stays where it is when that has none, under

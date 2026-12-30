@@ -31,11 +31,22 @@ import Testing
         #expect(!isIdentified(recording(usual)))
     }
 
+    @Test func peopleWhoAreNotListedCountAsSomeoneElse() {
+        var budget = recording("Budget")
+        for (others, known) in [(nil, false), (0, false), (1, true)] as [(Int?, Bool)] {
+            budget.others = others
+            #expect(isIdentified(budget) == known)
+        }
+        budget.title = usual
+        #expect(!isIdentified(budget))
+    }
+
     @Test func becomesAnotherMeetingWithItsSettings() {
         let weekly = UUID(), folder = UUID()
         var changed = recording(usual)
         changed.refile(as: MeetingAnswer(meetingID: weekly, title: "Weekly", mode: .inPerson, language: "en",
-                                         folderID: folder, attendeeIDs: [minho]), lastTitle: usual)
+                                         folderID: folder, attendeeIDs: [minho], others: 2), lastTitle: usual)
+        #expect(changed.others == 2)
         #expect(changed.meetingID == weekly)
         #expect(changed.title == "Weekly")
         #expect(changed.language == "en")

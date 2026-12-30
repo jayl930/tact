@@ -27,9 +27,10 @@ public struct MeetingAnswer: Equatable, Sendable {
 
 extension Recording {
     /// The user has said what it is, so there is nothing to ask: it is a saved meeting, or a new one with a
-    /// name they gave it and somebody there besides them. `isMe` tells the user among the people.
+    /// name they gave it and somebody there besides them, listed or not. `isMe` tells the user among the people.
     public func isIdentified(isMe: (Person.ID) -> Bool) -> Bool {
-        meetingID != nil || !AppLanguage.isUntitledMeeting(title) && attendeeIDs.contains { !isMe($0) }
+        let someoneCame = (others ?? 0) > 0 || attendeeIDs.contains { !isMe($0) }
+        return meetingID != nil || !AppLanguage.isUntitledMeeting(title) && someoneCame
     }
 
     /// Becomes another meeting while it is recorded, or gets other people or other settings. Automatic can

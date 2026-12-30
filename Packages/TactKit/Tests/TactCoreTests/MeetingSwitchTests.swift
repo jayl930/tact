@@ -13,7 +13,7 @@ import Testing
         try db.write { db in
             for position in 0..<2 {
                 try Meeting(name: "\(position)", colorIndex: 0, folderID: nil, position: position)
-                    .insert(db, without: ["showsLive", "presentation"])
+                    .insert(db, without: ["showsLive", "presentation", "others"])
             }
         }
         try migrator.migrate(db)
