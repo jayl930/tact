@@ -66,6 +66,7 @@ extension ProcessingQueue {
         for person in named where !moved.attendeeIDs.contains(person) {
             moved.attendeeIDs.append(person)
         }
+        moved.others = meeting?.others
         // A file stays when the new meeting keeps its transcripts in Tact: nobody asked for it to go.
         if let meeting, library.folder(meeting.folderID) != nil || recording.exportPath == nil {
             moved.folderID = library.folder(meeting.folderID)?.id
@@ -78,6 +79,7 @@ extension ProcessingQueue {
             $0.meetingID = moved.meetingID
             $0.title = moved.title
             $0.attendeeIDs = moved.attendeeIDs
+            $0.others = moved.others
             $0.folderID = moved.folderID
             $0.result = moved.result
         }

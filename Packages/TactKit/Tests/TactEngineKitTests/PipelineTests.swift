@@ -36,7 +36,8 @@ final class Box<Value: Sendable>: @unchecked Sendable {
 
 struct FailingDiarizer: Diarizer {
     let embeddingModelID = "fail"
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         throw EngineError.failed("no models")
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {
@@ -81,7 +82,8 @@ private struct HalfLoader: AudioLoading {
 /// One voice, the same on every track.
 private struct OneVoice: Diarizer {
     let embeddingModelID = "m"
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         Diarization(turns: [SpeakerTurn(start: 0, end: 4, speaker: 0)], embeddings: [0: [1, 0]])
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] { [] }
@@ -188,7 +190,8 @@ struct FakeDiarizer: Diarizer {
     var result: Diarization
     /// What `embed` returns for a span starting at each second; [1, 0] otherwise.
     var spanEmbeddings: [Double: [Float]] = [:]
-    func diarize(_ audio: AudioSamples, progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
+    func diarize(_ audio: AudioSamples, speakers: SpeakerBounds?,
+                 progress: @escaping @Sendable (Double) -> Void) async throws -> Diarization {
         result
     }
     func embed(_ audio: AudioSamples, spans: [TimeRange]) async throws -> [[Float]] {

@@ -122,7 +122,7 @@ public struct EnginePipeline: Sendable {
         let diarization: Diarization
         var speakersFailed = false
         do {
-            diarization = try await diarizer.diarize(audio) { progress(.findingSpeakers, 0.15 * $0) }
+            diarization = try await diarizer.diarize(audio, speakers: track.speakers) { progress(.findingSpeakers, 0.15 * $0) }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -318,7 +318,7 @@ public struct EnginePipeline: Sendable {
     func run(_ job: ClipJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> ClipResult {
         progress(EngineProgress(stage: .loading, fraction: 0))
         let audio = try loader.load(path: job.path)
-        let diarization = try await diarizer.diarize(audio) { fraction in
+        let diarization = try await diarizer.diarize(audio, speakers: nil) { fraction in
             progress(EngineProgress(stage: .findingSpeakers, fraction: fraction))
         }
         let bySpeaker = Dictionary(grouping: diarization.turns, by: \.speaker)
