@@ -189,7 +189,7 @@ private struct LessonRow: View {
         guard let person = lesson.group.personID else {
             return
         }
-        Task { await teacher.learn(from: recording, speaker: lesson.speaker, as: person) }
+        teacher.learn(lesson.speaker, in: recording.id, as: person)
     }
 
     private var isPlaying: Bool {

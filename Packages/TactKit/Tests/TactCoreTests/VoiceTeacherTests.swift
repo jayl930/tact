@@ -194,7 +194,8 @@ private final class HearingEngine: Engine {
 
         // Tried again, only that one is learned.
         engine.fail(note.systemURL.lastPathComponent, with: nil)
-        await teacher.learn(from: note, speaker: 1, as: people[1].id)
+        teacher.learn(1, in: note.id, as: people[1].id)
+        await teacher.finishLessons(of: note.id)
         #expect(try states(of: note) == [.learned, .learned, .learned])
         #expect(engine.heard.count == 4)
     }
@@ -204,7 +205,8 @@ private final class HearingEngine: Engine {
     func onlyTooLittleSpeechIsFinal(_ error: EngineError) async throws {
         let note = try note([(people[0], 5)])
         engine.fail(note.micURL.lastPathComponent, with: error)
-        await teacher.learn(from: note, speaker: 0, as: people[0].id)
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await teacher.finishLessons(of: note.id)
         let isFinal = [EngineError.noSpeech, .unclearVoice, .unreadableAudio].contains(error)
         #expect(try states(of: note) == [isFinal ? .unclear : .failed])
         #expect(try lessons(of: note).areDone == isFinal)
@@ -213,7 +215,8 @@ private final class HearingEngine: Engine {
     @Test func otherLinesMayDoBetter() async throws {
         let note = try note([(people[0], 5)])
         engine.fail(note.micURL.lastPathComponent, with: .unclearVoice)
-        await teacher.learn(from: note, speaker: 0, as: people[0].id)
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await teacher.finishLessons(of: note.id)
         #expect(try states(of: note) == [.unclear])
         var other = try #require(note.result)
         other.segments.removeLast()
@@ -237,6 +240,63 @@ private final class HearingEngine: Engine {
         await teacher.finishLessons(of: note.id)
         #expect(try states(of: note) == [.unnamed, .unclear])
         #expect(library.voiceClips.isEmpty)
+    }
+
+    private func waitUntilHeard(_ count: Int = 1) async {
+        while engine.heard.count < count {
+            await Task.yield()
+        }
+    }
+
+    @Test func quickClicksAreLearnedOneAfterAnother() async throws {
+        let note = try note([(people[0], 5), (people[1], 4), (people[2], 3)])
+        engine.hold()
+        for index in 0..<3 {
+            teacher.learn(index, in: note.id, as: people[index].id)
+            teacher.learn(index, in: note.id, as: people[index].id)
+        }
+        #expect(try states(of: note) == [.learning, .learning, .learning])
+        await waitUntilHeard()
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(engine.heard.count == 1)
+        engine.letGo()
+        await teacher.finishLessons(of: note.id)
+        #expect(try states(of: note) == [.learned, .learned, .learned])
+        #expect(engine.heard.count == 3)
+    }
+
+    @Test func aSecondVoiceOfTheSamePersonAddsNoSecondSample() async throws {
+        let note = try note([(people[0], 5), (people[1], 4)])
+        let page = TeachingSession(teacher: teacher)
+        page.start(note)
+        engine.hold()
+        let adding = page.add(page.voices[1])
+        await waitUntilHeard()
+        teacher.learn(0, in: note.id, as: people[0].id)
+        await waitUntilHeard(2)
+        _ = try queue.relabel(note.id, speaker: 1, as: people[0].id, languageName: "")
+        engine.letGo()
+        await adding?.value
+        await teacher.finishLessons(of: note.id)
+        #expect(library.voiceClips.map(\.personID) == [people[0].id])
+    }
+
+    @Test func aSpeakerNamedOtherwiseWhileTheyAreLearnedTeachesOnlyTheNewPerson() async throws {
+        for other in [people[1], nil] {
+            let note = try note([(people[0], 5)])
+            engine.hold()
+            teacher.learn(0, in: note.id, as: people[0].id)
+            await waitUntilHeard(engine.heard.count + 1)
+            _ = try queue.relabel(note.id, speaker: 0, as: other?.id, languageName: "")
+            engine.letGo()
+            await teacher.finishLessons(of: note.id)
+            // Someone else gets a turn of their own, asked for only then.
+            await teacher.finishLessons(of: note.id)
+            #expect(try states(of: note) == [other == nil ? .unnamed : .learned])
+            #expect(library.voiceClips.filter { $0.recordingID == note.id }.map(\.personID) == [other?.id].compactMap(\.self))
+        }
     }
 
     // MARK: Pages
@@ -287,9 +347,7 @@ private final class HearingEngine: Engine {
         page.start(note)
         engine.hold()
         let adding = page.addAll()
-        while engine.heard.isEmpty {
-            await Task.yield()
-        }
+        await waitUntilHeard()
         #expect(try states(of: note) == [.learning, .ready])
         // Closed, it goes on, and is asked for no second time.
         page.reset()

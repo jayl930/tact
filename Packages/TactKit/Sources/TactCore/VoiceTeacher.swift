@@ -157,24 +157,39 @@ public final class VoiceTeacher {
         guard let recording = library.recording(id), let result = recording.result else {
             return
         }
-        let turns = lessons(in: recording, result: result).filter(\.state.isLeft).map { (id: UUID(), lesson: $0) }
+        learn(lessons(in: recording, result: result).filter(\.state.isLeft).compactMap { lesson in
+            lesson.group.personID.map { (lesson.speaker, $0) }
+        }, in: id)
+    }
+
+    /// "Learn voice" for one speaker. What came of it is in their lesson.
+    public func learn(_ speaker: Int, in recording: Recording.ID, as person: Person.ID) {
+        if !isLearning([speaker], in: recording) {
+            learn([(speaker, person)], in: recording)
+        }
+    }
+
+    /// One after another, also when asked for one by one: each reads the whole audio file. All of them are
+    /// shown as being learned from this moment.
+    private func learn(_ voices: [(speaker: Int, person: Person.ID)], in id: Recording.ID) {
+        let turns = voices.map { (id: UUID(), voice: $0) }
         for turn in turns {
-            waiting[turn.id] = SpeakerKey(recording: id, speaker: turn.lesson.speaker)
+            waiting[turn.id] = SpeakerKey(recording: id, speaker: turn.voice.speaker)
         }
         afterLessons(of: id) {
             for turn in turns {
+                let (speaker, person) = turn.voice
                 // Named otherwise while it waited: whoever it is now has a lesson of their own.
-                if let person = turn.lesson.group.personID, self.person(of: turn.lesson.speaker, in: id) == person,
+                if let recording = self.library.recording(id), self.person(of: speaker, in: id) == person,
                    !self.library.learnedVoice(of: person, from: id) {
-                    await self.learn(from: recording, speaker: turn.lesson.speaker, as: person)
+                    await self.learnNow(speaker, from: recording, as: person)
                 }
                 self.waiting[turn.id] = nil
             }
         }
     }
 
-    /// "Learn voice" for one speaker. What came of it is in their lesson.
-    public func learn(from recording: Recording, speaker: Int, as person: Person.ID) async {
+    private func learnNow(_ speaker: Int, from recording: Recording, as person: Person.ID) async {
         let segments = library.recording(recording.id)?.result?.segments ?? []
         let key = TroubleKey(recording: recording.id, person: person)
         do {
@@ -209,7 +224,7 @@ public final class VoiceTeacher {
     /// Learns the voice of whoever the speaker is by now: they may have been named again while this waited.
     private func learnByItself(_ speaker: Int, in id: Recording.ID) async {
         if let recording = library.recording(id), let lesson = lessonByItself(speaker, in: id) {
-            await learn(from: recording, speaker: lesson.speaker, as: lesson.person)
+            await learnNow(lesson.speaker, from: recording, as: lesson.person)
         }
     }
 
@@ -248,7 +263,10 @@ public final class VoiceTeacher {
             named(index, in: recording.id, insteadOf: nil)
             throw CancellationError()
         }
-        try library.save(clip)
+        // Another voice of theirs may have been learned meanwhile: one sample of a note is enough.
+        if !library.learnedVoice(of: person, from: recording.id) {
+            try library.save(clip)
+        }
         return .learned
     }
 
