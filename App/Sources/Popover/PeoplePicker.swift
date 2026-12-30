@@ -12,6 +12,8 @@ struct PeoplePicker: View {
 
     @Environment(Library.self) private var library
     @Binding var ids: [UUID]
+    /// How many come besides them, as `Meeting.others`.
+    @Binding var others: Int?
     /// Inside the popover's card, which is its box, shows who is picked and has its own Done.
     var inCard = false
     /// Under People and Groups: darker or lighter than what the picker lies on.
@@ -29,6 +31,8 @@ struct PeoplePicker: View {
                         .padding(.top, 2)
                         .padding(.bottom, 8)
                     list
+                    otherPeople
+                        .padding(.top, 1)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
@@ -37,6 +41,7 @@ struct PeoplePicker: View {
                         .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
                     tabs
                     list
+                    otherPeople
                     footer
                 }
                 .padding(12)
@@ -105,6 +110,14 @@ struct PeoplePicker: View {
         .frame(height: 132)
         .padding(.horizontal, -6)
         .id(tab)
+    }
+
+    /// On both tabs and while searching.
+    private var otherPeople: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            OtherPeopleRow(others: $others, listed: ids.count)
+        }
     }
 
     private var footer: some View {
