@@ -169,7 +169,10 @@ struct SpeakerPeople: View {
         if let lines {
             // One segment says little about a voice, so nothing is learned from it.
             if !isCurrent(owner) {
-                _ = try? queue.reassign(recording.id, lines: lines, to: owner, languageName: languageName)
+                let old = group.personID
+                if (try? queue.reassign(recording.id, lines: lines, to: owner, languageName: languageName)) != nil, let old {
+                    teacher.linesTaken(from: old, in: recording.id)
+                }
             }
         } else if case .person(let person) = owner {
             name(as: person)

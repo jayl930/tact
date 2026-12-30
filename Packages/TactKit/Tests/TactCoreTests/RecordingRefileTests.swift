@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import TactCore
+@testable import TactEngineKit
 
 /// What a recording is can be said while it runs, and then nothing is asked after it.
 @Suite struct RecordingRefileTests {
@@ -84,6 +85,15 @@ import Testing
         changed.settleMode(long: 0, all: 0)
         #expect(changed.mode == .inPerson && changed.modePicked == true)
         #expect(changed.hasSystemTrack)
+    }
+
+    /// A video the Mac played meanwhile doesn't make it an online meeting.
+    @Test func inPersonStaysInPersonWhateverTheMacPlayed() {
+        var changed = recording(usual, mode: .auto)
+        changed.refile(as: picked(.inPerson), lastTitle: usual)
+        let result = MeetingResult(segments: [Segment(start: 0, end: 5, text: "안녕하세요", speaker: 0, track: .system)],
+                                   speakers: [], modelID: "m", embeddingModelID: "e")
+        #expect(changed.settledMode(in: result) == .inPerson)
     }
 
     @Test func automaticStaysAutomaticUntilStop() {

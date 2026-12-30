@@ -405,10 +405,10 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
         }
     }
 
-    /// The mode once there is a transcript. In person has a system track only when Automatic wasn't sure: if
-    /// someone speaks on it, the meeting was online.
+    /// The mode once there is a transcript. When Automatic found it in person and wasn't sure, the system track is
+    /// still there: if someone speaks on it, the meeting was online. In person picked by the user stays.
     public func settledMode(in result: MeetingResult) -> MeetingMode {
-        guard mode == .inPerson, hasSystemTrack else {
+        guard mode == .inPerson, hasSystemTrack, modePicked != true else {
             return mode
         }
         let someoneSpeaks = result.segments.contains { $0.track == .system && $0.text.contains(where: \.isLetter) }

@@ -2,7 +2,7 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
-## Unreleased
+## 1.1.21
 
 ### Recording
 

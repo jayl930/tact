@@ -211,7 +211,9 @@ extension PopoverModel {
             newOthers = recording.others
         }
         let place = SavePlace(app.library.folder(recording.folderID))
-        overrides[recording.meetingID] = Override(mode: isSaved ? nil : recording.mode, language: recording.language, place: place)
+        // A mode picked for this one recording counts over the meeting's own.
+        let mode = isSaved && recording.modePicked != true ? nil : recording.mode
+        overrides[recording.meetingID] = Override(mode: mode, language: recording.language, place: place)
     }
 
     /// The finished recording these cards ask about, nil for others.
