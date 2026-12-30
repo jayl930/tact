@@ -42,6 +42,9 @@ public final class TrackPlayer {
     @ObservationIgnored private var stretches: PlayStretches?
     /// What plays since the nodes' own clocks started: from there to the end, or what is left of `stretches`.
     @ObservationIgnored private var course: PlayStretches?
+    /// Seconds of time the sound goes on after `course` has ended. The nodes' clock is ahead of what is heard,
+    /// and the last stretch ends with a syllable, which stopping at once would cut. Silence is all that follows.
+    @ObservationIgnored private var tail: Double = 0
     /// A straight line through playback for views drawn on every frame: the seconds played at `anchorAt`.
     /// The nodes' clock moves in render-sized jumps, so it is only re-anchored when it drifts away.
     @ObservationIgnored private var anchor: Double = 0
@@ -137,6 +140,7 @@ public final class TrackPlayer {
         letGo()
         position = max(0, seconds)
         self.course = course
+        tail = stretches == nil ? 0 : 0.25
         // Nothing should move before the sound does, and only the deck can say when that is.
         anchor = 0
         anchorAt = nil
@@ -259,7 +263,7 @@ public final class TrackPlayer {
         position = 0
     }
 
-    /// Reads where playback is. At the end it stops and goes back to the start.
+    /// Reads where playback is. At the end, and after the `tail`, it stops and goes back to the start.
     private func tick() {
         guard isPlaying, let course, let played = sound?.played().map({ max(0, $0) }) else {
             return
@@ -270,7 +274,7 @@ public final class TrackPlayer {
             anchor = played
             anchorAt = now
         }
-        if place >= course.end {
+        if place >= course.end, tail == 0 || played >= course.total + tail * Double(rate) {
             finish()
         } else if Int(place) != Int(position) {
             position = place

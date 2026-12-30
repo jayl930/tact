@@ -107,13 +107,93 @@ import Testing
         let player = try await opened(only: places)
         player.play(from: 12)
         #expect(deck.calls == [.playOnly([12...15])])
-        deck.answers[0](sound(played: 3))
+        deck.answers[0](sound(played: 3.3))
         player.pause()
         #expect(!player.isPlaying)
         #expect(player.position == 0)
         player.play()
         #expect(player.position == 2)
         #expect(deck.calls.last == .playOnly(places))
+    }
+
+    /// The nodes have played all of it, but the last syllable is still on its way out.
+    private func inTheTail(rate: Float = 1) async throws -> TrackPlayer {
+        let player = try await opened(only: places)
+        player.setRate(rate)
+        player.play(from: 12)
+        deck.answers[0](PlayingSound(start: .now - .seconds(3.2 / Double(rate)), played: { 3.2 }))
+        // Once around, so the player has looked at the clock.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var waits = true
+            player.follow("tail") { place in
+                if waits, place == 15 {
+                    waits = false
+                    continuation.resume()
+                }
+            }
+        }
+        player.unfollow("tail")
+        deck.calls = []
+        return player
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [1, 2] as [Float]) func theLastSyllableIsHeard(rate: Float) async throws {
+        let player = try await inTheTail(rate: rate)
+        #expect(player.isPlaying)
+        #expect(deck.calls.isEmpty)
+        #expect(player.position(at: .now + .seconds(9)) == 15)
+        // Paused there, it stands at the end, and Play starts over.
+        player.pause()
+        #expect(player.position == 15)
+        player.play()
+        #expect(deck.calls == [.stop, .playOnly(places)])
+    }
+
+    /// Which is half a second of the recording at double speed.
+    @Test(arguments: [1, 2] as [Float]) func theTailIsAQuarterSecondOfTime(rate: Float) async throws {
+        let player = try await opened(only: places)
+        player.setRate(rate)
+        for (time, place) in [(0.2, 15.0), (0.3, 0)] {
+            player.play(from: 12)
+            deck.answers.last?(sound(played: 3 + time * Double(rate)))
+            player.pause()
+            #expect(player.position == place)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theTailCanBeLeft() async throws {
+        let back = try await inTheTail()
+        back.skip(by: -1.5)
+        #expect(back.isPlaying)
+        #expect(deck.calls == [.playOnly([13.5...15])])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func forwardInTheTailStops() async throws {
+        let player = try await inTheTail()
+        player.skip(by: 5)
+        #expect(!player.isPlaying)
+        #expect(player.position == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSeekInTheTailPlaysFromThere() async throws {
+        let player = try await inTheTail()
+        player.seek(to: 6.5)
+        #expect(player.isPlaying)
+        #expect(deck.calls == [.playOnly([6.5...7, 10...15])])
+    }
+
+    /// Everything again, somebody who speaks later, and somebody who doesn't.
+    @Test(.timeLimit(.minutes(1)), arguments: [nil, [1...2, 17...18], [1...2]] as [[ClosedRange<Double>]?])
+    func anotherFilterInTheTailGoesOnFromTheEnd(places: [ClosedRange<Double>]?) async throws {
+        let player = try await inTheTail()
+        player.playOnly(places)
+        switch places?.count {
+        case nil: #expect(deck.calls == [.play(from: 15)])
+        case 2: #expect(deck.calls == [.playOnly([17...18])])
+        default:
+            #expect(!player.isPlaying)
+            #expect(player.position == 15)
+        }
     }
 
     @Test func aClickLandsInTheNextStretch() async throws {
