@@ -328,6 +328,7 @@ private final class HearingEngine: Engine {
         let note = try note([(people[0], 5), (nil, 3)])
         let file = TeachingSession(teacher: teacher), page = TeachingSession(teacher: teacher)
         file.analyze(URL(fileURLWithPath: "/tmp/강연.m4a"))
+        #expect(file.subtitle == "강연")
         await file.analyzing?.value
         #expect(file.phase == .ready)
         #expect(file.subtitle == "강연 · 10분 · 2명")

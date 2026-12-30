@@ -44,6 +44,7 @@ public final class TeachingSession: Identifiable {
     /// Tells what plays on this page from what plays elsewhere.
     public let id = UUID()
     public private(set) var phase: Phase = .idle
+    /// What is taught from: while a file is split by voice, and if that fails, only its name.
     public private(set) var subtitle = ""
     public private(set) var voices: [Voice] = []
     /// Voice id -> ids of the parts the user keeps.
@@ -121,6 +122,7 @@ public final class TeachingSession: Identifiable {
     public func analyze(_ url: URL) {
         reset()
         title = url.deletingPathExtension().lastPathComponent
+        subtitle = title
         phase = .analyzing(0)
         let run = run
         analyzing = Task {

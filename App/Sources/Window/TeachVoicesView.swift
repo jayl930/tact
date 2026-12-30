@@ -73,9 +73,10 @@ struct TeachHeader: View {
 
     /// What is taught from, or before there is anything, what to do.
     private var note: String {
-        session.phase == .ready ? session.subtitle
-            : tr("Drop any recording featuring these speakers. Splitting by voice takes about a minute.",
+        session.phase == .idle
+            ? tr("Drop any recording featuring these speakers. Splitting by voice takes about a minute.",
                  "등록할 사람들이 말하는 녹음 파일을 올려 주세요. 목소리별로 나누는 데 1분 정도 걸려요.")
+            : session.subtitle
     }
 }
 
