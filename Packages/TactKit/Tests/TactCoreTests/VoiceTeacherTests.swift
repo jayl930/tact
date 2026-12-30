@@ -421,6 +421,16 @@ private final class HearingEngine: Engine {
         }
     }
 
+    @Test func theNextVoiceLeftToLearnIsBelowOrFromTheTopAgain() async throws {
+        let page = TeachingSession(teacher: teacher)
+        page.start(try note([(people[0], 6), (nil, 5), (people[1], 4), (people[2], 3)]))
+        #expect(page.nextToLearn() == 0)
+        #expect(page.nextToLearn(after: 0) == 2)
+        #expect(page.nextToLearn(after: 3) == 0)
+        await page.addAll()?.value
+        #expect(page.nextToLearn(after: 0) == nil)
+    }
+
     @Test func aFailureStaysOnThePage() async throws {
         let note = try note([(people[0], 5)])
         engine.fail(note.micURL.lastPathComponent, with: .crashed)

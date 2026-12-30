@@ -288,6 +288,12 @@ public final class TeachingSession: Identifiable {
         return library.voiceStrength(of: person) != .strong
     }
 
+    /// The first voice left to learn after another, from the top again when there is none below it.
+    public func nextToLearn(after voice: Int? = nil) -> Int? {
+        let position = voices.firstIndex { $0.id == voice }.map { $0 + 1 } ?? 0
+        return (voices[position...] + voices[..<position]).first(where: needsLearning)?.id
+    }
+
     /// Learns from the kept parts and adds them to the person's voice as one sample.
     @discardableResult
     public func add(_ voice: Voice) -> Task<Void, Never>? {

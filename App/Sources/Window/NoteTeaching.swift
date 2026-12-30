@@ -69,7 +69,7 @@ private struct NoteTeaching: View {
             TeachHeader(session: session, back: tr("Back to the note", "기록으로 돌아가기"), done: done)
             if session.phase == .ready {
                 // The first voice left to learn is open: its segments are what the page is for.
-                TeachVoices(session: session, open: session.voices.first(where: session.needsLearning)?.id) { voice, person in
+                TeachVoices(session: session, open: session.nextToLearn()) { voice, person in
                     // In the note first, which the page then follows.
                     _ = try? queue.relabel(recording.id, speaker: voice.id, as: person, languageName: Languages.name(recording.language))
                     session.setPerson(person, for: voice.id)
