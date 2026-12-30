@@ -36,7 +36,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         let row = try #require(library.recordings.first)
         #expect(row.result == nil && row.summary == nil)
         #expect(row.isListed && row.transcribed && row.hasSummary)
-        #expect(row.namedSpeakers == [jisoo] && row.voiceCount == 2)
+        #expect(row.namedSpeakers == [jisoo] && row.speakerCount == 2)
         #expect(TranscriptFilter(personIDs: [jisoo]).matches(row))
         let whole = try #require(library.recording(recording.id))
         #expect(whole.result == recording.result && whole.summary == recording.summary)
@@ -138,7 +138,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         try AppDatabase.migrator.migrate(db)
         let library = Library(db: db)
         let row = try #require(library.recordings.first)
-        #expect(row.hasTranscript && row.hasSummary && row.namedSpeakers == [jisoo] && row.voiceCount == 1)
+        #expect(row.hasTranscript && row.hasSummary && row.namedSpeakers == [jisoo] && row.speakerCount == 1)
         let text = try db.read { try String.fetchOne($0, sql: "SELECT text FROM recordingText") }
         #expect(text == "예전 회의 견적서")
         // The transcript and summary came along whole, and the text can be searched.

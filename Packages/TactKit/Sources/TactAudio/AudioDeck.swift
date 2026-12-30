@@ -209,7 +209,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         }
         // Held weakly: the nodes keep this, and the deck keeps the nodes.
         let feed = StretchFeed(tracks: feedTracks, stretches: stretches) { [weak self] end in
-            Self.queue.async { self?.goOn(after: end, in: request) }
+            Self.queue.async { [weak self] in self?.goOn(after: end, in: request) }
         }
         self.feed = feed
         feed.fill(upTo: 1)

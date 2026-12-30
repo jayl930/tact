@@ -333,12 +333,6 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     /// True once it has a transcript, here or not.
     public var transcribed: Bool { result != nil || hasTranscript }
 
-    /// How many speakers it has, from the transcript when it is here.
-    /// The list of an older transcript has a person once for each of their voices.
-    public var voiceCount: Int {
-        result?.groups.count ?? speakerCount - (speakerPersonIDs.count - Set(speakerPersonIDs).count)
-    }
-
     /// A row of `Library.recordings`: read without its transcript and summary, which
     /// are in a table of their own (`RecordingBody`) and `Library.recording(_:)` reads when they are needed.
     public var isListed: Bool { result == nil && hasTranscript || summary == nil && hasSummary }
