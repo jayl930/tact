@@ -177,6 +177,9 @@ struct UploadPage: View {
     }
     private var languages: [String] { Languages.supported }
     private var attendees: [UUID] { meeting.map { library.attendees(of: $0).map(\.id) } ?? uploader.choice.attendeeIDs }
+    private var others: Int? {
+        AttendeeLimit.others(meeting == nil ? uploader.choice.others : meeting?.others, with: attendees.count)
+    }
 
     private var pickedLanguage: String {
         Languages.offered(uploader.choice.language ?? meeting?.language ?? SpokenLanguage.auto)
@@ -269,9 +272,8 @@ struct UploadPage: View {
             if !attendees.isEmpty {
                 PeopleAvatars(ids: attendees, size: 22)
             }
-            Text(attendees.isEmpty
-                 ? (meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "전체"))
-                 : AppLanguage.people(attendees.count))
+            Text(AppLanguage.people(attendees.count, others: others,
+                                    nobody: meeting == nil ? tr("Add people", "사람 추가") : tr("Anyone", "전체")))
                 .textRole(.secondary)
                 .foregroundStyle(Palette.secondary)
         }
@@ -288,7 +290,7 @@ struct UploadPage: View {
             }
             .buttonStyle(.pressable)
             .popover(isPresented: $choosingPeople, arrowEdge: .bottom) {
-                PeoplePicker(ids: $uploader.choice.attendeeIDs) { choosingPeople = false }
+                PeoplePicker(ids: $uploader.choice.attendeeIDs, others: $uploader.choice.others) { choosingPeople = false }
                     .frame(width: 272)
             }
         } else {
@@ -312,7 +314,8 @@ struct UploadPage: View {
             mode: meeting?.mode ?? .auto,
             language: pickedLanguage,
             folderID: folder?.id,
-            attendeeIDs: attendees
+            attendeeIDs: attendees,
+            others: others
         ))
     }
 }
