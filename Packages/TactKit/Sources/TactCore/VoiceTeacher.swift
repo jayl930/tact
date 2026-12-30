@@ -20,10 +20,11 @@ public final class VoiceTeacher {
         let person: Person.ID
     }
 
-    /// Why the last try failed, and the lines it was about: other lines may do better.
+    /// Why the last try failed, and how much clear speech there was then: other lines may do better. That is
+    /// enough to tell them by, and the lines themselves would keep a whole transcript in memory.
     private struct Trouble {
         let kind: LessonState.Trouble
-        let segments: [Segment]
+        let speech: ClearSpeech
     }
 
     enum LearnOutcome {
@@ -92,10 +93,15 @@ public final class VoiceTeacher {
     }
 
     private func trouble(with person: Person.ID, in recording: Recording.ID, result: MeetingResult) -> LessonState.Trouble? {
-        guard let trouble = troubles[TroubleKey(recording: recording, person: person)], trouble.segments == result.segments else {
+        guard let trouble = troubles[TroubleKey(recording: recording, person: person)], trouble.speech == speech(in: result) else {
             return nil
         }
         return trouble.kind
+    }
+
+    /// Lets go of the transcript measured last, once no page shows it.
+    public func dropMeasured() {
+        measured = nil
     }
 
     private func speech(in result: MeetingResult) -> ClearSpeech {
@@ -190,11 +196,11 @@ public final class VoiceTeacher {
     }
 
     private func learnNow(_ speaker: Int, from recording: Recording, as person: Person.ID) async {
-        let segments = library.recording(recording.id)?.result?.segments ?? []
+        let speech = recording.result.map(speech) ?? ClearSpeech([])
         let key = TroubleKey(recording: recording.id, person: person)
         do {
             let outcome = try await learnAll(from: recording, speaker: speaker, person: person)
-            troubles[key] = outcome == .unclear ? Trouble(kind: .unclear, segments: segments) : nil
+            troubles[key] = outcome == .unclear ? Trouble(kind: .unclear, speech: speech) : nil
         } catch is CancellationError {
             // Already learning from this speaker, or it is someone else by now.
         } catch {
@@ -204,7 +210,7 @@ public final class VoiceTeacher {
             case .noSpeech, .unclearVoice, .unreadableAudio: true
             case .failed, .crashed, .cancelled, nil: false
             }
-            troubles[key] = Trouble(kind: unclear ? .unclear : .failed, segments: segments)
+            troubles[key] = Trouble(kind: unclear ? .unclear : .failed, speech: speech)
         }
     }
 

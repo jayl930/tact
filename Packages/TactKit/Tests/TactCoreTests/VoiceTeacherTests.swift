@@ -217,6 +217,8 @@ private final class HearingEngine: Engine {
         engine.fail(note.micURL.lastPathComponent, with: .unclearVoice)
         teacher.learn(0, in: note.id, as: people[0].id)
         await teacher.finishLessons(of: note.id)
+        // The window closed since: what went wrong is still known.
+        teacher.dropMeasured()
         #expect(try states(of: note) == [.unclear])
         var other = try #require(note.result)
         other.segments.removeLast()

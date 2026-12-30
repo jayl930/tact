@@ -65,6 +65,7 @@ final class MainWindowController {
         window.contentViewController = nil
         self.window = nil
         model.library.dropWhole()
+        model.voices.dropMeasured()
         return true
     }
 
