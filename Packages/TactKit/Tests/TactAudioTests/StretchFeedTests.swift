@@ -10,10 +10,10 @@ import Testing
     private let duration = 10.0
 
     /// A track with a tone for either speaker, as loud as asked for.
-    private func track(theirs: Float, others: Float, rate: Double = 48_000, aac: Bool = false) throws -> URL {
+    private func track(theirs: Float, others: Float, rate: Double = 48_000, seconds: Double = 10, aac: Bool = false) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(aac ? "aac" : "caf")")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
-        let count = Int(duration * rate)
+        let count = Int(seconds * rate)
         let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)))
         buffer.frameLength = AVAudioFrameCount(count)
         let samples = try #require(buffer.floatChannelData)[0]
@@ -130,6 +130,32 @@ import Testing
         #expect(loudest(heard) < 0.0001)
     }
 
+    /// The second track is upside down again, and ends at 5 s, 3.3868 s into what plays: from there on the first
+    /// is heard alone, and where it would be without the other.
+    @Test func aShorterTrackIsSilentAfterItsEnd() throws {
+        let alone = try play([track(theirs: 0.5, others: 0.9)])
+        let heard = try play([track(theirs: 0.5, others: 0.9), track(theirs: -0.5, others: -0.9, seconds: 5)])
+        let stretches = try #require(PlayStretches(places, duration: duration))
+        let end = Int(stretches.played(until: 5) * 48_000)
+        #expect(loudest(Array(heard[..<(end - 100)])) < 0.0001)
+        #expect(loudest(Array(heard[(end + 100)...])) > 0.3)
+        #expect(zip(heard, alone).dropFirst(end + 100).allSatisfy { abs($0 - $1) < 0.0001 })
+    }
+
+    /// The microphone and the Mac's sound needn't have the same sample rate. Each is resampled by itself, which
+    /// makes one of them a little later all the way, but never more so with every stretch.
+    @Test(arguments: [16_000, 44_100] as [Double]) func tracksOfTwoSampleRatesStayTogether(rate: Double) throws {
+        let heard = try play([track(theirs: 0.5, others: 0.9), track(theirs: -0.5, others: -0.9, rate: rate)])
+        let stretches = try #require(PlayStretches(places, duration: duration))
+        let left = stretches.all.map { stretch in
+            let first = Int(stretch.before * 48_000) + 600
+            return loudest(Array(heard[first..<(first + 1_200)]))
+        }
+        // What a shift by one sample of the second track would change. A stretch starts at a whole one.
+        let sample = middle * 0.5 * 2 * Float.pi * 200 / Float(rate)
+        #expect((left.max() ?? 1) - (left.min() ?? 0) < sample, "\(left)")
+    }
+
     /// Recordings are AAC, which smears a sound a little over its edges. The fade takes most of that away.
     @Test func hardlyAnythingOfTheOthersIsHeardInARecording() throws {
         let heard = try play([track(theirs: 0, others: 0.9, aac: true)])
@@ -193,6 +219,62 @@ import Testing
         let quietest = stride(from: 0, to: Int(stretches.total * 48_000) - 4_800, by: 4_800).map { loudest(Array(heard[$0..<($0 + 4_800)])) }.min()
         #expect(quietest ?? 0 > 0.3)
         #expect(loudest(Array(heard.dropFirst(Int((stretches.total + 0.1) * 48_000)))) < 0.001)
+        deck.close()
+    }
+
+    @MainActor private func play(_ places: [ClosedRange<Double>], on deck: AudioDeck) async throws -> PlayingSound {
+        let stretches = try #require(PlayStretches(places, duration: duration))
+        let sound = await withCheckedContinuation { continuation in
+            deck.play(stretches) { continuation.resume(returning: $0) }
+        }
+        return try #require(sound)
+    }
+
+    @MainActor private func opened(_ url: URL, in graph: PlaybackGraph) throws -> AudioDeck {
+        let deck = AudioDeck(graph: graph)
+        deck.open(OpenedTracks(files: [try AVAudioFile(forReading: url)], duration: duration), rate: 1) {}
+        return deck
+    }
+
+    /// Asked for while the queue may still be handing over the stretches before, at first right away and then
+    /// later and later. All that is heard then is the new stretch of 0.2 s. A new graph every time: one that
+    /// renders into memory and is started again waits before it plays, for as long as it has been there.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false]) @MainActor func nothingOfTheOldStretchesFollows(stops: Bool) async throws {
+        let url = try track(theirs: 0.5, others: 0)
+        defer { try? FileManager.default.removeItem(at: url) }
+        for round in 0..<4 {
+            let graph = try graph(speed: 1)
+            let deck = try opened(url, in: graph)
+            _ = try await play(places, on: deck)
+            if round > 0 {
+                #expect(try loudest(render(graph, seconds: 0.5 * Double(round))) > 0.3)
+            }
+            if stops {
+                deck.stop()
+            }
+            _ = try await play([8...8.2], on: deck)
+            let heard = try render(graph, seconds: 2)
+            let loud = stride(from: 0, to: heard.count - 480, by: 480).count { loudest(Array(heard[$0..<($0 + 480)])) > 0.1 }
+            #expect((19...22).contains(loud), "\(loud) hundredths of a second")
+            deck.close()
+        }
+    }
+
+    /// The files the stretches are read from go with the tracks they belong to, also when a play is asked for
+    /// just before those are closed.
+    @Test(.timeLimit(.minutes(1))) @MainActor func otherTracksAreReadFromTheirOwnFiles() async throws {
+        let (silent, loud) = (try track(theirs: 0, others: 0), try track(theirs: 0.5, others: 0))
+        defer { [silent, loud].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let graph = try graph(speed: 1)
+        let deck = try opened(silent, in: graph)
+        _ = try await play(places, on: deck)
+        #expect(try loudest(render(graph, seconds: 0.5)) == 0)
+        let stretches = try #require(PlayStretches(places, duration: duration))
+        deck.play(stretches) { _ in }
+        deck.close()
+        deck.open(OpenedTracks(files: [try AVAudioFile(forReading: loud)], duration: duration), rate: 1) {}
+        _ = try await play(places, on: deck)
+        #expect(try loudest(render(graph, seconds: stretches.total)) > 0.3)
         deck.close()
     }
 }
