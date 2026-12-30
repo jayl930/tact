@@ -24,6 +24,8 @@ struct PlayerBar: View {
     /// The recording's length, until the player has opened its audio.
     let length: Double
     let lanes: [Lane]
+    /// Where the speaker who is shown alone talks: only that plays. Nil while everyone is shown.
+    var alone: [ClosedRange<Double>]?
     /// The time of day at a place in the audio, or nil when it can't be told.
     let timeOfDay: (Double) -> Date?
     let seeked: () -> Void
@@ -66,6 +68,7 @@ struct PlayerBar: View {
                 SpeakerTracker(player: player, dragged: dragged, lanes: lanes, speaking: $speaking)
             }
         }
+        .modifier(PlaysAlone(player: player, stretches: alone))
     }
 
     /// The widths either side of the bar, so each lane lines up with it and nothing leaves a gap:
@@ -148,9 +151,15 @@ struct PlayerBar: View {
             TimelineView(moving(across: space.size.width)) { timeline in
                 let now = dragged ?? player.position(at: timeline.date.continuous)
                 let x = min(1, now / duration) * space.size.width
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.control)
-                    Capsule().fill(Palette.text).frame(width: x)
+                Group {
+                    if let alone {
+                        SpokenBar(stretches: alone, duration: duration, x: x)
+                    } else {
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Palette.control)
+                            Capsule().fill(Palette.text).frame(width: x)
+                        }
+                    }
                 }
                 .frame(height: 4)
                 .frame(maxHeight: .infinity)
@@ -178,7 +187,7 @@ struct PlayerBar: View {
         .accessibilityLabel(tr("Position", "재생 위치"))
         .accessibilityValue(Self.clock(position))
         .accessibilityAdjustableAction { direction in
-            player.seek(to: player.position(at: .now) + (direction == .increment ? 10 : -10))
+            player.skip(by: direction == .increment ? 10 : -10)
         }
     }
 

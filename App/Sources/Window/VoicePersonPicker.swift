@@ -27,7 +27,7 @@ struct VoicePersonPicker: View {
                 Image(systemName: "magnifyingglass")
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
-                TextField(hint: prompt ?? tr("Who is this?", "누구인가요?"), text: $search)
+                TextField(hint: prompt ?? tr("Who is this?", "이름 검색"), text: $search)
                     .textFieldStyle(.plain)
                     .textRole(.secondary)
                     .takesKeyboard($focused)
@@ -48,7 +48,7 @@ struct VoicePersonPicker: View {
                             .foregroundStyle(Palette.secondary)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
-                        Text(library.people.isEmpty ? tr("No people yet", "아직 사람이 없어요") : tr("No one with that name yet", "등록되지 않은 이름이에요"))
+                        Text(library.people.isEmpty ? tr("No one else available", "등록된 사람이 없어요") : tr("No one with that name yet", "일치하는 이름이 없어요"))
                             .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                     }
@@ -70,7 +70,7 @@ struct VoicePersonPicker: View {
                 ActionButton(closeTitle ?? tr("Cancel", "취소"), kind: .quiet, action: cancel)
                 Spacer(minLength: 0)
                 Button(action: addNew) {
-                    Text(typed.isEmpty ? tr("New person", "새 사람") : tr("Add “\(typed)”", "“\(typed)” 추가"))
+                    Text(typed.isEmpty ? tr("New person", "새로 추가") : tr("Add “\(typed)”", "\"\(typed)\" 추가"))
                         .textRole(.secondary, emphasized: true)
                         .lineLimit(1)
                         .truncationMode(.tail)

@@ -53,6 +53,8 @@ final class Navigation {
     var choosingFilter = false
     /// The panel that adds a favorite is open, over any page.
     var addingFavorite = false
+    /// A menu hangs over the page (`menuHost`). Only keys ask, so nothing is drawn again for it.
+    @ObservationIgnored var menuOpen = false
     var filterTab = FilterTab.days
     /// The picked transcript.
     var transcript: UUID?
@@ -75,7 +77,7 @@ final class Navigation {
     var groupList = ListMemory()
     /// People shows its Groups tab.
     var showsGroups = false
-    /// Teach voices is open over People; how far it got is kept by the voice teacher.
+    /// Teach voices is open over People; how far it got is kept by its session.
     var teaching = false
     /// The picked folder, the picked plugin, and the Settings section showing.
     var folder: UUID?
@@ -83,8 +85,9 @@ final class Navigation {
     var settingsSection = SettingsSection.general
 
     /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
+    /// `showNote` is a click on the row of the note that is open: the note, not its page for learning voices.
     enum Command: Equatable {
-        case new, upload, find, rename, delete, previous, next, playPause, back, forward
+        case new, upload, find, rename, delete, previous, next, playPause, back, forward, showNote
     }
 
     /// One press: a new id each time, so the same command twice in a row still arrives.
@@ -98,8 +101,8 @@ final class Navigation {
 
     /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
     func takes(_ command: Command) -> Bool {
-        // The page is behind the intro or the panel.
-        guard !showsIntro, !addingFavorite else {
+        // The page is behind the intro, the panel or a menu.
+        guard !showsIntro, !addingFavorite, !menuOpen else {
             return false
         }
         return switch command {
@@ -111,7 +114,7 @@ final class Navigation {
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .plugins
         case .delete:
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders || page == .plugins
-        case .new, .upload, .find: true
+        case .new, .upload, .find, .showNote: true
         }
     }
 
@@ -247,7 +250,7 @@ struct MainWindow: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.hairline))
                 .padding([.top, .trailing, .bottom], 8)
         }
-        .menuHost()
+        .menuHost { navigation.menuOpen = $0 }
         .foregroundStyle(Palette.text)
         .background(Palette.sidebar)
         .ignoresSafeArea()

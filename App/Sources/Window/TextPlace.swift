@@ -40,6 +40,8 @@ final class TextPlace {
     var head: CGFloat = 0
     /// Folds that row away while the text is read.
     let fold = PeopleFold()
+    /// Whose menu is open in that row.
+    let names = OpenName()
     /// A line whose paragraph stays where it is on screen when the paragraphs change next, instead of the
     /// first one in sight.
     private(set) var holding: Int?

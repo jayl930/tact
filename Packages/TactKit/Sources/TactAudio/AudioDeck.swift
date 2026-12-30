@@ -16,6 +16,8 @@ protocol PlaybackDeck: AnyObject, Sendable {
     /// Plays every track from `seconds`. `started` is told once the sound is about to start, or gets nil
     /// when it can't. Not called at all when another `play`, `stop` or `close` was asked for in the meantime.
     @MainActor func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void)
+    /// The same with only these stretches, one after another. The seconds played leave out what is between them.
+    @MainActor func play(_ stretches: PlayStretches, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void)
     @MainActor func stop()
     @MainActor func setRate(_ rate: Float)
 }
@@ -51,10 +53,19 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
     private let lastRequest = OSAllocatedUnfairLock(initialState: 0)
 
     /// Made by the first `open` and kept for the next one. Not made in `init`: SwiftUI may make a player, and
-    /// a deck with it, every time a view is rebuilt. Only touched on `queue`, like the two below.
+    /// a deck with it, every time a view is rebuilt. Only touched on `queue`, like all below.
     private var graph: PlaybackGraph?
     private var tracks: [(file: AVAudioFile, node: AVAudioPlayerNode)] = []
+    /// What hands over the stretches that play, and the files it reads, opened when first needed. They are
+    /// opened on `queue` too, so they always belong to the open tracks.
+    private var feed: StretchFeed?
+    private var feedTracks: [StretchFeed.Track] = []
     private var observer: (any NSObjectProtocol)?
+
+    /// - Parameter graph: One of a test's own, which renders into memory.
+    init(graph: PlaybackGraph? = nil) {
+        self.graph = graph
+    }
 
     /// Whatever is asked for holds the deck until it is done, so the queue no longer uses what is read here.
     deinit {
@@ -102,21 +113,34 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
                 graph?.engine.detach(track.node)
             }
             tracks = []
+            feedTracks = []
         }
     }
 
     @MainActor func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
+        play(started: started, start: { deck, _ in deck.start(from: seconds) })
+    }
+
+    @MainActor func play(_ stretches: PlayStretches, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
+        play(started: started, opening: { $0.openFeedTracks() }, start: { deck, request in deck.start(stretches, in: request) })
+    }
+
+    /// What `opening` does goes on under the sound before, which plays until everything is there for the next.
+    @MainActor private func play(started: @escaping @MainActor @Sendable (PlayingSound?) -> Void,
+                                 opening: @escaping @Sendable (AudioDeck) -> Void = { _ in },
+                                 start: @escaping @Sendable (AudioDeck, _ request: Int) -> PlayingSound?) {
         let request = takeNumber()
         Self.queue.async { [self] in
             guard isLast(request) else {
                 return
             }
+            opening(self)
             let ready = makeReady()
             // Looked at again: a pause or another place may have been asked for while the device started.
             guard isLast(request) else {
                 return
             }
-            let sound = ready ? start(from: seconds) : nil
+            let sound = ready ? start(self, request) : nil
             Task { @MainActor in started(sound) }
         }
     }
@@ -156,6 +180,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
         guard let graph, !tracks.isEmpty else {
             return false
         }
+        feed = nil
         for track in tracks {
             track.node.stop()
         }
@@ -176,6 +201,46 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
             track.node.scheduleSegment(track.file, startingFrame: first, frameCount: AVAudioFrameCount(clamping: count), at: nil)
             nodes.append(track.node)
         }
+        return start(nodes)
+    }
+
+    /// Opens the files the stretches are read from, once for the open tracks. Asking for the length is what
+    /// takes long, 12 ms for three hours: a recording's file has to be gone through for it.
+    private func openFeedTracks() {
+        guard feedTracks.isEmpty else {
+            return
+        }
+        feedTracks = tracks.map { track in
+            let file = (try? AVAudioFile(forReading: track.file.url)) ?? track.file
+            _ = file.length
+            return StretchFeed.Track(file: file, node: track.node)
+        }
+    }
+
+    /// Starts every track with these stretches. The first second is ready before that, the rest follows.
+    private func start(_ stretches: PlayStretches, in request: Int) -> PlayingSound? {
+        // Held weakly: the nodes keep this, and the deck keeps the nodes.
+        let feed = StretchFeed(tracks: feedTracks, stretches: stretches) { [weak self] end in
+            Self.queue.async { [weak self] in self?.goOn(after: end, in: request) }
+        }
+        self.feed = feed
+        feed.fill(upTo: 1)
+        let sound = start(feedTracks.map(\.node))
+        if sound != nil {
+            Self.queue.async { [weak self] in self?.goOn(after: 0, in: request) }
+        }
+        return sound
+    }
+
+    /// Keeps 10 seconds handed over beyond what the nodes have taken, at double speed 5 seconds of time.
+    private func goOn(after seconds: Double, in request: Int) {
+        if isLast(request) {
+            feed?.fill(upTo: seconds + 10)
+        }
+    }
+
+    /// Starts the nodes together.
+    private func start(_ nodes: [AVAudioPlayerNode]) -> PlayingSound? {
         // The same moment on two clocks: the nodes go by the first, and what is drawn goes by the second.
         let ahead = 0.05
         let time = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: ahead))
@@ -190,6 +255,7 @@ final class AudioDeck: PlaybackDeck, @unchecked Sendable {
 
     /// The engine stops as well as the nodes: one that runs keeps the output device on.
     private func halt() {
+        feed = nil
         for track in tracks {
             track.node.stop()
         }
@@ -228,7 +294,8 @@ struct PlaybackGraph: @unchecked Sendable {
 }
 
 /// The nodes of one sound, for telling how far it is. Safe to hand over, because the main actor only reads
-/// their clock, and only between the deck's answer and its own next request, when the queue leaves them alone.
+/// their clock. The queue may hand them more stretches at the same time, which a node allows, and it stops them
+/// only after the player has asked for something else and let go of this.
 private struct PlayingNodes: @unchecked Sendable {
     let nodes: [AVAudioPlayerNode]
 

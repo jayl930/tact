@@ -4,25 +4,48 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// Under a transcript's title: the meeting it was recorded for and where it is saved, two quiet chips alike.
+/// Under a transcript's title: the meeting it was recorded for, where it is saved and learning its voices, quiet
+/// chips alike.
 /// The date and the length are in the list already; the language can be read.
 struct TranscriptHeading: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(VoiceTeacher.self) private var teacher
+    @Environment(VoiceListener.self) private var listener
     let recording: Recording
     /// The summary shows: the folder is the summary's then.
     let showsSummary: Bool
+    /// Opens the page for picking the segments voices are learned from.
+    @Binding var choosesSegments: Bool
+    @State private var learning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.tight) {
+            let done = teachable.map { teacher.lessons(in: recording, result: $0).areDone } ?? false
             // A narrow window puts the folder on its own line rather than cut the meeting's name.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.standard) {
                     MeetingChip(recording: recording).fixedSize()
                     folder.fixedSize()
+                    learn(done: done).fixedSize()
+                }
+                HStack(spacing: Space.standard) {
+                    MeetingChip(recording: recording).fixedSize()
+                    folder.fixedSize()
+                    learn(done: done, short: true).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     MeetingChip(recording: recording)
-                    folder
+                    // The folder's name gives way: the chip after it is short already.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.standard) {
+                            folder.fixedSize()
+                            learn(done: done).fixedSize()
+                        }
+                        HStack(spacing: Space.standard) {
+                            folder
+                            learn(done: done, short: true).fixedSize()
+                        }
+                    }
                 }
             }
             .textRole(.secondary)
@@ -43,6 +66,21 @@ struct TranscriptHeading: View {
                     .textRole(.secondary)
                     .foregroundStyle(Palette.warning)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // What was heard in the panel ends with it.
+        .onChange(of: learning) { listener.stop() }
+        .onChange(of: recording.teachesVoices) { learning = false }
+    }
+
+    /// The transcript its voices can be learned from now, if they can.
+    private var teachable: MeetingResult? { recording.teachesVoices ? recording.result : nil }
+
+    @ViewBuilder
+    private func learn(done: Bool, short: Bool = false) -> some View {
+        if let result = teachable {
+            LearnChip(recording: recording, result: result, done: done, short: short, open: $learning) {
+                choosesSegments = true
             }
         }
     }

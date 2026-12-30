@@ -27,8 +27,8 @@ struct IntroVoices: View {
     }
 
     private var several: some View {
-        IntroNote(icon: "person.2", text: tr("To tag several people at once, go to People › Teach voices.",
-                                             "여러 명을 한 번에 등록하려면 사람 › 목소리 학습을 이용해 보세요."))
+        IntroNote(icon: "person.2", text: tr("To tag several people at once, use Teach voices at the top of a note.",
+                                             "여러 명을 한 번에 등록하려면 기록 위쪽의 목소리 학습을 이용해 보세요."))
     }
 
     private var voicePrint: some View {
@@ -79,10 +79,10 @@ private struct VoicesPlace {
 
     private func down(_ y: CGFloat) -> CGFloat { (Self.top + y * scale).rounded() }
 
-    /// The names on top, the avatar that was clicked, who it is in the open menu, and the name over the next line.
+    /// The names on top, the avatar that was clicked, picking who it is in the open menu, and the name over the next line.
     var names: CGFloat { down(64) }
     var speaker: CGFloat { down(103) }
-    var pick: CGFloat { down(168) }
+    var pick: CGFloat { down(153) }
     var next: CGFloat { down(209) }
 
     var lines: Path {
@@ -109,7 +109,8 @@ private struct IntroVoicesPicture: View {
         IntroLabel(sides: place.sides, atLeft: true, y: place.speaker, title: tr("Speaker", "참여자"),
                    note: tr("Click to say who it is.", "아이콘을 눌러 누구인지\n선택해 주세요."))
         IntroLabel(sides: place.sides, y: place.names, title: tr("Names on top", "위쪽 이름"),
-                   note: tr("Click one to see only what they said.", "누르면 그 사람 말만 보여요."))
+                   note: tr("Click to change who it is, or show only this person.",
+                            "눌러서 이름을 바꾸거나\n이 사람만 보기를 골라요."))
         IntroLabel(sides: place.sides, y: place.pick, title: tr("Voice", "목소리"),
                    note: tr("Learned as you pick the person.", "사람을 선택하면 함께 학습해요."))
         IntroLabel(sides: place.sides, atLeft: true, y: place.next, title: tr("From the next meeting", "다음 회의부터"),
@@ -149,21 +150,23 @@ private struct IntroVoicesPicture: View {
         SpeakerChip(person: Person(name: person.name, colorIndex: person.color), name: person.name, number: 0, action: {})
     }
 
+    /// What opens from the avatar, with the choice that picks the person lit.
     private var menu: some View {
         VStack(spacing: 0) {
-            menuRow(Someone.team[3])
-            menuRow(Someone.team[1], hot: true)
+            menuRow("pencil", tr("Choose person", "사람 선택"), hot: true)
+            menuRow("text.alignleft", tr("Change this segment only", "이 구간만 바꾸기"))
         }
         .padding(4)
-        .frame(width: 186)
+        .frame(width: 244)
         .raised(Palette.menu, radius: Radius.card)
     }
 
-    private func menuRow(_ person: Someone, hot: Bool = false) -> some View {
+    private func menuRow(_ symbol: String, _ title: String, hot: Bool = false) -> some View {
         HStack(spacing: 9) {
-            Avatar(initial: person.avatar.initial, color: Palette.person(person.color), size: 18, ring: .clear)
-            Text(person.name).textRole(.body).lineLimit(1)
+            Image(systemName: symbol).textRole(.small).foregroundStyle(Palette.secondary).frame(width: 14)
+            Text(title).textRole(.body).lineLimit(1)
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
         }
         .padding(.horizontal, 8)
         .frame(height: 28)

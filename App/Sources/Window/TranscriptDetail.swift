@@ -37,6 +37,8 @@ struct TranscriptDetail: View {
     /// True once the player has looked at the audio, which may be gone from the disk.
     @State private var loaded = false
     @State private var found = FoundPlaces()
+    /// The page for picking the segments its voices are learned from is in the note's place.
+    @State private var choosesSegments = false
 
     private var languageName: String { Languages.name(recording.language) }
 
@@ -48,9 +50,10 @@ struct TranscriptDetail: View {
     }
 
     var body: some View {
+        let alone = self.alone
         VStack(alignment: .leading, spacing: 0) {
             header
-            TranscriptHeading(recording: recording, showsSummary: summaryShown)
+            TranscriptHeading(recording: recording, showsSummary: summaryShown, choosesSegments: $choosesSegments)
                 .findsFiles(of: recording.id)
                 .padding(.horizontal, Metrics.inset)
                 .padding(.top, -Space.small)
@@ -60,16 +63,18 @@ struct TranscriptDetail: View {
             if let result = recording.result {
                 area(result)
                 if !summaryShown, canPlay {
-                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result),
+                    PlayerBar(player: player, length: recording.duration, lanes: lanes(result), alone: alone?.stretches,
                               timeOfDay: recording.timeOfDay(atAudio:)) { following.on = true }
                 }
             } else {
                 UnfinishedTranscript(recording: recording)
             }
         }
+        .modifier(NotePages(recording: recording, player: player, choosesSegments: $choosesSegments))
         .background {
             if let segments = recording.result?.segments {
-                CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor)
+                CursorTracker(player: player, segments: segments, language: recording.language, cursor: cursor,
+                              alone: alone?.group)
             }
             PlayTracker(player: player) { following.on = true }
         }
@@ -104,7 +109,7 @@ struct TranscriptDetail: View {
                 player.pause()
             }
         }
-        .onChange(of: summaryShown) {
+        .onChange(of: [summaryShown, choosesSegments]) {
             saveEdit()
             player.pause()
         }
@@ -282,6 +287,11 @@ struct TranscriptDetail: View {
     /// Asked in place, like every other delete, under the title, time and speakers it is about.
     /// Return, ⌘⌫, Space and ← → from the keyboard or the menu bar.
     private func command(_ command: Navigation.Command) {
+        // That page has no name, question or player of its own: the note comes back for the first two.
+        guard !choosesSegments || command == .rename || command == .delete else {
+            return
+        }
+        choosesSegments = false
         switch command {
         case .rename:
             renaming = true
@@ -299,7 +309,7 @@ struct TranscriptDetail: View {
             }
         default:
             if player.duration > 0 {
-                player.seek(to: min(max(0, player.position(at: .now) + (command == .back ? -5 : 5)), player.duration))
+                player.skip(by: command == .back ? -5 : 5)
             }
         }
     }
@@ -345,7 +355,8 @@ struct TranscriptDetail: View {
         .overlay(alignment: .top) { Hairline() }
         .overlay(alignment: .top) {
             if !summaryShown, !paragraphs.isEmpty, !result.speakers.isEmpty {
-                PeopleRow(recording: recording, result: result, picked: spoken?.group, canEdit: canEdit, fold: place.fold, pick: show) { tall in
+                PeopleRow(recording: recording, result: result, picked: spoken?.group, canEdit: canEdit, fold: place.fold,
+                          names: place.names, pick: show) { tall in
                     if abs(tall - head) > 0.5 {
                         head = tall
                     }
@@ -353,7 +364,7 @@ struct TranscriptDetail: View {
             }
         }
         // The row folds away under the header, not over it.
-        .clipped()
+        .clipShape(RowClip())
     }
 
     private func text(_ result: MeetingResult, paragraphs: [TranscriptParagraph], alone: Bool) -> some View {
@@ -363,6 +374,7 @@ struct TranscriptDetail: View {
                               found: $found, cursor: cursor, following: following, place: place, editing: editing?.id,
                               offered: offered, stamp: RowStamp()) { paragraph in
             row(paragraph, of: result, alone: alone)
+                .modifier(StandsOut(names: place.names, speaker: paragraph.speaker, alone: alone))
         }
     }
 }
@@ -380,12 +392,22 @@ extension TranscriptDetail {
         return theirs.isEmpty ? nil : (group: group, paragraphs: theirs)
     }
 
+    /// The same speaker for the player, which plays nobody else meanwhile.
+    private var alone: SpokenAlone? {
+        guard spokenBy != nil, let result = recording.result else { return nil }
+        return spoken(in: result, of: Transcript.paragraphs(result)).map { SpokenAlone($0.group, in: result) }
+    }
+
     /// Shows only what this speaker says, or everything again.
     private func show(_ speaker: Int?) {
         saveEdit()
         place.stay()
         spokenBy = speaker.map { SpokenBy(speaker: $0, search: navigation.transcriptSearch) }
         place.fold.open()
+        // Opening the menu may have taken the text away from what is played.
+        if speaker != nil, player.isPlaying {
+            following.comeBack()
+        }
     }
 
     /// Shows everything again around a paragraph, which stays where it is on screen.

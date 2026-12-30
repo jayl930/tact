@@ -349,12 +349,12 @@ public struct EnginePipeline: Sendable {
         let audio = try loader.load(path: job.path)
         let parts = job.parts.filter { $0.duration > 0 && $0.start < audio.duration }
         guard !parts.isEmpty else {
-            throw EngineError.failed("No speech in the selected segments.")
+            throw EngineError.noSpeech
         }
         progress(EngineProgress(stage: .findingSpeakers, fraction: 0.3))
         let embeddings = try await diarizer.embed(audio, spans: parts)
         guard let mean = VoiceMatching.weightedMean(embeddings, weights: parts.map(\.duration)) else {
-            throw EngineError.failed("Couldn't learn a voice from the selected segments.")
+            throw EngineError.unclearVoice
         }
         progress(EngineProgress(stage: .findingSpeakers, fraction: 1))
         return VoiceEmbedding(

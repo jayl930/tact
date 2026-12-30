@@ -8,7 +8,7 @@ struct PeoplePage: View {
     }
 
     @Environment(Library.self) private var library
-    @Environment(VoiceTeacher.self) private var teacher
+    @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     /// Just added here, so the list scrolls to it.
     @State private var added: UUID?
@@ -25,10 +25,10 @@ struct PeoplePage: View {
         // Animated, the old page waited for the whole slide to settle before going, under the new one.
         ZStack {
             if teaching {
-                TeachVoicesView(done: {
-                    teacher.reset()
+                TeachVoicesView(session: app.fileTeaching) {
+                    app.fileTeaching.reset()
                     teaching = false
-                })
+                }
                 .modifier(PageArrival(from: .trailing, slides: shown))
             } else {
                 ListDetail {
@@ -213,8 +213,6 @@ struct PeoplePage: View {
             }
         }
         Button {
-            // Started first, so the page slides in whole instead of its detail appearing mid-slide.
-            TeachVoicesView.begin(teacher, library: library)
             teaching = true
         } label: {
             HStack(spacing: 8) {
@@ -309,7 +307,7 @@ struct PeoplePage: View {
     }
 
     private var personDraft: some View {
-        DraftRow(prompt: tr("Name", "이름")) { name in
+        DraftRow(prompt: tr("Name", "이름 입력")) { name in
             guard let person = try? library.addPerson(named: name) else {
                 return
             }

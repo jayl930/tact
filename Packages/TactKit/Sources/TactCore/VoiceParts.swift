@@ -30,9 +30,9 @@ public struct VoicePart: Sendable, Hashable, Identifiable {
 
         public func title(_ language: AppLanguage) -> String {
             switch self {
-            case .tooShort: language.pick("Too short", "너무 짧음")
+            case .tooShort: language.pick("Too short", "분량 짧음")
             case .noisy: language.pick("Noisy", "잡음 많음")
-            case .overlapping(let who): language.pick("Talking over \(who)", "\(who)님과 목소리 겹침")
+            case .overlapping(let who): language.pick("Talking over \(who)", "\(who)님과 겹침")
             }
         }
     }
@@ -57,21 +57,45 @@ public enum VoiceParts {
 
     /// A transcript speaker's lines as parts. Lines that overlap another speaker's are flagged.
     public static func parts(of speaker: Int, in result: MeetingResult, label: (Int) -> String) -> [VoicePart] {
-        let others = result.segments.filter { $0.speaker != speaker }
+        let over = overlaps(result.segments)
         return result.segments.enumerated()
             .filter { $0.element.speaker == speaker }
             .map { position, line in
-                let over = others.first { other in
-                    min(line.end, other.end) - max(line.start, other.start) > 0.5
-                }
                 let range = TimeRange(start: line.start, end: line.end, quality: line.quality)
                 return VoicePart(
                     id: position,
                     range: range,
                     text: line.text,
-                    problem: problem(range, overlapping: over.map { label($0.speaker) })
+                    problem: problem(range, overlapping: over[position].map { label(result.segments[$0].speaker) })
                 )
             }
+    }
+
+    /// For each line that someone else talks over, the first of those lines: positions among the segments.
+    /// Holding each line against every other takes too long for a page that is drawn often. In order of their
+    /// starts, it only has to be held against the few around it.
+    static func overlaps(_ segments: [Segment]) -> [Int: Int] {
+        let order = segments.indices.sorted { segments[$0].start < segments[$1].start }
+        let longest = segments.map { $0.end - $0.start }.max() ?? 0
+        var over: [Int: Int] = [:]
+        // The first line that may still reach into the one being looked at. It only moves on.
+        var first = 0
+        for position in order {
+            let line = segments[position]
+            while segments[order[first]].start + longest < line.start {
+                first += 1
+            }
+            over[position] = order[first...]
+                .prefix { segments[$0].start < line.end }
+                .filter { segments[$0].speaker != line.speaker && overlap(line, segments[$0]) }
+                .min()
+        }
+        return over
+    }
+
+    /// Whether two lines are said at the same time for long enough to hear both voices.
+    static func overlap(_ line: Segment, _ other: Segment) -> Bool {
+        min(line.end, other.end) - max(line.start, other.start) > 0.5
     }
 
     /// A speaker found in an audio file, turn by turn.
@@ -117,5 +141,11 @@ public enum VoiceParts {
             seconds += part.range.duration
         }
         return chosen
+    }
+
+    /// The parts the user keeps, and the others. Both stay in order of time, so one that is ticked moves up to
+    /// where it was said.
+    public static func split(_ parts: [VoicePart], keeping kept: Set<Int>) -> (kept: [VoicePart], others: [VoicePart]) {
+        (parts.filter { kept.contains($0.id) }, parts.filter { !kept.contains($0.id) })
     }
 }

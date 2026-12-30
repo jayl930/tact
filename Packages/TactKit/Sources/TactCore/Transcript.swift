@@ -177,6 +177,31 @@ public enum Transcript {
         paragraph(of: line, in: paragraphs) ?? paragraphs.firstIndex { $0.id > line } ?? paragraphs.indices.last
     }
 
+    /// The line to go to for something one speaker says to be seen: of theirs, the nearest to the middle of what
+    /// is in sight. That is the last line of a paragraph over it, and the first of one under it. Nil when
+    /// something they say is in sight already, or they say nothing.
+    /// - Parameters:
+    ///   - least: How much of a paragraph has to be in sight to count.
+    ///   - place: From where to where a paragraph is, by its number.
+    public static func nearestLine(of group: SpeakerGroup, in paragraphs: [TranscriptParagraph], sight: ClosedRange<CGFloat>,
+                                   least: CGFloat, place: (Int) -> ClosedRange<CGFloat>) -> Int? {
+        let middle = (sight.lowerBound + sight.upperBound) / 2
+        var nearest: (line: Int, away: CGFloat)?
+        for (row, paragraph) in paragraphs.enumerated() where group.contains(paragraph.speaker) {
+            let span = place(row)
+            let shown = min(span.upperBound, sight.upperBound) - max(span.lowerBound, sight.lowerBound)
+            guard shown < min(least, span.upperBound - span.lowerBound) else {
+                return nil
+            }
+            let over = span.upperBound < middle
+            let away = over ? middle - span.upperBound : span.lowerBound - middle
+            if let line = over ? paragraph.lines.last : paragraph.lines.first, nearest.map({ away < $0.away }) ?? true {
+                nearest = (line: line, away: away)
+            }
+        }
+        return nearest?.line
+    }
+
     /// How much of a paragraph's text comes before a line of it, from 0 for its first line up to 1:
     /// how far down the paragraph the line starts, give or take where its lines wrap.
     public static func share(before line: Int, in paragraph: TranscriptParagraph, of segments: [Segment]) -> Double {

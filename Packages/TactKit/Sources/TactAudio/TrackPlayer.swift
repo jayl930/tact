@@ -37,10 +37,16 @@ public final class TrackPlayer {
         }
     }
     @ObservationIgnored private var followers: [String: (Double) -> Void] = [:]
-    /// Where the nodes' own clocks started.
-    @ObservationIgnored private var origin: Double = 0
-    /// A straight line through playback for views drawn on every frame: the place at `anchorAt`. The
-    /// nodes' clock moves in render-sized jumps, so it is only re-anchored when it drifts away.
+    /// The only places that play, as they were asked for, and as far as the open tracks have them.
+    @ObservationIgnored private var only: [ClosedRange<Double>]?
+    @ObservationIgnored private var stretches: PlayStretches?
+    /// What plays since the nodes' own clocks started: from there to the end, or what is left of `stretches`.
+    @ObservationIgnored private var course: PlayStretches?
+    /// Seconds of time the sound goes on after `course` has ended. The nodes' clock is ahead of what is heard,
+    /// and the last stretch ends with a syllable, which stopping at once would cut. Silence is all that follows.
+    @ObservationIgnored private var tail: Double = 0
+    /// A straight line through playback for views drawn on every frame: the seconds played at `anchorAt`.
+    /// The nodes' clock moves in render-sized jumps, so it is only re-anchored when it drifts away.
     @ObservationIgnored private var anchor: Double = 0
     /// Nil until the sound starts. The line stands still until then, or the bar would run ahead of the sound.
     @ObservationIgnored private var anchorAt: ContinuousClock.Instant?
@@ -82,6 +88,7 @@ public final class TrackPlayer {
         // Headphones unplugged, or another output picked: the engine has stopped, so say so.
         deck.open(opened, rate: rate) { [weak self] in self?.pause() }
         duration = opened.duration
+        stretches = only.flatMap { PlayStretches($0, duration: duration) }
     }
 
     /// Stops and lets go of the files.
@@ -90,35 +97,65 @@ public final class TrackPlayer {
         deck.close()
         position = 0
         duration = 0
+        stretches = nil
+    }
+
+    /// Plays only these places from now on, one after another, or everything again with nil. They are in
+    /// order and apart from each other. While it plays it goes on with the next of them, and pauses where it
+    /// is when there is none after it. Paused, it stays where it is until the next `play`. When the
+    /// recording has none of the places, everything plays: a Play that does nothing would look broken.
+    public func playOnly(_ places: [ClosedRange<Double>]?) {
+        guard places != only else {
+            return
+        }
+        let now = position(at: .now)
+        only = places
+        stretches = places.flatMap { PlayStretches($0, duration: duration) }
+        guard isPlaying else {
+            return
+        }
+        if let stretches, stretches.next(from: now) == nil {
+            pause()
+        } else {
+            play(from: now)
+        }
     }
 
     /// From where it is, or from the start when it stands at the end.
     public func play() {
-        play(from: position < duration ? position : 0)
+        play(from: position < (stretches?.end ?? duration) ? position : 0)
     }
 
+    /// With only some places to play, from the next of them.
     public func play(from seconds: Double) {
         guard duration > 0 else {
             return
         }
-        guard seconds < duration else {
+        let seconds = stretches?.landing(at: seconds) ?? seconds
+        guard seconds < duration, let course = (stretches ?? PlayStretches([0...duration], duration: duration))?.rest(from: seconds) else {
             // Nothing is left to play there.
             finish()
             return
         }
         letGo()
         position = max(0, seconds)
-        origin = position
+        self.course = course
+        tail = stretches == nil ? 0 : 0.25
         // Nothing should move before the sound does, and only the deck can say when that is.
-        anchor = position
+        anchor = 0
         anchorAt = nil
         // On a seek it stays true all the way, and what shows it isn't drawn again.
         if !isPlaying {
             isPlaying = true
         }
         let round = self.round
-        deck.play(from: position) { [weak self] sound in
+        let started: @MainActor @Sendable (PlayingSound?) -> Void = { [weak self] sound in
             self?.started(sound, in: round)
+        }
+        if stretches == nil {
+            deck.play(from: position, started: started)
+        } else {
+            deck.play(course, started: started)
         }
     }
 
@@ -145,12 +182,13 @@ public final class TrackPlayer {
     /// Where playback is now, for something drawn on every frame: it moves at an even speed between
     /// the 50 ms reads, so it glides instead of stepping.
     public func position(at now: ContinuousClock.Instant) -> Double {
-        guard isPlaying else {
+        guard isPlaying, let course else {
             return position
         }
-        return min(max(0, line(at: now)), duration)
+        return course.place(after: line(at: now))
     }
 
+    /// The seconds played by then.
     private func line(at now: ContinuousClock.Instant) -> Double {
         guard let anchorAt else {
             return anchor
@@ -172,7 +210,25 @@ public final class TrackPlayer {
         if isPlaying {
             play(from: seconds)
         } else {
-            position = min(max(0, seconds), duration)
+            position = stretches?.landing(at: seconds) ?? min(max(0, seconds), duration)
+        }
+    }
+
+    /// Goes some seconds on, or back when negative. With only some places to play, these are seconds of
+    /// theirs: going back from the start of one leads into the one before it, never to the same start again.
+    public func skip(by seconds: Double) {
+        let now = position(at: .now)
+        guard let stretches else {
+            seek(to: min(max(0, now + seconds), duration))
+            return
+        }
+        let played = stretches.played(until: now) + seconds
+        if played < stretches.total {
+            seek(to: stretches.place(after: max(0, played)))
+        } else if isPlaying {
+            finish()
+        } else {
+            position = stretches.end
         }
     }
 
@@ -207,18 +263,18 @@ public final class TrackPlayer {
         position = 0
     }
 
-    /// Reads where playback is. At the end it stops and goes back to the start.
+    /// Reads where playback is. At the end, and after the `tail`, it stops and goes back to the start.
     private func tick() {
-        guard isPlaying, let played = sound?.played() else {
+        guard isPlaying, let course, let played = sound?.played().map({ max(0, $0) }) else {
             return
         }
-        place = min(max(origin, origin + played), duration)
+        place = course.place(after: played)
         let now = ContinuousClock.now
-        if abs(line(at: now) - place) > 0.08 * Double(rate) {
-            anchor = place
+        if abs(line(at: now) - played) > 0.08 * Double(rate) {
+            anchor = played
             anchorAt = now
         }
-        if place >= duration {
+        if place >= course.end, tail == 0 || played >= course.total + tail * Double(rate) {
             finish()
         } else if Int(place) != Int(position) {
             position = place

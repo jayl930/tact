@@ -84,7 +84,8 @@ extension View {
     }
 
     /// Draws the menu that is open somewhere below. Goes once, at the root of the window.
-    func menuHost() -> some View {
+    /// - Parameter shows: Told whether a menu is open, at first and each time that changes.
+    func menuHost(shows: @escaping (Bool) -> Void = { _ in }) -> some View {
         overlayPreferenceValue(MenuPresentationKey.self, alignment: .topLeading) { menu in
             GeometryReader { space in
                 ZStack(alignment: .topLeading) {
@@ -110,6 +111,7 @@ extension View {
                     }
                 }
                 .animation(Motion.menuIn, value: menu != nil)
+                .onChange(of: menu != nil, initial: true) { _, open in shows(open) }
             }
         }
     }

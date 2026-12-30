@@ -21,6 +21,9 @@ final class AppModel {
     let neuralEngine: NeuralEngineStore
     let engine: EngineClient
     let voices: VoiceTeacher
+    /// People's page that teaches voices from an audio file: it stays as it was while another page shows.
+    let fileTeaching: TeachingSession
+    let listener = VoiceListener()
     let uploader: Uploader
     let plugins: PluginRunner
     let summarizer: Summarizer
@@ -95,8 +98,10 @@ final class AppModel {
         self.voices = VoiceTeacher(
             library: library,
             engine: engine,
-            sourcesDirectory: Self.support.appendingPathComponent("Voice Sources", isDirectory: true)
+            sourcesDirectory: Self.support.appendingPathComponent("Voice Sources", isDirectory: true),
+            language: { .current }, copyAudio: FileCopy.copy
         )
+        self.fileTeaching = TeachingSession(teacher: voices)
         connectSummaries()
         connectModels()
         connectSwitches()
@@ -225,12 +230,12 @@ final class AppModel {
 
     func launch() {
         presentation.restoreAfterCrash()
-        recorder.onActiveChange = { [weak self, voices] active in
+        recorder.onActiveChange = { [weak self, listener] active in
             self?.applyPresentation(recording: active)
             self?.onRecordingChange?(active)
             // The mic would record it.
             if active {
-                voices.stopPlaying()
+                listener.stop()
             }
         }
         moveOldEncoder()
