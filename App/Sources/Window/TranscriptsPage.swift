@@ -282,6 +282,9 @@ struct TranscriptsPage: View {
 
     private func rows(_ layout: TranscriptLayout, lit: UUID?, shown: [Recording]) -> some View {
         TranscriptRows(layout: layout, viewport: viewport, lit: lit, matches: showsMatches ? said : [:]) {
+            if $0 == navigation.transcript {
+                navigation.send(.showNote)
+            }
             navigation.transcript = $0
         }
         .padding(.horizontal, 8)

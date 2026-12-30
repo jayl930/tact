@@ -85,8 +85,9 @@ final class Navigation {
     var settingsSection = SettingsSection.general
 
     /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
+    /// `showNote` is a click on the row of the note that is open: the note, not its page for learning voices.
     enum Command: Equatable {
-        case new, upload, find, rename, delete, previous, next, playPause, back, forward
+        case new, upload, find, rename, delete, previous, next, playPause, back, forward, showNote
     }
 
     /// One press: a new id each time, so the same command twice in a row still arrives.
@@ -113,7 +114,7 @@ final class Navigation {
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .plugins
         case .delete:
             page == .transcripts || page == .meetings || page == .people && !teaching || page == .folders || page == .plugins
-        case .new, .upload, .find: true
+        case .new, .upload, .find, .showNote: true
         }
     }
 
