@@ -32,7 +32,7 @@ struct PeoplePicker: View {
                         .padding(.bottom, 8)
                     list
                     otherPeople
-                        .padding(.top, 1)
+                        .padding(.top, 6)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
