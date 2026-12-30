@@ -9,11 +9,12 @@ import Testing
 /// A deck without an audio graph, so no sound output is needed. It notes what it is asked, and a test
 /// answers each `play` when it wants to.
 @MainActor
-private final class FakeDeck: PlaybackDeck {
+final class FakeDeck: PlaybackDeck {
     enum Call: Equatable {
         case open(files: Int, rate: Float)
         case close
         case play(from: Double)
+        case playOnly([ClosedRange<Double>])
         case stop
         case setRate(Float)
     }
@@ -35,6 +36,11 @@ private final class FakeDeck: PlaybackDeck {
 
     func play(from seconds: Double, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
         calls.append(.play(from: seconds))
+        answers.append(started)
+    }
+
+    func play(_ stretches: PlayStretches, started: @escaping @MainActor @Sendable (PlayingSound?) -> Void) {
+        calls.append(.playOnly(stretches.all.map(\.place)))
         answers.append(started)
     }
 

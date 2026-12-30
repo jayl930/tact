@@ -29,12 +29,20 @@ struct CursorTracker: View {
     let segments: [Segment]
     let language: String
     let cursor: TranscriptCursor
+    /// The speaker who is shown alone: over their lines, nobody else's is the one being said.
+    var alone: SpeakerGroup?
+
+    private struct Key: Equatable {
+        var segments: [Segment]
+        var alone: SpeakerGroup?
+    }
 
     var body: some View {
         Color.clear
-            .onChange(of: segments, initial: true) {
-                player.follow("cursor") { [segments, language, cursor] now in
-                    guard now > 0, let line = Transcript.line(at: now, in: segments) else {
+            .onChange(of: Key(segments: segments, alone: alone), initial: true) {
+                player.follow("cursor") { [segments, language, cursor, alone] now in
+                    let said = alone.map { Transcript.line(at: now, of: $0, in: segments) } ?? Transcript.line(at: now, in: segments)
+                    guard now > 0, let line = said else {
                         cursor.move(to: nil)
                         return
                     }
