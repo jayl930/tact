@@ -92,6 +92,7 @@ struct LearnPanel: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.never)
         .frame(height: min(most * Metrics.row, max(Metrics.row, height - Self.edges - Self.footer(all: count > 1))))
         MenuDivider()
         if count > 1 {
@@ -167,7 +168,17 @@ private struct LessonRow: View {
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        ActionButton(title, size: Metrics.smallControl, action: action)
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: TextRole.secondary.size, weight: .medium))
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: Metrics.smallControl)
+                // The usual button is the menu's own colour in the dark.
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
     }
 
     private func note(_ text: String) -> some View {
