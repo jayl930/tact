@@ -548,6 +548,7 @@ extension ProcessingQueueTests {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
                           folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+        recording.modePicked = false
         recording.status = .queued
         try library.save(recording)
         let engine = FakeEngine(track: track)
