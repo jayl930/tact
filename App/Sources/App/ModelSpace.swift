@@ -39,13 +39,7 @@ extension ModelStore {
         return ModelShortage(needed: bytes, free: freeSpace)
     }
 
-    /// With what macOS clears when it is needed. It says zero for that on some disks, so the plain free space counts too.
-    private var freeSpace: Int64? {
-        let values = try? directory.deletingLastPathComponent()
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-        return [values?.volumeAvailableCapacityForImportantUsage, values?.volumeAvailableCapacity.map(Int64.init)]
-            .compactMap(\.self).max()
-    }
+    private var freeSpace: Int64? { directory.deletingLastPathComponent().freeSpace }
 
     private func bytesInPartial(_ file: ModelFile) -> Int64 {
         (try? FileManager.default.attributesOfItem(atPath: partial(file).path)[.size] as? Int64) ?? 0

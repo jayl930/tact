@@ -56,7 +56,7 @@ public struct RecordingFlow: Equatable, Sendable {
         case (.recording, .stopRequested), (.paused, .stopRequested), (.starting, .stopRequested):
             state = .stopping
             return [.stopCapture]
-        case (.recording, .captureLost(let message)), (.paused, .captureLost(let message)):
+        case (.recording, .captureLost(let message)), (.paused, .captureLost(let message)), (.starting, .captureLost(let message)):
             // Keep what was captured: stop and queue it, and tell the user.
             state = .stopping
             return [.notify(message), .stopCapture]

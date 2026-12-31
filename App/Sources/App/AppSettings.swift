@@ -100,6 +100,8 @@ final class AppSettings {
     /// The cards came up and were left halfway. They come back with the window, even once all is installed:
     /// allowing system audio reopens Tact in the middle of them.
     var introOpen: Bool { introStarted && !introSeen }
+    /// Records from any app. `Hotkey` listens for it.
+    var recordShortcut: Shortcut { didSet { defaults.set(recordShortcut.stored, forKey: "recordShortcut") } }
     /// On at first, so Tact is where people look for an app. Off, it lives in the menu bar alone.
     var showsInDock: Bool {
         didSet {
@@ -219,6 +221,7 @@ final class AppSettings {
         pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
         asksToRecord = defaults.object(forKey: "asksToRecord") as? Bool ?? true
         unaskedApps = defaults.stringArray(forKey: "unaskedApps") ?? []
+        recordShortcut = Shortcut(stored: defaults.string(forKey: "recordShortcut")) ?? .record
         showsInDock = Self.showsInDock(defaults)
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))

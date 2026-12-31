@@ -17,7 +17,7 @@ public struct MeetingPrompts: Equatable, Sendable {
     }
 
     public enum Notice: Hashable, Sendable {
-        case slept, systemAudioLost, systemAudioSilent
+        case slept, systemAudioLost, systemAudioSilent, lowSpace
     }
 
     /// A microphone test, or a page that only looks at the microphone, is shorter than this.

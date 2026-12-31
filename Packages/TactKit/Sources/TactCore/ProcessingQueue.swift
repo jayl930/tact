@@ -27,6 +27,8 @@ public final class ProcessingQueue {
     /// Called after a recording moved to another meeting, with the language's name: its summary's file
     /// moves with the transcript's, and the new meeting's rule may ask for a summary.
     @ObservationIgnored public var onMeetingChange: (@MainActor (Recording.ID, String) -> Void)?
+    /// Called when a recording is given up, with the reason: no more tries come by themselves.
+    @ObservationIgnored public var onFailure: (@MainActor (Recording.ID, String) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored private let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -72,11 +74,11 @@ public final class ProcessingQueue {
                 try library.save(recovered)
             }
         }
-        macDidWake()
+        userIsBack()
     }
 
-    /// The Mac woke from sleep: run everything that waited for "On return".
-    public func macDidWake() {
+    /// The Mac woke, its display did, or it was unlocked: run everything that waited for "On return".
+    public func userIsBack() {
         try? promote { $0.status == .waiting && $0.waitReason == .onReturn }
     }
 
@@ -286,8 +288,13 @@ public final class ProcessingQueue {
             return
         }
         let final = (error as? EngineError) == .unreadableAudio
+        var gaveUp = false
         try? library.update(id) {
             $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
+            gaveUp = $0.status != .queued
+        }
+        if gaveUp {
+            onFailure?(id, error.localizedDescription)
         }
     }
 

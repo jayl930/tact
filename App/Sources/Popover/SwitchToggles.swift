@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The screen icon at the top left of the popover.
 struct PresentationToggle: View {
+    @Environment(AppSettings.self) private var settings
     let isOn: Bool
     let action: () -> Void
 
@@ -10,10 +11,12 @@ struct PresentationToggle: View {
         IconToggle(isOn: isOn, label: tr("Presentation Mode", "발표 모드"), help: help, action: action) { ScreenIcon(filled: $0) }
     }
 
+    private var keys: String { settings.recordShortcut.title }
+
     private var help: String {
         isOn
-            ? tr("Presentation Mode is on. The menu bar hides while recording—move the pointer to the top of the screen or press ⌥⇧R to stop.",
-                 "발표 모드가 켜져 있어요. 녹음 중 메뉴 막대를 숨기며, 화면 맨 위로 커서를 옮기거나 ⌥⇧R을 눌러 정지할 수 있어요.")
+            ? tr("Presentation Mode is on. The menu bar hides while recording—move the pointer to the top of the screen or press \(keys) to stop.",
+                 "발표 모드가 켜져 있어요. 녹음 중 메뉴 막대를 숨기며, 화면 맨 위로 커서를 옮기거나 \(keys) 키를 눌러 정지할 수 있어요.")
             : tr("Presentation Mode: hide the menu bar while recording", "발표 모드: 녹음 중 메뉴 막대 숨기기")
     }
 }

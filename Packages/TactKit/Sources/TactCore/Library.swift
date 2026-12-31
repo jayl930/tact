@@ -22,6 +22,8 @@ public final class Library {
     public private(set) var recordings: [Recording] = []
     /// False when they couldn't be read: then what isn't in `recordings` may still exist.
     @ObservationIgnored public private(set) var hasReadRecordings = false
+    /// Counts every transcript that was saved, new or changed: a search through their text is out of date.
+    public private(set) var textChanges = 0
     /// Files Tact wrote that it couldn't find when their transcript was last open, by the path they had:
     /// see `findFiles`.
     public internal(set) var missingFiles: Set<String> = []
@@ -199,11 +201,13 @@ public final class Library {
     /// Changes a recording. `change` gets it without its transcript and summary, which take time to read;
     /// it may set new ones.
     public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
+        var hasNewText = false
         let changed = try db.write { db -> Recording? in
             guard var recording = try Recording.fetchOne(db, key: id) else {
                 return nil
             }
             change(&recording)
+            hasNewText = recording.result != nil
             recording.refreshListFields()
             try recording.update(db)
             if recording.result != nil || recording.summary != nil {
@@ -216,6 +220,9 @@ public final class Library {
         }
         if let changed {
             show(changed)
+        }
+        if hasNewText {
+            textChanges += 1
         }
     }
 
@@ -246,6 +253,9 @@ public final class Library {
         }
         if let written {
             show(written)
+            if recording.result != nil {
+                textChanges += 1
+            }
         }
     }
 

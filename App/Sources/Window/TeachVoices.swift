@@ -181,10 +181,19 @@ private struct VoiceRow: View {
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)
         } else {
-            ActionButton(session.isLearning(voice) ? tr("Learning…", "학습 중…") : tr("Learn", "학습")) { session.add(voice) }
+            ActionButton(learnTitle(person)) { session.add(voice) }
                 .disabled(!session.canAdd(voice) || session.adding != nil)
                 .transaction { $0.animation = nil }
         }
+    }
+
+    /// A voice that is known well needs no more, but may get it.
+    private func learnTitle(_ person: Person?) -> String {
+        if session.isLearning(voice) {
+            return tr("Learning…", "학습 중…")
+        }
+        let isStrong = person.map { library.voiceStrength(of: $0.id) == .strong } ?? false
+        return isStrong ? tr("Teach more", "추가 학습") : tr("Learn", "학습")
     }
 
     /// The ticked parts first, so what will be learned is in sight; then the others. One that is ticked or
