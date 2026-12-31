@@ -38,8 +38,12 @@ final class RecorderController {
     private(set) var takesMacSound = false
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
-    /// The mic has given nothing since it started, shown under the timer.
+    /// The mic has given nothing since it started.
     private(set) var micSilent = false
+    /// What is wrong with system audio, until it is back.
+    private(set) var systemAudioWarning: RecordingWarning?
+    /// Shown under the timer.
+    var warning: RecordingWarning? { micSilent ? .micSilent : systemAudioWarning }
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
     private var startedAt: Double?
     private var pausedTotal: Double = 0
@@ -59,6 +63,11 @@ final class RecorderController {
     @ObservationIgnored var asksAbout: ((Recording) -> Bool)?
     /// It is put away, held, and there to be asked about.
     @ObservationIgnored var onAsk: ((Recording.ID) -> Void)?
+    /// Something about the recording to tell on a card, and when it is no longer so.
+    @ObservationIgnored var onNotice: ((MeetingPrompts.Notice) -> Void)?
+    @ObservationIgnored var onNoticeOver: ((Set<MeetingPrompts.Notice>) -> Void)?
+    /// The room went quiet, as after a meeting, or is loud again.
+    @ObservationIgnored var onQuiet: ((Bool) -> Void)?
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let queue: ProcessingQueue
@@ -129,7 +138,18 @@ final class RecorderController {
         // Automatic does without when macOS doesn't allow it, or it doesn't start, and says nothing.
         takesMacSound = draft.mode.needsSystemAudio || draft.mode.capturesSystemAudio && RecordingAccess.allowsSystemAudio
         lastError = nil
+        systemAudioWarning = nil
         send(.startRequested)
+    }
+
+    /// Right after `start`: says under the timer that Automatic does without system audio because macOS doesn't
+    /// allow it. False when that isn't so.
+    func warnIfMicOnly() -> Bool {
+        guard startedInAutomatic, !takesMacSound else {
+            return false
+        }
+        systemAudioWarning = .micOnly
+        return true
     }
 
     /// What the recording under way was renamed to in the window, since the popover last said what it is.
@@ -211,6 +231,7 @@ final class RecorderController {
         case .finishRecording:
             live.end()
             micSilent = false
+            systemAudioWarning = nil
             active = nil
             startedAs = nil
             filed = nil
@@ -382,6 +403,21 @@ final class RecorderController {
         )
     }
 
+    /// System audio that is lost is silent too: that would say less.
+    private func warn(_ warning: RecordingWarning, _ notice: MeetingPrompts.Notice) {
+        guard systemAudioWarning != .systemAudioLost else {
+            return
+        }
+        systemAudioWarning = warning
+        onNotice?(notice)
+    }
+
+    /// Never after `micOnly`, which has no system audio to come back.
+    private func systemAudioIsBack() {
+        systemAudioWarning = nil
+        onNoticeOver?([.systemAudioLost, .systemAudioSilent])
+    }
+
     private func handle(_ event: RecordingSession.Event, from id: UUID) {
         guard id == recordingID else {
             return
@@ -395,6 +431,7 @@ final class RecorderController {
                 body: tr("Tact is still recording system audio.", "시스템 오디오는 계속 녹음하고 있어요.")
             )
         case .sourceLost(.systemAudio, _):
+            warn(.systemAudioLost, .systemAudioLost)
             Notifier.post(
                 title: tr("System audio stopped", "시스템 오디오가 끊겼어요"),
                 body: tr("Tact is still recording your microphone.", "마이크는 계속 녹음하고 있어요.")
@@ -429,11 +466,20 @@ final class RecorderController {
             // As it should be in person, which Automatic may turn out to be.
             break
         case .sourceSilent(.systemAudio):
+            warn(.systemAudioSilent, .systemAudioSilent)
             Notifier.post(
                 title: tr("System audio is silent", "시스템 오디오 소리가 들리지 않아요"),
                 body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
                          "녹음 중이지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
             )
+        case .sourceBack(.microphone):
+            break
+        case .sourceBack(.systemAudio):
+            systemAudioIsBack()
+        case .slept:
+            onNotice?(.slept)
+        case .quiet(let isQuiet):
+            onQuiet?(isQuiet)
         }
     }
 }
