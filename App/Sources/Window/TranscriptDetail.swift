@@ -482,7 +482,12 @@ extension TranscriptDetail {
         // that is the one playback says.
         let lines = library.recording(recording.id)?.result?.segments ?? result.segments
         following.clicked = Transcript.line(line, of: result.segments, in: lines) ?? line
-        player.play(from: start)
+        // The mic would record it: the sentence is found, and Play goes on from it afterwards.
+        if recorder.isRecording {
+            player.seek(to: start)
+        } else {
+            player.play(from: start)
+        }
     }
 
     /// A paragraph, and under it the offer to remember a word that was corrected in it.

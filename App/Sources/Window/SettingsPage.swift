@@ -48,6 +48,9 @@ struct SettingsPage: View {
     @Environment(Navigation.self) private var navigation
     @Environment(Updates.self) private var updates
     @Environment(RecordingAccess.self) private var access
+    @Environment(Hotkey.self) private var hotkey
+    /// The button of the record shortcut waits for the next one.
+    @State private var choosesShortcut = false
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
     @State private var autoRowWidth: CGFloat = 1_000
     @State private var keepRowWidth: CGFloat = 1_000
@@ -121,6 +124,11 @@ struct SettingsPage: View {
             row(tr("Guide", "가이드")) {
                 ActionButton(tr("Open", "열기"), systemImage: "arrow.up.right", kind: .quiet, action: Guide.open)
             }
+            row(tr("Send feedback", "의견 보내기"), detail: " · GitHub") {
+                ActionButton(tr("Open", "열기"), systemImage: "arrow.up.right", kind: .quiet) {
+                    Self.open("https://github.com/jayl930/tact/issues/new")
+                }
+            }
             row("Tact \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")") {
                 ActionButton(updates.isAvailable ? tr("Update", "업데이트") : tr("Check for updates", "업데이트 확인")) { actions.checkForUpdates() }
             }
@@ -150,10 +158,7 @@ struct SettingsPage: View {
         row(tr("App language", "앱 언어")) {
             Segmented(selection: $settings.appLanguage, options: AppLanguage.allCases) { $0.title }
         }
-        row(tr("Record shortcut", "녹음 단축키")) {
-            // Fixed for now, so it reads as text, not as a control.
-            Text("⌥⇧R").textRole(.secondary).kerning(1).foregroundStyle(Palette.secondary)
-        }
+        shortcutRow
         row(tr("Open at login", "로그인 시 열기")) {
             Toggle(tr("Open at login", "로그인 시 열기"), isOn: $openAtLogin)
                 .toggleStyle(PlainSwitch())
@@ -171,6 +176,15 @@ struct SettingsPage: View {
             Toggle(tr("Show in Dock", "Dock에 표시"), isOn: $settings.showsInDock)
                 .toggleStyle(PlainSwitch())
         }
+    }
+
+    private var shortcutRow: some View {
+        let note: String? = if choosesShortcut {
+            tr("Press a letter or number with at least two of ⌃ ⌥ ⇧ ⌘.", "⌃ ⌥ ⇧ ⌘ 중 두 개 이상과 글자나 숫자를 함께 눌러 주세요.")
+        } else {
+            hotkey.isRefused ? tr("Another app uses this shortcut. Choose another one.", "다른 앱에서 쓰는 단축키예요. 다른 단축키를 선택해 주세요.") : nil
+        }
+        return row(tr("Record shortcut", "녹음 단축키"), note: note) { ShortcutField(isListening: $choosesShortcut) }
     }
 
     @ViewBuilder private var recording: some View {

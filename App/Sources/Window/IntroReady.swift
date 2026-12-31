@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The last card: where Tact is from now on, the shortcut, and the guide.
 struct IntroReady: View {
+    @Environment(AppSettings.self) private var settings
     let ready: Bool
     let again: Bool
 
@@ -24,7 +25,7 @@ struct IntroReady: View {
             VStack(alignment: .leading, spacing: 12) {
                 item("mic", tr("Start and stop recording", "녹음 시작과 정지"),
                      tr("Works in any app, without opening Tact.", "어느 앱에서나 Tact를 열지 않고 쓸 수 있어요.")) {
-                    Text(verbatim: "⌥⇧R")
+                    Text(verbatim: settings.recordShortcut.title)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.secondary)
                         .frame(height: Metrics.control)

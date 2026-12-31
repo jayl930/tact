@@ -64,7 +64,8 @@ struct PeoplePicker: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .onSubmit(pickFirst)
-                .onExitCommand(perform: done)
+                // The popover takes Esc itself. One that ends a composition comes here after it, and closes nothing.
+                .onExitCommand(perform: inCard ? nil : done)
                 .accessibilityLabel(searchHint)
             if let limit {
                 Text(limit)
