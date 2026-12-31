@@ -405,7 +405,10 @@ struct OllamaSummary: Sendable {
             return Self.stopped
         }
         if !run.isTest {
-            await memory.noteLoaded(chat.model)
+            let tokens = LongSummary.tokens(prompt.system) + LongSummary.tokens(prompt.user) + prompt.maxTokens
+            if await memory.isFull(chat.model, asking: tokens, room: chat.context) {
+                _ = await server.ask(OllamaClient.unloadRequest(chat.model))
+            }
         }
         return await server.ask(OllamaClient.chatRequest(chat, prompt)).flatMap {
             OllamaClient.summary(status: $0.status, answer: $0.data)
@@ -460,7 +463,8 @@ actor OllamaMemory {
     private var answers: [OllamaQuestion: String] = [:]
     /// The questions answered, oldest first.
     private var order: [OllamaQuestion] = []
-    private var loaded: Set<String> = []
+    /// The models Tact had loaded, and the tokens it asked each since.
+    private var loaded: [String: Int] = [:]
 
     func answer(to question: OllamaQuestion) -> String? {
         answers[question]
@@ -482,13 +486,19 @@ actor OllamaMemory {
         }
     }
 
-    func noteLoaded(_ model: String) {
-        loaded.insert(model)
+    /// Notes a question to a model, and tells whether to free the model first. Ollama keeps what it read
+    /// for every question until then, which took 15 GB by the end of a long meeting and 8 at its start.
+    /// Loading again takes seconds, so nothing more is kept than one question may take.
+    func isFull(_ model: String, asking tokens: Int, room: Int) -> Bool {
+        let held = loaded[model] ?? 0
+        let isFull = held > 0 && held + tokens > room
+        loaded[model] = isFull ? tokens : held + tokens
+        return isFull
     }
 
     /// The models to free, each named once.
     func takeLoaded() -> Set<String> {
-        defer { loaded = [] }
-        return loaded
+        defer { loaded = [:] }
+        return Set(loaded.keys)
     }
 }

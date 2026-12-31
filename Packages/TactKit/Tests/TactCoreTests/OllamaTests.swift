@@ -449,6 +449,19 @@ private final class Steps: Sendable {
         #expect(await memory.answer(to: question("2")) == "two")
     }
 
+    @Test func aModelIsFreedBeforeItHoldsMoreThanItsRoom() async {
+        let memory = OllamaMemory()
+        // The first question always goes, however long.
+        #expect(await !memory.isFull("a", asking: 120, room: 100))
+        #expect(await memory.isFull("a", asking: 40, room: 100))
+        #expect(await !memory.isFull("a", asking: 60, room: 100))
+        #expect(await !memory.isFull("b", asking: 60, room: 100))
+        #expect(await memory.isFull("a", asking: 1, room: 100))
+        #expect(await memory.takeLoaded() == ["a", "b"])
+        // Freed at the end of a summary: the next one starts anew.
+        #expect(await !memory.isFull("a", asking: 100, room: 100))
+    }
+
     @Test func theOldestAnswerGoesFirst() async {
         let memory = OllamaMemory()
         for index in 0...OllamaMemory.limit {
