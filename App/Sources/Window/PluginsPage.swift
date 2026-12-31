@@ -154,13 +154,13 @@ extension Plugin.Kind {
             tr("Summarizes with a model installed in Ollama on this Mac. Experimental: slower, and may contain mistakes.",
                "이 Mac의 Ollama에 설치된 모델로 요약해요. 시험 기능이라 느리고 틀린 내용이 있을 수 있어요.")
         case .api:
-            tr("Connect any summary API by configuring the URL, headers, and request body.",
+            tr("Connect any summary API by URL, headers and body.",
                "URL, 헤더, 요청 본문을 직접 설정해 원하는 요약 API\u{2060}를 연결해요.")
         case .codex:
-            tr("Summarizes using your signed-in Codex on this Mac. No API key needed.",
+            tr("Uses your signed-in Codex on this Mac. No API key needed.",
                "이 Mac에 로그인된 Codex로 요약해요. 별도 API 키가 필요 없어요.")
         case .claude:
-            tr("Summarizes using Claude Code on this Mac. No API key needed.",
+            tr("Uses Claude Code on this Mac. No API key needed.",
                "이 Mac에 설치된 Claude Code로 요약해요. 별도 API 키가 필요 없어요.")
         case .alli:
             tr("Summarizes with an Alli app. Enter your server URL and API key, then choose an app.",

@@ -9,7 +9,7 @@ struct IntroPlugins: View {
 
     var body: some View {
         IntroPage(title: tr("Get a summary too", "요약도 받아 보세요"),
-                  note: tr("Summarizes with a service you connect, or with Ollama on this Mac. Nothing is sent until you add a plugin.",
+                  note: tr("Uses a service you connect, or Ollama on this Mac. Nothing is sent until you add a plugin.",
                            "연결한 서비스나 이 Mac의 Ollama로 대화 내용을 요약해요. 플러그인을 추가하기 전에는 아무것도 전송하지 않아요.")) {
             HStack(spacing: IntroMetrics.beside) {
                 services
@@ -57,7 +57,7 @@ struct IntroPlugins: View {
             example(Someone.weekly, .codex, .whenReady, tr("Summarizes once title and names are set.", "제목과 참여자 이름이 정해지면 요약해요."))
             example(tr("Customer call", "고객 미팅"), .alli, .immediately,
                     tr("Summarizes as soon as transcription finishes.", "변환이 끝나면 바로 요약해요."))
-            example(tr("Hiring sync", "채용 회의"), .codex, .manual, tr("Summarizes only when you click Summarize.", "요약 버튼을 직접 누를 때만 요약해요."))
+            example(tr("Hiring sync", "채용 회의"), .codex, .manual, tr("When you click Summarize.", "요약 버튼을 직접 누를 때만 요약해요."))
         }
         .padding(EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -182,7 +182,7 @@ struct PluginDetail: View {
                     .focusRing(typingBody)
                 HStack(spacing: Space.medium) {
                     Text(tr("Response path", "응답 경로")).textRole(.body)
-                    PluginField(hint: tr("Leave blank to use the full response", "비워 두면 응답 전체를 요약으로 사용해요"), text: part(\.resultPath))
+                    PluginField(hint: tr("Blank for full response", "비워 두면 응답 전체 사용"), text: part(\.resultPath))
                 }
                 if previewing {
                     preview
@@ -295,7 +295,7 @@ struct PluginKeyField: View {
                 .accessibilityLabel(tr("API key", "API 키"))
             HStack(spacing: 4) {
                 Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
-                Text(tr("Keychain", "키체인")).textRole(.small)
+                Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
             }
             .foregroundStyle(Palette.secondary)
         }
@@ -365,7 +365,8 @@ private struct PluginAddress: View {
     private func line(_ id: UUID) -> some View {
         HStack(spacing: Space.small) {
             PluginField(hint: tr("Header name", "헤더 이름"), text: side(\.name, of: id))
-                .frame(width: 180)
+                // Half the row in a narrow window, so the value's mark keeps its room.
+                .frame(maxWidth: 180)
             HStack(spacing: Space.small) {
                 SecureField("", text: side(\.value, of: id), prompt: Text(tr("Value", "값")).foregroundStyle(Palette.secondary))
                     .textFieldStyle(.plain)
@@ -377,7 +378,7 @@ private struct PluginAddress: View {
                     Image(systemName: "lock")
                         .font(.system(size: 9, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text(tr("Keychain", "키체인")).textRole(.small)
+                    Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
                 }
                 .foregroundStyle(Palette.secondary)
             }
@@ -511,16 +512,11 @@ struct PluginTestBar: View {
                 let took = runner.testTook[plugin.id].map { " · " + tr("Took \(Self.seconds($0))", "\(Self.seconds($0)) 소요") } ?? ""
                 let when = "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))"
                 line(tr("Test passed", "테스트 통과"), note: nil)
-                // A narrow window leaves a time out rather than cutting it.
-                ViewThatFits(in: .horizontal) {
-                    note(when + took)
-                    note(when)
-                    Color.clear.frame(width: 0, height: 0)
-                }
+                whole(when + took, when)
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
-                line(tr("Not tested", "테스트 전"), note: tr("Must pass the test before generating summaries", "테스트를 통과해야 요약에 사용할 수 있어요"))
+                line(tr("Not tested", "테스트 전"), note: tr("Needed for summaries", "통과하면 요약에 쓸 수 있어요"))
             }
         }
     }
@@ -544,7 +540,16 @@ struct PluginTestBar: View {
             .lineLimit(warning ? 3 : 1)
             .layoutPriority(1)
         if let note {
-            self.note(note)
+            whole(note)
+        }
+    }
+
+    /// A note, or its shorter form, where there is room. A narrow window leaves it out rather than cutting it.
+    private func whole(_ text: String, _ shorter: String? = nil) -> some View {
+        ViewThatFits(in: .horizontal) {
+            note(text)
+            note(shorter ?? text)
+            Color.clear.frame(width: 0, height: 0)
         }
     }
 

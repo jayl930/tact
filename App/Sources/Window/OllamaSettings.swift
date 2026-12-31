@@ -161,7 +161,7 @@ struct OllamaSettings: View {
                 .toggleStyle(PlainSwitch())
         }
         .frame(minHeight: Metrics.control)
-        note(tr("Slower, but the later part of a long meeting isn't left out.", "시간이 더 걸리지만 긴 회의의 뒷부분이 빠지는 일을 줄여요."))
+        note(tr("Slower, but less of a long meeting's later part gets left out.", "시간이 더 걸리지만 긴 회의의 뒷부분이 빠지는 일을 줄여요."))
     }
 
     private func change(_ edit: (inout OllamaConnection) -> Void) {

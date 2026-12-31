@@ -45,11 +45,11 @@ private struct AlliConnectionSection: View {
                 }
                 PluginRow(tr("App", "앱")) { appPicker }
                 PluginRow(tr("History", "기록")) {
-                    Text(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"))
+                    Text(tr("Keep in Alli's history", "Alli 대화 기록에 남기기"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.text)
                     Spacer(minLength: Space.small)
-                    Toggle(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"), isOn: Binding(
+                    Toggle(tr("Keep in Alli's history", "Alli 대화 기록에 남기기"), isOn: Binding(
                         get: { alli.keepsHistory }, set: { on in change { $0.keepsHistory = on } }))
                         .toggleStyle(PlainSwitch())
                 }
@@ -121,6 +121,7 @@ private struct AlliConnectionSection: View {
             }
             .disabled(key.isEmpty)
             .opacity(key.isEmpty ? 0.5 : 1)
+            .layoutPriority(1)
             if !alli.appID.isEmpty {
                 Text(alli.appID)
                     .font(.system(size: TextRole.small.size, design: .monospaced))
@@ -129,6 +130,7 @@ private struct AlliConnectionSection: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
+                .layoutPriority(-1)
             if key.isEmpty {
                 Text(tr("Needs key", "API 키 입력 후 표시"))
                     .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -312,7 +314,7 @@ private struct AlliVariablesSection: View {
     }
 }
 
-/// What goes in one variable: a one-line box with values, and a menu to put one in.
+/// What goes in one variable: a box with values, as tall as what is in it, and a menu to put one in.
 private struct AlliValueField: View {
     @Binding var stored: String
     /// What VoiceOver calls the box.
@@ -322,8 +324,7 @@ private struct AlliValueField: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ValueTextEditor(stored: $stored, json: true, language: .current, inserter: inserter, focused: $typing, label: label)
-                .frame(height: Metrics.control)
+            ValueTextEditor(stored: $stored, json: true, language: .current, inserter: inserter, focused: $typing, label: label, growsTo: 3)
             AddMenu(title: tr("Value", "값"), label: tr("Insert value", "값 넣기"), iconOnly: true) {
                 MenuRow(PluginTemplate.textName(.current)) { inserter.insert(PluginTemplate.textName(.current)) }
                 ForEach(PluginValue.allCases, id: \.self) { value in
