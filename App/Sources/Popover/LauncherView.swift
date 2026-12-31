@@ -32,8 +32,8 @@ struct LauncherView: View {
     /// clears the recorder's) until the card folds, so it goes in the same motion, and when its note is
     /// opened until the popover has closed.
     @State private var saved: UUID?
-    /// The mic-silent warning, set inside the fold so the popover's height follows smoothly.
-    @State private var silent = false
+    /// What is wrong with the sound, set inside the fold so the popover's height follows smoothly.
+    @State private var warning: RecordingWarning?
 
     private var recording: Bool { recorder.isRecording }
     /// The + and the Record button's wave are out of sight.
@@ -105,8 +105,8 @@ struct LauncherView: View {
             }
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
-            if folded, silent {
-                Text(tr("No sound from the mic. Check that it isn't muted and the lid is open.", "마이크 소리가 들어오지 않아요. 음소거 여부나 MacBook 덮개를 확인해 주세요."))
+            if folded, let warning {
+                Text(warning.text)
                     .font(.system(size: 11))
                     .foregroundStyle(Palette.warning)
                     .multilineTextAlignment(.center)
@@ -130,7 +130,7 @@ struct LauncherView: View {
         }
         .onAppear {
             saved = recorder.lastSaved
-            silent = recorder.micSilent && recording
+            warning = recording ? recorder.warning : nil
             recorded = recorder.active
             phase = recording ? .recording : .ready
         }
@@ -154,8 +154,8 @@ struct LauncherView: View {
                 dropOpened()
             }
         }
-        .onChange(of: recorder.micSilent && recording) { _, now in
-            withAnimation(Motion.fold) { silent = now }
+        .onChange(of: recording ? recorder.warning : nil) { _, now in
+            withAnimation(Motion.fold) { warning = now }
         }
         .animation(Motion.fold, value: model.asksForMicrophone)
         .animation(Motion.fold, value: asksForSystemAudio)
@@ -211,12 +211,12 @@ struct LauncherView: View {
             // either: that slid the bottom row as the recorder went.
             withAnimation(nil) {
                 phase = .ready
-                silent = false
+                warning = nil
             }
         } else {
             withAnimation(Motion.fold) {
                 phase = min(phase, .cleared)
-                silent = false
+                warning = nil
             } completion: {
                 // Started since, and perhaps stopped again: the same.
                 guard !recorder.isRecording, phase != .recording else {

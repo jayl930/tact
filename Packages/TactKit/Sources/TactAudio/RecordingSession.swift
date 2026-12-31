@@ -33,11 +33,17 @@ public final class RecordingSession: @unchecked Sendable {
         case sourceLost(Source, nothingLeft: Bool)
         /// A source delivers only silence (muted mic, nothing playing, missing permission).
         case sourceSilent(Source)
+        /// A source reported lost gives audio again, or one reported silent is loud again.
+        case sourceBack(Source)
         /// The mic gives digital silence, not even room noise: it is off (a closed MacBook lid, say).
         /// `false` once it gives sound again.
         case micOff(Bool)
         /// The chosen microphone isn't connected, so the Mac's default records until it is.
         case usingDefaultMicrophone
+        /// The Mac slept while it was recording, not while paused.
+        case slept
+        /// The room has been much quieter than the meeting was for ten minutes. `false` once it is loud again.
+        case quiet(Bool)
         /// The audio can't be written to disk any more.
         case writeFailed(String)
     }
@@ -50,7 +56,7 @@ public final class RecordingSession: @unchecked Sendable {
         public var systemSound: SoundAmount?
         public var silencePadded: Double
         /// Each pause: where in the audio it was, in seconds, and how long it lasted. The audio leaves
-        /// that time out.
+        /// that time out. While the Mac slept is one too.
         public var pauses: [(at: Double, length: Double)]
     }
 
@@ -69,6 +75,10 @@ public final class RecordingSession: @unchecked Sendable {
     /// How each source is doing. Only touched on `watchdogQueue`.
     private var health: [Source: Health] = [:]
     private var warnedSilent: Set<Source> = []
+    /// When a source was reported lost or silent, until it is back.
+    private var lostAt: [Source: Double] = [:]
+    private var silentAt: [Source: Double] = [:]
+    private var room = RoomSound()
     private var micOff = false
     private var warnedDefaultMicrophone = false
     /// The user stopped system audio from macOS's own screen recording menu: their choice for the rest
@@ -97,14 +107,68 @@ public final class RecordingSession: @unchecked Sendable {
         }
     }
 
-    private struct Pause {
+    /// The pauses of a recording, and the sleep of its Mac. The host clock stands still in sleep, so the audio
+    /// leaves that out by itself; only the pauses have to tell it.
+    struct Pause {
+        /// The recording's start.
+        var start: Double = 0
+        /// `HostClock.asleep` as far as it is in the pauses.
+        var asleep: Double = 0
         var isPaused = false
         /// No audio or sound was expected before this.
         var resumedAt: Double = 0
         /// When the current pause began.
         var pausedAt: Double = 0
+        /// How long the Mac slept in the current pause.
+        var sleptInPause: Double = 0
+        /// How long the pauses so far were on the host clock, so without sleep.
+        var hostPaused: Double = 0
         /// The pauses so far, as `Summary.pauses`.
         var done: [(at: Double, length: Double)] = []
+
+        mutating func pause(at now: Double, asleep: Double) {
+            settleSleep(at: now, asleep: asleep)
+            guard !isPaused else {
+                return
+            }
+            isPaused = true
+            pausedAt = now
+            sleptInPause = 0
+        }
+
+        mutating func resume(at now: Double, asleep: Double) {
+            settleSleep(at: now, asleep: asleep)
+            guard isPaused else {
+                return
+            }
+            let length = max(0, now - pausedAt)
+            done.append((at: inAudio(pausedAt), length: length + sleptInPause))
+            hostPaused += length
+            isPaused = false
+            resumedAt = now
+        }
+
+        /// Puts sleep since the last time into the pauses: into the current one, or as one of its own. True when
+        /// it cut into the recording. A second or less waits until there is more.
+        @discardableResult
+        mutating func settleSleep(at now: Double, asleep: Double) -> Bool {
+            let slept = asleep - self.asleep
+            guard slept > 1 else {
+                return false
+            }
+            self.asleep = asleep
+            if isPaused {
+                sleptInPause += slept
+                return false
+            }
+            done.append((at: inAudio(now), length: slept))
+            return true
+        }
+
+        /// Where in the audio a time on the host clock is: the time since the start, less the pauses before it.
+        private func inAudio(_ time: Double) -> Double {
+            max(0, time - start - hostPaused)
+        }
     }
 
     /// When the audio's first second was, on the host clock: the recording's start, before Record
@@ -136,7 +200,10 @@ public final class RecordingSession: @unchecked Sendable {
         guard await MicCapture.requestAccess() else {
             throw CaptureError.microphoneDenied
         }
-        startHost = HostClock.now
+        let start = HostClock.now
+        let asleep = HostClock.asleep
+        startHost = start
+        pausing.withLock { $0 = Pause(start: start, asleep: asleep) }
         micWriter.start(atHostSeconds: startHost)
         systemWriter?.start(atHostSeconds: startHost)
 
@@ -189,44 +256,37 @@ public final class RecordingSession: @unchecked Sendable {
     /// How loud the recording is right now, 0...1 on a scale that follows the ear (-50 dB to 0 dB):
     /// the louder of the mic and the system audio. 0 when nothing has come in for a moment.
     public var level: Float {
-        let now = HostClock.now
-        let peaks = [micWriter.currentStats, systemWriter?.currentStats].compactMap { stats -> Float? in
-            guard let stats, let last = stats.lastChunkHostSeconds, now - last < 0.3 else {
-                return nil
-            }
-            return stats.lastPeak
-        }
-        guard let peak = peaks.max(), peak > 0 else {
+        let peak = loudest(at: HostClock.now)
+        guard peak > 0 else {
             return 0
         }
         let decibels = 20 * log10(peak)
         return min(1, max(0, (decibels + 50) / 50))
     }
 
+    /// The loudest sample of the last moment, of the mic and the system audio. 0 when nothing has come in.
+    private func loudest(at now: Double) -> Float {
+        let peaks = [micWriter.currentStats, systemWriter?.currentStats].compactMap { stats -> Float? in
+            guard let stats, let last = stats.lastChunkHostSeconds, now - last < 0.3 else {
+                return nil
+            }
+            return stats.lastPeak
+        }
+        return peaks.max() ?? 0
+    }
+
     public func pause() {
         let now = HostClock.now
-        pausing.withLock {
-            guard !$0.isPaused else {
-                return
-            }
-            $0.isPaused = true
-            $0.pausedAt = now
-        }
+        let asleep = HostClock.asleep
+        pausing.withLock { $0.pause(at: now, asleep: asleep) }
         micWriter.pause(atHostSeconds: now)
         systemWriter?.pause(atHostSeconds: now)
     }
 
     public func resume() {
         let now = HostClock.now
-        let start = startHost
-        pausing.withLock { state in
-            guard state.isPaused else {
-                return
-            }
-            state.done.append(Self.pause(from: state.pausedAt, to: now, start: start, before: state.done))
-            state.isPaused = false
-            state.resumedAt = now
-        }
+        let asleep = HostClock.asleep
+        pausing.withLock { $0.resume(at: now, asleep: asleep) }
         micWriter.resume(atHostSeconds: now)
         systemWriter?.resume(atHostSeconds: now)
     }
@@ -243,9 +303,11 @@ public final class RecordingSession: @unchecked Sendable {
             await system?.stop()
         }
         let end = HostClock.now
-        let start = startHost
+        let asleep = HostClock.asleep
+        // A pause that is still on ends here.
         let pauses = pausing.withLock { state in
-            state.isPaused ? state.done + [Self.pause(from: state.pausedAt, to: end, start: start, before: state.done)] : state.done
+            state.resume(at: end, asleep: asleep)
+            return state.done
         }
         let micStats = micWriter.finish(atHostSeconds: end)
         let systemStats = recordsSystemAudio ? systemWriter?.finish(atHostSeconds: end) : nil
@@ -260,15 +322,6 @@ public final class RecordingSession: @unchecked Sendable {
         let (duration, micSeconds) = (summary.duration, summary.micSeconds)
         logger.info("Stopped: \(duration, format: .fixed(precision: 1)) s, mic audio \(micSeconds, format: .fixed(precision: 1)) s")
         return summary
-    }
-
-    /// A pause from `from` to `to` on the host clock, placed in the audio: the time since the start,
-    /// less the pauses before it.
-    static func pause(
-        from: Double, to: Double, start: Double, before: [(at: Double, length: Double)]
-    ) -> (at: Double, length: Double) {
-        let earlier = before.reduce(0) { $0 + $1.length }
-        return (at: max(0, from - start - earlier), length: max(0, to - from))
     }
 
     // MARK: Watchdog
@@ -304,11 +357,20 @@ public final class RecordingSession: @unchecked Sendable {
     /// A running engine can stop calling back after Bluetooth churn without reporting an error.
     /// Silence is not failure: only a missing callback counts as a stall.
     private func check() {
-        let pause = pausing.withLock { $0 }
+        let now = HostClock.now
+        let asleep = HostClock.asleep
+        let (slept, pause) = pausing.withLock { ($0.settleSleep(at: now, asleep: asleep), $0) }
         guard !pause.isPaused, !stopped.withLock({ $0 }) else {
             return
         }
-        let now = HostClock.now
+        if slept {
+            onEvent?(.slept)
+        }
+        let wasQuiet = room.isQuiet
+        room.add(loudest(at: now))
+        if room.isQuiet != wasQuiet {
+            onEvent?(.quiet(room.isQuiet))
+        }
         let since = max(startHost, pause.resumedAt)
         check(.microphone, micWriter.currentStats, since: since, now: now) { [mic, logger] in
             do {
@@ -331,6 +393,7 @@ public final class RecordingSession: @unchecked Sendable {
     private func check(_ source: Source, _ stats: TrackWriter.Stats, since: Double, now: Double, restart: () -> Void) {
         let quiet = source == .microphone ? Watch.quietMicrophone : Watch.quietSystemAudio
         if now - max(stats.lastLoudHostSeconds ?? 0, since) > quiet, warnedSilent.insert(source).inserted {
+            silentAt[source] = now
             onEvent?(.sourceSilent(source))
         }
         // Never a quiet room, so it is reported sooner, and again if it comes back and goes.
@@ -344,6 +407,7 @@ public final class RecordingSession: @unchecked Sendable {
 
         guard now - max(stats.lastChunkHostSeconds ?? 0, since) > Watch.stall else {
             health[source] = nil
+            reportIfBack(source, stats)
             return
         }
         var state = health[source] ?? Health()
@@ -362,7 +426,25 @@ public final class RecordingSession: @unchecked Sendable {
         health[source] = state
     }
 
+    /// After a pause nothing is overdue yet, so it takes audio that came after the report.
+    private func reportIfBack(_ source: Source, _ stats: TrackWriter.Stats) {
+        let isBack = if let lost = lostAt[source] {
+            (stats.lastChunkHostSeconds ?? 0) > lost
+        } else if let silent = silentAt[source] {
+            (stats.lastLoudHostSeconds ?? 0) > silent
+        } else {
+            false
+        }
+        guard isBack else {
+            return
+        }
+        lostAt[source] = nil
+        silentAt[source] = nil
+        onEvent?(.sourceBack(source))
+    }
+
     private func report(lost source: Source) {
+        lostAt[source] = HostClock.now
         let nothingLeft = switch source {
         case .microphone: !recordsSystemAudio || systemStoppedByUser || health[.systemAudio]?.lost == true
         case .systemAudio: health[.microphone]?.lost == true

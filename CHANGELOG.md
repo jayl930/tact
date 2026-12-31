@@ -4,8 +4,16 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+### Recording
+
+- Tact asks whether to stop when it still records and the room has gone quiet for ten minutes, or after two hours, unless a meeting is still going on in an app.
+- When the Mac slept during a recording, a card says so with Stop, and the time asleep counts as a pause.
+- When system audio stops or stays silent, a card and a line under the timer say so until it is back. They show with Ask to record meetings off too.
+- ⌥⇧R without the system audio permission says that only your mic is recorded. The first time, the menu bar window opens to tell you, but not in Presentation Mode.
+
 ### Summaries
 
+- An automatic summary that was still being made when you quit Tact is made the next time you open it.
 - AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
 - Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
 - While a summary is made in parts, the note says which step it is at.

@@ -3,7 +3,8 @@ import Observation
 import TactAudio
 import TactCore
 
-/// Asks to record when a meeting starts in another app, and says when the one being recorded is over.
+/// Asks to record when a meeting starts in another app, and says when the one being recorded is over or
+/// something is wrong with the recording.
 /// `MeetingPrompts` decides when; this gives it what it needs to know, and does what the card is told.
 @MainActor
 @Observable
@@ -14,10 +15,10 @@ final class MeetingAsker {
     private(set) var isAsking = false
     /// The saved meeting Record starts; nil is a new one.
     private(set) var meetingID: UUID?
-    /// How long the recording was when the question about its end was answered.
+    /// How long the recording was when the card left, so its time rests while it fades away.
     private(set) var stoppedAt: Double?
-    /// The name of the recording whose meeting is over.
-    private(set) var endedTitle = ""
+    /// The name of the recording the card is about.
+    private(set) var recordingTitle = ""
     /// The list of meetings is open on the card. Neither it nor the pointer lets the card leave.
     var listShown = false { didSet { holdOrLetGo() } }
     var pointerIsOn = false { didSet { holdOrLetGo() } }
@@ -37,7 +38,8 @@ final class MeetingAsker {
     @ObservationIgnored private var isWatching = false
     /// Every app that uses a microphone, as the watcher last said.
     @ObservationIgnored private var microphoneUsers: Set<String> = []
-    @ObservationIgnored private var prompts = MeetingPrompts()
+    /// Asks about meetings only while they are watched.
+    @ObservationIgnored private var prompts = MeetingPrompts(asksAboutMeetings: false)
     @ObservationIgnored private var due: Task<Void, Never>?
 
     init(app: AppModel, popover: PopoverModel) {
@@ -48,6 +50,9 @@ final class MeetingAsker {
         self.popover = popover
         settings.onAsksToRecordChange = { [weak self] in self?.follow() }
         app.onRecordingChange = { [weak self] active in self?.recordingChanged(active) }
+        recorder.onNotice = { [weak self] in self?.noticed($0) }
+        recorder.onNoticeOver = { [weak self] in self?.noticeIsOver($0) }
+        recorder.onQuiet = { [weak self] in self?.roomChanged(isQuiet: $0) }
         // Core Audio may have dropped what it was asked to tell while the Mac slept.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -59,20 +64,22 @@ final class MeetingAsker {
 
     // MARK: Watching
 
-    /// Follows the settings. Switched off, nothing is watched at all.
+    /// Follows the settings. Switched off, nothing is watched at all, and only notices about a recording show.
     private func follow() {
-        if settings.asksToRecord, !isWatching {
+        guard settings.asksToRecord != isWatching else {
+            readMicrophone()
+            return
+        }
+        prompts = MeetingPrompts(asksAboutMeetings: settings.asksToRecord)
+        prompts.recording(recorder.isRecording, at: HostClock.now)
+        if settings.asksToRecord {
             watch()
-        } else if !settings.asksToRecord, isWatching {
+        } else {
             isWatching = false
             watcher.stop()
             microphoneUsers = []
-            prompts = MeetingPrompts()
-            prompts.recording(recorder.isRecording, at: HostClock.now)
-            settle()
-        } else {
-            readMicrophone()
         }
+        settle()
     }
 
     private func watch() {
@@ -114,6 +121,21 @@ final class MeetingAsker {
         settle()
     }
 
+    private func noticed(_ notice: MeetingPrompts.Notice) {
+        prompts.notice(notice, at: HostClock.now)
+        settle()
+    }
+
+    private func noticeIsOver(_ notices: Set<MeetingPrompts.Notice>) {
+        prompts.clearNotice(notices, at: HostClock.now)
+        settle()
+    }
+
+    private func roomChanged(isQuiet: Bool) {
+        prompts.quiet(isQuiet, at: HostClock.now)
+        settle()
+    }
+
     private func holdOrLetGo() {
         prompts.hold(listShown || pointerIsOn, at: HostClock.now)
         settle()
@@ -130,6 +152,15 @@ final class MeetingAsker {
         return isAsking && shown == prompts.prompt || !switches.presentation(in: guessedMeetingID)
     }
 
+    /// Tact's own word on the recording doesn't come up over a screen that is shown to others either.
+    private func mayShow(_ prompt: MeetingPrompts.Prompt?) -> Bool {
+        switch prompt {
+        case .started: canAskToRecord
+        case .forgotten, .notice: !switches.presentation(in: recorder.startedAs)
+        case .ended, nil: true
+        }
+    }
+
     /// The saved meeting that is usually held about now.
     private var guessedMeetingID: Meeting.ID? {
         let guess = MeetingGuess.meetingID(at: Date(), in: library.recordings)
@@ -138,17 +169,17 @@ final class MeetingAsker {
 
     /// Shows what the rules say now, and comes back when they have something new to say.
     private func settle() {
-        if case .started = prompts.prompt, !canAskToRecord {
+        // Closing a notice brings back the question under it.
+        while !mayShow(prompts.prompt) {
             prompts.dismiss()
         }
         let prompt = prompts.prompt
         if isAsking != (prompt != nil) || (prompt != nil && prompt != shown) {
-            if shown == .ended, prompt != .ended {
-                stoppedAt = recorder.elapsed
-            }
             if let prompt {
                 prepare(prompt)
                 shown = prompt
+            } else {
+                stoppedAt = recorder.elapsed
             }
             isAsking = prompt != nil
             if listShown {
@@ -163,8 +194,8 @@ final class MeetingAsker {
         switch prompt {
         case .started:
             meetingID = guessedMeetingID
-        case .ended:
-            endedTitle = recorder.active?.title ?? ""
+        case .ended, .forgotten, .notice:
+            recordingTitle = recorder.active?.title ?? ""
             stoppedAt = nil
         }
     }
@@ -201,11 +232,13 @@ final class MeetingAsker {
     }
 
     func stop() {
-        dismiss()
+        // Over at once for the card: closing a notice would show the question under it until the recording is
+        // put away.
+        recordingChanged(false)
         recorder.stop()
     }
 
-    /// Not this meeting; at its end, keep recording.
+    /// Not this meeting; keep recording; or the notice was read.
     func dismiss() {
         prompts.dismiss()
         settle()

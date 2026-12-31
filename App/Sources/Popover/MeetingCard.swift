@@ -2,9 +2,9 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// One question about a meeting, in two lines: record it, or stop now that it is over. The name opens
-/// the list of saved meetings; the × shows under the pointer. One size, so nothing moves when another
-/// meeting is picked.
+/// One question about a meeting, in two lines: record it, or stop now that it is over. Or a notice about the
+/// recording. The name opens the list of saved meetings; the × shows under the pointer. One size, so nothing
+/// moves when another meeting is picked.
 struct MeetingCard: View {
     static let width: CGFloat = 250
     static let height: CGFloat = 48
@@ -24,17 +24,15 @@ struct MeetingCard: View {
                 .frame(width: 26, height: 26)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(ended ? tr("Meeting ended", "회의가 끝났어요") : tr("Record this meeting?", "회의를 녹음할까요?"))
+                Text(title)
                     .textRole(.section)
                     .lineLimit(1)
-                if ended {
-                    EndedLine()
-                } else {
-                    MeetingCardPick()
-                }
+                line
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            action
+            if !onlyTells {
+                action
+            }
         }
         .padding(.leading, 10)
         .padding(.trailing, 9)
@@ -64,12 +62,41 @@ struct MeetingCard: View {
         .menuHost()
     }
 
-    private var ended: Bool { asker.shown == .ended }
+    /// Still recording, perhaps for nothing: the button is Stop, and the × keeps recording.
+    private var offersStop: Bool {
+        asker.shown == .ended || asker.shown == .forgotten || asker.shown == .notice(.slept)
+    }
+
+    /// Nothing to answer, so no button.
+    private var onlyTells: Bool {
+        asker.shown == .notice(.systemAudioLost) || asker.shown == .notice(.systemAudioSilent)
+    }
+
+    private var title: String {
+        switch asker.shown {
+        case .ended: tr("Meeting ended", "회의가 끝났어요")
+        case .forgotten: tr("Still recording", "아직 녹음 중이에요")
+        case .notice(.slept): tr("Your Mac was asleep", "Mac이 잠들었어요")
+        case .notice(.systemAudioLost): tr("System audio stopped", "시스템 오디오가 끊겼어요")
+        case .notice(.systemAudioSilent): tr("System audio is silent", "시스템 오디오가 조용해요")
+        case .started, nil: tr("Record this meeting?", "회의를 녹음할까요?")
+        }
+    }
+
+    @ViewBuilder private var line: some View {
+        switch asker.shown {
+        case .ended, .forgotten: RecordingLine(name: asker.recordingTitle)
+        case .notice(.slept): RecordingLine(name: tr("Recording again", "다시 녹음 중"))
+        case .notice(.systemAudioLost): NoticeLine(text: tr("Recording the mic only", "마이크만 녹음하고 있어요"))
+        case .notice(.systemAudioSilent): NoticeLine(text: tr("Check that it isn't muted", "음소거되어 있는지 확인해 주세요"))
+        case .started, nil: MeetingCardPick()
+        }
+    }
 
     private var action: some View {
-        Button { ended ? asker.stop() : asker.record() } label: {
+        Button { offersStop ? asker.stop() : asker.record() } label: {
             Group {
-                if ended {
+                if offersStop {
                     Image(systemName: "stop.fill").font(.system(size: 9))
                 } else {
                     MiniWave()
@@ -84,7 +111,9 @@ struct MeetingCard: View {
         }
         .buttonStyle(.pressable)
         .tracksHover($hoveringAction)
-        .accessibilityLabel(ended ? tr("Stop and save", "정지하고 저장") : tr("Record", "녹음"))
+        // Gone from under a still pointer, it reports no exit.
+        .onDisappear { hoveringAction = false }
+        .accessibilityLabel(offersStop ? tr("Stop and save", "정지하고 저장") : tr("Record", "녹음"))
     }
 
     private var close: some View {
@@ -100,8 +129,8 @@ struct MeetingCard: View {
         .buttonStyle(.pressableIcon)
         .opacity(asker.pointerIsOn ? 1 : 0)
         .animation(Motion.hovering(asker.pointerIsOn), value: asker.pointerIsOn)
-        .help(ended ? tr("Keep recording", "계속 녹음") : "")
-        .accessibilityLabel(ended ? tr("Keep recording", "계속 녹음") : tr("Close", "닫기"))
+        .help(offersStop ? tr("Keep recording", "계속 녹음") : "")
+        .accessibilityLabel(offersStop ? tr("Keep recording", "계속 녹음") : tr("Close", "닫기"))
     }
 }
 
@@ -155,12 +184,13 @@ private struct MeetingCardPick: View {
 }
 
 /// What is still being recorded, and for how long.
-private struct EndedLine: View {
+private struct RecordingLine: View {
     @Environment(MeetingAsker.self) private var asker
+    let name: String
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(asker.endedTitle).lineLimit(1)
+            Text(name).lineLimit(1)
             // It rests once answered, and while the card is away.
             TimelineView(.animation(minimumInterval: 0.5, paused: !asker.isAsking || !asker.cardIsIn)) { _ in
                 Text(" · \(RecorderRow.format(asker.length))")
@@ -172,5 +202,18 @@ private struct EndedLine: View {
         .textRole(.small)
         .foregroundStyle(Palette.secondary)
         .frame(height: 16)
+    }
+}
+
+/// What to know about the recording, or to do about it.
+private struct NoticeLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .lineLimit(1)
+            .textRole(.small)
+            .foregroundStyle(Palette.secondary)
+            .frame(height: 16)
     }
 }

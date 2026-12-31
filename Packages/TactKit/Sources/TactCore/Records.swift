@@ -255,7 +255,7 @@ public struct Recording: Codable, Sendable, Identifiable, Hashable, FetchableRec
     public var summaryHash: String?
     public var summaryBookmark: Data?
     /// True while its rule will ask for the summary by itself: set when the transcript arrives, cleared
-    /// when the summary is asked for, by the rule or by hand, or when the user says not to.
+    /// once that is answered, fails or is cancelled, when it is asked for by hand, or when the user says not to.
     public var summaryWaiting: Bool?
     /// What the list needs from `result` and `summary`, kept beside them so the list can be read without
     /// them: those two are most of a library's size. Library keeps these up to date on every save.
