@@ -91,7 +91,7 @@ struct ModelSettings: View {
             tr("On Gemini's free tier, Google may use what you send to improve its products.",
                "Gemini 무료 등급에서는 보낸 내용이 Google 제품 개선에 사용될 수 있어요.")
         case .deepseek:
-            tr("DeepSeek processes and stores data in China.", "DeepSeek은 데이터를 중국에서 처리하고 저장해요.")
+            tr("DeepSeek processes and stores data in China.", "DeepSeek는 데이터를 중국에서 처리하고 저장해요.")
         case .claude, .openai, .openrouter, .custom:
             nil
         }
@@ -115,7 +115,7 @@ struct ModelSettings: View {
     /// end up under the service or server that took its place.
     private var keyField: some View {
         let name = connection.keyName
-        let hint = connection.service == .custom ? tr("Only if the server needs one", "필요한 서버만 입력")
+        let hint = connection.service == .custom ? tr("Only if needed", "필요한 서버만 입력")
             : tr("Paste the API key", "API 키 붙여넣기")
         return PluginKeyField(hint: hint, key: Binding(get: { keys[name] ?? "" }, set: { setKey($0, named: name) }),
                               focused: $typingKey) { typingKey = false }
@@ -177,9 +177,11 @@ struct ModelSettings: View {
         }
         .disabled(!canLoad)
         .opacity(canLoad ? 1 : 0.5)
+        .layoutPriority(1)
         Spacer(minLength: 0)
+            .layoutPriority(-1)
         if !canLoad {
-            Text(connection.service == .custom ? tr("Enter server URL to load", "서버 주소 입력 후 표시") : tr("Enter API key to load", "API 키 입력 후 표시"))
+            Text(connection.service == .custom ? tr("Needs URL", "서버 주소 입력 후 표시") : tr("Needs key", "API 키 입력 후 표시"))
                 .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
         } else if loading != nil {
             Spinner()

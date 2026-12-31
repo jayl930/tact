@@ -348,7 +348,7 @@ struct SummaryView: View {
             return tr("Processed on this Mac only; nothing is sent anywhere else", "이 Mac에서만 처리하고 외부로 전송하지 않아요")
         }
         let host = plugin.destination ?? plugin.name
-        let toHost = host + AppLanguage.directionMarker(after: host)
+        let toHost = host + "\u{2060}" + AppLanguage.directionMarker(after: host)
         let names = plugin.sentValues.map { $0.name(.current) }
         guard !names.isEmpty else {
             return tr("Nothing from this note is sent to \(host)", "\(toHost) 이 기록의 내용은 전송하지 않아요")

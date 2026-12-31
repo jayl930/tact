@@ -130,7 +130,7 @@ private struct AlliConnectionSection: View {
             }
             Spacer(minLength: 0)
             if key.isEmpty {
-                Text(tr("Enter API key to load", "API 키 입력 후 표시"))
+                Text(tr("Needs key", "API 키 입력 후 표시"))
                     .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
             } else if loadingApps {
                 Spinner()

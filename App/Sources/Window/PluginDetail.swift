@@ -445,9 +445,12 @@ struct PluginTestBar: View {
     var body: some View {
         HStack(spacing: Space.small) {
             status
+            // The space gives way first, then the note.
             Spacer(minLength: Space.small)
+                .layoutPriority(-1)
             if answer != nil {
                 ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
+                    .layoutPriority(1)
             }
             if test == .running {
                 // A test may take minutes with a program or a model on this Mac: it can be stopped, also with Esc.
@@ -457,6 +460,7 @@ struct PluginTestBar: View {
                 ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
                     runner.test(plugin)
                 }
+                .layoutPriority(1)
             }
         }
         .padding(.horizontal, Metrics.inset)
@@ -505,7 +509,14 @@ struct PluginTestBar: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.on)
                     .accessibilityHidden(true)
                 let took = runner.testTook[plugin.id].map { " · " + tr("Took \(Self.seconds($0))", "\(Self.seconds($0)) 소요") } ?? ""
-                line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))" + took)
+                let when = "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))"
+                line(tr("Test passed", "테스트 통과"), note: nil)
+                // A narrow window leaves a time out rather than cutting it.
+                ViewThatFits(in: .horizontal) {
+                    note(when + took)
+                    note(when)
+                    Color.clear.frame(width: 0, height: 0)
+                }
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
@@ -531,11 +542,16 @@ struct PluginTestBar: View {
             .foregroundStyle(warning ? Palette.warning : Palette.text)
             // Why it failed is never cut short in a narrow window.
             .lineLimit(warning ? 3 : 1)
+            .layoutPriority(1)
         if let note {
-            Text(note)
-                .textRole(.secondary)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
+            self.note(note)
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+            .lineLimit(1)
     }
 }
