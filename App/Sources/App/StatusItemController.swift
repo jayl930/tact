@@ -217,6 +217,10 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                     return true
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
+                    // The input method is composing: this Esc ends that, the next one closes.
+                    if (self.panel.firstResponder as? NSTextView)?.hasMarkedText() == true {
+                        return false
+                    }
                     let cards = self.popoverModel.frontCards
                     if cards.pickerShown {
                         cards.closePicker()

@@ -17,6 +17,8 @@ final class AppModel {
     /// The text of what is being said, while recording.
     let live: LiveTranscript
     private let liveCapture: LiveCapture
+    /// The global shortcut that starts and stops a recording.
+    let hotkey: Hotkey
     let models: ModelStore
     let neuralEngine: NeuralEngineStore
     let engine: EngineClient
@@ -67,6 +69,7 @@ final class AppModel {
         }
         self.settings = settings
         self.library = library
+        self.hotkey = Hotkey(settings: settings)
         self.switches = switches
         // Each copy of Tact keeps its plugins' keys under its own name in the Keychain.
         let secrets = KeychainPluginSecrets(service: (Bundle.main.bundleIdentifier ?? "Kryptic.Tact") + ".plugins")
@@ -89,11 +92,7 @@ final class AppModel {
         self.liveCapture = liveCapture
         self.live = liveCapture.transcript
         self.recorder = RecorderController(
-            library: library,
-            queue: queue,
-            settings: settings,
-            live: liveCapture,
-            recordingsDirectory: audio
+            library: library, queue: queue, settings: settings, live: liveCapture, recordingsDirectory: audio
         )
         self.voices = VoiceTeacher(
             library: library,
@@ -201,6 +200,13 @@ final class AppModel {
         queue.onMeetingChange = { [weak summarizer] id, languageName in
             summarizer?.moved(id, languageName: languageName)
         }
+        // Transcribing goes on in the background too: one that was given up is told the same way.
+        queue.onFailure = { [library] id, reason in
+            guard let title = library.recording(id)?.title else {
+                return
+            }
+            Notifier.post(title: tr("Couldn’t transcribe", "변환하지 못했어요"), body: "\(title): \(ErrorText.show(reason))")
+        }
         connectSummaryRules()
     }
 
@@ -241,6 +247,10 @@ final class AppModel {
         moveOldEncoder()
         // As they were left: the queue gives those that never got their stop a mode for now.
         let automatic = library.recordings.filter { $0.status == .recording && $0.mode == .auto && $0.hasSystemTrack }
+        // Cut short, the last one never got its Stop: it is under Record all the same, with its Transcribe button.
+        if let cutShort = library.recordings.first(where: { $0.status == .recording }) {
+            settings.lastRecording.saved(cutShort.id)
+        }
         try? queue.start()
         settleRecovered(automatic)
         neuralEngine.prepare()
@@ -263,14 +273,31 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(6 * 3_600))
             }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
+        watchReturns()
+    }
+
+    /// The Mac waking from sleep is a return, and so are its display waking and the Mac being unlocked: a Mac
+    /// that is kept awake never sleeps while the user is away.
+    private func watchReturns() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.queue.macDidWake()
+                self?.queue.userIsBack()
                 self?.queue.saveMissingFiles { Languages.name($0) }
                 self?.summarizer.saveMissingFiles()
                 self?.deleteExpiredAudio()
+            }
+        }
+        // macOS has no public name for the unlocking.
+        let unlocked = Notification.Name("com.apple.screenIsUnlocked")
+        let others: [(NotificationCenter, Notification.Name)] = [
+            (workspace, NSWorkspace.screensDidWakeNotification), (DistributedNotificationCenter.default(), unlocked),
+        ]
+        for (center, name) in others {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.queue.userIsBack() }
             }
         }
     }

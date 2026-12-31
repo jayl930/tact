@@ -20,6 +20,7 @@ struct PlayerBar: View {
         var stretches: [ClosedRange<Double>]
     }
 
+    @Environment(RecorderController.self) private var recorder
     let player: TrackPlayer
     /// The recording's length, until the player has opened its audio.
     let length: Double
@@ -43,6 +44,8 @@ struct PlayerBar: View {
     /// Right to the second, which is all the clock shows: the bar itself moves by its own timeline.
     private var position: Double { dragged ?? player.position }
     private var open: Bool { showsLanes && !lanes.isEmpty }
+    /// Nothing starts to play while recording: the mic would record it. Pause always works.
+    private var rests: Bool { recorder.isRecording && !player.isPlaying }
 
     var body: some View {
         let columns = Columns(lanes: lanes, duration: duration, open: open)
@@ -116,6 +119,8 @@ struct PlayerBar: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.pressableIcon)
+                .disabled(rests)
+                .opacity(rests ? 0.4 : 1)
                 .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
                 .help(tr("Space · ← → 5 seconds", "Space · ← → 5초"))
                 Text(Self.clock(position))
