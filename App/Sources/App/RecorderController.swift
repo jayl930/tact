@@ -42,8 +42,12 @@ final class RecorderController {
     private(set) var micSilent = false
     /// What is wrong with system audio, until it is back.
     private(set) var systemAudioWarning: RecordingWarning?
+    /// The disk of the recordings got nearly full during this one.
+    private(set) var isLowOnSpace = false
     /// Shown under the timer.
-    var warning: RecordingWarning? { micSilent ? .micSilent : systemAudioWarning }
+    var warning: RecordingWarning? {
+        micSilent ? .micSilent : systemAudioWarning ?? (isLowOnSpace ? .lowSpace : nil)
+    }
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
     private var startedAt: Double?
     private var pausedTotal: Double = 0
@@ -75,6 +79,10 @@ final class RecorderController {
     @ObservationIgnored private let live: LiveCapture
     @ObservationIgnored private let recordingsDirectory: URL
     @ObservationIgnored private var session: RecordingSession?
+    /// The devices being started. Stop cancels it and waits for it, so it is always over before the next Record.
+    @ObservationIgnored private var starting: Task<Void, Never>?
+    /// Looks at the disk while it records.
+    @ObservationIgnored private var spaceWatch: Task<Void, Never>?
     /// The recording being started or made. A new one on every Record, so anything still arriving from an
     /// earlier one is ignored.
     @ObservationIgnored private var recordingID: UUID?
@@ -209,7 +217,7 @@ final class RecorderController {
             let id = UUID()
             recordingID = id
             settings.lastRecording.nextStarted()
-            Task { await startCapture(id) }
+            starting = Task { await startCapture(id) }
         case .pauseCapture:
             session?.pause()
             live.setPaused(true)
@@ -223,6 +231,8 @@ final class RecorderController {
             pausedSince = nil
         case .stopCapture:
             onStopping?()
+            // Here and not a turn later: a start that hasn't begun must not begin listening after the end.
+            starting?.cancel()
             live.end()
             Task { await stopCapture() }
         case .notify(let message):
@@ -230,6 +240,8 @@ final class RecorderController {
             Notifier.post(title: "Tact", body: ErrorText.show(message))
         case .finishRecording:
             live.end()
+            spaceWatch?.cancel()
+            isLowOnSpace = false
             micSilent = false
             systemAudioWarning = nil
             active = nil
@@ -246,14 +258,14 @@ final class RecorderController {
     }
 
     private func startCapture(_ id: UUID) async {
-        guard let draft = active, recordingID == id else {
+        // Stop may have come before its turn: then nothing is started.
+        guard let draft = active, !Task.isCancelled else {
             return
         }
-        let directory = directory(id)
         let session: RecordingSession
         do {
             session = try RecordingSession(options: .init(
-                directory: directory,
+                directory: directory(id),
                 capturesSystemAudio: takesMacSound,
                 systemAudioIsOptional: !draft.mode.needsSystemAudio,
                 voiceProcessing: settings.usesVoiceCleanup(for: draft.mode),
@@ -263,25 +275,24 @@ final class RecorderController {
                 Task { @MainActor in self?.handle(event, from: id) }
             }
             live.begin(draft, session)
+            watchSpace()
             try await session.start()
         } catch {
             logger.error("Start failed: \(error.localizedDescription, privacy: .public)")
-            try? FileManager.default.removeItem(at: directory)
-            if recordingID == id {
-                recordingID = nil
-                send(.startFailed(error.localizedDescription))
-                onStartFailed?()
-            }
+            discard(id, error)
             return
         }
-        // Stop was pressed while the devices were starting: nothing worth keeping was recorded.
-        guard recordingID == id else {
+        // Stop was pressed before the mic gave any sound: nothing worth keeping was recorded.
+        if Task.isCancelled, !session.hasHeardSomething {
             _ = await session.stop()
-            try? FileManager.default.removeItem(at: directory)
+            discard(id)
             return
         }
         startedAt = HostClock.now
-        takesMacSound = session.recordsSystemAudio
+        // Not after Stop: the mode would dim on a card that is on its way out.
+        if state == .starting {
+            takesMacSound = session.recordsSystemAudio
+        }
         if !takesMacSound {
             // Another mode may have been picked before that was known.
             active?.mode = draft.mode
@@ -293,18 +304,39 @@ final class RecorderController {
             filed = latest
         } catch {
             logger.error("Could not save the new recording: \(error.localizedDescription, privacy: .public)")
-            recordingID = nil
             _ = await session.stop()
-            try? FileManager.default.removeItem(at: directory)
-            // Not if Stop was pressed meanwhile, and perhaps Record again.
-            if state == .starting, recordingID == nil {
-                send(.startFailed(error.localizedDescription))
-                onStartFailed?()
-            }
+            discard(id, error)
             return
         }
         self.session = session
+        // Says nothing after Stop, which goes on from here by itself.
         send(.started)
+    }
+
+    /// Keeps nothing of a start, and tells what went wrong unless Stop was pressed meanwhile.
+    private func discard(_ id: UUID, _ error: (any Error)? = nil) {
+        try? FileManager.default.removeItem(at: directory(id))
+        recordingID = nil
+        if let error, state == .starting {
+            send(.startFailed(error.localizedDescription))
+            onStartFailed?()
+        }
+    }
+
+    /// Looks at the disk now and every minute, until less than 1 GB is free: that is told once, and the recording
+    /// goes on. The folder is there by now, also for the first recording.
+    private func watchSpace() {
+        spaceWatch = Task { [recordingsDirectory] in
+            while !Task.isCancelled {
+                let free = await Task.detached(priority: .utility) { recordingsDirectory.freeSpace }.value
+                if let free, free < 1_000_000_000, !Task.isCancelled {
+                    isLowOnSpace = true
+                    onNotice?(.lowSpace)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
     }
 
     /// The recording's row, there from its first second so a crash doesn't lose it.
@@ -328,13 +360,12 @@ final class RecorderController {
     }
 
     private func stopCapture() async {
+        // Cancelled, a start that is still on ends at once, with what the mic has given so far.
+        await starting?.value
         let id = recordingID
         recordingID = nil
         guard let session, let id else {
-            // Still starting. Remove its audio here: Tact may be quitting.
-            if let id {
-                try? FileManager.default.removeItem(at: directory(id))
-            }
+            // Nothing was recorded, and the start has removed what there was.
             send(.stopped)
             return
         }

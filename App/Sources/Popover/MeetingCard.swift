@@ -69,7 +69,7 @@ struct MeetingCard: View {
 
     /// Nothing to answer, so no button.
     private var onlyTells: Bool {
-        asker.shown == .notice(.systemAudioLost) || asker.shown == .notice(.systemAudioSilent)
+        asker.shown == .notice(.systemAudioLost) || asker.shown == .notice(.systemAudioSilent) || asker.shown == .notice(.lowSpace)
     }
 
     private var title: String {
@@ -79,6 +79,7 @@ struct MeetingCard: View {
         case .notice(.slept): tr("Your Mac was asleep", "Mac이 잠들었어요")
         case .notice(.systemAudioLost): tr("System audio stopped", "시스템 오디오가 끊겼어요")
         case .notice(.systemAudioSilent): tr("System audio is silent", "시스템 오디오가 조용해요")
+        case .notice(.lowSpace): tr("Disk almost full", "저장 공간이 부족해요")
         case .started, nil: tr("Record this meeting?", "회의를 녹음할까요?")
         }
     }
@@ -89,6 +90,7 @@ struct MeetingCard: View {
         case .notice(.slept): RecordingLine(name: tr("Recording again", "다시 녹음 중"))
         case .notice(.systemAudioLost): NoticeLine(text: tr("Recording the mic only", "마이크만 녹음하고 있어요"))
         case .notice(.systemAudioSilent): NoticeLine(text: tr("Check that it isn't muted", "음소거되어 있는지 확인해 주세요"))
+        case .notice(.lowSpace): NoticeLine(text: tr("The recording may stop early", "녹음이 멈출 수 있어요"))
         case .started, nil: MeetingCardPick()
         }
     }

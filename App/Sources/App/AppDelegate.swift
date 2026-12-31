@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: AppModel?
     private var statusItem: StatusItemController?
     private var window: MainWindowController?
-    private var hotkey: Hotkey?
     private var meetingCard: MeetingCardController?
     private var liveDrawer: LiveDrawerController?
     /// The main window's page. The File menu names what ⌘N makes on it.
@@ -83,11 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = statusItem
         makeCards(model: model, popover: popover, statusItem: statusItem)
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
-        hotkey = Hotkey { [weak self] in
-            if !popover.recordNew() {
-                self?.statusItem?.show()
-            }
-        }
+        hearShortcut(model: model, popover: popover)
         model.settings.onShowsInDockChange = { [weak self] in self?.applyDock() }
         NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyDock() }
@@ -102,6 +97,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 comeForward()
             }
         }
+    }
+
+    private func hearShortcut(model: AppModel, popover: PopoverModel) {
+        model.hotkey.onPress = { [weak self] in
+            if !popover.recordNew() {
+                self?.statusItem?.show()
+            }
+        }
+        model.hotkey.listen()
     }
 
     /// What floats beside the popover: the card that asks about a meeting, and the live text's drawer.

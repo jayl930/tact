@@ -76,6 +76,7 @@ private struct RecorderPlace {
 }
 
 private struct IntroRecorderPicture: View {
+    @Environment(AppSettings.self) private var settings
     let place: RecorderPlace
 
     var body: some View {
@@ -105,10 +106,12 @@ private struct IntroRecorderPicture: View {
     }
 
     @ViewBuilder private var right: some View {
+        let shortcut = settings.recordShortcut.title
         IntroLabel(sides: place.sides, y: place.meeting, title: tr("Meeting", "회의"),
                    note: tr("Swipe to switch, or click + to add.", "좌우로 넘겨 선택하고,\n+로 추가해요."))
         IntroLabel(sides: place.sides, y: place.settings, title: tr("Mode, language, save to", "방식, 언어, 저장 위치"), note: Self.cycles)
-        IntroLabel(sides: place.sides, y: place.record, title: tr("Record", "녹음"), note: tr("⌥⇧R works too.", "⌥⇧R을 눌러도 돼요."))
+        IntroLabel(sides: place.sides, y: place.record, title: tr("Record", "녹음"),
+                   note: tr("\(shortcut) works too.", "\(shortcut) 키를 눌러도 돼요."))
     }
 }
 

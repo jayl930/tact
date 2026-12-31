@@ -84,24 +84,6 @@ final class MainWindowController {
         // Not merely behind other windows, in the Dock or hidden with the app: then it goes on as it was.
         let opens = window.map { !$0.isVisible && !$0.isMiniaturized && !NSApp.isHidden } ?? true
         if window == nil {
-            let root = MainWindow()
-                .environment(model)
-                .environment(model.settings)
-                .environment(model.library)
-                .environment(model.recorder)
-                .environment(model.access)
-                .environment(model.queue)
-                .environment(model.models)
-                .environment(model.neuralEngine)
-                .environment(model.voices)
-                .environment(model.listener)
-                .environment(model.uploader)
-                .environment(model.plugins)
-                .environment(model.summarizer)
-                .environment(navigation)
-                .environment(deletions)
-                .environment(updates)
-                .environment(\.appActions, actions)
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1_060, height: 660),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -138,6 +120,29 @@ final class MainWindowController {
         }
     }
 
+    /// The window's content, with all that its pages read.
+    private var root: some View {
+        MainWindow()
+            .environment(model)
+            .environment(model.settings)
+            .environment(model.library)
+            .environment(model.recorder)
+            .environment(model.access)
+            .environment(model.hotkey)
+            .environment(model.queue)
+            .environment(model.models)
+            .environment(model.neuralEngine)
+            .environment(model.voices)
+            .environment(model.listener)
+            .environment(model.uploader)
+            .environment(model.plugins)
+            .environment(model.summarizer)
+            .environment(navigation)
+            .environment(deletions)
+            .environment(updates)
+            .environment(\.appActions, actions)
+    }
+
     var isShown: Bool { window?.isVisible == true }
     var isFullScreen: Bool { window?.styleMask.contains(.fullScreen) == true }
 
@@ -169,6 +174,10 @@ final class MainWindowController {
     private func watchKeys(in window: NSWindow) {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
             let taken = MainActor.assumeIsolated {
+                // The next record shortcut is being pressed in Settings, and it may be any of these.
+                if self?.model.hotkey.isResting == true {
+                    return false
+                }
                 // ⌃⌘F, the full-screen keys most Mac apps still take beside 🌐F, which the menu shows.
                 if let window, event.window === window, event.keyCode == 3,
                    event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .control] {

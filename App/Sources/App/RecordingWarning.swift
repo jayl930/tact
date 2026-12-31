@@ -1,8 +1,9 @@
-/// What is wrong with the sound of the recording under way, shown under the timer.
+/// What is wrong with the recording under way, shown under the timer.
 enum RecordingWarning {
     case micSilent, systemAudioLost, systemAudioSilent
     /// Automatic without the system audio permission, started where nobody saw the card that says so.
     case micOnly
+    case lowSpace
 
     @MainActor var text: String {
         switch self {
@@ -14,6 +15,8 @@ enum RecordingWarning {
             tr("No sound from system audio. Check that it isn't muted.", "시스템 오디오에서 소리가 들리지 않아요. 음소거 여부를 확인해 주세요.")
         case .micOnly:
             tr("Without the system audio permission, Tact is recording your mic only.", "시스템 오디오 권한이 없어 마이크만 녹음하고 있어요.")
+        case .lowSpace:
+            tr("Your disk is almost full. The recording may stop early.", "저장 공간이 부족해요. 녹음이 중간에 멈출 수 있어요.")
         }
     }
 }
