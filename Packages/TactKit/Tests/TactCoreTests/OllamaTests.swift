@@ -185,19 +185,53 @@ private actor FakeOllama {
     private let show: String
     /// Only the first question to a model gets an answer; every other one fails.
     private let answersOnce: Bool
-    private let chatTime: Duration
+    /// Whether a chat waits for `answerChats()`, so a test decides when a summary goes on, not the clock.
+    private var holdsChats: Bool
+    private var held: [UUID: CheckedContinuation<Bool, Never>] = [:]
     private(set) var paths: [String] = []
     private(set) var chats: [Data] = []
 
-    init(version: String = "0.12.6", show: String = "{}", answersOnce: Bool = false, chatTime: Duration = .zero) {
+    init(version: String = "0.12.6", show: String = "{}", answersOnce: Bool = false, holdsChats: Bool = false) {
         self.version = version
         self.show = show
         self.answersOnce = answersOnce
-        self.chatTime = chatTime
+        self.holdsChats = holdsChats
     }
 
     nonisolated var server: OllamaServer {
         OllamaServer(fetch: { await self.answer($0) })
+    }
+
+    /// Answers the chats that wait, and every later one at once.
+    func answerChats() {
+        holdsChats = false
+        let waiting = held.values
+        held = [:]
+        waiting.forEach { $0.resume(returning: true) }
+    }
+
+    /// Waits while chats are held. False when the chat was cancelled.
+    private func mayAnswer() async -> Bool {
+        guard holdsChats else {
+            return !Task.isCancelled
+        }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // Cancelled before it was held: `cancelChat` may have come and gone.
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    held[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelChat(id) }
+        }
+    }
+
+    private func cancelChat(_ id: UUID) {
+        held.removeValue(forKey: id)?.resume(returning: false)
     }
 
     private func answer(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
@@ -212,9 +246,7 @@ private actor FakeOllama {
             guard !answersOnce || asked == chats.first else {
                 return .success((status: 500, data: data(#"{"error":"out of memory"}"#)))
             }
-            do {
-                try await Task.sleep(for: chatTime)
-            } catch {
+            guard await mayAnswer() else {
                 return .failure(.network("cancelled"))
             }
             return .success((status: 200, data: data(#"{"message":{"content":"- Ship."},"done_reason":"stop"}"#)))
@@ -254,9 +286,12 @@ private final class Steps: Sendable {
         return summary
     }
 
-    private func wait(until isTrue: @Sendable () async -> Bool) async {
-        for _ in 0..<400 {
-            if await isTrue() {
+    /// The minute is only for a test that would never end: a busy Mac can take many seconds for a step.
+    private func wait(until isTrue: @Sendable () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+        let end = ContinuousClock.now + .seconds(60)
+        while await !isTrue() {
+            guard ContinuousClock.now < end else {
+                Issue.record("Waited a minute for nothing", sourceLocation: sourceLocation)
                 return
             }
             try? await Task.sleep(for: .milliseconds(5))
@@ -318,7 +353,7 @@ private final class Steps: Sendable {
     }
 
     @Test func oneSummaryAtATimeAndTheLastOneFreesTheMemory() async {
-        let ollama = FakeOllama(chatTime: .milliseconds(200))
+        let ollama = FakeOllama(holdsChats: true)
         let steps = Steps()
         let first = Task { await summary(ollama, run: SummaryRun()).make() }
         await wait { await ollama.chats.count == 1 }
@@ -326,6 +361,7 @@ private final class Steps: Sendable {
         await wait { await turns.hasWaiting }
         #expect(steps.all == [.waiting])
         #expect(await ollama.chats.count == 1)
+        await ollama.answerChats()
         #expect(await first.value == .success("- Ship."))
         #expect(await second.value == .success("- Ship."))
         #expect(await ollama.paths.filter { $0 == "/api/generate" }.count == 1)
@@ -333,7 +369,7 @@ private final class Steps: Sendable {
     }
 
     @Test func aCancelledSummaryStopsAndFreesTheMemory() async {
-        let ollama = FakeOllama(chatTime: .seconds(60))
+        let ollama = FakeOllama(holdsChats: true)
         let writing = Task { await summary(ollama, run: SummaryRun()).make() }
         await wait { await ollama.chats.count == 1 }
         writing.cancel()
@@ -359,13 +395,14 @@ private final class Steps: Sendable {
 
     /// The one behind left the line while the first was still writing: the first frees the memory.
     @Test func theLastOneLeftFreesTheMemoryWhenTheNextIsCancelled() async {
-        let ollama = FakeOllama(chatTime: .milliseconds(200))
+        let ollama = FakeOllama(holdsChats: true)
         let first = Task { await summary(ollama, run: SummaryRun()).make() }
         await wait { await ollama.chats.count == 1 }
         let second = Task { await summary(ollama, run: SummaryRun()).make() }
         await wait { await turns.hasWaiting }
         second.cancel()
         _ = await second.value
+        await ollama.answerChats()
         #expect(await first.value == .success("- Ship."))
         #expect(await ollama.chats.count == 1)
         #expect(await ollama.paths.last == "/api/generate")
