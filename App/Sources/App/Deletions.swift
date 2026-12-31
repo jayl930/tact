@@ -70,6 +70,8 @@ final class Deletions {
         }
         undoable(.transcript) { [self] in
             try queue.restore(removed) { Languages.name($0) }
+            // Its summary may have come while it was gone.
+            summarizer.check(recording.id)
             if navigation.page != .transcripts || !navigation.filter.matches(recording) || !navigation.transcriptSearch.isEmpty {
                 navigation.open(transcript: recording.id)
             }

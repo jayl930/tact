@@ -322,6 +322,78 @@ private final class Asked: @unchecked Sendable {
         #expect(world.asked.urls.count == 1)
     }
 
+    @Test func whatTheRuleAskedForWaitsUntilItIsAnswered() async throws {
+        let world = try make()
+        world.summarizer.defaultRule = { SummaryRule(auto: .immediately) }
+        world.summarizer.transcribed(world.id)
+        #expect(world.summarizer.states[world.id] == .making("Alli"))
+        #expect(waiting(world))
+
+        // Looked at again meanwhile, also for a new meeting, it isn't sent a second time.
+        world.summarizer.checkWaiting()
+        world.summarizer.moved(world.id, languageName: "한국어")
+        await settle(world)
+        #expect(world.asked.urls.count == 1)
+        #expect(world.library.recording(world.id)?.summary != nil)
+        #expect(!waiting(world))
+    }
+
+    @Test func aSummaryLostByQuittingIsAskedForAgainAtLaunch() async throws {
+        let world = try make()
+        // Tact as it was before it quit: its plugin never got to answer.
+        let before = Summarizer(library: world.library, secrets: MemoryPluginSecrets(), send: { _, _, _ in
+            try? await Task.sleep(for: .seconds(60))
+            return .failure(.refused)
+        })
+        before.defaultRule = { SummaryRule(auto: .immediately) }
+        before.transcribed(world.id)
+        #expect(before.states[world.id] == .making("Alli"))
+
+        world.summarizer.defaultRule = { SummaryRule(auto: .immediately) }
+        world.summarizer.checkWaiting()
+        await settle(world)
+        #expect(world.asked.urls.count == 1)
+        #expect(world.library.recording(world.id)?.summary != nil)
+        #expect(!waiting(world))
+        before.cancel(world.id)
+    }
+
+    @Test func cancellingEndsTheWait() throws {
+        let world = try make()
+        world.summarizer.defaultRule = { SummaryRule(auto: .immediately) }
+        world.summarizer.transcribed(world.id)
+        #expect(waiting(world))
+        world.summarizer.cancel(world.id)
+        #expect(!waiting(world))
+        world.summarizer.checkWaiting()
+        #expect(world.summarizer.states[world.id] == nil)
+    }
+
+    @Test func aFailureEndsTheWaitBeforeItIsTold() async throws {
+        let world = try make()
+        world.asked.answer = .failure(.refused)
+        world.summarizer.defaultRule = { SummaryRule(auto: .immediately) }
+        world.summarizer.onFailure = { [library = world.library] id, _, _ in
+            #expect(library.recording(id)?.summaryWaiting == nil)
+        }
+        world.summarizer.transcribed(world.id)
+        #expect(waiting(world))
+        await settle(world)
+        let plugin = try #require(world.library.plugins.first)
+        #expect(world.summarizer.states[world.id] == .failed(.refused, plugin: plugin.id))
+        #expect(!waiting(world))
+    }
+
+    @Test func askedForByHandItNeverWaits() async throws {
+        let world = try make()
+        world.summarizer.summarize(world.id, with: try #require(world.library.plugins.first), languageName: "한국어")
+        #expect(world.summarizer.states[world.id] == .making("Alli"))
+        #expect(!waiting(world))
+        await settle(world)
+        #expect(world.library.recording(world.id)?.summary != nil)
+        #expect(!waiting(world))
+    }
+
     @Test func theQueueTellsAFirstTranscriptFromAChangedOne() async throws {
         let world = try make()
         var fresh = Recording(title: "New", meetingID: nil, startedAt: Date(timeIntervalSince1970: 1000), mode: .inPerson, language: "ko",

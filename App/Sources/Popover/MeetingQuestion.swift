@@ -290,12 +290,26 @@ extension PopoverModel {
     }
 
     /// The shortcut: Stop, or a new meeting, whichever one the popover was left on. Which it was is asked
-    /// after it.
+    /// after it. False when the popover has something to say.
     func recordNew() -> Bool {
-        guard !app.recorder.isRecording, !isNew else {
+        guard !app.recorder.isRecording else {
             return toggleRecording()
         }
-        showNewForNow()
-        return toggleRecording()
+        if !isNew {
+            showNewForNow()
+        }
+        guard toggleRecording() else {
+            return false
+        }
+        // Nobody saw the card that says the other side will be missing. The popover opens to say it, once and
+        // never over a shared screen.
+        guard app.recorder.warnIfMicOnly(), !presentation, !Self.toldMicOnly else {
+            return true
+        }
+        Self.toldMicOnly = true
+        return false
     }
+
+    /// The popover has opened for that since Tact did.
+    private static var toldMicOnly = false
 }

@@ -177,6 +177,186 @@ import Testing
     }
 }
 
+/// What is said about a recording that goes on without a meeting, or not as it should.
+@Suite struct RecordingPromptsTests {
+    private let zoom = "us.zoom.xos"
+    private let long = MeetingPrompts.longRecording
+
+    /// Recorded from 0, with no meeting in an app.
+    private func recorded(asksAboutMeetings: Bool = true) -> MeetingPrompts {
+        var prompts = MeetingPrompts(asksAboutMeetings: asksAboutMeetings)
+        prompts.recording(true, at: 0)
+        return prompts
+    }
+
+    @Test func aQuietRoomIsAskedAboutUntilThereIsSound() {
+        var prompts = recorded()
+        prompts.quiet(true, at: 1_000)
+        #expect(prompts.prompt == .forgotten)
+        // Waits for an answer.
+        prompts.advance(to: 5_000)
+        #expect(prompts.prompt == .forgotten)
+        prompts.quiet(false, at: 5_001)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func theNextQuietIsAskedAboutAgain() {
+        var prompts = recorded()
+        prompts.quiet(true, at: 1_000)
+        prompts.dismiss()
+        prompts.advance(to: 1_500)
+        #expect(prompts.prompt == nil)
+        prompts.quiet(false, at: 2_000)
+        prompts.quiet(true, at: 3_000)
+        #expect(prompts.prompt == .forgotten)
+    }
+
+    @Test func aQuietMeetingInAnAppIsNotForgotten() {
+        var prompts = recorded()
+        prompts.microphone(usedBy: [zoom], at: 10)
+        prompts.advance(to: 15)
+        prompts.quiet(true, at: 1_000)
+        #expect(prompts.prompt == nil)
+        // Nor is a long one, and its end is still noticed.
+        prompts.advance(to: long)
+        #expect(prompts.prompt == nil)
+        #expect(prompts.nextChange == nil)
+        prompts.microphone(usedBy: [], at: 8_000)
+        prompts.advance(to: 8_010)
+        #expect(prompts.prompt == .ended)
+    }
+
+    @Test func aLongRecordingIsAskedAboutOnce() {
+        var prompts = recorded()
+        #expect(prompts.nextChange == long)
+        prompts.advance(to: long - 1)
+        #expect(prompts.prompt == nil)
+        prompts.advance(to: long)
+        #expect(prompts.prompt == .forgotten)
+        #expect(prompts.nextChange == nil)
+        // The room was never quiet, so sound says nothing new.
+        prompts.quiet(false, at: long + 10)
+        #expect(prompts.prompt == .forgotten)
+        prompts.dismiss()
+        #expect(prompts.nextChange == nil)
+        prompts.advance(to: 3 * long)
+        #expect(prompts.prompt == nil)
+        // The next recording is another one.
+        prompts.recording(false, at: 30_000)
+        #expect(prompts.nextChange == nil)
+        prompts.recording(true, at: 40_000)
+        #expect(prompts.nextChange == 40_000 + long)
+    }
+
+    @Test func aRecordingThatGetsLongWhileAQuestionWaitsIsNotAskedAboutAfterIt() {
+        var prompts = recorded()
+        prompts.microphone(usedBy: [zoom], at: 10)
+        prompts.advance(to: 15)
+        prompts.microphone(usedBy: [], at: 100)
+        prompts.advance(to: 110)
+        #expect(prompts.prompt == .ended)
+        #expect(prompts.nextChange == nil)
+        // Answered in time, it is still to come.
+        var answered = prompts
+        answered.dismiss()
+        #expect(answered.nextChange == long)
+        // Nothing advanced it before the pointer came to the ×.
+        prompts.hold(true, at: long + 100)
+        prompts.dismiss()
+        #expect(prompts.nextChange == nil)
+        prompts.advance(to: long + 101)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aMeetingThatStartsIsNotForgotten() {
+        var prompts = recorded()
+        prompts.quiet(true, at: 1_000)
+        prompts.microphone(usedBy: [zoom], at: 1_010)
+        #expect(prompts.prompt == .forgotten)
+        prompts.advance(to: 1_015)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aNoticeCoversTheQuestion() {
+        var prompts = recorded()
+        prompts.quiet(true, at: 1_000)
+        prompts.notice(.slept, at: 1_100)
+        #expect(prompts.prompt == .notice(.slept))
+        prompts.advance(to: 5_000)
+        #expect(prompts.prompt == .notice(.slept))
+        prompts.dismiss()
+        #expect(prompts.prompt == .forgotten)
+        prompts.dismiss()
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aQuestionCanComeAndGoUnderANotice() {
+        var prompts = recorded()
+        prompts.notice(.systemAudioLost, at: 100)
+        prompts.quiet(true, at: 1_000)
+        #expect(prompts.prompt == .notice(.systemAudioLost))
+        prompts.quiet(false, at: 1_100)
+        prompts.dismiss()
+        #expect(prompts.prompt == nil)
+        prompts.notice(.systemAudioLost, at: 2_000)
+        #expect(prompts.nextChange == long)
+        prompts.advance(to: long)
+        #expect(prompts.prompt == .notice(.systemAudioLost))
+        prompts.dismiss()
+        #expect(prompts.prompt == .forgotten)
+    }
+
+    @Test func onlyTheNoticeThatIsOverIsCleared() {
+        var prompts = recorded()
+        prompts.notice(.systemAudioLost, at: 100)
+        prompts.clearNotice([.systemAudioSilent], at: 110)
+        #expect(prompts.prompt == .notice(.systemAudioLost))
+        prompts.notice(.systemAudioSilent, at: 120)
+        #expect(prompts.prompt == .notice(.systemAudioSilent))
+        prompts.clearNotice([.systemAudioLost, .systemAudioSilent], at: 130)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func theEndOfTheRecordingClearsAll() {
+        var prompts = recorded()
+        prompts.quiet(true, at: 1_000)
+        prompts.notice(.slept, at: 1_100)
+        prompts.recording(false, at: 1_200)
+        #expect(prompts.prompt == nil)
+        #expect(prompts.nextChange == nil)
+        prompts.recording(true, at: 1_300)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func onlyNoticesWithoutAskingAboutMeetings() {
+        var prompts = MeetingPrompts(asksAboutMeetings: false)
+        prompts.microphone(usedBy: [zoom], at: 0)
+        prompts.advance(to: 5)
+        #expect(prompts.prompt == nil)
+        prompts.recording(true, at: 6)
+        prompts.microphone(usedBy: [], at: 100)
+        prompts.advance(to: 110)
+        #expect(prompts.prompt == nil)
+        prompts.quiet(true, at: 1_000)
+        #expect(prompts.prompt == nil)
+        prompts.advance(to: 6 + long)
+        #expect(prompts.prompt == nil)
+        prompts.notice(.slept, at: 8_000)
+        #expect(prompts.prompt == .notice(.slept))
+        prompts.dismiss()
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func nothingIsSaidWithoutARecording() {
+        var prompts = MeetingPrompts()
+        prompts.quiet(true, at: 0)
+        prompts.notice(.slept, at: 1)
+        prompts.advance(to: 2 * long)
+        #expect(prompts.prompt == nil)
+        #expect(prompts.nextChange == nil)
+    }
+}
+
 @Suite struct MeetingAppsTests {
     @Test func onlyMeetingAppsCount() {
         #expect(MeetingApps.app(for: "us.zoom.xos", safariIsOpen: false) == "us.zoom.xos")
