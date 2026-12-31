@@ -34,17 +34,17 @@ private struct AlliConnectionSection: View {
     var body: some View {
         DetailSection(title: tr("Connection", "연결"), detail: alli.host.map { tr("Sends to: \($0)", "전송 대상: \($0)") }, rule: false) {
             VStack(alignment: .leading, spacing: Space.small) {
-                row(tr("Server", "서버 주소")) {
+                PluginRow(tr("Server", "서버 주소")) {
                     PluginField(hint: "https://", text: Binding(
                         get: { alli.server }, set: { server in change { $0.server = server } }))
                 }
-                row(tr("API key", "API 키")) { keyField }
-                row(tr("Account email", "계정 이메일")) {
+                PluginRow(tr("API key", "API 키")) { keyField }
+                PluginRow(tr("Account email", "계정 이메일")) {
                     PluginField(hint: "name@company.com", text: Binding(
                         get: { alli.agentEmail }, set: { email in change { $0.agentEmail = email } }))
                 }
-                row(tr("App", "앱")) { appPicker }
-                row(tr("History", "기록")) {
+                PluginRow(tr("App", "앱")) { appPicker }
+                PluginRow(tr("History", "기록")) {
                     Text(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.text)
@@ -95,34 +95,11 @@ private struct AlliConnectionSection: View {
         }
     }
 
-    private func row(_ label: String, @ViewBuilder content: () -> some View) -> some View {
-        HStack(spacing: Space.medium) {
-            Text(label).textRole(.body).foregroundStyle(Palette.secondary).frame(width: 92, alignment: .leading)
-            content()
-        }
-    }
-
     private var keyField: some View {
-        HStack(spacing: Space.small) {
-            SecureField("", text: $key, prompt: Text(tr("Paste the API key", "API 키 붙여넣기")).foregroundStyle(Palette.secondary))
-                .textFieldStyle(.plain)
-                .textRole(.secondary)
-                .focused($typingKey)
-                .onSubmit {
-                    typingKey = false
-                    loadApps()
-                }
-                .accessibilityLabel(tr("API key", "API 키"))
-            HStack(spacing: 4) {
-                Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
-                Text(tr("Keychain", "키체인")).textRole(.small)
-            }
-            .foregroundStyle(Palette.secondary)
+        PluginKeyField(hint: tr("Paste the API key", "API 키 붙여넣기"), key: $key, focused: $typingKey) {
+            typingKey = false
+            loadApps()
         }
-        .padding(.horizontal, Space.small)
-        .frame(height: Metrics.control)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-        .focusRing(typingKey)
     }
 
     @ViewBuilder private var appPicker: some View {

@@ -245,7 +245,8 @@ struct SettingsPage: View {
     @ViewBuilder private var plugins: some View {
         @Bindable var settings = settings
         row(tr("Use plugins", "플러그인 사용"),
-            note: tr("Send transcripts to an external service to generate summaries.", "대화 내용을 외부 서비스로 보내 요약을 받아요.")) {
+            note: tr("Summarize transcripts with a service you connect, or Ollama on this Mac.",
+                     "연결한 서비스나 이 Mac의 Ollama로 대화 내용을 요약해요.")) {
             Toggle(tr("Use plugins", "플러그인 사용"), isOn: $settings.pluginsEnabled)
                 .toggleStyle(PlainSwitch())
         }

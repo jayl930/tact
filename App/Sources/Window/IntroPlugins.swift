@@ -9,8 +9,8 @@ struct IntroPlugins: View {
 
     var body: some View {
         IntroPage(title: tr("Get a summary too", "요약도 받아 보세요"),
-                  note: tr("Sends your transcript to a service you connect. Nothing is sent until you add a plugin.",
-                           "선택한 서비스로 대화 내용을 보내 요약을 만들어요. 플러그인을 추가하기 전에는 아무것도 전송하지 않아요.")) {
+                  note: tr("Summarizes with a service you connect, or with Ollama on this Mac. Nothing is sent until you add a plugin.",
+                           "연결한 서비스나 이 Mac의 Ollama로 대화 내용을 요약해요. 플러그인을 추가하기 전에는 아무것도 전송하지 않아요.")) {
             HStack(spacing: IntroMetrics.beside) {
                 services
                 // The stage is behind the examples, so it is never lower than they are.
@@ -29,7 +29,7 @@ struct IntroPlugins: View {
                 }
                 HStack(spacing: Space.standard) {
                     PluginMark(name: kind.title, kind: kind, size: 36)
-                    IntroText(title: kind.title, note: kind.note)
+                    IntroText(title: kind.title, note: Self.note(kind))
                 }
                 .padding(.vertical, Space.small)
                 .frame(maxHeight: .infinity)
@@ -37,6 +37,18 @@ struct IntroPlugins: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Shorter than on the Plugins page, so that all of them fit the card.
+    private static func note(_ kind: Plugin.Kind) -> String {
+        switch kind {
+        case .model: tr("With your own API key.", "내 API 키로 요약해요.")
+        case .ollama: tr("On this Mac only. Experimental.", "이 Mac에서만 처리해요. 시험 기능이에요.")
+        case .codex: tr("With your signed-in Codex.", "이 Mac에 로그인된 Codex로 요약해요.")
+        case .claude: tr("With your own Claude Code.", "이 Mac에 설치된 Claude Code로 요약해요.")
+        case .alli: tr("With an Alli app.", "Alli 앱으로 요약해요.")
+        case .api: tr("With any summary API.", "원하는 요약 API\u{2060}를 연결해요.")
+        }
     }
 
     private var examples: some View {

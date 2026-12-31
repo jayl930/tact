@@ -107,6 +107,13 @@ public enum AppDatabase {
                 try db.alter(table: table) { $0.add(column: "others", .integer) }
             }
         }
+        // Which model a plugin asks with the user's own key, and which one in Ollama on this Mac.
+        migrator.registerMigration("v23-plugin-models") { db in
+            try db.alter(table: "plugin") { table in
+                table.add(column: "model", .jsonText).notNull().defaults(to: "{}")
+                table.add(column: "ollama", .jsonText).notNull().defaults(to: "{}")
+            }
+        }
         return migrator
     }
 

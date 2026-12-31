@@ -16,10 +16,26 @@ private final class FakePlugin: @unchecked Sendable {
     var keys: [[String: String]] = []
 
     var send: Summarizer.Send {
-        { [self] _, keys, values in
+        { [self] _, keys, values, _ in
             sent.append(values)
             self.keys.append(keys)
             return answer
+        }
+    }
+}
+
+/// A plugin that tells steps when the test says so, and answers when the test lets it.
+private final class SteppingPlugin: @unchecked Sendable {
+    var runs: [SummaryRun] = []
+    var isDone = false
+
+    var send: Summarizer.Send {
+        { [self] _, _, _, run in
+            runs.append(run)
+            while !isDone, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return .success("- Ship.")
         }
     }
 }
@@ -43,6 +59,10 @@ private final class FakePlugin: @unchecked Sendable {
     }
 
     private func make(plugin fake: FakePlugin = FakePlugin()) throws -> World {
+        try make(send: fake.send)
+    }
+
+    private func make(send: @escaping Summarizer.Send) throws -> World {
         let library = try Library(db: AppDatabase.inMemory())
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -72,7 +92,7 @@ private final class FakePlugin: @unchecked Sendable {
                                     context: { nil })
         queue.export(recording.id, languageName: "한국어")
         let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), now: { Date(timeIntervalSince1970: 100) },
-                                    removeFile: { try FileManager.default.removeItem(at: $0); return nil }, send: fake.send)
+                                    removeFile: { try FileManager.default.removeItem(at: $0); return nil }, send: send)
         let first = library.folders.first?.id
         summarizer.defaultRule = { SummaryRule(folderID: first) }
         queue.onExport = { [weak summarizer] id, languageName in
@@ -88,6 +108,12 @@ private final class FakePlugin: @unchecked Sendable {
         plugin.testedAt = Date(timeIntervalSince1970: 50)
         try library.save(plugin)
         return plugin
+    }
+
+    private func wait(until isTrue: () -> Bool) async {
+        for _ in 0..<400 where !isTrue() {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     private func waitUntilDone(_ summarizer: Summarizer, _ id: Recording.ID) async {
@@ -194,6 +220,77 @@ private final class FakePlugin: @unchecked Sendable {
         #expect(library.recording(recording.id)?.summary?.text == "## Decisions\n- Ship on Friday.")
         summarizer.dismiss(recording.id)
         #expect(summarizer.states[recording.id] == nil)
+    }
+
+    @Test func aSummaryShowsItsStepsUntilItIsDone() async throws {
+        let plugin = SteppingPlugin()
+        let world = try make(send: plugin.send)
+        let id = world.id, summarizer = world.summarizer
+        summarizer.summarize(id, with: try readyPlugin(in: world.library), languageName: "한국어")
+        await wait { !plugin.runs.isEmpty }
+        #expect(summarizer.steps.isEmpty)
+        let run = try #require(plugin.runs.first)
+        #expect(!run.isTest)
+
+        // The last one told is the one shown.
+        run.progress(.waiting)
+        run.progress(.notes(1, of: 3))
+        run.progress(.notes(2, of: 3))
+        await wait { summarizer.steps[id] == .notes(2, of: 3) }
+        #expect(summarizer.steps[id] == .notes(2, of: 3))
+        run.progress(nil)
+        await wait { summarizer.steps[id] == nil }
+        #expect(summarizer.steps[id] == nil)
+
+        run.progress(.opening)
+        await wait { summarizer.steps[id] != nil }
+        plugin.isDone = true
+        await waitUntilDone(summarizer, id)
+        #expect(summarizer.steps.isEmpty)
+        run.progress(.outline)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(summarizer.steps.isEmpty)
+    }
+
+    @Test func aCancelledSummaryTellsNoMoreSteps() async throws {
+        let plugin = SteppingPlugin()
+        let world = try make(send: plugin.send)
+        let id = world.id, summarizer = world.summarizer
+        let ready = try readyPlugin(in: world.library)
+        summarizer.summarize(id, with: ready, languageName: "한국어")
+        await wait { plugin.runs.count == 1 }
+        plugin.runs[0].progress(.outline)
+        await wait { summarizer.steps[id] == .outline }
+        #expect(summarizer.steps[id] == .outline)
+        // Told, but not shown yet when it is cancelled.
+        plugin.runs[0].progress(.opening)
+        summarizer.cancel(id)
+        #expect(summarizer.steps.isEmpty)
+
+        summarizer.summarize(id, with: ready, languageName: "한국어")
+        await wait { plugin.runs.count == 2 }
+        plugin.runs[0].progress(.writing(1, of: 2))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(summarizer.steps.isEmpty)
+        plugin.runs[1].progress(.waiting)
+        await wait { summarizer.steps[id] == .waiting }
+        #expect(summarizer.steps[id] == .waiting)
+        plugin.isDone = true
+        await waitUntilDone(summarizer, id)
+        #expect(summarizer.steps.isEmpty)
+    }
+
+    @Test func aRunAsksWhetherTheMacIsFree() async throws {
+        let plugin = SteppingPlugin()
+        plugin.isDone = true
+        let world = try make(send: plugin.send)
+        world.summarizer.macIsFree = { false }
+        world.summarizer.summarize(world.id, with: try readyPlugin(in: world.library), languageName: "한국어")
+        await waitUntilDone(world.summarizer, world.id)
+        let run = try #require(plugin.runs.first)
+        #expect(await !run.macIsFree())
+        world.summarizer.macIsFree = { true }
+        #expect(await run.macIsFree())
     }
 
     @Test func madeAgainOverAnEditedFileGetsItsOwnFile() async throws {

@@ -21,7 +21,7 @@ private final class Asked: @unchecked Sendable {
     var urls: [String] = []
 
     var send: Summarizer.Send {
-        { [self] plugin, _, _ in
+        { [self] plugin, _, _, _ in
             urls.append(plugin.connection.url)
             return answer
         }

@@ -34,6 +34,12 @@ struct PluginDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch plugin.kind {
+                    case .model:
+                        ModelSettings(plugin: plugin)
+                        text
+                    case .ollama:
+                        OllamaSettings(plugin: plugin)
+                        extraRequests
                     case .api:
                         PluginAddress(plugin: plugin)
                         text
@@ -133,13 +139,31 @@ struct PluginDetail: View {
 
     // MARK: What is sent
 
+    private func textEditor(label: String? = nil) -> some View {
+        ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
+                        inserter: inserter, focused: $typingText, label: label)
+            .frame(height: 132)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .focusRing(typingText)
+    }
+
+    /// For Ollama, where the prompt is Tact's own: it comes in parts that belong together.
+    private var extraRequests: some View {
+        DetailSection(title: tr("Extra requests", "추가 요청")) {
+            VStack(alignment: .leading, spacing: Space.small) {
+                textEditor(label: tr("Extra requests", "추가 요청"))
+                Text(tr("Tact uses its own built-in prompt. If you want something more, add it here.",
+                        "Tact에 내장된 프롬프트로 요약해요. 더 원하는 점이 있으면 여기에 적어 주세요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var text: some View {
         DetailSection(title: PluginTemplate.textName(.current)) {
-            ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
-                            inserter: inserter, focused: $typingText)
-                .frame(height: 132)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                .focusRing(typingText)
+            textEditor()
         } accessory: {
             AddMenu(title: tr("Insert value", "값 넣기")) {
                 ForEach(PluginValue.allCases, id: \.self) { value in
@@ -211,6 +235,8 @@ struct PluginDetail: View {
 struct PluginField: View {
     let hint: String
     @Binding var text: String
+    /// The typing ended: Return, or a click elsewhere.
+    var onEnd: () -> Void = {}
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -226,6 +252,57 @@ struct PluginField: View {
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
             .focusRing(focused)
             .accessibilityLabel(hint)
+            .onChange(of: focused) { _, now in
+                if !now {
+                    onEnd()
+                }
+            }
+    }
+}
+
+/// A line of a plugin's connection: what it is, in a column of its own, and its value.
+struct PluginRow<Content: View>: View {
+    let label: String
+    let content: Content
+
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: Space.medium) {
+            Text(label).textRole(.body).foregroundStyle(Palette.secondary).frame(width: 92, alignment: .leading)
+            content
+        }
+    }
+}
+
+/// An API key: typed hidden, with a mark that it is kept in the Keychain.
+struct PluginKeyField: View {
+    let hint: String
+    @Binding var key: String
+    let focused: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.small) {
+            SecureField("", text: $key, prompt: Text(hint).foregroundStyle(Palette.secondary))
+                .textFieldStyle(.plain)
+                .textRole(.secondary)
+                .focused(focused)
+                .onSubmit(onSubmit)
+                .accessibilityLabel(tr("API key", "API 키"))
+            HStack(spacing: 4) {
+                Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                Text(tr("Keychain", "키체인")).textRole(.small)
+            }
+            .foregroundStyle(Palette.secondary)
+        }
+        .padding(.horizontal, Space.small)
+        .frame(height: Metrics.control)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+        .focusRing(focused.wrappedValue)
     }
 }
 
@@ -373,7 +450,7 @@ struct PluginTestBar: View {
                 ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
             }
             if test == .running {
-                // A test may wait up to thirty seconds, or three minutes for Codex and Claude Code: it can be stopped, also with Esc.
+                // A test may take minutes with a program or a model on this Mac: it can be stopped, also with Esc.
                 ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
                     .keyboardShortcut(.cancelAction)
             } else {

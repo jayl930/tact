@@ -298,7 +298,7 @@ import Testing
     @Test func aNewAlliPluginSendsNowhereUntilItHasAServer() async {
         let plugin = Plugin(name: "Alli", kind: .alli, position: 0)
         #expect(plugin.destination == nil)
-        let result = await plugin.summarize(secrets: ["API-KEY": "k"], values: [:], test: true)
+        let result = await plugin.summarize(secrets: ["API-KEY": "k"], values: [:], run: .test)
         #expect(result == .failure(.invalidAddress))
     }
 

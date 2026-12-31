@@ -108,7 +108,13 @@ struct PluginsPage: View {
     private func add(_ kind: Plugin.Kind) {
         var plugin = Plugin(name: Plugin.freeName(kind.title, among: library.plugins.map(\.name)), kind: kind,
                             position: (library.plugins.map(\.position).max() ?? -1) + 1)
-        plugin.text = kind.tool != nil ? CLIConnection.standardText(.current) : PluginTemplate.standardText(.current)
+        plugin.text = switch kind {
+        case .model: ModelConnection.standardText(.current)
+        // Tact has its own prompt for it: this is only what the user wants besides.
+        case .ollama: ""
+        case .codex, .claude: CLIConnection.standardText(.current)
+        case .alli, .api: PluginTemplate.standardText(.current)
+        }
         // Its key and app are the user's to fill in; until then it sends nowhere.
         try? library.save(plugin)
         navigation.plugin = plugin.id
@@ -129,6 +135,8 @@ extension Plugin {
 extension Plugin.Kind {
     @MainActor var title: String {
         switch self {
+        case .model: tr("AI model API", "AI 모델 API")
+        case .ollama: "Ollama"
         case .api: tr("API connection", "API 직접 연결")
         case .codex: CLITool.codex.name
         case .claude: CLITool.claude.name
@@ -139,6 +147,12 @@ extension Plugin.Kind {
     /// One line in the list of kinds to add.
     @MainActor var note: String {
         switch self {
+        case .model:
+            tr("Summarizes with your own API key for Claude, OpenAI, Gemini, DeepSeek, OpenRouter and others.",
+               "Claude, OpenAI, Gemini, DeepSeek, OpenRouter 등의 API 키를 등록해 요약해요.")
+        case .ollama:
+            tr("Summarizes with a model installed in Ollama on this Mac. Experimental: slower, and may contain mistakes.",
+               "이 Mac의 Ollama에 설치된 모델로 요약해요. 시험 기능이라 느리고 틀린 내용이 있을 수 있어요.")
         case .api:
             tr("Connect any summary API by configuring the URL, headers, and request body.",
                "URL, 헤더, 요청 본문을 직접 설정해 원하는 요약 API\u{2060}를 연결해요.")
@@ -156,6 +170,8 @@ extension Plugin.Kind {
 
     var symbol: String {
         switch self {
+        case .model: "key"
+        case .ollama: "desktopcomputer"
         case .api: "curlybraces"
         case .codex, .claude: "terminal"
         case .alli: "sparkles"
@@ -165,7 +181,7 @@ extension Plugin.Kind {
     /// The service's own logo, in the asset catalog, for a kind that has one.
     var logo: String? {
         switch self {
-        case .api: nil
+        case .model, .ollama, .api: nil
         case .codex: "CodexLogo"
         case .claude: "ClaudeLogo"
         case .alli: "AlliLogo"
@@ -178,16 +194,23 @@ extension Plugin.Kind {
     /// What a one-colour logo is drawn in: the text's colour, or the logo's own.
     var logoColor: Color { self == .claude ? Palette.claude : Palette.secondary }
 
-    /// Where it sends a transcript, which the list of kinds says before one is added: every kind so far
-    /// sends it to another computer.
+    /// Where it sends a transcript, which the list of kinds says before one is added: every kind but
+    /// Ollama sends it to another computer.
     @MainActor var sendsTo: String {
         switch self {
+        case .model: tr("The service you choose", "선택한 서비스")
+        case .ollama: tr("This Mac only", "이 Mac에서만 처리")
         case .api: tr("External server", "외부 서버")
         case .codex: CLITool.codex.company
         case .claude: CLITool.claude.company
         case .alli: tr("External server", "외부 서버")
         }
     }
+
+    /// The mark beside where it sends: a cloud in the warning colour for what leaves the Mac, a quiet Mac
+    /// for what doesn't.
+    var sendsIcon: String { self == .ollama ? "laptopcomputer" : "cloud" }
+    var sendsColor: Color { self == .ollama ? Palette.secondary : Palette.warning }
 }
 
 /// A plugin's mark: the first letter of its name on a rounded square, where a person has a round one.
@@ -241,8 +264,8 @@ private struct FirstPlugin: View {
                     Text(tr("Summarize your transcripts automatically", "대화 내용을 자동으로 요약해 보세요"))
                         .font(.system(size: 15, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(tr("Connect a service to generate summaries. Nothing leaves your Mac until you do.",
-                            "요약에 쓸 서비스를 연결해 주세요. 연결하기 전까지는 어떤 내용도 외부로 전송되지 않아요."))
+                    Text(tr("Choose what writes your summaries. Ollama works on this Mac only; other services get transcripts once connected.",
+                            "요약에 쓸 서비스를 선택해 주세요. Ollama는 이 Mac에서만 처리하고, 다른 서비스는 연결한 뒤에만 대화 내용을 전송해요."))
                         .textRole(.secondary)
                         .lineSpacing(2)
                         .foregroundStyle(Palette.secondary)
@@ -280,10 +303,16 @@ private struct AddPluginPanel: View {
     let close: () -> Void
 
     var body: some View {
-        PagePanel(title: tr("Add plugin", "플러그인 추가"), close: close) { _ in
-            PluginKinds(add: add)
-                .padding(.horizontal, Space.standard)
-                .padding(.vertical, Space.small)
+        PagePanel(title: tr("Add plugin", "플러그인 추가"), close: close) { room in
+            // As tall as the list, up to the room there is; then it scrolls.
+            ScrollView {
+                PluginKinds(add: add)
+                    .padding(.horizontal, Space.standard)
+                    .padding(.vertical, Space.small)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: room)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -361,12 +390,12 @@ private struct PluginKinds: View {
                 HStack(spacing: Space.small) {
                     Text(kind.title).textRole(.section)
                     HStack(spacing: 4) {
-                        Image(systemName: "cloud")
+                        Image(systemName: kind.sendsIcon)
                             .font(.system(size: 9, weight: .semibold))
                             .accessibilityHidden(true)
                         Text(kind.sendsTo).textRole(.small)
                     }
-                    .foregroundStyle(Palette.warning)
+                    .foregroundStyle(kind.sendsColor)
                 }
                 Text(kind.note)
                     .textRole(.secondary)
