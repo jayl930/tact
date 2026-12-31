@@ -223,8 +223,12 @@ extension Motion {
     }
 
     /// What is in voice typing's pill, its bars, buttons or text: it fades in and out where it is, whatever
-    /// plays the pill's size (`pillSize`).
-    public static var pillPart: AnyTransition { AnyTransition.opacity.animation(Timing.pillPart.animation) }
+    /// plays the pill's size (`pillSize`). With Reduce Motion the pill has its new size at once, so what leaves is
+    /// gone at once too: still fading, a note would lie cut off over the bars.
+    public static var pillPart: AnyTransition {
+        let fade = AnyTransition.opacity.animation(Timing.pillPart.animation)
+        return Playback.isReduced ? .asymmetric(insertion: fade, removal: .identity) : fade
+    }
 }
 
 extension View {
