@@ -5,10 +5,10 @@ public enum SummaryStep: Sendable, Equatable {
     /// The Mac is recording or transcribing, or another summary is being written on it.
     case waiting
     /// Taking notes of one part of the meeting, counted from 1.
-    case notes(Int, of: Int)
+    case notes(Int, total: Int)
     case outline
     /// Writing one section, counted from 1.
-    case writing(Int, of: Int)
+    case writing(Int, total: Int)
     case opening
 }
 

@@ -234,10 +234,10 @@ private final class SteppingPlugin: @unchecked Sendable {
 
         // The last one told is the one shown.
         run.progress(.waiting)
-        run.progress(.notes(1, of: 3))
-        run.progress(.notes(2, of: 3))
-        await wait { summarizer.steps[id] == .notes(2, of: 3) }
-        #expect(summarizer.steps[id] == .notes(2, of: 3))
+        run.progress(.notes(1, total: 3))
+        run.progress(.notes(2, total: 3))
+        await wait { summarizer.steps[id] == .notes(2, total: 3) }
+        #expect(summarizer.steps[id] == .notes(2, total: 3))
         run.progress(nil)
         await wait { summarizer.steps[id] == nil }
         #expect(summarizer.steps[id] == nil)
@@ -269,7 +269,7 @@ private final class SteppingPlugin: @unchecked Sendable {
 
         summarizer.summarize(id, with: ready, languageName: "한국어")
         await wait { plugin.runs.count == 2 }
-        plugin.runs[0].progress(.writing(1, of: 2))
+        plugin.runs[0].progress(.writing(1, total: 2))
         try await Task.sleep(for: .milliseconds(50))
         #expect(summarizer.steps.isEmpty)
         plugin.runs[1].progress(.waiting)

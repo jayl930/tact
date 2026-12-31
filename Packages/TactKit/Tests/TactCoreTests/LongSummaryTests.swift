@@ -387,7 +387,7 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
             ## 2. 뒤 이야기
             본문이다.
             """))
-        #expect(model.steps == [.notes(1, of: 2), .notes(2, of: 2), .outline, .writing(1, of: 2), .writing(2, of: 2), .opening])
+        #expect(model.steps == [.notes(1, total: 2), .notes(2, total: 2), .outline, .writing(1, total: 2), .writing(2, total: 2), .opening])
         #expect(model.asked[1].prompt.user.contains("\"주제 1-가\", \"주제 1-나\""))
     }
 
@@ -400,14 +400,14 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
 
     @Test func asksOnceMoreForNotesItCantRead() async {
         let model = FakeModel { step, prompt in
-            if step == .notes(1, of: 2), !prompt.user.contains("앞선 답") {
+            if step == .notes(1, total: 2), !prompt.user.contains("앞선 답") {
                 return .success("알겠습니다.")
             }
             return FakeModel.usual(step, prompt)
         }
         let answer = await model.make(meeting)
         #expect((try? answer.get()) != nil)
-        #expect(model.steps.prefix(3) == [.notes(1, of: 2), .notes(1, of: 2), .notes(2, of: 2)])
+        #expect(model.steps.prefix(3) == [.notes(1, total: 2), .notes(1, total: 2), .notes(2, total: 2)])
         // The same prompt would only bring back the remembered answer.
         #expect(model.asked[0].prompt != model.asked[1].prompt)
     }
@@ -435,7 +435,7 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
     }
 
     @Test func everyOtherFailureEndsItUnchanged() async {
-        for failed in [SummaryStep.notes(2, of: 2), .outline, .writing(2, of: 2), .opening] {
+        for failed in [SummaryStep.notes(2, total: 2), .outline, .writing(2, total: 2), .opening] {
             let model = FakeModel { step, prompt in
                 step == failed ? .failure(.model(.ollamaNotRunning)) : FakeModel.usual(step, prompt)
             }
@@ -446,17 +446,17 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
 
     @Test func aSectionThatWasCutOffGetsMoreRoomOnce() async throws {
         let model = FakeModel { step, prompt in
-            step == .writing(1, of: 2) && prompt.maxTokens < 1000 ? .failure(.model(.cutOff)) : FakeModel.usual(step, prompt)
+            step == .writing(1, total: 2) && prompt.maxTokens < 1000 ? .failure(.model(.cutOff)) : FakeModel.usual(step, prompt)
         }
         _ = try await model.make(meeting).get()
-        let limits = model.asked.filter { $0.step == .writing(1, of: 2) }.map(\.prompt.maxTokens)
+        let limits = model.asked.filter { $0.step == .writing(1, total: 2) }.map(\.prompt.maxTokens)
         #expect(limits == [710, 1420])
 
         let hopeless = FakeModel { step, prompt in
-            step == .writing(1, of: 2) ? .failure(.model(.cutOff)) : FakeModel.usual(step, prompt)
+            step == .writing(1, total: 2) ? .failure(.model(.cutOff)) : FakeModel.usual(step, prompt)
         }
         #expect(await hopeless.make(meeting) == .failure(.model(.cutOff)))
-        #expect(hopeless.steps.filter { $0 == .writing(1, of: 2) }.count == 2)
+        #expect(hopeless.steps.filter { $0 == .writing(1, total: 2) }.count == 2)
     }
 
     @Test func aTopicWithManyNotesGetsGroupsInItsSection() async throws {
@@ -471,8 +471,8 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
         }
         let minutes = try await model.make(meeting).get()
         #expect(minutes.components(separatedBy: "\n## ").count == 2)
-        #expect(model.steps.suffix(4) == [.outline, .outline, .writing(1, of: 1), .opening])
-        let writing = try #require(model.asked.first { $0.step == .writing(1, of: 1) })
+        #expect(model.steps.suffix(4) == [.outline, .outline, .writing(1, total: 1), .opening])
+        let writing = try #require(model.asked.first { $0.step == .writing(1, total: 1) })
         #expect(writing.prompt.user.contains("[하위 묶음: 비용]\n- 메모 1-1이다."))
         #expect(writing.prompt.user.contains("[하위 묶음: 후보]\n- 메모 2-1이다."))
     }
@@ -488,7 +488,7 @@ private func heading(_ id: String, _ title: String, notes: Int = 1) -> LongSumma
             }
         }
         _ = try await model.make(meeting).get()
-        #expect(model.steps.suffix(4) == [.outline, .outline, .writing(1, of: 1), .opening])
+        #expect(model.steps.suffix(4) == [.outline, .outline, .writing(1, total: 1), .opening])
         #expect(!model.asked.contains { $0.prompt.user.contains("[하위 묶음") })
     }
 

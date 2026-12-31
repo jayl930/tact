@@ -87,7 +87,7 @@ extension LongSummary {
         var headings: [Heading] = []
         for (index, piece) in pieces.enumerated() {
             let number = index + 1
-            let step = SummaryStep.notes(number, of: pieces.count)
+            let step = SummaryStep.notes(number, total: pieces.count)
             let earlier = headings.map(\.title)
             var answer = try await reply(to: prompts.notes(piece, number: number, of: pieces.count, earlier: earlier, again: false),
                                          step, progress, ask)
@@ -142,7 +142,7 @@ extension LongSummary {
                 written += 1
                 let prompt = prompts.write(groups, topic: names[index], part: place + 1, of: parts[index].count, contents: contents)
                 let longer = min(prompt.maxTokens * 2, prompts.room(after: prompt))
-                let answer = try await write(prompt, longer: longer, .writing(written, of: total), progress, ask)
+                let answer = try await write(prompt, longer: longer, .writing(written, total: total), progress, ask)
                 let body = body(in: answer, number: index + 1, title: topic.title)
                 guard !body.isEmpty else {
                     throw noSummary(answer)

@@ -138,9 +138,9 @@ struct SummaryView: View {
     private func title(of step: SummaryStep) -> String {
         switch step {
         case .waiting: tr("Continues after the current recording, transcription or summary", "진행 중인 녹음, 변환이나 다른 요약이 끝나면 이어서 요약해요")
-        case .notes(let part, of: let count): tr("Taking notes \(part)/\(count)", "메모 정리 \(part)/\(count)")
+        case .notes(let part, total: let count): tr("Taking notes \(part)/\(count)", "메모 정리 \(part)/\(count)")
         case .outline: tr("Sorting topics", "주제 정리")
-        case .writing(let part, of: let count): tr("Writing \(part)/\(count)", "본문 작성 \(part)/\(count)")
+        case .writing(let part, total: let count): tr("Writing \(part)/\(count)", "본문 작성 \(part)/\(count)")
         case .opening: tr("Finishing up", "마무리")
         }
     }
