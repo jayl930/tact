@@ -76,7 +76,7 @@ struct MeetingCard: View {
         switch asker.shown {
         case .ended: tr("Meeting ended", "회의가 끝났어요")
         case .forgotten: tr("Still recording", "아직 녹음 중이에요")
-        case .notice(.slept): tr("Paused while asleep", "잠자기로 녹음이 끊겼어요")
+        case .notice(.slept): tr("Your Mac was asleep", "Mac이 잠들었어요")
         case .notice(.systemAudioLost): tr("System audio stopped", "시스템 오디오가 끊겼어요")
         case .notice(.systemAudioSilent): tr("System audio is silent", "시스템 오디오가 조용해요")
         case .started, nil: tr("Record this meeting?", "회의를 녹음할까요?")
