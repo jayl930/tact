@@ -325,6 +325,9 @@ final class T2Runtime: @unchecked Sendable {
         }
         freeModel()
         var params = t2_context_default_params()
+        // The encoder's parts are loaded for each run and not kept. That saves about 2 GB while live captions
+        // run, for about 0.2 s per piece.
+        params.coreml_rolling = true
         let loaded = if let encoder {
             // Read while loading only.
             encoder.withCString { directory in
