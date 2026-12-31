@@ -1,20 +1,37 @@
 import AppKit
+import DesignSystem
 
-/// The drawer's window. It is there on every Space and over full screen apps, and leaves the keyboard
+/// The live text's window. It is there on every Space and over full screen apps, and leaves the keyboard
 /// where it is.
+///
+/// It keeps the primary mouse button for itself: a drag from anywhere moves the panel, also from the text.
+/// Taken here, before any view, nothing has to lie over the text for it, and scrolling still reaches that.
 final class LiveDrawerPanel: MenuBarPanel {
+    var onDown: (() -> Void)?
+    var onDrag: (() -> Void)?
+    var onUp: (() -> Void)?
+
     override init() {
         super.init()
         // It stays where it is when Mission Control moves the windows, and isn't one to switch to.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // Said outright, though it is so already: until then macOS lets clicks through a see-through window
-        // by what is drawn in it, and one on the handle went to the app below.
+        // by what is drawn in it, and one on the bar went to the app below.
         ignoresMouseEvents = false
     }
 
     override var canBecomeKey: Bool { false }
 
-    /// It belongs at the very edge, where macOS might otherwise move it from.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown: onDown?()
+        case .leftMouseDragged: onDrag?()
+        case .leftMouseUp: onUp?()
+        default: super.sendEvent(event)
+        }
+    }
+
+    /// The tab belongs at the very edge, where macOS might otherwise move it from.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
@@ -50,29 +67,11 @@ final class LiveDrawerContainer: FlippedView {
     }
 }
 
-/// Takes the clicks and drags on the handle, which SwiftUI draws under it. Places are on the screen: the
-/// window itself moves while the handle is dragged. For VoiceOver it is a button.
-final class LiveHandleView: NSView {
-    var onDown: ((NSPoint) -> Void)?
-    var onDrag: ((NSPoint) -> Void)?
-    var onUp: (() -> Void)?
-    /// Pressed without a pointer.
+/// The bar or the tab for VoiceOver: a button over the one that SwiftUI draws. The pointer's clicks never
+/// come this far, see `LiveDrawerPanel`.
+final class LiveDrawerButton: NSView {
     var onPress: (() -> Void)?
     var isOpen = false
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        onDown?(NSEvent.mouseLocation)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        onDrag?(NSEvent.mouseLocation)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        onUp?()
-    }
 
     override func isAccessibilityElement() -> Bool { true }
 
@@ -85,5 +84,22 @@ final class LiveHandleView: NSView {
     override func accessibilityPerformPress() -> Bool {
         onPress?()
         return true
+    }
+}
+
+extension DrawerEdges {
+    /// The system's cursor for a drag of these edges.
+    @MainActor var cursor: NSCursor {
+        let position: NSCursor.FrameResizePosition = switch self {
+        case .left: .left
+        case .right: .right
+        case .top: .top
+        case .bottom: .bottom
+        case [.top, .left]: .topLeft
+        case [.top, .right]: .topRight
+        case [.bottom, .left]: .bottomLeft
+        default: .bottomRight
+        }
+        return .frameResize(position: position, directions: .all)
     }
 }

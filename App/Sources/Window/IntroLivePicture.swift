@@ -2,7 +2,7 @@ import AppKit
 import DesignSystem
 import SwiftUI
 
-/// Live captions beside a call, and how to turn them on, open and move them.
+/// Live captions beside a call, and how to turn them on, fold them and move them.
 struct IntroLive: View {
     var body: some View {
         IntroPage(title: tr("See live captions during a meeting", "회의 중에 실시간 자막을 볼 수 있어요"),
@@ -14,11 +14,12 @@ struct IntroLive: View {
             HStack(alignment: .top, spacing: IntroMetrics.beside) {
                 turnOn
                 IntroColumn(title: tr("Open", "열기"),
-                            note: tr("A tab appears at the edge of the screen while you record. "
-                                        + "Click it to open the captions, and again to close them.",
-                                     "녹음을 시작하면 화면 가장자리에 탭이 생겨요. 누르면 자막이 열리고, 다시 누르면 닫혀요."))
-                IntroColumn(title: tr("Move", "옮기기"),
-                            note: tr("Drag the tab up, down, or to the other side of the screen.", "탭을 위아래로 끌거나 화면 반대쪽으로 옮길 수 있어요."))
+                            note: tr("Captions open when you start recording. Click the bar beside them to fold them into a tab "
+                                        + "at the edge of the screen, and the tab to open them again.",
+                                     "녹음을 시작하면 자막이 열려요. 옆의 막대를 누르면 화면 가장자리의 탭으로 접히고, 탭을 누르면 다시 열려요."))
+                IntroColumn(title: tr("Move and resize", "옮기기와 크기 조절"),
+                            note: tr("Drag the captions anywhere on the screen. Drag an edge to change their size.",
+                                     "자막을 끌어서 원하는 곳으로 옮기고, 테두리를 끌어서 크기를 바꿀 수 있어요."))
             }
             .padding(.top, 18)
         }
@@ -59,24 +60,29 @@ private struct LinesInText: View {
 private struct LivePlace {
     /// The menu bar and the panel at its smallest, with 8 pt over and under it.
     static let lowest: CGFloat = 208
-    /// A screen for the drawer to lie on, large enough for all of it.
-    static let drawer = DrawerGeometry(screen: CGRect(x: 0, y: 0, width: 400, height: 400), menuBar: 0,
-                                       place: DrawerPlace(side: .right, height: 0.5))
+    /// The panel with the bar beside it.
+    static let drawer: DrawerState = {
+        var state = DrawerState(part: .panel)
+        state.isHeld = true
+        return state
+    }()
+    /// What it is drawn in, from the panel's top left: there is room around the panel for its shadow.
+    static let canvas = drawer.canvas(around: CGRect(origin: .zero, size: DrawerGeometry.usual))
 
     let stage: CGSize
 
     /// The panel's own size, or as much of it as fits under the menu bar.
     var scale: CGFloat {
-        let tall = (stage.height - IntroMenuBar.height - 16) / DrawerGeometry.panel.height
+        let tall = (stage.height - IntroMenuBar.height - 16) / DrawerGeometry.usual.height
         return max(0.7, min(1, tall))
     }
 
-    /// The top left of what the drawer is drawn in, which has room around the panel for its shadow.
+    /// The top left of the canvas.
     var drawerOrigin: CGPoint {
-        let panel = Self.drawer.inCanvas(Self.drawer.openPanel)
+        let panel = DrawerGeometry.usual
         let left = stage.width - (8 + panel.width) * scale
         let top = (stage.height + IntroMenuBar.height - panel.height * scale) / 2
-        return CGPoint(x: (left - panel.minX * scale).rounded(), y: (top - panel.minY * scale).rounded())
+        return CGPoint(x: (left + Self.canvas.minX * scale).rounded(), y: (top + Self.canvas.minY * scale).rounded())
     }
 
     /// The call's window. It goes on below the stage.
@@ -98,7 +104,6 @@ private struct IntroLivePicture: View {
 
     var body: some View {
         let team = Someone.team
-        let canvas = LivePlace.drawer.canvas.size
         IntroWindow(size: place.window.size) {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
@@ -114,17 +119,10 @@ private struct IntroLivePicture: View {
         }
         .offset(x: place.window.minX, y: place.window.minY)
         IntroMenuBar(time: "10:12")
-        Drawer(LivePlace.drawer, state: Self.open) { IntroCaptions() }
-            .scaled(place.scale, from: canvas)
+        Drawer(LivePlace.drawer) { IntroCaptions() }
+            .scaled(place.scale, from: LivePlace.canvas.size)
             .offset(x: place.drawerOrigin.x, y: place.drawerOrigin.y)
     }
-
-    private static let open: DrawerState = {
-        var state = DrawerState(stage: .open)
-        state.hasPanel = true
-        state.showsPanel = true
-        return state
-    }()
 
     private func face(_ person: Someone) -> some View {
         IntroFace(person: person, size: min(52, place.face.height * 0.42).rounded())
@@ -183,7 +181,7 @@ private struct IntroCaptions: View {
         .foregroundStyle(Palette.text)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: DrawerGeometry.panel.height - 26, alignment: .bottom)
+        .frame(height: DrawerGeometry.usual.height - 26, alignment: .bottom)
         .mask {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)

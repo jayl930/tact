@@ -2,6 +2,11 @@
 
 The notes of a version are also what people see when Tact offers the update.
 
+## Unreleased
+
+- Live captions open when you start recording. Drag them anywhere on the screen, and drag an edge to change their size.
+- Click the bar beside the captions, or push them past the side of the screen, to fold them into a tab. Click the tab to open them again.
+
 ## 1.1.21
 
 ### Recording
