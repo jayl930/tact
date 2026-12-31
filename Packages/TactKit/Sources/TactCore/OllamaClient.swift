@@ -317,10 +317,11 @@ struct OllamaSummary: Sendable {
         }
         run.progress(nil)
         let result = await write()
-        if await !turns.hasWaiting {
+        // Asked and handed over at once: one that leaves the line in between would leave the model loaded.
+        if await !turns.giveToNext() {
             await freeMemory()
+            await turns.give()
         }
-        await turns.give()
         return result
     }
 

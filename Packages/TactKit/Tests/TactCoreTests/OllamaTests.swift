@@ -357,6 +357,36 @@ private final class Steps: Sendable {
         #expect(await turns.takeUnlessCancelled())
     }
 
+    /// The one behind left the line while the first was still writing: the first frees the memory.
+    @Test func theLastOneLeftFreesTheMemoryWhenTheNextIsCancelled() async {
+        let ollama = FakeOllama(chatTime: .milliseconds(200))
+        let first = Task { await summary(ollama, run: SummaryRun()).make() }
+        await wait { await ollama.chats.count == 1 }
+        let second = Task { await summary(ollama, run: SummaryRun()).make() }
+        await wait { await turns.hasWaiting }
+        second.cancel()
+        _ = await second.value
+        #expect(await first.value == .success("- Ship."))
+        #expect(await ollama.chats.count == 1)
+        #expect(await ollama.paths.last == "/api/generate")
+        #expect(await !turns.isBusy)
+    }
+
+    /// Whoever ends learns in one step whether the turn went on, so nobody can leave the line in between.
+    @Test func theTurnGoesToTheNextOrStaysWithTheOneWhoHasIt() async {
+        await turns.take()
+        #expect(await !turns.giveToNext())
+        #expect(await turns.isBusy)
+        let next = Task { await turns.takeUnlessCancelled() }
+        await wait { await turns.hasWaiting }
+        #expect(await turns.giveToNext())
+        #expect(await next.value)
+        #expect(await turns.isBusy)
+        #expect(await !turns.hasWaiting)
+        await turns.give()
+        #expect(await !turns.isBusy)
+    }
+
     /// An hour of short lines.
     private var longMeeting: [PluginValue: String] {
         var values = PluginSample.values(.english)

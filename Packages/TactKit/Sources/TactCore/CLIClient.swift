@@ -145,12 +145,19 @@ actor CLITurns {
         }
     }
 
-    /// The next one in line gets the turn as it is, still busy.
     func give() {
-        if waiting.isEmpty {
+        if !giveToNext() {
             busy = false
-        } else {
-            waiting.removeFirst().continuation.resume(returning: true)
         }
+    }
+
+    /// The next one in line gets the turn as it is, still busy. False when nobody is in line: the turn
+    /// is still the caller's then.
+    func giveToNext() -> Bool {
+        guard !waiting.isEmpty else {
+            return false
+        }
+        waiting.removeFirst().continuation.resume(returning: true)
+        return true
     }
 }
