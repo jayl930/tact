@@ -44,7 +44,9 @@ import Testing
         let crossings = neighbours.filter { ($0 < 0) != ($1 < 0) }.count
         #expect(abs(Double(crossings) - 1.9 * 880) < 10)
         let steepest = neighbours.map { abs($1 - $0) }.max() ?? 1
-        #expect(steepest < 0.5 * 2 * .pi * 440 / 16_000 * 1.1)
+        // The steepest a tone of that height gets between two samples, and a little more.
+        let limit: Float = 0.5 * 2 * .pi * 440 / 16_000 * 1.1
+        #expect(steepest < limit)
     }
 
     /// AirPods went in or out in the middle.
