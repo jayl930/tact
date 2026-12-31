@@ -45,15 +45,16 @@ private struct AlliConnectionSection: View {
                 }
                 PluginRow(tr("App", "앱")) { appPicker }
                 PluginRow(tr("History", "기록")) {
-                    Text(tr("Keep in Alli's history", "Alli 대화 기록에 남기기"))
+                    Text(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"))
                         .textRole(.secondary)
                         .foregroundStyle(Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Space.small)
-                    Toggle(tr("Keep in Alli's history", "Alli 대화 기록에 남기기"), isOn: Binding(
+                    Toggle(tr("Keep in Alli's conversation history", "Alli 대화 기록에 남기기"), isOn: Binding(
                         get: { alli.keepsHistory }, set: { on in change { $0.keepsHistory = on } }))
                         .toggleStyle(PlainSwitch())
                 }
-                .frame(height: Metrics.control)
+                .frame(minHeight: Metrics.control)
                 if !keySaved {
                     Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
@@ -132,8 +133,7 @@ private struct AlliConnectionSection: View {
             Spacer(minLength: 0)
                 .layoutPriority(-1)
             if key.isEmpty {
-                Text(tr("Needs key", "API 키 입력 후 표시"))
-                    .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+                PluginRowHint(text: tr("Enter API key to load", "API 키 입력 후 표시"))
             } else if loadingApps {
                 Spinner()
             } else {

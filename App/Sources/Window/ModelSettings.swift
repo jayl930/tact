@@ -181,8 +181,8 @@ struct ModelSettings: View {
         Spacer(minLength: 0)
             .layoutPriority(-1)
         if !canLoad {
-            Text(connection.service == .custom ? tr("Needs URL", "서버 주소 입력 후 표시") : tr("Needs key", "API 키 입력 후 표시"))
-                .textRole(.small).foregroundStyle(Palette.secondary).lineLimit(1)
+            PluginRowHint(text: connection.service == .custom ? tr("Enter URL to load", "서버 주소 입력 후 표시")
+                : tr("Enter API key to load", "API 키 입력 후 표시"))
         } else if loading != nil {
             Spinner()
         } else {

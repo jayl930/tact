@@ -52,14 +52,14 @@ struct IntroPlugins: View {
     }
 
     private var examples: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(tr("Different for each meeting", "회의마다 다르게")).font(.system(size: 14, weight: .semibold))
             example(Someone.weekly, .codex, .whenReady, tr("Summarizes once title and names are set.", "제목과 참여자 이름이 정해지면 요약해요."))
             example(tr("Customer call", "고객 미팅"), .alli, .immediately,
                     tr("Summarizes as soon as transcription finishes.", "변환이 끝나면 바로 요약해요."))
-            example(tr("Hiring sync", "채용 회의"), .codex, .manual, tr("When you click Summarize.", "요약 버튼을 직접 누를 때만 요약해요."))
+            example(tr("Hiring sync", "채용 회의"), .codex, .manual, tr("Summarizes only when you click Summarize.", "요약 버튼을 직접 누를 때만 요약해요."))
         }
-        .padding(EdgeInsets(top: 18, leading: 20, bottom: 20, trailing: 20))
+        .padding(EdgeInsets(top: 14, leading: 20, bottom: 16, trailing: 20))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -77,7 +77,7 @@ struct IntroPlugins: View {
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Palette.background, in: RoundedRectangle(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Palette.popoverEdge))

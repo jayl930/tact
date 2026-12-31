@@ -13,6 +13,8 @@ struct PluginDetail: View {
     @State private var confirmingDelete = false
     /// What would be sent shows under the body.
     @State private var previewing = false
+    /// Too narrow for a name beside its field.
+    @State private var narrow = false
     @State private var inserter = ValueInserter()
     /// The cursor is in the text to send, or in the body around it.
     @State private var typingText = false
@@ -180,15 +182,19 @@ struct PluginDetail: View {
                     .frame(height: 72)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
                     .focusRing(typingBody)
-                HStack(spacing: Space.medium) {
+                // In a narrow window the name goes above, so the field has room for its hint.
+                let row = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.tight))
+                    : AnyLayout(HStackLayout(spacing: Space.medium))
+                row {
                     Text(tr("Response path", "응답 경로")).textRole(.body)
-                    PluginField(hint: tr("Blank for full response", "비워 두면 응답 전체 사용"), text: part(\.resultPath))
+                    PluginField(hint: tr("Leave blank to use the full response", "비워 두면 응답 전체를 요약으로 사용해요"), text: part(\.resultPath))
                 }
                 if previewing {
                     preview
                         .transition(Motion.reveal)
                 }
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 420 } action: { narrow = $0 }
         } accessory: {
             ActionButton(previewing ? tr("Hide preview", "미리 보기 닫기") : tr("Preview request", "요청 미리 보기"), kind: .quiet) {
                 previewing.toggle()
@@ -275,6 +281,19 @@ struct PluginRow<Content: View>: View {
             Text(label).textRole(.body).foregroundStyle(Palette.secondary).frame(width: 92, alignment: .leading)
             content
         }
+    }
+}
+
+/// What a list in a row waits for, at the row's end. On two lines where the row is narrow.
+struct PluginRowHint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .textRole(.small)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -516,7 +535,7 @@ struct PluginTestBar: View {
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
-                line(tr("Not tested", "테스트 전"), note: tr("Needed for summaries", "통과하면 요약에 쓸 수 있어요"))
+                line(tr("Not tested", "테스트 전"), note: tr("Must pass the test before generating summaries", "테스트를 통과해야 요약에 사용할 수 있어요"))
             }
         }
     }
@@ -540,23 +559,30 @@ struct PluginTestBar: View {
             .lineLimit(warning ? 3 : 1)
             .layoutPriority(1)
         if let note {
-            whole(note)
+            // On one line, on two, or not at all: never cut.
+            ViewThatFits(in: .horizontal) {
+                self.note(note)
+                self.note(note, lines: 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(idealWidth: 156, maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 0, height: 0)
+            }
         }
     }
 
     /// A note, or its shorter form, where there is room. A narrow window leaves it out rather than cutting it.
-    private func whole(_ text: String, _ shorter: String? = nil) -> some View {
+    private func whole(_ text: String, _ shorter: String) -> some View {
         ViewThatFits(in: .horizontal) {
             note(text)
-            note(shorter ?? text)
+            note(shorter)
             Color.clear.frame(width: 0, height: 0)
         }
     }
 
-    private func note(_ text: String) -> some View {
+    private func note(_ text: String, lines: Int = 1) -> some View {
         Text(text)
             .textRole(.secondary)
             .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
+            .lineLimit(lines)
     }
 }
