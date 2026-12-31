@@ -4,6 +4,19 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+### Recording
+
+- Tact asks whether to stop when it still records and the room has gone quiet for ten minutes, or after two hours, unless a meeting is still going on in an app.
+- When the Mac slept during a recording, a card says so with Stop, and the time asleep counts as a pause.
+- When system audio stops or stays silent, a card and a line under the timer say so until it is back. They show with Ask to record meetings off too.
+- ⌥⇧R without the system audio permission says that only your mic is recorded. The first time, the menu bar window opens to tell you, but not in Presentation Mode.
+
+### Summaries
+
+- An automatic summary that was still being made when you quit Tact is made the next time you open it.
+
+### Live captions
+
 - Live captions open when you start recording. Drag them anywhere on the screen, and drag an edge to change their size.
 - Click the bar beside the captions, or push them past the side of the screen, to fold them into a tab. Click the tab to open them again.
 

@@ -65,4 +65,11 @@ public enum HostClock {
     public static var now: Double {
         AVAudioTime.seconds(forHostTime: mach_absolute_time())
     }
+
+    /// How long the Mac has slept since it started up, in seconds. `now` stands still meanwhile.
+    public static var asleep: Double {
+        // Read first: the other one, which goes on in sleep, is then never behind it.
+        let awake = mach_absolute_time()
+        return AVAudioTime.seconds(forHostTime: mach_continuous_time() - awake)
+    }
 }

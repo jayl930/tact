@@ -145,14 +145,21 @@ public final class Summarizer {
 
     /// Sends the recording to the plugin. Only a plugin that passed its test and is on gets anything.
     public func summarize(_ id: Recording.ID, with plugin: Plugin, languageName: String) {
+        ask(id, plugin, byRule: false, languageName: languageName)
+    }
+
+    private func ask(_ id: Recording.ID, _ plugin: Plugin, byRule: Bool, languageName: String) {
         guard plugin.isReady, running[id] == nil, let recording = library.recording(id), let result = recording.result else {
             return
         }
         let values = SummaryRenderer.values(for: recording, result: result, names: library.names, languageName: languageName,
                                             meetingName: meeting(of: recording)?.name, terms: glossary(), language: appLanguage)
         let keys = secrets.values(of: plugin.id)
-        // Asked for now, by its rule or by hand: the rule has nothing left to wait for.
-        stopWaiting(id)
+        // Asked for by hand, the rule has nothing left to wait for. What the rule asked for itself waits
+        // until it is answered, so quitting Tact meanwhile doesn't lose it.
+        if !byRule {
+            stopWaiting(id)
+        }
         states[id] = .making(plugin.name)
         startedAt[id] = now()
         running[id] = Task { [send] in
@@ -171,6 +178,7 @@ public final class Summarizer {
         running[id] = nil
         startedAt[id] = nil
         states[id] = nil
+        stopWaiting(id)
     }
 
     /// Puts a failure away, back to what was there before.
@@ -186,6 +194,7 @@ public final class Summarizer {
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)
+            stopWaiting(id)
             onFailure?(id, plugin, failure)
         case .success(let text):
             states[id] = nil
@@ -194,6 +203,7 @@ public final class Summarizer {
             try? library.update(id) {
                 $0.summary = summary
                 $0.summaryFolderID = folder
+                $0.summaryWaiting = nil
             }
             if !export(id, languageName: languageName) {
                 // Made again over a file that was edited outside Tact: keep theirs, give the new one its own file.
@@ -447,7 +457,8 @@ public final class Summarizer {
     }
 
     /// Asks for the summary of a recording that waits for it, once nothing it waits for is missing.
-    /// Each recording is asked about once: making it again is up to the user.
+    /// Each recording is asked about once, or again at launch if Tact quit before the answer: making it
+    /// again is up to the user.
     public func check(_ id: Recording.ID) {
         guard let recording = library.recording(id), recording.summaryWaiting == true else {
             return
@@ -465,7 +476,7 @@ public final class Summarizer {
         if rule.auto == .whenReady, !needs(of: recording).isEmpty {
             return
         }
-        summarize(id, with: plugin, languageName: languageName(recording.language))
+        ask(id, plugin, byRule: true, languageName: languageName(recording.language))
     }
 
     /// After a rule changed, or at launch: every recording that waits is looked at again.
