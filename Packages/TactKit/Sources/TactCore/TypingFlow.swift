@@ -2,7 +2,8 @@
 /// effects it returns, so every way through it is unit tested without a keyboard or a microphone.
 ///
 /// Held, the key types what is said until it is let go. Tapped twice, it stays on without being held until
-/// it is pressed again. Times are seconds on any clock that only goes forward.
+/// it is pressed again. Making the text is none of its business: the next press is heard at once, however far
+/// the last dictation has got. Times are seconds on any clock that only goes forward.
 public struct TypingFlow: Equatable, Sendable {
     public enum Event: Equatable, Sendable {
         case keyDown
@@ -16,10 +17,6 @@ public struct TypingFlow: Equatable, Sendable {
         case finishRequested
         /// The button that cancels, and whatever ends it from outside, like a locked screen.
         case cancelRequested
-        /// Another try with what was heard.
-        case retryRequested
-        /// The text is in, or there won't be any.
-        case done
         /// `deadline` has come.
         case tick
     }
@@ -31,9 +28,7 @@ public struct TypingFlow: Equatable, Sendable {
         case showLocked
         /// Stops listening and puts the text in.
         case finish
-        /// Makes the text once more from what was heard.
-        case retry
-        /// Drops everything, silently.
+        /// Drops what was heard, silently.
         case cancel
     }
 
@@ -54,7 +49,6 @@ public struct TypingFlow: Equatable, Sendable {
         case tapped(at: Double)
         /// On without the key. The press that did this is still down at first.
         case locked(heardAt: Double, isHeld: Bool)
-        case working
     }
 
     private var state = State.idle
@@ -63,13 +57,21 @@ public struct TypingFlow: Equatable, Sendable {
 
     public init() {}
 
-    /// Nothing is being heard or made into text.
+    /// Nothing is being heard.
     public var isIdle: Bool { state == .idle }
+
+    /// The key is down for what is being heard.
+    public var isHeld: Bool {
+        switch state {
+        case .held, .locked(heardAt: _, isHeld: true): true
+        case .idle, .tapped, .locked: false
+        }
+    }
 
     /// When `tick` has to be sent, unless something else happens first.
     public var deadline: Double? {
         switch state {
-        case .idle, .working: nil
+        case .idle: nil
         case .held(let isShown): begunAt + (isShown ? Self.longest : Self.show)
         case .tapped(let time): time + Self.again
         case .locked(let heardAt, _): min(begunAt + Self.longest, heardAt + Self.quiet)
@@ -92,12 +94,12 @@ public struct TypingFlow: Equatable, Sendable {
             state = .held(isShown: true)
             return [.showListening]
         case .held(isShown: true), .locked:
-            state = .working
+            state = .idle
             return [.finish]
         case .tapped:
             state = .idle
             return [.cancel]
-        case .idle, .working:
+        case .idle:
             return []
         }
     }
@@ -108,9 +110,6 @@ public struct TypingFlow: Equatable, Sendable {
             state = .held(isShown: false)
             begunAt = time
             return [.begin]
-        case (.idle, .retryRequested):
-            state = .working
-            return [.retry]
         case (.held, .keyUp) where time - begunAt < Self.tap:
             state = .tapped(at: time)
             return []
@@ -124,18 +123,15 @@ public struct TypingFlow: Equatable, Sendable {
             state = .locked(heardAt: time, isHeld: isHeld)
             return []
         case (.held, .keyUp), (.locked, .keyDown), (.held, .finishRequested), (.locked, .finishRequested):
-            state = .working
+            state = .idle
             return [.finish]
         // With the key down another one makes a shortcut of it, like ⌥←. Once it is on by itself, the person
         // may type.
         case (.held, .otherKey), (.tapped, .otherKey), (.locked(heardAt: _, isHeld: true), .otherKey):
             return cancel()
-        case (.held, .escape), (.tapped, .escape), (.locked, .escape), (.working, .escape),
-             (.held, .cancelRequested), (.tapped, .cancelRequested), (.locked, .cancelRequested), (.working, .cancelRequested):
+        case (.held, .escape), (.tapped, .escape), (.locked, .escape),
+             (.held, .cancelRequested), (.tapped, .cancelRequested), (.locked, .cancelRequested):
             return cancel()
-        case (_, .done):
-            state = .idle
-            return []
         default:
             return []
         }

@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import os
-import Synchronization
 import TactAudio
 import TactCore
 import TactEngineKit
@@ -10,8 +9,8 @@ import TactEngineKit
 /// the key means; this has it done: the microphone, the helper that makes the text, and the clipboard that
 /// puts it in. Nothing that is heard is saved or written to the log.
 ///
-/// Every dictation is an object of its own, and whatever arrives late says which one it is of: one that is
-/// over changes nothing any more.
+/// Every dictation is an object of its own. A press is heard at once, and the finished ones wait in a list to be
+/// typed in order. Whatever arrives late says which one it is of: one that is over changes nothing any more.
 @MainActor
 final class VoiceTypingController {
     enum Readiness {
@@ -31,24 +30,29 @@ final class VoiceTypingController {
     private let readiness: (String) -> Readiness
     private let watcher = KeyWatcher()
     private let paster = TextPaster()
-    private let microphone = TypingMicrophone()
-    /// Starts and stops the microphone, in the order it was asked for: the device takes up to a third of a
-    /// second, and neither the key nor the pill may wait for it.
-    private let devices = DispatchQueue(label: "Kryptic.Tact.typing", qos: .userInteractive)
+    private let microphone = DictationMicrophone()
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Typing")
 
     private var flow = TypingFlow()
+    /// What is being heard.
     private var current: Dictation?
-    /// What couldn't be made into text, for as long as its note shows.
-    private var failed: Dictation?
-    /// Makes the text of `current` and puts it in.
+    /// Finished, and not typed yet. `work` makes the text of the first and puts it in.
+    private var finished: [Dictation] = []
     private var work: Task<Void, Never>?
+    /// Whom the engine works for: the first of `finished`, or `current` when there is none.
+    private var served: Dictation?
+    /// What couldn't be made into text, until the note about it goes.
+    private var failed: [Dictation] = []
+    /// Why there was no text. It waits until nothing is heard or typed any more.
+    private var note: TypingPill.Note?
     private var timer: Task<Void, Never>?
     /// When `timer` looks at the flow again.
     private var timerRings: Double?
     private var noteTimer: Task<Void, Never>?
     /// Where text last went in, and when.
     private var lastTyped: (app: pid_t, at: Double)?
+    /// What no text field took, and since when it is on the clipboard.
+    private var copied: (text: String, at: Double)?
 
     /// The end of a word comes after the key is let go, and sound reaches Tact about a tenth of a second late.
     private static let tail = 0.15
@@ -69,9 +73,9 @@ final class VoiceTypingController {
         watcher.onKeyDown = { [weak self] in self?.send(.keyDown) }
         watcher.onKeyUp = { [weak self] in self?.send(.keyUp) }
         watcher.onOtherKey = { [weak self] in self?.send(.otherKey) }
-        watcher.onEscape = { [weak self] in self?.send(.escape) }
+        watcher.onEscape = { [weak self] in self?.giveUp(.escape) }
         watcher.onLost = { [weak self] in self?.access.refresh() }
-        pill.onCancel = { [weak self] in self?.cancelled() }
+        pill.onCancel = { [weak self] in self?.giveUp(.cancelRequested) }
         pill.onFinish = { [weak self] in self?.send(.finishRequested) }
         pill.onAct = { [weak self] in self?.act(on: $0) }
         cancelWhenAway()
@@ -83,7 +87,7 @@ final class VoiceTypingController {
         guard key != watcher.key else {
             return
         }
-        send(.cancelRequested)
+        cancelAll()
         if let key {
             watcher.start(key)
         } else {
@@ -95,7 +99,7 @@ final class VoiceTypingController {
     private func cancelWhenAway() {
         let leave: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.send(.cancelRequested)
+                self?.cancelAll()
                 self?.watcher.forgetKey()
             }
         }
@@ -114,8 +118,17 @@ final class VoiceTypingController {
         for effect in flow.handle(event, at: HostClock.now) {
             perform(effect)
         }
-        watcher.watchesKeys = !flow.isIdle
+        paster.heldKey = flow.isHeld ? watcher.key : nil
         setTimer()
+    }
+
+    /// Esc and the pill's ✕: drops what is being heard, or else all that isn't typed yet.
+    private func giveUp(_ event: TypingFlow.Event) {
+        if flow.isIdle {
+            cancelFinished()
+        } else {
+            send(event)
+        }
     }
 
     private func perform(_ effect: TypingFlow.Effect) {
@@ -124,7 +137,6 @@ final class VoiceTypingController {
         case .showListening: show(.listening)
         case .showLocked: show(.locked)
         case .finish: finish()
-        case .retry: retry()
         case .cancel: cancel()
         }
     }
@@ -152,140 +164,150 @@ final class VoiceTypingController {
         }
     }
 
+    /// Has everything follow once a dictation has begun, is finished or is over.
+    private func update() {
+        // The engine works for one at a time. Whoever has to wait keeps all that is heard until then.
+        if let next = finished.first ?? current, next !== served, next.problem == nil, let job = next.job {
+            served = next
+            engine.start(job)
+            next.speech.sendToEngine()
+        }
+        if work == nil, let next = finished.first {
+            work = Task { [weak self] in await self?.write(next) }
+        }
+        watcher.watchesKeys = current != nil || !finished.isEmpty
+        showPill()
+    }
+
     // MARK: Listening
 
-    /// The microphone first: the first word may be on its way.
     private func begin() {
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-            current = Dictation(nil, engine: engine, problem: .needsMicrophone)
-            return
-        }
-        switch readiness(settings.typingLanguage) {
+        let dictation = Dictation(engine: engine)
+        current = dictation
+        let mayListen = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        switch mayListen ? readiness(settings.typingLanguage) : .missing(.needsMicrophone) {
         case .missing(let note):
-            current = Dictation(nil, engine: engine, problem: note)
+            dictation.problem = note
         case .ready(let job):
-            let dictation = Dictation(job, engine: engine)
-            current = dictation
+            dictation.job = job
             pill.levels.reset()
+            // Before the engine: the first word may be on its way.
             startMicrophone(for: dictation)
-            engine.start(job)
-            dictation.speech.sendToEngine()
         }
+        update()
     }
 
     private func startMicrophone(for dictation: Dictation) {
-        let speech = dictation.speech
-        let onLevels: @Sendable ([Float]) -> Void = { [weak self] levels in
+        microphone.start(for: dictation.speech, microphoneID: settings.microphoneID) { [weak self] levels in
             // Not a Task: these have to arrive in the order they were heard.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.heard(levels, in: dictation) }
             }
-        }
-        let onFailure: @Sendable (String) -> Void = { [weak self] message in
+        } onFailure: { [weak self] message in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.microphoneFailed(message, in: dictation) }
-            }
-        }
-        devices.async { [microphone, microphoneID = settings.microphoneID] in
-            // Let go, or a shortcut, before it was its turn.
-            guard !speech.isClosed else {
-                return
-            }
-            do {
-                try microphone.start(microphoneID: microphoneID, onAudio: { samples, _ in speech.add(samples) }, onLevels: onLevels)
-            } catch {
-                onFailure(error.localizedDescription)
             }
         }
     }
 
     private func heard(_ levels: [Float], in dictation: Dictation) {
+        let loudest = levels.max() ?? 0
+        // Its last moments count too, when it is finished already.
+        dictation.loudest = max(dictation.loudest, loudest)
         guard dictation === current else {
             return
         }
         pill.levels.add(levels)
-        let loudest = levels.max() ?? 0
-        dictation.loudest = max(dictation.loudest, loudest)
         if loudest >= Self.voice {
             send(.speech)
         }
     }
 
-    /// The note comes as soon as the pill does, or now if that is there already.
+    /// The note comes as soon as the pill does, now if that is there, or when it is its turn to be typed.
     private func microphoneFailed(_ message: String, in dictation: Dictation) {
         logger.error("The microphone didn't start: \(message, privacy: .public)")
-        guard dictation === current else {
-            return
-        }
         dictation.problem = .silent
-        engine.cancel()
-        if pill.stage == .listening || pill.stage == .locked {
-            show(pill.stage)
+        if dictation === current, let stage = dictation.stage {
+            show(stage)
         }
     }
 
-    /// Stops listening without anyone waiting for it.
+    /// It is over: nothing is heard for it any more, and the engine is free.
     private func drop(_ dictation: Dictation) {
         dictation.speech.close()
-        devices.async { [microphone] in microphone.stop() }
-        engine.cancel()
+        Task { [microphone] in await microphone.stop(for: dictation.speech) }
+        if dictation === served {
+            served = nil
+            engine.cancel()
+        }
     }
 
     // MARK: Showing
 
-    /// The key is held for real, so what the last dictation left behind goes now, and not at the first touch:
-    /// that may be a shortcut.
+    /// The key is held for real, so an old note goes now, and not at the first touch: that may be a shortcut.
     private func show(_ stage: TypingPill.Stage) {
         guard let current else {
             return
         }
-        dropNote()
-        current.isShown = true
-        guard let problem = current.problem else {
-            pill.stage = stage
-            return
+        if case .note = pill.stage {
+            dropNote()
         }
-        if stage == .locked {
-            over(with: problem)
-        } else {
-            // In place of listening. The key may still turn out to be a shortcut, which takes it away again.
-            show(problem)
+        current.stage = stage
+        // A problem shows in place of listening. The key may still turn out to be a shortcut, which takes it away.
+        note = current.problem ?? note
+        if current.problem != nil, stage == .locked {
+            send(.finishRequested)
         }
+        showPill()
     }
 
-    private func show(_ note: TypingPill.Note) {
-        pill.stage = .note(note)
+    /// What is being heard comes first, then that something is still to be typed, then why something wasn't.
+    private func showPill() {
+        // A key that was only touched leaves everything as it is.
+        if let current, current.stage == nil {
+            return
+        }
+        let stage: TypingPill.Stage = if let heard = current?.stage, current?.problem == nil {
+            heard
+        } else if current == nil, !finished.isEmpty {
+            .working
+        } else if let note = note ?? (failed.isEmpty ? nil : .failed) {
+            .note(note)
+        } else {
+            .away
+        }
+        guard stage != pill.stage else {
+            return
+        }
+        pill.stage = stage
         noteTimer?.cancel()
-        noteTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(note.seconds))
-            if !Task.isCancelled {
-                self?.dropNote()
+        if case .note(let note) = stage {
+            noteTimer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(note.seconds))
+                if !Task.isCancelled {
+                    self?.dropNote()
+                }
             }
         }
     }
 
-    /// Also lets go of what was kept for another try.
+    /// Takes away the note that shows, and with the one about what failed also what was kept for another try.
     private func dropNote() {
         noteTimer?.cancel()
-        failed = nil
+        if note == nil {
+            failed = []
+        }
+        note = nil
         if case .note = pill.stage {
             pill.stage = .away
         }
-    }
-
-    /// The pill's button to cancel, and a note's to close it.
-    private func cancelled() {
-        if flow.isIdle {
-            dropNote()
-        } else {
-            send(.cancelRequested)
-        }
+        showPill()
     }
 
     private func act(on note: TypingPill.Note) {
         switch note {
         case .failed:
-            send(.retryRequested)
+            retry()
         case .needsMicrophone:
             dropNote()
             openMicrophoneSettings()
@@ -300,119 +322,104 @@ final class VoiceTypingController {
     // MARK: Ending
 
     private func cancel() {
-        work?.cancel()
-        work = nil
         guard let dictation = current else {
             return
         }
         current = nil
         drop(dictation)
-        // A key that was only touched leaves an older note as it is.
-        if dictation.isShown {
-            dropNote()
-            pill.stage = .away
+        // Its problem showed in place of listening and goes with it.
+        if dictation.stage != nil, note == dictation.problem {
+            note = nil
         }
+        update()
     }
 
-    /// The dictation has come to its end, with a note if no text went in.
-    private func over(with note: TypingPill.Note? = nil) {
-        current = nil
+    /// Nothing that is still to be typed goes in any more.
+    private func cancelFinished() {
+        work?.cancel()
         work = nil
-        if let note {
-            show(note)
-        } else {
-            pill.stage = .away
-        }
-        send(.done)
+        finished.forEach { drop($0) }
+        finished = []
+        update()
+    }
+
+    private func cancelAll() {
+        send(.cancelRequested)
+        cancelFinished()
     }
 
     private func finish() {
         guard let dictation = current else {
-            send(.done)
             return
         }
-        guard dictation.problem == nil else {
-            // Its note is there, and goes in its own time.
-            drop(dictation)
-            current = nil
-            send(.done)
-            return
-        }
-        pill.stage = .working
-        dictation.length = HostClock.now - dictation.begunAt
-        work = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.tail))
-            guard self?.current === dictation else {
-                return
+        current = nil
+        if dictation.problem == nil {
+            dictation.length = HostClock.now - dictation.begunAt
+            dictation.ending = Task { [microphone] in
+                try? await Task.sleep(for: .seconds(Self.tail))
+                await microphone.stop(for: dictation.speech)
+                dictation.speech.close()
             }
-            await self?.stopMicrophone()
-            dictation.speech.close()
-            await self?.transcribe(dictation)
+            finished.append(dictation)
+        } else {
+            // Its note is there already, and goes in its own time.
+            drop(dictation)
         }
+        update()
+    }
+
+    /// The first of the list has come to its end, with a note if no text went in.
+    private func over(with note: TypingPill.Note? = nil) {
+        drop(finished.removeFirst())
+        work = nil
+        self.note = note ?? self.note
+        update()
     }
 
     /// Once more with what was heard, from the start.
     private func retry() {
-        guard let dictation = failed else {
-            send(.done)
+        // The key was just pressed, and the engine may already listen to that.
+        guard flow.isIdle else {
             return
         }
-        noteTimer?.cancel()
-        failed = nil
-        current = dictation
-        // The model or the words may be others by now.
-        if case .ready(let job) = readiness(dictation.job?.language ?? settings.typingLanguage) {
-            dictation.job = job
-        }
-        guard let job = dictation.job else {
-            over()
-            return
-        }
-        pill.stage = .working
-        engine.start(job)
-        dictation.speech.sendToEngine()
-        work = Task { [weak self] in await self?.transcribe(dictation) }
-    }
-
-    /// Returns once all that was heard is on its way to the engine.
-    private func stopMicrophone() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            devices.async { [microphone] in
-                microphone.stop()
-                continuation.resume()
+        for dictation in failed {
+            // The model or the words may be others by now.
+            if case .ready(let job) = readiness(dictation.job?.language ?? settings.typingLanguage) {
+                dictation.job = job
             }
         }
+        finished += failed
+        failed = []
+        update()
     }
 
-    /// Waits for the text and puts it in. After every wait it may have been cancelled.
-    private func transcribe(_ dictation: Dictation) async {
-        guard dictation === current else {
-            return
-        }
-        if let problem = dictation.problem {
-            over(with: problem)
+    // MARK: Typing
+
+    /// Waits for the text and puts it in. After every wait it may have been cancelled, and isn't in the list then.
+    private func write(_ dictation: Dictation) async {
+        await dictation.ending?.value
+        guard dictation === finished.first else {
             return
         }
         let silent: TypingPill.Note? = dictation.loudest == 0 && dictation.length >= Self.silence ? .silent : nil
-        guard !dictation.speech.isEmpty else {
+        guard dictation.problem == nil, !dictation.speech.isEmpty else {
             // The model may still be loading, and there is nothing to wait for.
-            engine.cancel()
-            over(with: silent)
+            over(with: dictation.problem ?? silent)
             return
         }
         let lines: [LiveLine]
         do {
             lines = try await everythingSaid(in: dictation)
         } catch {
-            guard dictation === current else {
+            guard dictation === finished.first else {
                 return
             }
             logger.error("Couldn't make text of a dictation: \(error.localizedDescription, privacy: .public)")
-            over(with: .failed)
-            failed = dictation
+            failed.append(dictation)
+            over()
             return
         }
-        guard dictation === current else {
+        guard dictation === finished.first else {
             return
         }
         let language = dictation.job?.language ?? settings.typingLanguage
@@ -429,28 +436,30 @@ final class VoiceTypingController {
     private func everythingSaid(in dictation: Dictation) async throws -> [LiveLine] {
         do {
             return try await engine.finish()
-        } catch EngineError.crashed where dictation === current {
-            guard let job = dictation.job else {
-                throw EngineError.crashed
-            }
-            engine.start(job)
-            dictation.speech.sendToEngine()
+        } catch EngineError.crashed where dictation === finished.first {
+            served = nil
+            update()
             return try await engine.finish()
         }
     }
 
     private func put(_ text: String, of dictation: Dictation, language: String) async {
         let before = await paster.contextBefore()
-        guard dictation === current else {
+        guard dictation === finished.first else {
             return
         }
         let app = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let sinceLast = lastTyped.flatMap { $0.app == app ? HostClock.now - $0.at : nil }
-        let isIn = await paster.paste(TypedText.spaced(text, after: before, sinceLast: sinceLast, language: language))
-        if isIn, let app {
+        // Begun before the note about the last one could be seen: neither may push the other off the clipboard.
+        let earlier = copied.flatMap { dictation.begunAt < $0.at ? $0.text + "\n" : nil } ?? ""
+        let spaced = TypedText.spaced(text, after: before, sinceLast: sinceLast, language: language)
+        let isIn = await paster.paste(spaced, orLeave: earlier + text)
+        if !isIn {
+            copied = (earlier + text, HostClock.now)
+        } else if let app {
             lastTyped = (app, HostClock.now)
         }
-        guard dictation === current else {
+        guard dictation === finished.first else {
             return
         }
         over(with: isIn ? nil : .copied)
@@ -464,86 +473,5 @@ extension TypingPill.Note {
         case .copied, .silent, .preparing: 3
         case .failed, .needsMicrophone, .needsModel: 8
         }
-    }
-}
-
-/// One dictation, from the press of the key until its text is in.
-@MainActor
-private final class Dictation {
-    let speech: HeardSpeech
-    let begunAt = HostClock.now
-    /// What it is heard with; nil when something is missing for that.
-    var job: LiveJob?
-    /// Why nothing will come of it.
-    var problem: TypingPill.Note?
-    /// The pill or a note came up for it.
-    var isShown = false
-    /// The loudest level so far.
-    var loudest: Float = 0
-    /// How long it listened, in seconds.
-    var length = 0.0
-
-    init(_ job: LiveJob?, engine: any TypingEngine, problem: TypingPill.Note? = nil) {
-        self.job = job
-        self.problem = problem
-        speech = HeardSpeech(engine: engine)
-    }
-}
-
-/// What was heard in one dictation. It goes straight from the microphone's thread to the engine, and is kept
-/// for another try. The engine listens to one dictation at a time, so once this is closed nothing late may
-/// reach it: it would end up in the next one.
-private final class HeardSpeech: Sendable {
-    private struct State {
-        var samples: [Float] = []
-        /// The engine has begun, so what comes goes there at once.
-        var isSending = false
-        var isClosed = false
-    }
-
-    private static let sampleRate = 16_000
-    /// Samples sent at once when there are many: a second.
-    private static let batch = 16_000
-
-    private let engine: any TypingEngine
-    private let state = Mutex(State())
-
-    init(engine: any TypingEngine) {
-        self.engine = engine
-    }
-
-    var isClosed: Bool { state.withLock { $0.isClosed } }
-    var isEmpty: Bool { state.withLock { $0.samples.isEmpty } }
-
-    func add(_ samples: [Float]) {
-        state.withLock { state in
-            guard !state.isClosed else {
-                return
-            }
-            let first = state.samples.count
-            state.samples += samples
-            if state.isSending {
-                send(samples[...], first: first)
-            }
-        }
-    }
-
-    /// The engine has just begun: it gets all there is, and from now on whatever comes.
-    func sendToEngine() {
-        state.withLock { state in
-            state.isSending = true
-            for first in stride(from: 0, to: state.samples.count, by: Self.batch) {
-                send(state.samples[first..<min(first + Self.batch, state.samples.count)], first: first)
-            }
-        }
-    }
-
-    /// Nothing is added after this returns.
-    func close() {
-        state.withLock { $0.isClosed = true }
-    }
-
-    private func send(_ samples: ArraySlice<Float>, first: Int) {
-        engine.send(Array(samples), start: Double(first) / Double(Self.sampleRate))
     }
 }

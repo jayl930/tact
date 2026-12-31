@@ -36,6 +36,8 @@ final class KeyWatcher {
     private var escapeIsDown = false
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Typing")
 
+    /// On the keys that Tact presses itself. Any number that others are unlikely to use: "Tact" in ASCII.
+    nonisolated static let ownMark: Int64 = 0x5461_6374
     private static let escape: Int64 = 53
     /// What macOS may send of its own when 🌐, which is the fn key, is let go.
     private static let globe: Int64 = 179
@@ -156,6 +158,9 @@ final class KeyWatcher {
 
     /// Returns whether the event is kept from everyone else.
     private func keyPressed(_ event: EventTap.Event) -> Bool {
+        guard !event.isOwn else {
+            return false
+        }
         let isEscape = event.code == Self.escape
         if isEscape, escapeIsDown, event.type == .keyUp || event.isRepeat {
             if event.type == .keyUp {
@@ -196,6 +201,8 @@ private final class EventTap {
         var code: Int64
         var flags: UInt64
         var isRepeat: Bool
+        /// Pressed by Tact, not by a person.
+        var isOwn: Bool
     }
 
     private var port: CFMachPort?
@@ -270,7 +277,8 @@ private func eventArrived(
         type: type,
         code: event.getIntegerValueField(.keyboardEventKeycode),
         flags: event.flags.rawValue,
-        isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+        isOwn: event.getIntegerValueField(.eventSourceUserData) == KeyWatcher.ownMark
     )
     let isKept = MainActor.assumeIsolated { tap.arrived(arrived) }
     return isKept ? nil : Unmanaged.passUnretained(event)

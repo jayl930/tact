@@ -11,6 +11,9 @@ import TactAudio
 final class TextPaster {
     private typealias Item = [(type: NSPasteboard.PasteboardType, data: Data)]
 
+    /// The key of a dictation that is being heard right now, for as long as it is down.
+    var heldKey: TypingKey?
+
     private let pasteboard = NSPasteboard.general
     /// The text on offer, and who waits to hear whether it was taken.
     private var promise: PromisedText?
@@ -32,9 +35,9 @@ final class TextPaster {
     /// On another device of the user: reading it would fetch it over the air first.
     private static let remote = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
 
-    /// False when nobody took the text. It is on the clipboard then, to be pasted by hand. When the task is
+    /// False when nobody took the text. `rest` is on the clipboard then, to be pasted by hand. When the task is
     /// cancelled, the clipboard stays or gets back as it was.
-    func paste(_ text: String) async -> Bool {
+    func paste(_ text: String, orLeave rest: String) async -> Bool {
         await waitForModifiers()
         // A dictation that was cancelled too late may still wait for its answer.
         while promise != nil, !Task.isCancelled {
@@ -50,7 +53,7 @@ final class TextPaster {
         let change = pasteboard.changeCount
         if !taken, !Task.isCancelled {
             pasteboard.clearContents()
-            pasteboard.setString(text.trimmingCharacters(in: .whitespaces), forType: .string)
+            pasteboard.setString(rest, forType: .string)
         } else if let items, change == offered {
             before = (items, change)
             // On its own: the text is in, and nothing waits for this.
@@ -162,11 +165,13 @@ final class TextPaster {
 
     // MARK: ⌘V
 
-    /// The key of the dictation, or one of a shortcut, would turn ⌘V into another one.
+    /// The key of the dictation, or one of a shortcut, would turn ⌘V into another one. One that is held for the
+    /// next dictation isn't waited for: it stays down, and ⌘V carries flags of its own.
     private func waitForModifiers() async {
         let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
         let end = HostClock.now + Self.modifiersWait
-        while !CGEventSource.flagsState(.hidSystemState).isDisjoint(with: modifiers), HostClock.now < end, !Task.isCancelled {
+        while CGEventSource.flagsState(.hidSystemState).rawValue & (heldKey?.otherFlags ?? modifiers.rawValue) != 0,
+              HostClock.now < end, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
@@ -181,6 +186,8 @@ final class TextPaster {
         }
         for event in [press, release] {
             event.flags = .maskCommand
+            // `KeyWatcher` lets it pass: it doesn't make a shortcut of a key that is held for the next dictation.
+            event.setIntegerValueField(.eventSourceUserData, value: KeyWatcher.ownMark)
             event.post(tap: .cgSessionEventTap)
         }
         return true

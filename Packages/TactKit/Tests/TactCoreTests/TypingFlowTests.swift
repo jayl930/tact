@@ -35,11 +35,36 @@ import Testing
     @Test func lettingGoFinishes() {
         var flow = held()
         #expect(flow.handle(.keyUp, at: 2) == [.finish])
-        #expect(!flow.isIdle)
-        #expect(flow.deadline == nil)
-        #expect(flow.handle(.done, at: 3).isEmpty)
         #expect(flow.isIdle)
-        #expect(flow.handle(.keyDown, at: 4) == [.begin])
+        #expect(flow.deadline == nil)
+    }
+
+    /// The last words may still be on their way into the text.
+    @Test func aPressRightAfterAFinishBeginsAnew() {
+        for (end, event) in [(held(), TypingFlow.Event.keyUp), (locked(), TypingFlow.Event.finishRequested)] {
+            var flow = end
+            #expect(flow.handle(event, at: 2) == [.finish])
+            #expect(flow.handle(.keyDown, at: 2.01) == [.begin])
+            #expect(flow.deadline == 2.01 + TypingFlow.show)
+            #expect(flow.handle(.tick, at: 2.2) == [.showListening])
+            #expect(flow.handle(.keyUp, at: 3) == [.finish])
+        }
+    }
+
+    @Test func knowsWhetherTheKeyIsDown() {
+        var flow = TypingFlow()
+        #expect(!flow.isHeld)
+        _ = flow.handle(.keyDown, at: 0)
+        #expect(flow.isHeld)
+        _ = flow.handle(.keyUp, at: 0.05)
+        #expect(!flow.isHeld)
+        _ = flow.handle(.keyDown, at: 0.3)
+        #expect(flow.isHeld)
+        _ = flow.handle(.keyUp, at: 0.4)
+        #expect(!flow.isHeld)
+        // This press ends it, so it is down for nothing.
+        _ = flow.handle(.keyDown, at: 5)
+        #expect(!flow.isHeld)
     }
 
     @Test func aHoldAsLongAsATapIsNone() {
@@ -65,8 +90,8 @@ import Testing
         #expect(!flow.isIdle)
         // The next press ends it, and letting go of that one does nothing.
         #expect(flow.handle(.keyDown, at: 5) == [.finish])
+        #expect(flow.isIdle)
         #expect(flow.handle(.keyUp, at: 5.1).isEmpty)
-        #expect(flow.handle(.done, at: 6).isEmpty)
         #expect(flow.isIdle)
     }
 
@@ -132,16 +157,23 @@ import Testing
 
     @Test(arguments: [TypingFlow.Event.escape, .cancelRequested])
     func canBeCancelledAtAnyTime(event: TypingFlow.Event) {
-        var working = held()
-        _ = working.handle(.keyUp, at: 1)
-        for flow in [held(), locked(), working] {
+        var tapped = TypingFlow()
+        _ = tapped.handle(.keyDown, at: 1.8)
+        _ = tapped.handle(.keyUp, at: 1.9)
+        for flow in [held(), locked(), tapped] {
             var flow = flow
             #expect(flow.handle(event, at: 2) == [.cancel])
             #expect(flow.isIdle)
             #expect(flow.handle(.keyUp, at: 3).isEmpty)
         }
-        var idle = TypingFlow()
-        #expect(idle.handle(event, at: 0).isEmpty)
+        // What is finished isn't its to cancel any more.
+        var finished = held()
+        _ = finished.handle(.keyUp, at: 1)
+        for flow in [TypingFlow(), finished] {
+            var flow = flow
+            #expect(flow.handle(event, at: 2).isEmpty)
+            #expect(flow.isIdle)
+        }
     }
 
     @Test func endsAtItsLongest() {
@@ -181,25 +213,5 @@ import Testing
             #expect(flow.handle(.finishRequested, at: 3) == [.finish])
             #expect(flow.handle(.finishRequested, at: 3.1).isEmpty)
         }
-    }
-
-    @Test func theKeyWaitsUntilTheTextIsIn() {
-        var flow = held()
-        _ = flow.handle(.keyUp, at: 1)
-        #expect(flow.handle(.keyDown, at: 1.2).isEmpty)
-        #expect(flow.handle(.done, at: 1.5).isEmpty)
-        // That press is over without having been one.
-        #expect(flow.handle(.keyUp, at: 1.8).isEmpty)
-        #expect(flow.handle(.keyDown, at: 2) == [.begin])
-    }
-
-    @Test func anotherTryOnlyWhenNothingIsGoingOn() {
-        var flow = TypingFlow()
-        #expect(flow.handle(.retryRequested, at: 0) == [.retry])
-        #expect(!flow.isIdle)
-        #expect(flow.handle(.escape, at: 1) == [.cancel])
-        flow = held()
-        #expect(flow.handle(.retryRequested, at: 1).isEmpty)
-        #expect(flow.handle(.keyUp, at: 2) == [.finish])
     }
 }
