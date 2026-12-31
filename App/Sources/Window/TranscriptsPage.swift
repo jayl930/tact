@@ -70,18 +70,25 @@ struct TranscriptsPage: View {
                 navigation.transcript = selected
             }
         }
-        .task(id: Search(text: search, transcripts: library.recordings.count { $0.status == .done })) {
+        .task(id: wanted) {
             let text = search.trimmingCharacters(in: .whitespaces)
             var found: [UUID: TextMatch] = [:]
             var heights: [UUID: CGFloat] = [:]
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
-                let matches = (try? await library.transcripts(saying: text)) ?? [:]
-                found = matches
+                found = (try? await library.transcripts(saying: text)) ?? [:]
+                // The same search again, since a text changed: a word corrected in the open note doesn't take
+                // the note away from under the reader.
+                if text == query, let open = navigation.transcript, found[open] == nil {
+                    found[open] = said[open]
+                }
                 let room = TranscriptRow.textRoom
-                heights = await Task.detached { matches.mapValues { TranscriptRow.height(showing: $0, in: room) } }.value
+                heights = await Task.detached { [found] in
+                    found.mapValues { TranscriptRow.height(showing: $0, in: room) }
+                }.value
             }
-            if !Task.isCancelled {
+            // Told the same again, the list would be drawn again for nothing.
+            if !Task.isCancelled, query != text || said != found || navigation.sayingHeights != heights {
                 query = text
                 said = found
                 navigation.sayingHeights = heights
@@ -304,10 +311,16 @@ struct TranscriptsPage: View {
         var query: String
     }
 
-    /// Searched again when the text changes or another recording is transcribed.
+    /// Searched again when what is typed changes or a transcript's text does.
     private struct Search: Equatable {
         var text: String
-        var transcripts: Int
+        var textChanges: Int
+    }
+
+    /// With nothing typed there is nothing to look for in a text that changed.
+    private var wanted: Search {
+        let isBlank = search.trimmingCharacters(in: .whitespaces).isEmpty
+        return Search(text: search, textChanges: isBlank ? 0 : library.textChanges)
     }
 
     // MARK: Filters

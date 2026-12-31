@@ -81,6 +81,22 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try await library.transcripts(saying: "예산").isEmpty)
     }
 
+    /// A first transcript and an edited one are counted; what leaves the text alone isn't.
+    @Test func changedTextIsCounted() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        var recording = makeRecording()
+        try library.save(recording)
+        #expect(library.textChanges == 0)
+        try library.update(recording.id) { $0.result = transcript(["견적서"]) }
+        #expect(library.textChanges == 1)
+        recording.result = transcript(["예산"])
+        try library.save(recording)
+        #expect(library.textChanges == 2)
+        try library.update(recording.id) { $0.title = "새 제목" }
+        try library.save(try #require(library.recordings.first))
+        #expect(library.textChanges == 2)
+    }
+
     /// What is typed is looked for as written: % and _ are no wildcards, and case doesn't matter.
     @Test func searchTakesTextAsWritten() async throws {
         let library = try Library(db: AppDatabase.inMemory())

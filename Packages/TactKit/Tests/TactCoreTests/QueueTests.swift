@@ -274,6 +274,18 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(library.recording(recording.id)?.status == .done)
     }
 
+    @Test func userIsBackQueuesOnlyWhatWaitedForThat() throws {
+        let (library, _) = try makeLibrary()
+        for reason in [Recording.WaitReason.onReturn, .manual] {
+            var recording = try queuedRecording(in: library, title: reason.rawValue)
+            recording.status = .waiting
+            recording.waitReason = reason
+            try library.save(recording)
+        }
+        ProcessingQueue(library: library, engine: FakeEngine()) { nil }.userIsBack()
+        #expect(library.recordings.filter { $0.status == .queued }.map(\.title) == ["onReturn"])
+    }
+
     /// Changing a person's name changes it in the files that have it.
     @Test func renamingAPersonRewritesTheirFiles() async throws {
         let (library, _) = try makeLibrary()
@@ -518,6 +530,24 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 }
 
 extension ProcessingQueueTests {
+    /// Told once it is given up: after the last try, or at once when another would fail the same way.
+    @Test(arguments: [(1, false, 0), (QueuePolicy.maxAttempts - 1, false, 0), (QueuePolicy.maxAttempts, false, 1), (1, true, 1)])
+    func failureIsToldOnceGivenUp(_ attempt: Int, _ unreadable: Bool, _ times: Int) async throws {
+        let (library, _) = try makeLibrary()
+        var recording = try queuedRecording(in: library)
+        recording.attempts = attempt - 1
+        try library.save(recording)
+        let queue = ProcessingQueue(library: library, engine: FakeEngine(fail: !unreadable, unreadable: unreadable)) {
+            .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
+        }
+        var told: [String] = []
+        queue.onFailure = { _, reason in told.append(reason) }
+        queue.kick()
+        await waitUntilIdle(queue, library: library)
+        let reason = try #require(library.recording(recording.id)?.lastError)
+        #expect(told == Array(repeating: reason, count: times))
+    }
+
     /// The engine is told "auto"; everything after it gets the language that was spoken.
     @Test func anAutomaticLanguageIsReadFromTheTranscript() async throws {
         let (library, _) = try makeLibrary()

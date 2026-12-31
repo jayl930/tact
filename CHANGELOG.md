@@ -10,6 +10,20 @@ The notes of a version are also what people see when Tact offers the update.
 - When the Mac slept during a recording, a card says so with Stop, and the time asleep counts as a pause.
 - When system audio stops or stays silent, a card and a line under the timer say so until it is back. They show with Ask to record meetings off too.
 - ⌥⇧R without the system audio permission says that only your mic is recorded. The first time, the menu bar window opens to tell you, but not in Presentation Mode.
+- Pressing Stop while Tact is still starting to record keeps what you said so far.
+- With less than 1 GB of free space, a card and a line under the timer say that the recording may stop early.
+- A recording that was cut short because Tact quit unexpectedly is under Record the next time you open Tact, with a Transcribe button.
+
+### Transcription
+
+- On return also starts when the display wakes or you unlock the Mac, not only when the Mac wakes from sleep.
+- When a recording can't be transcribed after three tries, a notification says so.
+
+### Notes
+
+- Correcting a word in a note updates the search you have open.
+- Notes don't play while you record, since the mic would pick it up. Clicking a sentence only moves to it.
+- On the page for choosing segments, a voice Tact already knows well says Teach more instead of Learn.
 
 ### Summaries
 
@@ -17,6 +31,15 @@ The notes of a version are also what people see when Tact offers the update.
 - AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
 - Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
 - While a summary is made in parts, the note says which step it is at.
+
+### Menu bar
+
+- Pressing Esc while you are still composing a Korean, Japanese or Chinese character no longer closes the menu bar window.
+
+### Settings
+
+- Choose your own record shortcut in General. It is ⌥⇧R until you change it.
+- Send feedback in About opens a new issue on GitHub.
 
 ## 1.1.21
 

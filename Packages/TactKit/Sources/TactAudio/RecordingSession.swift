@@ -84,7 +84,8 @@ public final class RecordingSession: @unchecked Sendable {
     /// The user stopped system audio from macOS's own screen recording menu: their choice for the rest
     /// of the meeting, so it isn't restarted.
     private var systemStoppedByUser = false
-    /// System audio didn't start and was optional: only the mic records, also if it starts after all.
+    /// System audio didn't start, and was optional or wasn't waited for any more: only the mic records, also if
+    /// it starts after all.
     private let systemMissing = OSAllocatedUnfairLock(initialState: false)
     /// Set by `stop()`, so a late system-audio restart can't reopen the stream.
     private let stopped = OSAllocatedUnfairLock(initialState: false)
@@ -178,6 +179,9 @@ public final class RecordingSession: @unchecked Sendable {
     /// Whether there is a system track. Known once it has started.
     public var recordsSystemAudio: Bool { system != nil && !systemMissing.withLock { $0 } }
 
+    /// Whether the mic gave more than digital silence so far.
+    public var hasHeardSomething: Bool { micWriter.currentStats.lastSoundHostSeconds != nil }
+
     private struct Health {
         var restarts = 0
         var nextRestart: Double = 0
@@ -196,6 +200,8 @@ public final class RecordingSession: @unchecked Sendable {
         systemWriter?.listen { onAudio($0, .systemAudio) }
     }
 
+    /// Starts the devices, and waits for the mic's first sound and for system audio. Cancelled, it stops waiting
+    /// and goes on with what runs by then, so that what the mic has given isn't lost.
     public func start() async throws {
         guard await MicCapture.requestAccess() else {
             throw CaptureError.microphoneDenied
@@ -225,14 +231,11 @@ public final class RecordingSession: @unchecked Sendable {
                 self?.systemAudioStopped(byUser: byUser)
             }
             do {
-                if options.systemAudioIsOptional {
-                    // macOS's capture service can be stuck, and then never answers.
-                    try await Patience.wait(Watch.systemStartWait) { try await system.start() } late: { await system.stop() }
-                } else {
-                    try await system.start()
-                }
+                // macOS's capture service can be stuck, and then never answers. What needs it waits until Stop.
+                let limit = options.systemAudioIsOptional ? Watch.systemStartWait : nil
+                try await Patience.wait(limit) { try await system.start() } late: { await system.stop() }
             } catch {
-                guard options.systemAudioIsOptional else {
+                guard options.systemAudioIsOptional || Task.isCancelled else {
                     mic.stop()
                     throw error
                 }
@@ -248,7 +251,7 @@ public final class RecordingSession: @unchecked Sendable {
     /// that stays silent is reported by the watchdog.
     private func untilMicHearsSomething() async {
         let deadline = HostClock.now + Watch.firstSoundWait
-        while micWriter.currentStats.lastSoundHostSeconds == nil, HostClock.now < deadline {
+        while !hasHeardSomething, !Task.isCancelled, HostClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }

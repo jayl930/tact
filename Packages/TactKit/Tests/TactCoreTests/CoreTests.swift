@@ -100,6 +100,15 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         #expect(flow.send(.stopped) == [.finishRecording])
     }
 
+    /// The disk can be full before all devices run, and that is told only once.
+    @Test func captureLostWhileStartingStopsToo() {
+        var flow = RecordingFlow()
+        _ = flow.send(.startRequested)
+        #expect(flow.send(.captureLost("Disk full")) == [.notify("Disk full"), .stopCapture])
+        #expect(flow.send(.started) == [])
+        #expect(flow.send(.stopped) == [.finishRecording])
+    }
+
     @Test func ignoresInvalidEvents() {
         var flow = RecordingFlow()
         #expect(flow.send(.pauseRequested) == [])
