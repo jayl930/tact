@@ -4,6 +4,14 @@ The notes of a version are also what people see when Tact offers the update.
 
 ## Unreleased
 
+### Voice typing
+
+- Hold the right ⌥ key in any app, speak and let go: your words are typed at the cursor. It uses your transcription model, on your Mac, and nothing you say is saved.
+- Press the key twice to keep talking hands-free, then once more to finish. Esc cancels.
+- A small pill at the bottom of the screen moves with your voice, so you see that Tact hears you.
+- Without a text field the text is on the clipboard, ready to paste. When it can't be transcribed, Try again uses what you said.
+- Turn it on in Settings under Voice typing, where you allow Accessibility, pick the key and the language, and can try it. It is off until then.
+
 ### Recording
 
 - Tact asks whether to stop when it still records and the room has gone quiet for ten minutes, or after two hours, unless a meeting is still going on in an app.

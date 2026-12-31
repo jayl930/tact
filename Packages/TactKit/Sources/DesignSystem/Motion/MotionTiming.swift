@@ -10,7 +10,7 @@ extension Motion {
     public enum Timing: String, CaseIterable, Sendable {
         case hover, unhover, page, unlock, selection, segment, push, swap, toggle, row, expand, drag, cycle, aside, scroll
         case fade, pause, pressDown, pressUp, progress, lift, menuIn, menuOut, chip, fold, tradeOut, tradeIn, reorder, waiting
-        case drawer, drawerIn, drawerOut, grip, roll, line
+        case drawer, drawerIn, drawerOut, grip, roll, line, pillIn, pillShow, pillSize, pillPart, pillOut
 
         private var spec: TimingSpec {
             switch self {
@@ -49,6 +49,11 @@ extension Motion {
             case .grip: TimingSpec(0.15, .easeOut, moves: true)
             case .roll: TimingSpec(0.3, .easeInOut, moves: true)
             case .line: TimingSpec(0.6, .cubic(0.25, 0.1, 0.25, 1))
+            case .pillIn: TimingSpec(0.28, .spring(bounce: 0.18), moves: true)
+            case .pillShow: TimingSpec(0.08, .easeOut)
+            case .pillSize: TimingSpec(0.26, .spring(bounce: 0), moves: true)
+            case .pillPart: TimingSpec(0.12, .easeOut)
+            case .pillOut: TimingSpec(0.16, .easeOut)
             }
         }
 

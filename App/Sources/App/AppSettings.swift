@@ -146,6 +146,23 @@ final class AppSettings {
         }
     }
     @ObservationIgnored var onAsksToRecordChange: (() -> Void)?
+    /// What is said while a key is held is typed into whatever app is in front. Off at first: it needs the
+    /// permission for Accessibility.
+    var typesByVoice: Bool {
+        didSet {
+            defaults.set(typesByVoice, forKey: "typesByVoice")
+            onTypingChange?()
+        }
+    }
+    var typingKey: TypingKey {
+        didSet {
+            defaults.set(typingKey.rawValue, forKey: "typingKey")
+            onTypingChange?()
+        }
+    }
+    /// The language that is spoken then.
+    var typingLanguage: String { didSet { defaults.set(typingLanguage, forKey: "typingLanguage") } }
+    @ObservationIgnored var onTypingChange: (() -> Void)?
     /// The plugin a new summary is made with; nil, or one that is gone, is the first that is ready.
     var summaryPluginID: UUID? { didSet { defaults.set(summaryPluginID?.uuidString, forKey: "summaryPluginID") } }
     /// Where transcripts and summaries of recordings without a meeting are saved; nil, or a folder that
@@ -219,6 +236,9 @@ final class AppSettings {
         pluginsEnabled = defaults.object(forKey: "pluginsEnabled") as? Bool ?? true
         asksToRecord = defaults.object(forKey: "asksToRecord") as? Bool ?? true
         unaskedApps = defaults.stringArray(forKey: "unaskedApps") ?? []
+        typesByVoice = defaults.bool(forKey: "typesByVoice")
+        typingKey = TypingKey(rawValue: defaults.string(forKey: "typingKey") ?? "") ?? .rightOption
+        typingLanguage = Languages.offered(defaults.string(forKey: "typingLanguage") ?? SpokenLanguage.auto)
         showsInDock = Self.showsInDock(defaults)
         summaryPluginID = defaults.string(forKey: "summaryPluginID").flatMap(UUID.init(uuidString:))
         transcriptFolderID = defaults.string(forKey: "transcriptFolderID").flatMap(UUID.init(uuidString:))

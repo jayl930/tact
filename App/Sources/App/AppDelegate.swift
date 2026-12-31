@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkey: Hotkey?
     private var meetingCard: MeetingCardController?
     private var liveDrawer: LiveDrawerController?
+    private var typingPanel: TypingPanelController?
     /// The main window's page. The File menu names what ⌘N makes on it.
     let navigation = Navigation()
     private let updates = Updates()
@@ -104,7 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// What floats beside the popover: the card that asks about a meeting, and the live text's drawer.
+    /// What floats beside the popover: the card that asks about a meeting, the live text's drawer, and voice
+    /// typing's pill.
     private func makeCards(model: AppModel, popover: PopoverModel, statusItem: StatusItemController) {
         let card = MeetingCardController(model: model, asker: MeetingAsker(app: model, popover: popover)) { [weak statusItem] in
             statusItem?.iconSpot
@@ -121,6 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if open {
                 drawer?.use(statusItem?.iconSpot?.screen)
             }
+        }
+        typingPanel = TypingPanelController(pill: model.typing.pill)
+        model.typing.openModelSettings = { [weak self] in
+            self?.navigation.settingsSection = .model
+            self?.showWindow(page: .settings)
+            // The click was on the pill, which leaves the app that is typed into in front.
+            self?.comeForward()
         }
     }
 
