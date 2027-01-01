@@ -11,6 +11,11 @@
   it, and `LiveNames` in `TactCore` makes the label of it: a name, "Me" or a number that stays theirs.
   Everything that uses the speech model takes a turn in `EngineTurns`. Nothing of live text may ever block or
   fail the recording or a transcription.
+- Voice typing is in `App/Sources/Typing/`: `KeyWatcher` hears the key, `TextPaster` puts the text in, and
+  `TypingPanelController` shows the pill. `VoiceTypingController` ties them together, as `TypingFlow` in
+  `TactCore` tells it to. Its settings are in `TypingSettings`. Nothing it hears, and none of the text, is
+  ever saved to disk or written to the log. While nobody dictates it is told of modifier keys only, never of
+  what is typed.
 - `Packages/TactKit/` holds all logic in one package:
   - `TactEngineKit`: job and result types, `Transcriber`/`Diarizer` protocols, the pure pipeline, the
     XPC contract and client.
@@ -51,8 +56,8 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   `rowArrival` (the same for a list's rows), `reveal` (something opens in place) and `revealIn` (the
   same, gone at once when it closes), `dissolve` (fades in and out where it is), `trade` (takes the
   place of what a card holds while the card folds: it fades in a moment later, when the other is nearly
-  gone), `dropdown`, `menu` and `chipArrival`. `.identity` is the only transition written out in screen
-  code.
+  gone), `dropdown`, `menu`, `chipArrival` and `pillPart` (what is in voice typing's pill). `.identity` is
+  the only transition written out in screen code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
   `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `FadingText`, `GrowingBox`, `Spinner`,
   `symbolSwap`, `numberRoll` and `Drawer`, the live text's panel with its tab. One part stops

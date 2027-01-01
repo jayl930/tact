@@ -95,12 +95,15 @@ public enum Motion {
     public static var tradeIn: Animation { Timing.tradeIn.animation }
     /// How long `fold` takes, for code that waits until the popover has its new height.
     public static var foldSeconds: TimeInterval { Timing.fold.playedSeconds }
-    /// People picked in the popover's grid moving to the front. The one movement that bounces.
+    /// People picked in the popover's grid moving to the front. It bounces a little, like `pillIn`.
     @MainActor public static var reorder: Animation? { Timing.reorder.movement }
     /// How long work may take before a spinner shows. Real time: a slow run does not stretch it.
     public static var spinnerDelay: Duration { Wait.spinnerDelay.duration }
     /// The line that moves while Tact waits for an answer it can't measure. The one motion that repeats.
     public static var waiting: Animation { Timing.waiting.animation }
+    /// How long one way of `waiting` takes, for a wait that is drawn by the clock: the wave through the bars
+    /// of voice typing's pill.
+    public static var waitingSeconds: TimeInterval { Timing.waiting.playedSeconds }
     /// The live text's panel sliding in from the screen's edge and past it again, its tab doing the same,
     /// and either going to its place after a drag.
     @MainActor public static var drawer: Animation? { Timing.drawer.movement }
@@ -120,6 +123,17 @@ public enum Motion {
     public static var rollSeconds: TimeInterval { Timing.roll.playedSeconds }
     /// A line of live text coming in, and stepping back once another is the newest.
     public static var line: Animation { Timing.line.animation }
+    /// Voice typing's pill coming up at the bottom of the screen: a dot that grows to its size.
+    @MainActor public static var pillIn: Animation? { Timing.pillIn.movement }
+    /// The pill fading in as it starts to grow. With Reduce Motion that is all there is of its coming.
+    public static var pillShow: Animation { Timing.pillShow.animation }
+    /// The pill taking the size of what it shows next.
+    @MainActor public static var pillSize: Animation? { Timing.pillSize.movement }
+    /// The pill going: it fades and closes to a dot's width. Always a fade, so with Reduce Motion the view
+    /// keeps its width.
+    public static var pillOut: Animation { Timing.pillOut.animation }
+    /// How long `pillOut` takes: after that its panel goes off the screen.
+    public static var pillOutSeconds: TimeInterval { Timing.pillOut.playedSeconds }
     /// How long someone talks without new text before three dots say that it is on its way. Real time.
     public static var quiet: Duration { Wait.quiet.duration }
     /// How long "Saved" stays after a change is saved.
@@ -131,8 +145,8 @@ public enum Motion {
 ///
 /// `arrival`, `rowArrival`, `reveal`, `revealIn` and `dropdown` have no timing of their own: the change
 /// around them plays them (`animation(_:value:)` or `withAnimation`), and in a change that is not
-/// animated they are simply there. `menu`, `chipArrival` and `trade` bring their own and play in any change,
-/// and so do `reveal` and `revealIn` with Reduce Motion, when nothing around them is animated.
+/// animated they are simply there. `menu`, `chipArrival`, `trade` and `pillPart` bring their own and play in
+/// any change, and so do `reveal` and `revealIn` with Reduce Motion, when nothing around them is animated.
 ///
 /// Something that fades or slides in when its view appears, with nothing changing around it, is not
 /// one of these: `fadesIn()` and `PageArrival` play it themselves.
@@ -206,6 +220,14 @@ extension Motion {
     public static var chipArrival: AnyTransition {
         let appear = Playback.isReduced ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9))
         return .asymmetric(insertion: appear.animation(chip), removal: .identity)
+    }
+
+    /// What is in voice typing's pill, its bars, buttons or text: it fades in and out where it is, whatever
+    /// plays the pill's size (`pillSize`). With Reduce Motion the pill has its new size at once, so what leaves is
+    /// gone at once too: still fading, a note would lie cut off over the bars.
+    public static var pillPart: AnyTransition {
+        let fade = AnyTransition.opacity.animation(Timing.pillPart.animation)
+        return Playback.isReduced ? .asymmetric(insertion: fade, removal: .identity) : fade
     }
 }
 
