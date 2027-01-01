@@ -104,6 +104,8 @@ public struct Drawer<Content: View>: View {
                     .offset(x: isRight ? -beside : beside)
                     .modifier(ShownWhileHeld(isHeld: state.isHeld))
             }
+            // Fades as one picture: its own shadow showed through the panel.
+            .compositingGroup()
             .opacity(state.isPushedOut ? 0.55 : 1)
             .animation(Motion.swap, value: state.isPushedOut)
     }

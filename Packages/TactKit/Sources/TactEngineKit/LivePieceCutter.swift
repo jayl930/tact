@@ -84,6 +84,9 @@ public struct LivePieceCutter: Sendable {
     /// Someone is talking, or stopped so recently that it may go on.
     public var isSpeaking: Bool { open != nil }
 
+    /// Where the piece under way begins, in seconds into the recording.
+    public var speakingSince: Double? { open.map { origin + Double($0.start) / Self.rate } }
+
     /// Where the next sample belongs, in seconds.
     public var end: Double { origin + Double(kept + samples.count) / Self.rate }
 
@@ -187,6 +190,27 @@ public struct LivePieceCutter: Sendable {
     private static func count(_ seconds: Double) -> Int { Int(seconds * rate) }
 }
 
+/// Tells which lines are still to come from one track, by what its cutter did with the latest audio.
+public struct LiveOutlook: Sendable {
+    private var since: Double?
+
+    public init() {}
+
+    /// `pieces` were finished since the last call, and what is under way now began at `speakingSince`.
+    public mutating func note(_ pieces: [LivePiece], speakingSince: Double?) -> [LiveEvent] {
+        var events = pieces.map { LiveEvent.coming(start: $0.start, end: $0.start + $0.duration) }
+        if let since, since != speakingSince, !pieces.contains(where: { $0.start == since }) {
+            // It was only a noise.
+            events.append(.coming(start: since, end: since))
+        }
+        if let speakingSince, speakingSince != since {
+            events.append(.coming(start: speakingSince, end: nil))
+        }
+        since = speakingSince
+        return events
+    }
+}
+
 /// Pieces waiting to be transcribed. When the Mac can't keep up the oldest go: live text that comes a
 /// minute late is worth less than the text of what is said now, and the transcript has all of it. What is
 /// dictated is nowhere else: it gets a backlog without a limit.
@@ -212,12 +236,12 @@ public struct LiveBacklog: Sendable {
         self.limit = limit
     }
 
-    /// Returns the ids of the pieces that had to go.
-    public mutating func add(_ entry: Entry) -> [UUID] {
+    /// Returns the pieces that had to go.
+    public mutating func add(_ entry: Entry) -> [Entry] {
         entries.append(entry)
-        var dropped: [UUID] = []
+        var dropped: [Entry] = []
         while entries.count > 1, entries.reduce(0, { $0 + $1.piece.duration }) > limit {
-            dropped.append(entries.removeFirst().id)
+            dropped.append(entries.removeFirst())
         }
         return dropped
     }

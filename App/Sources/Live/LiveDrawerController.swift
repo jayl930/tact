@@ -15,7 +15,8 @@ final class LiveDrawer {
 
 /// Live text on the screen: a panel that floats over everything while Tact records a meeting whose switch
 /// is on. A drag takes it anywhere, a drag of its edges changes its size, and the bar beside it folds it into
-/// a tab at the screen's edge. It never takes the keyboard from the app in front.
+/// a tab at the screen's edge. It never takes the keyboard from the app in front. A drag also takes it to
+/// another screen, which it then comes back to.
 ///
 /// The panel or the tab is drawn in a see-through view as large as its canvas (`DrawerState.canvas`), and the
 /// window around that is cut to what is on the screen. The canvas is only larger than what shows while
@@ -24,24 +25,27 @@ final class LiveDrawer {
 @MainActor
 final class LiveDrawerController {
     /// What the pointer can be on.
-    private enum Spot: Equatable {
+    enum Spot: Equatable {
         case tab, bar, panel
         case edges(DrawerEdges)
     }
 
-    private struct Drag {
+    struct Drag {
         let spot: Spot
-        /// Where it began, and what was dragged was then.
-        let pointer: NSPoint
-        let frame: CGRect
+        /// Where it began, took hold of a gliding window, or came to the screen it is on, and what was dragged
+        /// was then.
+        var pointer: NSPoint
+        var frame: CGRect
+        /// The screen it began on, by its number.
+        let screenNumber: CGDirectDisplayID?
         var hasMoved = false
     }
 
-    private let window = LiveDrawerPanel()
+    let window = LiveDrawerPanel()
     private let container = LiveDrawerContainer()
     private let hosting: NSView
     private let button = LiveDrawerButton()
-    private let drawer = LiveDrawer()
+    let drawer = LiveDrawer()
     private let model: AppModel
     /// The screen whose menu bar was used last.
     private let iconScreen: () -> NSScreen?
@@ -49,20 +53,22 @@ final class LiveDrawerController {
     private let onUse: () -> Void
     /// The screen it is on, by its number: the object changes when screens come and go.
     private var screenNumber: CGDirectDisplayID?
-    private var geometry = DrawerGeometry(screen: .zero, menuBar: 0)
+    var geometry = DrawerGeometry(screen: .zero, menuBar: 0)
     /// Where the panel or the tab is on the screen, or is on its way to.
-    private var frame = CGRect.zero
+    var frame = CGRect.zero
     /// It belongs on the screen now.
-    private var isWanted = false
-    private var drag: Drag?
+    var isWanted = false
+    var drag: Drag?
     /// The window is on its way to its place after a drag.
     private var isGliding = false
     /// The next step of a movement, once the one under way is over.
     private var next: Task<Void, Never>?
     /// Follow the pointer while it is over an empty part of the window.
-    private var monitors: [Any] = []
+    var monitors: [Any] = []
     /// The cursor is one of an edge.
-    private var hasEdgeCursor = false
+    var hasEdgeCursor = false
+    /// Sets it again once the pointer rests on the edge.
+    var cursorAgain: Task<Void, Never>?
 
     init(model: AppModel, iconScreen: @escaping () -> NSScreen?, onUse: @escaping () -> Void) {
         self.model = model
@@ -99,7 +105,7 @@ final class LiveDrawerController {
         set { model.settings.drawerPlace = newValue }
     }
 
-    private var isOpen: Bool { !place.isFolded }
+    var isOpen: Bool { !place.isFolded }
 
     // MARK: Coming and going
 
@@ -127,9 +133,10 @@ final class LiveDrawerController {
         }
     }
 
-    /// The menu bar was used on this screen: the live text goes there too.
+    /// The menu bar was used on this screen: the live text goes there too, unless it was dragged to one that
+    /// is there.
     func use(_ screen: NSScreen?) {
-        guard let number = screen?.displayNumber, number != screenNumber else {
+        guard keptScreen == nil, let number = screen?.displayNumber, number != screenNumber else {
             return
         }
         screenNumber = number
@@ -241,6 +248,11 @@ final class LiveDrawerController {
     private func rest() {
         stopGliding()
         takePlace()
+        settle()
+    }
+
+    /// The same, where it is now.
+    private func settle() {
         still {
             drawer.state.way = 0
             drawer.state.isOut = true
@@ -267,7 +279,7 @@ final class LiveDrawerController {
         guard let spot = self.spot(at: pointer) else {
             return
         }
-        drag = Drag(spot: spot, pointer: pointer, frame: frame)
+        drag = Drag(spot: spot, pointer: pointer, frame: frame, screenNumber: screenNumber)
     }
 
     private func dragged() {
@@ -275,19 +287,24 @@ final class LiveDrawerController {
             return
         }
         let pointer = NSEvent.mouseLocation
-        let x = pointer.x - drag.pointer.x, y = pointer.y - drag.pointer.y
         if !drag.hasMoved {
-            guard isEdge(drag.spot) || hypot(x, y) >= Self.dragDistance else {
+            guard isEdge(drag.spot) || hypot(pointer.x - drag.pointer.x, pointer.y - drag.pointer.y) >= Self.dragDistance else {
                 return
+            }
+            if isGliding {
+                // It went on since the press. The drag takes it from here, not from where it was going.
+                drag.pointer = pointer
+                drag.frame = drawnFrame
             }
             drag.hasMoved = true
             self.drag = drag
-            beginDrag(drag.spot)
+            beginDrag(drag)
         }
+        let x = pointer.x - drag.pointer.x, y = pointer.y - drag.pointer.y
         switch drag.spot {
         case let .edges(edges):
             // A quick drag is ahead of the window for a moment, over the app in front, which sets its own.
-            edges.cursor.set()
+            BackgroundCursor.set(edges.cursor)
             let resized = geometry.resized(drag.frame, edges, x: x, y: y)
             guard resized != frame else {
                 return
@@ -296,10 +313,11 @@ final class LiveDrawerController {
             keepSide()
             cutWindow()
         case .tab:
-            moveWindow(to: geometry.movedTab(drag.frame, x: x, y: y))
+            move(to: geometry.movedTab(drag.frame, x: x, y: y), pointer: pointer)
         case .bar, .panel:
-            moveWindow(to: geometry.moved(drag.frame, x: x, y: y))
-            let isPushedOut = geometry.isPushedOut(frame)
+            move(to: geometry.moved(drag.frame, x: x, y: y), pointer: pointer)
+            // Not the copy above: on another screen the drag began anew.
+            let isPushedOut = geometry.isPushedOut(frame, from: self.drag?.frame ?? drag.frame)
             if drawer.state.isPushedOut != isPushedOut {
                 drawer.state.isPushedOut = isPushedOut
             }
@@ -316,15 +334,18 @@ final class LiveDrawerController {
         return false
     }
 
-    private func beginDrag(_ spot: Spot) {
+    private func beginDrag(_ drag: Drag) {
         next?.cancel()
+        stopGliding()
+        frame = drag.frame
+        keepSide()
         // It may still be coming in.
-        rest()
+        settle()
         still {
             drawer.state.isHeld = true
-            drawer.isResizing = isEdge(spot)
+            drawer.isResizing = isEdge(drag.spot)
         }
-        if !isEdge(spot) {
+        if !isEdge(drag.spot) {
             // All of the canvas, also past the screen: from here on only the window moves.
             setWindow(canvas)
         }
@@ -346,10 +367,12 @@ final class LiveDrawerController {
             place = geometry.place(of: frame)
             rest()
         case .tab:
+            keepScreen(of: drag)
             place = geometry.place(ofTab: frame, size: place.size)
             glide()
         case .bar, .panel:
-            if geometry.isPushedOut(frame) {
+            keepScreen(of: drag)
+            if geometry.isPushedOut(frame, from: drag.frame) {
                 fold()
             } else {
                 place = geometry.place(of: geometry.inside(frame))
@@ -363,6 +386,21 @@ final class LiveDrawerController {
         if drawer.isResizing {
             still { drawer.isResizing = false }
         }
+    }
+
+    /// It belongs to the screen the pointer is on. On a new one the drag goes on from where it has come to.
+    private func move(to moved: CGRect, pointer: NSPoint) {
+        let screens = NSScreen.screens
+        let frames = screens.map(\.frame)
+        moveWindow(to: geometry.visible(moved, on: frames))
+        guard let index = DrawerGeometry.screen(at: pointer, among: frames), screens[index].displayNumber != screenNumber else {
+            return
+        }
+        screenNumber = screens[index].displayNumber
+        geometry = geometry(of: screens[index])
+        drag?.pointer = pointer
+        drag?.frame = frame
+        keepSide()
     }
 
     /// Only the window moves, with all that is in it.
@@ -382,6 +420,12 @@ final class LiveDrawerController {
             drawer.state.side = side
             placeButton()
         }
+    }
+
+    /// Where it is on the screen now. `frame` is where a glide ends, and until then only the window is on its way:
+    /// AppKit sets its frame at every step.
+    var drawnFrame: CGRect {
+        isGliding ? frame.offsetBy(dx: window.frame.minX - canvas.minX, dy: window.frame.minY - canvas.minY) : frame
     }
 
     /// From where it was let go of to its place.
@@ -421,21 +465,54 @@ final class LiveDrawerController {
 // MARK: The window
 
 extension LiveDrawerController {
-    /// The screen it is on now, or the main one when that is gone.
+    /// The screen a drag left it on last, while that is connected.
+    private var keptScreen: NSScreen? {
+        guard let id = model.settings.drawerScreenID else {
+            return nil
+        }
+        return NSScreen.screens.first { $0.displayID == id }
+    }
+
+    /// The screen a drag left it on, or else the one it is on now, or the main one when that is gone.
     private var currentGeometry: DrawerGeometry? {
         let screens = NSScreen.screens
-        guard let screen = screens.first(where: { $0.displayNumber == screenNumber }) ?? iconScreen() ?? NSScreen.main ?? screens.first else {
+        guard let screen = keptScreen ?? screens.first(where: { $0.displayNumber == screenNumber })
+            ?? iconScreen() ?? NSScreen.main ?? screens.first else {
             return nil
         }
         screenNumber = screen.displayNumber
-        // The menu bar's height, also while it is hidden: Presentation Mode must not move the panel.
-        let menuBar = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
-        return DrawerGeometry(screen: screen.frame, menuBar: menuBar)
+        return geometry(of: screen)
     }
 
-    /// Another screen, or one that has another size: it is there at once, and a drag is over.
+    private func geometry(of screen: NSScreen) -> DrawerGeometry {
+        // The menu bar's height, also while it is hidden: Presentation Mode must not move the panel.
+        let menuBar = max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
+        let open = DrawerGeometry.openSides(of: screen.frame, among: NSScreen.screens.map(\.frame))
+        return DrawerGeometry(screen: screen.frame, menuBar: menuBar, open: open)
+    }
+
+    /// The drag took it to this screen: it comes back here whenever that is connected. One that stayed on its
+    /// screen chose none, so the live text goes on following the menu bar.
+    private func keepScreen(of drag: Drag) {
+        guard drag.screenNumber != screenNumber || model.settings.drawerScreenID != nil else {
+            return
+        }
+        // Nil for a screen without an ID: the one kept before isn't where it was put last.
+        model.settings.drawerScreenID = NSScreen.screens.first { $0.displayNumber == screenNumber }?.displayID
+    }
+
+    /// The screen under a drag is as it was. macOS also tells of changes that are none here, like a Dock that
+    /// hides, and they must not end it.
+    private var dragGoesOn: Bool {
+        guard drag?.hasMoved == true, let screen = NSScreen.screens.first(where: { $0.displayNumber == screenNumber }) else {
+            return false
+        }
+        return geometry(of: screen) == geometry
+    }
+
+    /// Another screen, or one that has another size or neighbor: it is there at once, and a drag is over.
     private func fitScreen() {
-        guard isWanted, window.isVisible, let current = currentGeometry, current != geometry else {
+        guard isWanted, window.isVisible, !dragGoesOn, let current = currentGeometry, current != geometry else {
             return
         }
         next?.cancel()
@@ -489,102 +566,17 @@ extension LiveDrawerController {
     }
 }
 
-// MARK: The pointer
-
-extension LiveDrawerController {
-    /// What is at a point of the screen; nil where the window is empty, and while it leaves.
-    private func spot(at point: NSPoint) -> Spot? {
-        let state = drawer.state
-        guard isWanted, state.isOut, state.isShown, (state.part == .panel) == isOpen else {
-            return nil
-        }
-        guard state.part == .panel else {
-            return frame.contains(point) ? .tab : nil
-        }
-        if geometry.bar(beside: frame).contains(point) {
-            return .bar
-        }
-        if let edges = DrawerGeometry.edges(of: frame, at: point) {
-            return .edges(edges)
-        }
-        return frame.contains(point) ? .panel : nil
-    }
-
-    /// Shows what the pointer can take hold of, and lets it through where the window is empty.
-    private func followPointer() {
-        guard drag == nil else {
-            return
-        }
-        guard window.isVisible, !window.isFadingOut else {
-            showCursor(nil)
-            return
-        }
-        let pointer = NSEvent.mouseLocation
-        let spot = self.spot(at: pointer)
-        let isHeld = spot != nil && spot != .tab
-        if drawer.state.isHeld != isHeld {
-            drawer.state.isHeld = isHeld
-        }
-        if drawer.state.isOnBar != (spot == .bar) {
-            drawer.state.isOnBar = spot == .bar
-        }
-        showCursor(spot, isOutside: spot == nil)
-        let goesThrough = spot == nil && window.frame.contains(pointer)
-        if window.ignoresMouseEvents != goesThrough {
-            window.ignoresMouseEvents = goesThrough
-        }
-        // A window that lets the pointer through isn't told where it is. Everywhere else it is, and then
-        // nothing has to listen to every move of the pointer.
-        if goesThrough {
-            startMonitors()
-        } else {
-            stopMonitors()
-        }
-    }
-
-    /// Set again at every move on an edge: the app in front may have set its own meanwhile.
-    ///
-    /// Tact may set it from the background only while it is on an edge. AppKit sets the arrow when the pointer
-    /// leaves the window, and over the text of the app in front that arrow would stay.
-    private func showCursor(_ spot: Spot?, isOutside: Bool = false) {
-        if case let .edges(edges)? = spot {
-            BackgroundCursor.allow(true)
-            edges.cursor.set()
-            hasEdgeCursor = true
-        } else if hasEdgeCursor {
-            hasEdgeCursor = false
-            if isOutside {
-                // The app in front may have set its own by now, and the arrow must not replace it.
-                BackgroundCursor.allow(false)
-            }
-            NSCursor.arrow.set()
-            BackgroundCursor.allow(false)
-        }
-    }
-
-    private func startMonitors() {
-        guard monitors.isEmpty else {
-            return
-        }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
-            MainActor.assumeIsolated { self?.followPointer() }
-        }
-        let local = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
-            MainActor.assumeIsolated { self?.followPointer() }
-            return event
-        }
-        monitors = [global, local].compactMap(\.self)
-    }
-
-    private func stopMonitors() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
-    }
-}
-
 extension NSScreen {
     /// The same screen has the same number for as long as it is connected.
     fileprivate var displayNumber: CGDirectDisplayID? {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    /// The same one each time the screen is connected, also after a restart. Its number isn't.
+    fileprivate var displayID: String? {
+        guard let displayNumber, let id = CGDisplayCreateUUIDFromDisplayID(displayNumber)?.takeRetainedValue() else {
+            return nil
+        }
+        return CFUUIDCreateString(nil, id) as String?
     }
 }

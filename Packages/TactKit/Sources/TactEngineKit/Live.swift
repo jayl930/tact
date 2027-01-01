@@ -115,6 +115,9 @@ public enum LiveEvent: Codable, Sendable, Equatable {
     case ready
     /// Someone began or stopped talking on a track.
     case speaking(TrackKind, Bool)
+    /// What the Mac plays has speech from `start` on, in seconds into the recording, whose line is still to
+    /// come. Sent without an end as it begins, and with one once it is over. An end at `start`: no line comes.
+    case coming(start: Double, end: Double?)
     case line(LiveLine)
     /// Whose voice a line that was already sent is.
     case speaker(LiveSpeaker, line: UUID)

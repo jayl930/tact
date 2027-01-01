@@ -59,7 +59,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 ### Live captions
 
-- Live captions open when you start recording. Drag them anywhere on the screen, and drag an edge to change their size.
+- Live captions open when you start recording. Drag them anywhere on the screen or to another display, and drag an edge to change their size.
 - Click the bar beside the captions, or push them past the side of the screen, to fold them into a tab. Click the tab to open them again.
 - With the Neural Engine model, live captions take about 2 GB less memory while you record. They show about 0.1 seconds later than before.
 

@@ -80,6 +80,8 @@ final class AppSettings {
     var showsCardSettings: Bool { didSet { defaults.set(showsCardSettings, forKey: "showsCardSettings") } }
     /// Where the live text's panel was put, how large it is, and whether it is folded.
     var drawerPlace: DrawerPlace { didSet { defaults.set(drawerPlace.stored, forKey: "liveDrawerPlace") } }
+    /// The screen it was dragged to last (`NSScreen.displayID`); nil until then.
+    var drawerScreenID: String? { didSet { defaults.set(drawerScreenID, forKey: "liveDrawerScreen") } }
     /// Not in Settings: no text is made while recording, and nothing about it shows.
     let liveTextOff: Bool
     /// Not in Settings: the live text is in screenshots and shared screens too, for QA.
@@ -223,6 +225,7 @@ final class AppSettings {
         presentation = Self.presentation(defaults)
         showsCardSettings = defaults.object(forKey: "showsCardSettings") as? Bool ?? true
         drawerPlace = DrawerPlace(stored: defaults.string(forKey: "liveDrawerPlace"))
+        drawerScreenID = defaults.string(forKey: "liveDrawerScreen")
         liveTextOff = defaults.bool(forKey: "liveTextOff")
         capturesLiveText = defaults.bool(forKey: "capturesLiveText")
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately

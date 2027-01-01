@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// The edges of the live text's panel that a drag moves: one, or the two of a corner.
+/// Edges of the live text's panel, one or the two of a corner that a drag moves, or sides of a screen.
 public struct DrawerEdges: OptionSet, Hashable, Sendable {
     public let rawValue: Int
 
@@ -44,10 +44,13 @@ public struct DrawerGeometry: Equatable, Sendable {
     public var screen: CGRect
     /// The height of the menu bar, there or hidden.
     public var menuBar: CGFloat
+    /// The sides where another screen goes on. A drag crosses them, so nothing is held back or folds there.
+    public var open: DrawerEdges
 
-    public init(screen: CGRect, menuBar: CGFloat) {
+    public init(screen: CGRect, menuBar: CGFloat, open: DrawerEdges = []) {
         self.screen = screen
         self.menuBar = menuBar
+        self.open = open
     }
 
     /// All the panel may cover.
@@ -103,29 +106,71 @@ public struct DrawerGeometry: Equatable, Sendable {
 
     // MARK: Dragging the panel
 
-    /// A panel dragged from `start`. It goes to its margin near an edge, and only sideways past the screen.
+    /// A panel dragged from `start`. It goes to its margin near an edge, and only sideways past the screen, but
+    /// anywhere past an open side.
     public func moved(_ start: CGRect, x: CGFloat, y: CGFloat) -> CGRect {
-        let x = (start.minX + x).rounded().clamped(screen.minX - start.width + Self.remains, screen.maxX - Self.remains)
-        let y = (start.minY + y).rounded().clamped(area.minY, area.maxY - start.height)
+        let low = CGPoint(x: limit(area.minX, .left), y: limit(area.minY, .bottom))
+        let high = CGPoint(x: limit(area.maxX - start.width, .right), y: limit(area.maxY - start.height, .top))
+        let left = limit(screen.minX - start.width + Self.remains, .left), right = limit(screen.maxX - Self.remains, .right)
         return CGRect(
-            x: snapped(x, area.minX, area.maxX - start.width),
-            y: snapped(y, area.minY, area.maxY - start.height),
+            x: snapped(held(start.minX + x, from: start.minX, left, right), from: start.minX, low.x, high.x),
+            y: snapped(held(start.minY + y, from: start.minY, low.y, high.y), from: start.minY, low.y, high.y),
             width: start.width, height: start.height
         )
     }
 
-    /// `snap` from the margin on the inside, and as far from the screen's edge on the outside.
-    private func snapped(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
-        let outside = Self.snap + Self.inset
-        if value > low - outside, value < low + Self.snap {
-            return low
+    /// How far a drag goes at `side`: to `value`, or without an end where that side is open.
+    private func limit(_ value: CGFloat, _ side: DrawerEdges) -> CGFloat {
+        guard open.contains(side) else {
+            return value
         }
-        return value > high - Self.snap && value < high + outside ? high : value
+        return side == .left || side == .bottom ? -.infinity : .infinity
     }
 
-    /// Far enough past a side of the screen to fold when it is let go of.
-    public func isPushedOut(_ panel: CGRect) -> Bool {
-        panel.minX < screen.minX - Self.pushed || panel.maxX > screen.maxX + Self.pushed
+    /// Within its limits. What comes from another screen can start outside them: it may stay there, so it
+    /// doesn't jump, but goes no further.
+    private func held(_ value: CGFloat, from start: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        value.rounded().clamped(min(low, start), max(high, start))
+    }
+
+    /// A dragged panel or tab that can be seen on one of `screens`. A screen beside this one may cover only a
+    /// part of the open side, and past the rest of it there is nothing: there some of it stays on this one.
+    public func visible(_ frame: CGRect, on screens: [CGRect]) -> CGRect {
+        let width = min(Self.remains, frame.width), height = min(Self.remains, frame.height)
+        let isVisible = screens.contains { other in
+            let shown = other.intersection(frame)
+            return shown.width >= width && shown.height >= height
+        }
+        guard !isVisible else {
+            return frame
+        }
+        return CGRect(
+            x: frame.minX.clamped(screen.minX - frame.width + width, screen.maxX - width),
+            y: frame.minY.clamped(screen.minY - frame.height + height, screen.maxY - height),
+            width: frame.width, height: frame.height
+        )
+    }
+
+    /// `snap` from the margin on the inside, and as far from the screen's edge on the outside. A panel that is
+    /// taken hold of on the outside, on its way in, isn't pulled there: it would jump.
+    private func snapped(_ value: CGFloat, from start: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        let outside = Self.snap + Self.inset
+        if value > low - outside, value < low + Self.snap {
+            return start > low - outside && start < low ? value : low
+        }
+        if value > high - Self.snap, value < high + outside {
+            return start > high && start < high + outside ? value : high
+        }
+        return value
+    }
+
+    /// Far enough past a side of the screen to fold when it is let go of. Past an open side it never is.
+    ///
+    /// Where a drag comes from a wider screen it can start that far out, and nobody pushed it there. So it also
+    /// has to be further out than at its `start`, and by more than a hand strays.
+    public func isPushedOut(_ panel: CGRect, from start: CGRect) -> Bool {
+        panel.minX < min(limit(screen.minX - Self.pushed, .left), start.minX - Self.snap)
+            || panel.maxX > max(limit(screen.maxX + Self.pushed, .right), start.maxX + Self.snap)
     }
 
     /// The edges that a drag from `point` moves, or none. The corners reach further in than the edges, the
@@ -200,12 +245,12 @@ public struct DrawerGeometry: Equatable, Sendable {
         return CGRect(x: x, y: middle - Self.tab.height / 2, width: Self.tab.width, height: Self.tab.height)
     }
 
-    /// A tab dragged from `start`, anywhere on the screen.
+    /// A tab dragged from `start`, anywhere on the screen and past its open sides.
     public func movedTab(_ start: CGRect, x: CGFloat, y: CGFloat) -> CGRect {
         let half = start.height / 2
         return CGRect(
-            x: (start.minX + x).rounded().clamped(screen.minX, screen.maxX - start.width),
-            y: (start.minY + y).rounded().clamped(tabRange.low - half, tabRange.high - half),
+            x: held(start.minX + x, from: start.minX, limit(screen.minX, .left), limit(screen.maxX - start.width, .right)),
+            y: held(start.minY + y, from: start.minY, limit(tabRange.low - half, .bottom), limit(tabRange.high - half, .top)),
             width: start.width, height: start.height
         )
     }
@@ -232,5 +277,46 @@ public struct DrawerGeometry: Equatable, Sendable {
     public func onScreen(_ canvas: CGRect) -> CGRect {
         let shown = canvas.intersection(screen)
         return shown.isEmpty ? canvas : shown
+    }
+}
+
+// MARK: Several screens
+
+extension DrawerGeometry {
+    /// The sides of `screen` that another one continues: it touches that side and is beside some of it.
+    public static func openSides(of screen: CGRect, among screens: [CGRect]) -> DrawerEdges {
+        var open: DrawerEdges = []
+        for other in screens where other != screen {
+            if min(other.maxY, screen.maxY) > max(other.minY, screen.minY) {
+                if touch(other.maxX, screen.minX) {
+                    open.insert(.left)
+                }
+                if touch(other.minX, screen.maxX) {
+                    open.insert(.right)
+                }
+            }
+            if min(other.maxX, screen.maxX) > max(other.minX, screen.minX) {
+                if touch(other.maxY, screen.minY) {
+                    open.insert(.bottom)
+                }
+                if touch(other.minY, screen.maxY) {
+                    open.insert(.top)
+                }
+            }
+        }
+        return open
+    }
+
+    /// A scaled screen's size may not be in whole points.
+    private static func touch(_ a: CGFloat, _ b: CGFloat) -> Bool {
+        abs(a - b) < 1
+    }
+
+    /// Which of `screens` the pointer is on. At the top row of a screen it is at `maxY`, which is the `minY` of
+    /// the screen above.
+    public static func screen(at pointer: CGPoint, among screens: [CGRect]) -> Int? {
+        screens.firstIndex { screen in
+            pointer.x >= screen.minX && pointer.x < screen.maxX && pointer.y > screen.minY && pointer.y <= screen.maxY
+        }
     }
 }

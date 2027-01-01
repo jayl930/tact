@@ -18,5 +18,7 @@ public struct FadingText: View {
                 .transition(Motion.dissolve)
         }
         .animation(Motion.fade, value: text)
+        // Both go along when the line moves meanwhile. Without this the one that leaves stays behind.
+        .geometryGroup()
     }
 }
