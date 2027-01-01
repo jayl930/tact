@@ -22,6 +22,11 @@ public enum Palette {
     public static let popoverEdge = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.isDark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.1)
     })
+    /// The tab the live text is folded into. Lighter than a card in dark mode: it hangs there alone, over anything.
+    public static let tab = dynamic(light: 0xFFFFFF, dark: 0x48484F)
+    static let tabEdge = translucent(light: 0.24, dark: 0.28)
+    /// The mark in the corner of the live text's panel, which can be dragged.
+    static let mark = translucent(light: 0.4, dark: 0.4)
     /// Record button ("Outline D"): a 1.5 pt outline over a barely-there fill.
     public static let outline = translucent(light: 0.22, dark: 0.28)
     public static let outlineHover = Color(nsColor: NSColor(srgbRed: 127 / 255, green: 127 / 255, blue: 135 / 255, alpha: 0.85))

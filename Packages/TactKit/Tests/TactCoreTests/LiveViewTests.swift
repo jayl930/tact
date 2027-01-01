@@ -88,6 +88,15 @@ import TactEngineKit
         #expect(LiveLook.knowsSides(mode: .hybrid, hasOtherSide: false))
     }
 
+    @Test func aResizedPanelDrawsOnlyWhatCanBeInSight() {
+        #expect(LiveLook.recent(of: 10, from: 0) == 0)
+        #expect(LiveLook.recent(of: 400, from: 101) == 370)
+        #expect(LiveLook.recent(of: 400, from: 390) == 390)
+        // The ones that come back after it aren't new, and don't fade in.
+        let rows = rows((0..<32).map { line(.mic, Double($0) * 10) })
+        #expect(rows.map(\.isRecent) == [false, false] + Array(repeating: true, count: 30))
+    }
+
     @Test func aLongMeetingIsDrawnFromItsLastLines() {
         #expect(LiveLook.start(of: 0, from: 0) == 0)
         #expect(LiveLook.start(of: 400, from: 0) == 0)
@@ -100,8 +109,8 @@ import TactEngineKit
 }
 
 @Suite struct LiveSightTests {
-    private func sight(_ top: Double, _ length: Double) -> LiveSight {
-        LiveSight(top: top, height: 206, length: length)
+    private func sight(_ top: Double, _ length: Double, height: Double = 206, width: Double = 268) -> LiveSight {
+        LiveSight(top: top, height: height, length: length, width: width)
     }
 
     @Test func itFollowsUntilTheUserScrollsBack() {
@@ -133,5 +142,24 @@ import TactEngineKit
         #expect(LiveSight.follows(true, from: sight(5_000, 5_400), to: sight(3_000, 5_100)))
         // All of it fits.
         #expect(LiveSight.follows(false, from: sight(0, 206), to: sight(0, 100)))
+    }
+
+    @Test func aPanelOfAnotherSizeIsNoScroll() {
+        let end = sight(794, 1_000)
+        // Lower, narrower, and wider with fewer lines: the end is out of sight for a moment, or moves up.
+        #expect(LiveSight.follows(true, from: end, to: sight(790, 1_000, height: 150)))
+        #expect(LiveSight.follows(true, from: end, to: sight(780, 1_300, width: 200)))
+        #expect(LiveSight.follows(true, from: end, to: sight(600, 1_000, width: 500)))
+        // Scrolled back it stays there, until the end is in sight.
+        #expect(!LiveSight.follows(false, from: sight(300, 1_000), to: sight(200, 1_000, height: 400)))
+        #expect(LiveSight.follows(false, from: sight(700, 1_000), to: sight(700, 1_000, height: 300)))
+        // In the new size a scroll is one again.
+        #expect(!LiveSight.follows(true, from: sight(850, 1_000, height: 150), to: sight(800, 1_000, height: 150)))
+    }
+
+    @Test func aPanelOfTheSameSizeIsKnown() {
+        #expect(sight(0, 100).hasSize(of: sight(50, 900)))
+        #expect(!sight(0, 100).hasSize(of: sight(0, 100, height: 207)))
+        #expect(!sight(0, 100).hasSize(of: sight(0, 100, width: 269)))
     }
 }

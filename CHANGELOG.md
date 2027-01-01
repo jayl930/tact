@@ -18,6 +18,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 - On return also starts when the display wakes or you unlock the Mac, not only when the Mac wakes from sleep.
 - When a recording can't be transcribed after three tries, a notification says so.
+- With the Neural Engine model, transcribing a recording takes about 1.5 GB less memory at its busiest moment.
 
 ### Notes
 
@@ -31,6 +32,12 @@ The notes of a version are also what people see when Tact offers the update.
 - AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
 - Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
 - While a summary is made in parts, the note says which step it is at.
+
+### Live captions
+
+- Live captions open when you start recording. Drag them anywhere on the screen, and drag an edge to change their size.
+- Click the bar beside the captions, or push them past the side of the screen, to fold them into a tab. Click the tab to open them again.
+- With the Neural Engine model, live captions take about 2 GB less memory while you record. They show about 0.1 seconds later than before.
 
 ### Menu bar
 

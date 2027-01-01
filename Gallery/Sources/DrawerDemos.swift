@@ -1,8 +1,8 @@
 import DesignSystem
 import SwiftUI
 
-/// Live text at the screen's edge: the handle and the panel it pulls out, and the text rolling up for
-/// a new line, under who says it.
+/// Live text on the screen: the panel, the bar beside it and the tab it is folded into, and the text rolling
+/// up for a new line, under who says it.
 struct DrawerDemo: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.large) {
@@ -13,58 +13,70 @@ struct DrawerDemo: View {
 }
 
 private struct DrawerSlideStage: View {
-    @State private var state = DrawerState(stage: .closed)
-    @State private var side = DrawerPlace.Side.right
-    private static let screen = CGRect(x: 0, y: 0, width: 460, height: 300)
+    @State private var state = DrawerState(part: .panel)
+    @State private var place = DrawerPlace.usual
+    private static let geometry = DrawerGeometry(screen: CGRect(x: 0, y: 0, width: 460, height: 300), menuBar: 0)
 
     var body: some View {
-        let geometry = DrawerGeometry(screen: Self.screen, menuBar: 0, place: DrawerPlace(side: side, height: 0.46))
-        let canvas = geometry.canvas
-        Stage(title: tr("The handle and its panel, one piece", "손잡이와 패널이 한 덩어리로 움직여요"),
+        let screen = Self.geometry.screen
+        let canvas = state.canvas(around: frame)
+        Stage(title: tr("The panel folds into a tab at the edge", "패널이 화면 끝의 탭으로 접혀요"),
               part: "Drawer · Motion.drawer · Motion.drawerIn · Motion.drawerOut · Motion.grip") {
             VStack(alignment: .leading, spacing: Space.medium) {
                 HStack(spacing: Space.medium) {
-                    PlayButton(label: state.stage == .open ? tr("Close", "닫기") : tr("Open", "열기")) { state.stage == .open ? close() : open() }
-                    PlayButton(label: tr("Grow the handle", "손잡이 키우기"), symbol: "hand.point.up.left") { state.isHeld.toggle() }
-                    PlayButton(label: state.stage == .away ? tr("Bring it in", "들여오기") : tr("Send it away", "내보내기"),
-                               symbol: "arrow.right.to.line") { leaveOrReturn() }
-                    Segmented(selection: $side, options: [.left, .right]) { $0 == .left ? tr("Left", "왼쪽") : tr("Right", "오른쪽") }
+                    PlayButton(label: place.isFolded ? tr("Open", "열기") : tr("Fold", "접기")) { fold() }
+                    PlayButton(label: tr("Show the bar", "막대 보이기"), symbol: "hand.point.up.left") { state.isHeld.toggle() }
+                    PlayButton(label: tr("Grow the bar", "막대 키우기"), symbol: "arrow.up.and.down") { state.isOnBar.toggle() }
+                    PlayButton(label: tr("Push it out", "밀어내기"), symbol: "circle.lefthalf.filled") { state.isPushedOut.toggle() }
+                    Segmented(selection: side, options: [.left, .right]) { $0 == .left ? tr("Left", "왼쪽") : tr("Right", "오른쪽") }
                 }
-                Drawer(geometry, state: state) {
+                Drawer(state) {
                     Text(tr("Let's open on Monday morning.", "월요일 오전에 열게요."))
                 }
-                .offset(x: canvas.minX, y: Self.screen.maxY - canvas.maxY)
-                .frame(width: Self.screen.width, height: Self.screen.height, alignment: .topLeading)
+                .frame(width: canvas.width, height: canvas.height)
+                .offset(x: canvas.minX, y: screen.maxY - canvas.maxY)
+                .frame(width: screen.width, height: screen.height, alignment: .topLeading)
                 .background(Palette.sidebar)
                 .clipped()
             }
         }
     }
 
-    /// As the app does it: the panel is there unseen first, so that its way has a start.
-    private func open() {
-        state.hasPanel = true
-        Task {
-            state.stage = .open
-            state.showsPanel = true
+    private var frame: CGRect {
+        state.part == .panel ? Self.geometry.panel(at: place) : Self.geometry.tab(at: place)
+    }
+
+    private var side: Binding<DrawerPlace.Side> {
+        Binding {
+            state.side
+        } set: { side in
+            place = DrawerPlace(across: side == .left ? 0 : 1, height: place.height, isFolded: place.isFolded)
+            state = DrawerState(part: state.part, side: side)
         }
     }
 
-    private func close() {
-        state.showsPanel = false
-        guard Motion.drawer == nil else {
-            state.stage = .closed
-            return
-        }
+    /// As the app does it: what is there goes past the edge, and the other comes in from there. It is drawn
+    /// past the edge first, so that its way has a start.
+    private func fold() {
+        place.isFolded.toggle()
+        let part: DrawerState.Part = place.isFolded ? .tab : .panel
+        state.way = Self.geometry.way(of: frame)
         Task {
-            try? await Task.sleep(for: .seconds(Motion.drawerInSeconds))
-            state.stage = .closed
+            if Motion.drawer != nil {
+                state.isOut = false
+            }
+            state.isShown = false
+            try? await Task.sleep(for: .seconds(Motion.drawer != nil ? Motion.drawerSeconds : Motion.drawerInSeconds))
+            var next = DrawerState(part: part, side: state.side)
+            next.isOut = false
+            next.isShown = false
+            state = next
+            state.way = Self.geometry.way(of: frame)
+            // The next turn alone may come before that is drawn.
+            try? await Task.sleep(for: .milliseconds(20))
+            state.isOut = true
+            state.isShown = true
         }
-    }
-
-    private func leaveOrReturn() {
-        state.showsPanel = false
-        state.stage = state.stage == .away ? .closed : .away
     }
 }
 

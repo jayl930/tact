@@ -21,7 +21,7 @@ struct PresentationToggle: View {
     }
 }
 
-/// The lines of text beside it: live text at the screen's edge.
+/// The lines of text beside it: live text on the screen.
 struct LiveToggle: View {
     let isOn: Bool
     let action: () -> Void
@@ -32,9 +32,8 @@ struct LiveToggle: View {
 
     private var help: String {
         isOn
-            ? tr("Live captions are on. Click the tab at the edge of your screen while recording.",
-                 "실시간 자막이 켜져 있어요. 녹음 중 화면 가장자리의 탭을 누르면 열려요.")
-            : tr("Live captions: view captions at the edge of your screen while recording", "실시간 자막: 녹음 중 화면 가장자리에서 보기")
+            ? tr("Live captions are on. They open when you start recording.", "실시간 자막이 켜져 있어요. 녹음을 시작하면 열려요.")
+            : tr("Live captions: view captions on your screen while recording", "실시간 자막: 녹음 중 화면에서 보기")
     }
 }
 
@@ -99,17 +98,5 @@ struct LinesIcon: View {
             .stroke(Palette.text, style: StrokeStyle(lineWidth: filled ? 2.5 : 1.35, lineCap: .round))
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
-    }
-}
-
-/// In a box of 16 pt.
-private struct LinesShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            for (y, end) in [(4, 13.5), (8, 13.5), (12, 9)] as [(CGFloat, CGFloat)] {
-                path.move(to: CGPoint(x: rect.minX + 2.5, y: rect.minY + y))
-                path.addLine(to: CGPoint(x: rect.minX + end, y: rect.minY + y))
-            }
-        }
     }
 }
