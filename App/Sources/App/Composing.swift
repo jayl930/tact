@@ -15,10 +15,3 @@ extension NSTextView {
         }
     }
 }
-
-extension NSWindow {
-    /// What is typed in this window counts up to the last syllable: a click on a button doesn't end that by itself.
-    func endComposing() {
-        (firstResponder as? NSTextView)?.endComposing()
-    }
-}

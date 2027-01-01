@@ -32,6 +32,8 @@ enum SaveTrouble {
                 let alert = NSAlert()
                 alert.messageText = tr("Couldn't save", "저장하지 못했어요")
                 alert.informativeText = tr("Check your free space and try again.", "저장 공간을 확인한 뒤 다시 시도해 주세요.")
+                // macOS's own button is in the Mac's language.
+                alert.addButton(withTitle: tr("OK", "확인"))
                 alert.runModal()
                 isTelling = false
             }

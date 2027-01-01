@@ -23,6 +23,7 @@ struct TactApp: App {
                     .disabled(!delegate.navigation.makesNew)
                 Button(tr("Upload File…", "파일 업로드…")) { delegate.send(.upload) }
                     .keyboardShortcut("o")
+                    .disabled(delegate.navigation.settingUp)
             }
             CommandGroup(after: .textEditing) {
                 Button(tr("Search", "검색")) { delegate.send(.find) }
@@ -43,7 +44,7 @@ struct TactApp: App {
                     Button(tr("Back 5 Seconds (←)", "5초 뒤로 (←)")) { delegate.send(.back) }
                     Button(tr("Forward 5 Seconds (→)", "5초 앞으로 (→)")) { delegate.send(.forward) }
                 }
-                .disabled(delegate.navigation.page != .transcripts)
+                .disabled(!delegate.navigation.plays)
             }
             // In place of macOS's own item, which says there is no help.
             CommandGroup(replacing: .help) {

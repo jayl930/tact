@@ -64,6 +64,8 @@ final class MainWindowController {
         window.setFrameAutosaveName("")
         window.contentViewController = nil
         self.window = nil
+        // The next one's content says it again when it is so.
+        navigation.settingUp = false
         model.library.dropWhole()
         model.voices.dropMeasured()
         return true
@@ -180,14 +182,8 @@ final class MainWindowController {
         window.unused = { [weak self] event in
             Self.command(for: event) == .playPause && self?.act(on: .playPause) == true
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self, weak window] event in
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
             let taken = MainActor.assumeIsolated {
-                if event.type == .leftMouseDown {
-                    if let window, event.window === window {
-                        window.endComposing()
-                    }
-                    return false
-                }
                 if let window, event.window === window, Self.endsSyllable(event, in: window) {
                     return true
                 }
@@ -273,6 +269,7 @@ final class MainWindowController {
                 // The text of a paragraph has a box around it that belongs to it.
                 if let window, event.window === window, let editor = window.firstResponder as? NSTextView,
                    !editor.bounds.insetBy(dx: -14, dy: -10).contains(editor.convert(event.locationInWindow, from: nil)) {
+                    editor.endComposing()
                     NotificationCenter.default.post(name: Self.clickedElsewhere, object: nil)
                     // After the click: a click on another field has given it the keyboard by then.
                     DispatchQueue.main.async { [weak window, weak editor] in

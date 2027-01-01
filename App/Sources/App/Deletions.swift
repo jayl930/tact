@@ -221,6 +221,7 @@ final class Deletions {
         case is NoteChanged: tr("This note has changed since.", "그 뒤에 내용이 바뀐 기록이에요.")
         default: error.localizedDescription
         }
+        alert.addButton(withTitle: tr("OK", "확인"))
         alert.runModal()
     }
 }
