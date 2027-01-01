@@ -10,7 +10,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Press the key twice to keep talking hands-free, then once more to finish. Esc cancels.
 - A small pill at the bottom of the screen moves with your voice, so you see that Tact hears you.
 - Without a text field the text is on the clipboard, ready to paste. When it can't be transcribed, Try again uses what you said.
-- Turn it on in Settings under Voice typing, where you allow Accessibility, pick the key and the language, and can try it. It is off until then.
+- Turn it on in Settings under Voice typing, where you give Tact the permission to type, pick the key and the language, and can try it. It is off until then. On macOS 27.3 and later the steps for the permission are shown there, because macOS asks for your password.
 
 ### Recording
 

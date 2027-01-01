@@ -2,12 +2,23 @@ import AppKit
 import ApplicationServices
 import Observation
 
-/// Whether macOS lets Tact type into other apps and notice a key pressed there: the permission for
-/// Accessibility. Unlike the one for system audio it counts at once, without opening Tact again.
+/// Whether macOS lets Tact type into other apps and notice a key pressed there. System Settings calls this
+/// permission Accessibility, and from macOS 27.3 on System & App Protection Override: a list the person adds
+/// Tact to, for every app or for some. Unlike the one for system audio it counts at once, without opening
+/// Tact again.
 @MainActor
 @Observable
 final class AccessibilityAccess {
-    private(set) var isAllowed = AXIsProcessTrusted()
+    /// How far macOS lets Tact go.
+    enum Reach {
+        case nowhere
+        /// Of no use: the key never arrives, and what is pasted is dropped without a word.
+        case someApps
+        case everyApp
+    }
+
+    private(set) var reach = AccessibilityAccess.currentReach()
+    var isAllowed: Bool { reach == .everyApp }
     /// `isAllowed` has changed.
     @ObservationIgnored var onChange: (() -> Void)?
     /// Looks whether it was allowed, after Tact asked for it.
@@ -17,6 +28,17 @@ final class AccessibilityAccess {
     private static let askedKey = "askedForAccessibility"
     /// Seconds it looks for. Whoever takes longer comes back to Tact, or leaves System Settings, at some point.
     private static let patience = 300
+
+    /// Makes the question one about every app. macOS has the two names from 27.3 on. They are looked up while
+    /// Tact runs, so that it also builds with an SDK that doesn't know them.
+    private static let everyAppOption: (key: CFString, value: CFString)? = {
+        guard #available(macOS 27.3, *),
+              let key = constant("kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let value = constant("kAXTrustedCheckTargetAllApplications") else {
+            return nil
+        }
+        return (key, value)
+    }()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -35,39 +57,86 @@ final class AccessibilityAccess {
         }
     }
 
-    func refresh() {
-        let now = AXIsProcessTrusted()
-        guard now != isAllowed else {
-            return
+    /// As macOS says right now. Asking this shows nothing.
+    static func currentReach() -> Reach {
+        guard let everyAppOption else {
+            return AXIsProcessTrusted() ? .everyApp : .nowhere
         }
-        isAllowed = now
-        onChange?()
+        let options: [CFString: Any] = [everyAppOption.key: everyAppOption.value]
+        if AXIsProcessTrustedWithOptions(options as CFDictionary) {
+            return .everyApp
+        }
+        // This one is also true when it is allowed for some apps only.
+        return AXIsProcessTrusted() ? .someApps : .nowhere
     }
 
-    /// macOS asks once, in a window that leads to System Settings. After that Tact opens them itself.
+    /// From macOS 27.3 on no window asks: the person adds Tact to the list in System Settings.
+    var isAddedByHand: Bool {
+        guard #available(macOS 27.3, *) else {
+            return false
+        }
+        return true
+    }
+
+    func refresh() {
+        let now = Self.currentReach()
+        guard now != reach else {
+            return
+        }
+        let wasAllowed = isAllowed
+        reach = now
+        if isAllowed != wasAllowed {
+            onChange?()
+        }
+    }
+
+    /// macOS asks once, in a window that leads to System Settings. After that Tact opens them itself. Where the
+    /// person adds Tact by hand, asking shows nothing but puts Tact under Recently Requested there, so every
+    /// press does both.
     func allow() {
         refresh()
         guard !isAllowed else {
             return
         }
-        if defaults.bool(forKey: Self.askedKey) {
+        if isAddedByHand {
+            Self.ask()
+            openSettings()
+        } else if defaults.bool(forKey: Self.askedKey) {
             openSettings()
         } else {
             defaults.set(true, forKey: Self.askedKey)
-            // The value of `kAXTrustedCheckOptionPrompt`, a global variable that Swift 6 doesn't let anyone read.
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            Self.ask()
         }
         wait()
     }
 
-    /// Where the switch is, also to turn it off again.
+    private static func ask() {
+        // The value of `kAXTrustedCheckOptionPrompt`, a global variable that Swift 6 doesn't let anyone read.
+        var options: [CFString: Any] = ["AXTrustedCheckOptionPrompt" as CFString: true]
+        if let everyAppOption {
+            options[everyAppOption.key] = everyAppOption.value
+        }
+        _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+
+    /// A text that a library of macOS has under this name, nil where it has none.
+    private nonisolated static func constant(_ name: String) -> CFString? {
+        // RTLD_DEFAULT, which Swift doesn't import: looks in every library that is loaded.
+        guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), name) else {
+            return nil
+        }
+        // Where the constant is, and the constant says where the text is. Reading it takes nothing from its owner.
+        return address.load(as: CFString?.self)
+    }
+
+    /// Where it is allowed, also to take it back. The address is the same on every macOS, whatever the page is called.
     func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
     }
 
-    /// macOS doesn't tell when the switch is turned on, and the key is to work from then on.
+    /// macOS doesn't tell when it is allowed, and the key is to work from then on.
     private func wait() {
         waiting?.cancel()
         waiting = Task { [weak self] in

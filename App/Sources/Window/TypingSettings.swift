@@ -14,22 +14,15 @@ struct TypingSettings: View {
             note: tr("Hold the key and speak. Your words appear at the cursor in any app.", "키를 누른 채 말하면 커서가 있는 곳에 글로 입력돼요.")) {
             Toggle(tr("Voice typing", "음성 입력"), isOn: Binding(get: { settings.typesByVoice }, set: { on in
                 settings.typesByVoice = on
-                if on {
+                // Added by hand there are steps to read first, and System Settings would cover them.
+                if on, !access.isAddedByHand {
                     access.allow()
                 }
             }))
             .toggleStyle(PlainSwitch())
         }
         if settings.typesByVoice {
-            row(tr("Accessibility", "손쉬운 사용"), note: tr("Lets Tact type into other apps.", "다른 앱에 글을 입력하는 데 필요해요.")) {
-                if access.isAllowed {
-                    // Where to turn it off again.
-                    ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { access.openSettings() }
-                        .help(tr("Open System Settings", "시스템 설정 열기"))
-                } else {
-                    ActionButton(tr("Allow…", "허용…")) { access.allow() }
-                }
-            }
+            permission(access)
             row(tr("Key", "키"),
                 note: tr("Press twice to keep talking hands-free, then once more to finish. Esc cancels.",
                          "두 번 누르면 손을 떼고 말할 수 있어요. 한 번 더 누르면 입력되고, Esc를 누르면 취소돼요.")) {
@@ -52,20 +45,73 @@ struct TypingSettings: View {
         }
     }
 
-    /// As the rows of `SettingsPage`.
-    private func row(_ title: String, note: String? = nil, @ViewBuilder trailing: () -> some View) -> some View {
-        RowFit(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).textRole(.body)
-                if let note {
-                    Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+    /// Named for what it is for: what System Settings calls it changes with macOS.
+    private func permission(_ access: AccessibilityAccess) -> some View {
+        let steps = stepsToAllow(access)
+        let note = steps.isEmpty ? tr("Lets Tact type into other apps.", "다른 앱에 글을 입력하는 데 필요해요.")
+            : tr("Tact uses it only to notice your key and to type your words.", "키를 인식하고 글을 입력하는 데만 사용해요.")
+        return row(tr("Permission to type", "입력 권한"), note: note, steps: steps) {
+            if access.isAllowed {
+                // Where to turn it off again.
+                ActionButton(tr("Allowed", "허용됨"), systemImage: "checkmark") { access.openSettings() }
+                    .help(tr("Open System Settings", "시스템 설정 열기"))
+            } else {
+                ActionButton(tr("Allow…", "허용…")) { access.allow() }
             }
-            trailing()
+        }
+    }
+
+    /// What to do in System Settings, where macOS doesn't lead through it. Empty once it is allowed.
+    private func stepsToAllow(_ access: AccessibilityAccess) -> [String] {
+        guard access.isAddedByHand, !access.isAllowed else {
+            return []
+        }
+        return [
+            access.reach == .someApps
+                ? tr("Tact is allowed in some apps only. Select it in the list, remove it with −, then add it again with +.",
+                     "일부 앱에만 허용되어 있어요. 목록에서 Tact를 −로 제거하고 +로 다시 추가해 주세요.")
+                : tr("Click + and select Tact under Recently Requested.", "+를 누르고 ‘최근 요청’에서 Tact를 선택해 주세요."),
+            tr("Select Override System Protections. Choose Apps is not enough for voice typing.",
+               "‘시스템 보호 기능 오버라이드’를 선택해 주세요. ‘앱 선택’으로는 입력할 수 없어요."),
+            tr("Confirm what macOS shows and enter your Mac's password.", "macOS 안내를 확인하고 Mac 암호를 입력해 주세요."),
+        ]
+    }
+
+    /// As the rows of `SettingsPage`, with room for steps under the name and the control.
+    private func row(_ title: String, note: String? = nil, steps: [String] = [],
+                     @ViewBuilder trailing: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            RowFit(spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).textRole(.body)
+                    if let note {
+                        Text(note).textRole(.small).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                trailing()
+            }
+            if !steps.isEmpty {
+                numbered(steps)
+            }
         }
         .padding(.vertical, Space.small)
         .frame(minHeight: Metrics.formRow)
         .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private func numbered(_ steps: [String]) -> some View {
+        VStack(alignment: .leading, spacing: Space.tight) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: Space.tight) {
+                    // A column of its own, so that a second line starts where the first does.
+                    Text(verbatim: "\(index + 1)").monospacedDigit().frame(width: 12, alignment: .leading)
+                    Text(step).fixedSize(horizontal: false, vertical: true)
+                }
+                .textRole(.small)
+                .foregroundStyle(Palette.secondary)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

@@ -6,7 +6,7 @@ import os
 /// it gets changes of the modifier keys and nothing else: what is typed never passes through here. From press
 /// to end it hears of the other keys too, to know Esc and shortcuts.
 ///
-/// macOS allows it with the permission for Accessibility.
+/// macOS allows it with the permission of `AccessibilityAccess`, and only when that is for every app.
 @MainActor
 final class KeyWatcher {
     var onKeyDown: () -> Void = {}
@@ -105,7 +105,7 @@ final class KeyWatcher {
 
     /// macOS turned the tap off for a moment. The key may have been let go in it.
     private func wasInterrupted() {
-        guard AXIsProcessTrusted() else {
+        guard AccessibilityAccess.currentReach() == .everyApp else {
             logger.notice("Voice typing isn't allowed any more")
             if isDown {
                 isDown = false
@@ -253,7 +253,7 @@ private final class EventTap {
         guard let port else {
             return
         }
-        if AXIsProcessTrusted() {
+        if AccessibilityAccess.currentReach() == .everyApp {
             CGEvent.tapEnable(tap: port, enable: true)
         }
         onInterruption()
