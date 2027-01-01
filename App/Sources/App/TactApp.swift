@@ -27,6 +27,7 @@ struct TactApp: App {
             CommandGroup(after: .textEditing) {
                 Button(tr("Search", "검색")) { delegate.send(.find) }
                     .keyboardShortcut("f")
+                    .disabled(!delegate.navigation.searches)
             }
             CommandGroup(before: .toolbar) {
                 ForEach(Array(Page.sidebar(plugins: pluginsEnabled).enumerated()), id: \.element) { index, page in
@@ -37,9 +38,12 @@ struct TactApp: App {
             }
             // Space and the arrow keys do these in a transcript; menu items can't hold keys used for typing.
             CommandMenu(tr("Playback", "재생")) {
-                Button(tr("Play or Pause (Space)", "재생/일시정지 (Space)")) { delegate.send(.playPause) }
-                Button(tr("Back 5 Seconds (←)", "5초 뒤로 (←)")) { delegate.send(.back) }
-                Button(tr("Forward 5 Seconds (→)", "5초 앞으로 (→)")) { delegate.send(.forward) }
+                Group {
+                    Button(tr("Play or Pause (Space)", "재생/일시정지 (Space)")) { delegate.send(.playPause) }
+                    Button(tr("Back 5 Seconds (←)", "5초 뒤로 (←)")) { delegate.send(.back) }
+                    Button(tr("Forward 5 Seconds (→)", "5초 앞으로 (→)")) { delegate.send(.forward) }
+                }
+                .disabled(delegate.navigation.page != .transcripts)
             }
             // In place of macOS's own item, which says there is no help.
             CommandGroup(replacing: .help) {

@@ -76,7 +76,8 @@ struct PlacePopUp: View {
 }
 
 /// Under a transcript's title: where the transcript, or its summary while that shows, is saved. The menu
-/// saves it somewhere else. A file that can't be found is drawn faint, and can be saved again.
+/// saves it somewhere else. A file that can't be found is drawn faint, and can be saved again. So can one that
+/// was edited outside Tact, which the menu says: Tact doesn't write over it, so it no longer has what the note says.
 struct PlaceChip: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
@@ -85,8 +86,11 @@ struct PlaceChip: View {
     let kind: FileKind
     @State private var open = false
     @State private var hovering = false
+    /// The file was edited outside Tact, as found when the menu was opened.
+    @State private var edited = false
 
     private var path: String? { kind == .transcript ? recording.exportPath : recording.summaryPath }
+    private var hash: String? { kind == .transcript ? recording.exportHash : recording.summaryHash }
     private var folder: Folder? { library.folder(kind == .transcript ? recording.folderID : recording.summaryFolderID) }
 
     /// Only once Tact has looked for it: it may just have been moved.
@@ -115,7 +119,7 @@ struct PlaceChip: View {
 
     var body: some View {
         let missing = missing
-        Button { open.toggle() } label: {
+        Button(action: toggle) {
             HeaderChip(symbol: "folder", title: title, lit: hovering || open, opens: true)
                 .foregroundStyle(missing ? Palette.dim : Palette.secondary)
         }
@@ -132,6 +136,10 @@ struct PlaceChip: View {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                         }
                         MenuDivider()
+                        if edited {
+                            leftAlone
+                            MenuDivider()
+                        }
                     } else if let folder = folder ?? listed {
                         MenuRow(tr("Save again", "다시 저장")) { saveAgain(in: folder) }
                         MenuDivider()
@@ -144,7 +152,54 @@ struct PlaceChip: View {
         }
     }
 
+    @ViewBuilder private var leftAlone: some View {
+        Text(tr("Edited outside Tact, so Tact left it as it is.", "Tact 밖에서 수정된 파일이라 그대로 뒀어요."))
+            .textRole(.small)
+            .foregroundStyle(Palette.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.small)
+            .padding(.vertical, Space.tight)
+        // Without a folder on the list there is nowhere to write a new one.
+        if folder != nil {
+            MenuRow(tr("Save again", "다시 저장"), action: saveBesideIt)
+        }
+    }
+
+    /// The file is looked at before the menu is there, which takes a few thousandths of a second: a line that
+    /// came into an open menu would move the rows under the pointer.
+    private func toggle() {
+        guard !open else {
+            open = false
+            return
+        }
+        Task {
+            edited = await isEdited()
+            open = true
+        }
+    }
+
+    private func isEdited() async -> Bool {
+        guard let path, let hash else {
+            return false
+        }
+        return await Task.detached(priority: .userInitiated) { TranscriptExporter.isEdited(path, hash: hash) }.value
+    }
+
     private var languageName: String { Languages.name(recording.language) }
+
+    /// A new file in the same folder. The edited one stays, and is no longer Tact's.
+    private func saveBesideIt() {
+        switch kind {
+        case .transcript:
+            do {
+                try queue.saveAgain(recording.id, languageName: languageName)
+            } catch {
+                SaveTrouble.tell(error)
+            }
+        case .summary:
+            summarizer.saveAgain(recording.id, languageName: languageName)
+        }
+    }
 
     private func save(in place: SavePlace) {
         switch kind {

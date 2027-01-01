@@ -23,6 +23,29 @@ public struct MeetingAnswer: Equatable, Sendable {
         self.attendeeIDs = attendeeIDs
         self.others = others
     }
+
+    /// What a recording is now.
+    public init(_ recording: Recording) {
+        self.init(meetingID: recording.meetingID, title: recording.title, mode: recording.mode, language: recording.language,
+                  folderID: recording.folderID, attendeeIDs: recording.attendeeIDs, others: recording.others)
+    }
+}
+
+/// A recording that is asked about: as it was then, and what was put in it from the question since, without an answer.
+public struct AskedRecording: Equatable, Sendable {
+    fileprivate let before: Recording
+    /// What it was last given; see `ProcessingQueue.keepPicks`.
+    fileprivate var given: MeetingAnswer
+
+    public init(_ recording: Recording) {
+        before = recording
+        given = MeetingAnswer(recording)
+    }
+
+    /// The recording was changed elsewhere since, in the window: the question doesn't know.
+    public func isBehind(_ recording: Recording) -> Bool {
+        MeetingAnswer(recording) != given
+    }
 }
 
 extension Recording {
@@ -51,11 +74,36 @@ extension Recording {
             modePicked = answer.mode != .auto
         }
     }
+
+    /// Takes what the question's "New meeting" card says, as `refile` does while it is recorded. Automatic has
+    /// settled by now on what it heard: picked again after another mode, it is that again.
+    fileprivate mutating func take(_ picks: MeetingAnswer, of asked: AskedRecording) {
+        var picks = picks
+        if picks.mode == .auto {
+            picks.mode = asked.before.mode
+        }
+        refile(as: picks, lastTitle: asked.given.title)
+        if mode == asked.before.mode {
+            modePicked = asked.before.modePicked
+        }
+    }
+
+    /// Without what `take` gave it that an answer wouldn't replace: it is another meeting than the one typed in.
+    /// A name given in the window since stays.
+    fileprivate mutating func dropPicks(of asked: AskedRecording) {
+        if title == asked.given.title {
+            title = asked.before.title
+        }
+        mode = asked.before.mode
+        modePicked = asked.before.modePicked
+    }
 }
 
 extension ProcessingQueue {
     /// How long a recording that would be transcribed at once waits for the user to say what it was.
     public static let answerTime: TimeInterval = 120
+    /// How long it waits at most after the user last did something at the question.
+    public static let idleTime: TimeInterval = 300
 
     /// A queued recording waits a while, so the user can say which meeting it was. Without an answer it is
     /// transcribed as it is, also after Tact was quit. One that waits anyway needs no holding.
@@ -71,12 +119,13 @@ extension ProcessingQueue {
         }
     }
 
-    /// The user is still at it: at least another minute.
-    public func keepHolding(_ id: Recording.ID) {
+    /// The user is still at it: at least another minute, but no longer than `idleTime` after they last did
+    /// something there. A pointer that was left on the question is no answer on its way.
+    public func keepHolding(_ id: Recording.ID, lastUsed: Date) {
         guard held == id, let until = library.recordings.first(where: { $0.id == id })?.nextAttemptAt else {
             return
         }
-        let later = now().addingTimeInterval(Self.answerTime / 2)
+        let later = min(now().addingTimeInterval(Self.answerTime / 2), lastUsed.addingTimeInterval(Self.idleTime))
         if later > until {
             try? library.update(id) { $0.nextAttemptAt = later }
         }
@@ -101,10 +150,41 @@ extension ProcessingQueue {
         !recording.transcribed && !recording.audioDeleted && (recording.status == .waiting || held == recording.id && recording.status == .queued)
     }
 
-    /// Files the recording under what the user said it was, and transcribes it at once.
-    public func answer(_ id: Recording.ID, with answer: MeetingAnswer, languageName: String) throws {
+    /// What is typed and picked on the question's "New meeting" card is in the recording at once, so leaving the
+    /// question without an answer loses nothing. Returns what to go on from. A recording of a saved meeting stays
+    /// as it is: that it is another one takes an answer.
+    public func keepPicks(_ picks: MeetingAnswer, of asked: AskedRecording) throws -> AskedRecording {
+        guard picks.meetingID == nil, let recording = library.recordings.first(where: { $0.id == asked.before.id }),
+              recording.meetingID == nil, canAnswer(recording) else {
+            return asked
+        }
+        var changed = recording
+        changed.take(picks, of: asked)
+        guard changed != recording else {
+            return asked
+        }
+        try library.update(recording.id) { $0.take(picks, of: asked) }
+        var kept = asked
+        kept.given = MeetingAnswer(changed)
+        kept.given.title = picks.title
+        return kept
+    }
+
+    /// Files the recording under what the user said it was, and transcribes it at once. `asked` is what the
+    /// question has put in it until then.
+    public func answer(_ id: Recording.ID, with answer: MeetingAnswer, after asked: AskedRecording? = nil, languageName: String) throws {
         guard let recording = library.recordings.first(where: { $0.id == id }), canAnswer(recording) else {
             return
+        }
+        if let asked {
+            let isStillNew = answer.meetingID == nil && recording.meetingID == nil
+            try library.update(id) {
+                if isStillNew {
+                    $0.take(answer, of: asked)
+                } else {
+                    $0.dropPicks(of: asked)
+                }
+            }
         }
         try changeMeeting(id, to: answer.meetingID, languageName: languageName)
         try library.update(id) {

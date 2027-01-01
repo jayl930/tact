@@ -80,8 +80,12 @@ final class PopoverModel {
     private(set) var asksForMicrophone = false
     /// macOS's own question is open. It takes the popover away, which is no answer yet.
     @ObservationIgnored private var awaitsMicrophone = false
-    /// Opens the popover again, after the system's mic question took it away.
+    /// Opens the popover: after the system's mic question took it away, and when there is something to say.
     @ObservationIgnored var reopen: (() -> Void)?
+    /// The recording these cards ask about, with what they have put in it. See `MeetingQuestion.swift`.
+    @ObservationIgnored var askedRecording: AskedRecording?
+    /// When something was last done at the question.
+    @ObservationIgnored var lastUsed = Date()
     @ObservationIgnored var lastSwipe = Date.distantPast
 
     init(app: AppModel, role: Role, loop: MeetingLoop, startedAt: Date? = nil) {
@@ -107,12 +111,21 @@ final class PopoverModel {
             self.recorded = nil
             loop.lie(at: recorded.loop.place)
         }
+        let isPresented = isPresented
         restoreCleared()
-        // In the open popover the call can be tried again.
-        if !isOpen {
+        guard !isOpen else {
+            return
+        }
+        // In the open popover the call can be tried again, so it opens and says why. Never over a shared screen.
+        if isPresented {
             undoCall()
+        } else {
+            reopen?()
         }
     }
+
+    /// The meeting Record was last pressed for has its screen shown to others.
+    private var isPresented: Bool { app.switches.presentation(in: cleared?.meetingID) }
 
     /// Shows the meeting the recording ended up as, unless it was a call's: then what was there before. The
     /// cards take over where the recording's lie, so none of them jumps.
@@ -122,15 +135,29 @@ final class PopoverModel {
             return
         }
         self.recorded = nil
+        let isPresented = isPresented
         let ended = recorded.meeting?.id
         if call == nil, ended != meeting?.id {
             loop.show(ended, in: meetingIDs)
         }
+        // Stopped before the mic gave any sound: nothing was kept, so what was picked for it is still to be recorded.
+        if call == nil, app.recorder.lastSaved == nil {
+            restoreCleared()
+            takeOver(recorded)
+        }
         leaveCall()
         loop.lie(at: recorded.loop.place)
+        // It stopped by itself: the popover says why. A turn later, as the question about it may open it as well.
+        if app.recorder.lastError != nil, !isPresented {
+            DispatchQueue.main.async { [weak self] in
+                if let self, !isOpen {
+                    reopen?()
+                }
+            }
+        }
     }
 
-    /// Record failed to start, so its card shows what was picked for it again, not the meeting's own.
+    /// Nothing was recorded, so its card shows what was picked for it again, not the meeting's own.
     private func restoreCleared() {
         guard let cleared else {
             return
@@ -204,7 +231,7 @@ final class PopoverModel {
         app.models.refresh()
         app.access.refresh()
         loop.settle(in: meetingIDs)
-        question?.prepare()
+        openQuestion()
         recorded?.opened()
         rest()
     }
@@ -212,7 +239,7 @@ final class PopoverModel {
     /// The popover is gone: the next opening starts with the people picker closed.
     func closed() {
         isOpen = false
-        asked?.rest()
+        asked?.closed()
         recorded?.closed()
         rest()
         if !app.recorder.isRecording, !awaitsMicrophone {
@@ -222,13 +249,15 @@ final class PopoverModel {
 
     /// At once: nothing of what was left open may still fade as the popover comes in again.
     private func rest() {
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) {
+        atOnce {
             pickerShown = false
             dragged = 0
             isDragging = false
             isMoving = false
+            // Answered elsewhere since: in the setup, or in System Settings.
+            if !awaitsMicrophone, AVCaptureDevice.authorizationStatus(for: .audio) != .notDetermined {
+                asksForMicrophone = false
+            }
         }
     }
 
@@ -448,30 +477,6 @@ extension PopoverModel {
         }
         let i = list.firstIndex(of: value) ?? 0
         return list[(i + step + list.count) % list.count]
-    }
-
-    // MARK: Switches
-
-    /// The meeting the two switches at the top are for: the one the recording under way started as, or the
-    /// shown one.
-    private var switchedID: Meeting.ID? {
-        app.recorder.active == nil ? meeting?.id : app.recorder.startedAs
-    }
-
-    var offersLive: Bool { !app.settings.liveTextOff }
-    var showsLive: Bool { app.switches.showsLive(in: switchedID) }
-    var presentation: Bool { app.switches.presentation(in: switchedID) }
-
-    /// Kept with the meeting, like its people; the recording under way follows at once.
-    func toggleLive() {
-        app.switches.setShowsLive(!showsLive, in: switchedID)
-    }
-
-    func togglePresentation() {
-        app.switches.setPresentation(!presentation, in: switchedID)
-        if presentation, !app.recorder.isRecording {
-            app.presentation.askPermission(for: switchedID)
-        }
     }
 
     // MARK: Recording

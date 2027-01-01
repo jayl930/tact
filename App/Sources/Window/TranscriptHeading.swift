@@ -61,11 +61,12 @@ struct TranscriptHeading: View {
                 }
                 .textRole(.secondary)
             }
+            if recording.status == .done, recording.result?.missingTrack != nil {
+                warning(tr("One side of the conversation is missing: Tact couldn't read its audio file.",
+                           "오디오 파일 하나를 읽지 못해 한쪽 대화만 변환됐어요."))
+            }
             if recording.status == .done, recording.result?.speakersFailed == true {
-                Text(tr("Couldn't separate speakers. Try transcribing again.", "목소리를 구분하지 못했어요. 다시 변환해 보세요."))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.warning)
-                    .fixedSize(horizontal: false, vertical: true)
+                warning(tr("Couldn't separate speakers. Try transcribing again.", "목소리를 구분하지 못했어요. 다시 변환해 보세요."))
             }
         }
         // What was heard in the panel ends with it.
@@ -75,6 +76,14 @@ struct TranscriptHeading: View {
 
     /// The transcript its voices can be learned from now, if they can.
     private var teachable: MeetingResult? { recording.teachesVoices ? recording.result : nil }
+
+    /// What the transcript lacks.
+    private func warning(_ text: String) -> some View {
+        Text(text)
+            .textRole(.secondary)
+            .foregroundStyle(Palette.warning)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 
     @ViewBuilder
     private func learn(done: Bool, short: Bool = false) -> some View {

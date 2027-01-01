@@ -8,6 +8,7 @@ import TactEngineKit
 struct SpeakerPeople: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Deletions.self) private var deletions
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(\.closeMenu) private var closeMenu
     let recording: Recording
@@ -160,8 +161,12 @@ struct SpeakerPeople: View {
     private func addPerson() {
         if let existing = library.person(named: typed) {
             pick(.person(existing.id))
-        } else if let person = try? library.addPerson(named: typed) {
-            pick(.person(person.id))
+            return
+        }
+        do {
+            pick(.person(try library.addPerson(named: typed).id))
+        } catch {
+            SaveTrouble.tell(error)
         }
     }
 
@@ -169,9 +174,11 @@ struct SpeakerPeople: View {
         if let lines {
             // One segment says little about a voice, so nothing is learned from it.
             if !isCurrent(owner) {
-                let old = group.personID
-                if (try? queue.reassign(recording.id, lines: lines, to: owner, languageName: languageName)) != nil, let old {
-                    teacher.linesTaken(from: old, in: recording.id)
+                deletions.change(recording.id, .speaker) {
+                    try queue.reassign(recording.id, lines: lines, to: owner, languageName: languageName)
+                    if let old = group.personID {
+                        teacher.linesTaken(from: old, in: recording.id)
+                    }
                 }
             }
         } else if case .person(let person) = owner {
@@ -182,10 +189,9 @@ struct SpeakerPeople: View {
 
     /// Names the whole speaker. Nil makes it an unknown one again.
     private func name(as new: Person.ID?) {
-        let old = group.personID
-        guard (try? queue.relabel(recording.id, speaker: group.main.index, as: new, languageName: languageName)) != nil else {
-            return
+        deletions.change(recording.id, .speaker) {
+            try queue.relabel(recording.id, speaker: group.main.index, as: new, languageName: languageName)
+            teacher.named(group.main.index, in: recording.id, insteadOf: group.personID)
         }
-        teacher.named(group.main.index, in: recording.id, insteadOf: old)
     }
 }

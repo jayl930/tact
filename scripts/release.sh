@@ -28,7 +28,7 @@ out=build/release
 dd=build/release-dd
 app=$out/Tact.app
 profile=${TACT_NOTARY_PROFILE:-tact}
-setting() { sed -n "s/^ *$1: *\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" project.yml | head -1; }
+setting() { sed -n "s/^ *$1: *\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "${2:-project.yml}" | head -1; }
 version=$(setting MARKETING_VERSION)
 build=$(setting CURRENT_PROJECT_VERSION)
 dmg=$out/Tact-v$version.dmg
@@ -49,6 +49,11 @@ if [ -n "$dry" ]; then
     identity=-
 else
     [ -z "$(git status --porcelain)" ] || fail "there are uncommitted changes"
+    # Sparkle goes by the build number: one that wasn't raised is an update nobody gets.
+    last=$(git for-each-ref --count=1 --sort=-v:refname --format='%(refname:short)' 'refs/tags/v*')
+    [ -n "$last" ] || fail "there is no release tag to compare the build number with. Run: git fetch --tags"
+    released=$(git show "$last:project.yml" | setting CURRENT_PROJECT_VERSION /dev/stdin)
+    [ "$build" -gt "$released" ] || fail "build $build is not higher than $released of $last. Raise CURRENT_PROJECT_VERSION in project.yml"
     identity=${TACT_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}
 fi
 # The hardened runtime keeps other processes from injecting code into Tact and recording with its

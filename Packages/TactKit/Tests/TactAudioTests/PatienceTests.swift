@@ -32,9 +32,9 @@ import Testing
         #expect(undone.withLock { $0 })
     }
 
-    @Test func withoutALimitItWaitsForTheCall() async throws {
+    @Test func waitsForACallThatTakesAMoment() async throws {
         let done = OSAllocatedUnfairLock(initialState: false)
-        try await Patience.wait(nil) {
+        try await Patience.wait(5) {
             try await Task.sleep(for: .milliseconds(50))
             done.withLock { $0 = true }
         } late: {}
@@ -46,7 +46,7 @@ import Testing
         let (gate, opening) = AsyncStream<Void>.makeStream()
         let (begun, beginning) = AsyncStream<Void>.makeStream()
         let waiting = Task {
-            try await Patience.wait(nil) {
+            try await Patience.wait(60) {
                 beginning.finish()
                 for await _ in gate {}
             } late: {
@@ -70,7 +70,7 @@ import Testing
             while !Task.isCancelled {
                 await Task.yield()
             }
-            try await Patience.wait(nil) { made.withLock { $0 = true } } late: {}
+            try await Patience.wait(60) { made.withLock { $0 = true } } late: {}
         }
         waiting.cancel()
         await #expect(throws: CancellationError.self) {
@@ -88,6 +88,29 @@ import Testing
             waiting.cancel()
             _ = await waiting.result
         }
+    }
+
+    @Test func oneCallAtATime() {
+        var turn = Patience.Turn()
+        let taken = [100.0, 101, 160].map { turn.take(at: $0) }
+        #expect(taken == [true, false, false])
+        turn.giveBack(takenAt: 100)
+        let next = turn.take(at: 161)
+        #expect(next)
+    }
+
+    /// The service is stuck: a call goes to it once a minute, whatever becomes of the ones before.
+    @Test func aCallThatIsStuckIsGivenUpAfterAMinute() {
+        var turn = Patience.Turn()
+        let taken = [100.0, 161].map { turn.take(at: $0) }
+        #expect(taken == [true, true])
+        // The first one answers after all, and the second is still on its way.
+        turn.giveBack(takenAt: 100)
+        let whileTheSecondIsOut = turn.take(at: 170)
+        #expect(!whileTheSecondIsOut)
+        turn.giveBack(takenAt: 161)
+        let next = turn.take(at: 171)
+        #expect(next)
     }
 
     /// A late call is undone in a task of its own.

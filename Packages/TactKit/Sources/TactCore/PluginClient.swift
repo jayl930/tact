@@ -102,6 +102,19 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case cli(CLITool, CLIFailure)
     /// A model, asked directly, gave no summary.
     case model(ModelFailure)
+    /// The summary came, but the library couldn't be written: the disk is full, say.
+    case notSaved
+
+    /// The network, a limit or the time was in the way. That says nothing against a connection that worked.
+    public var isTemporary: Bool {
+        switch self {
+        case .network, .timedOut, .status(429, _), .cli(_, .limit), .cli(_, .timedOut), .model(.busy), .model(.noCredit), .model(.timedOut),
+             .model(.ollamaNotRunning):
+            true
+        default:
+            false
+        }
+    }
 }
 
 /// Asks an API connection for a summary. It talks to the one server the user named and no other.
@@ -165,24 +178,18 @@ public enum PluginClient {
     }
 
     /// Sends the request and reads the summary out of the answer. Nothing is kept: no cookies, no cache.
-    public static func send(_ request: URLRequest, resultPath: String) async -> Result<String, PluginFailure> {
-        switch await exchange(request) {
+    public static func send(_ request: URLRequest, resultPath: String, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
+        switch await exchange(request, waitsForNetwork: waitsForNetwork) {
         case .success(let answer): return summary(status: answer.status, answer: answer.data, resultPath: resultPath)
         case .failure(let failure): return .failure(failure)
         }
     }
 
     /// Sends a request and hands back the answer as it came: its status and what it said. A redirect
-    /// to another server is not followed. Nothing is kept: no cookies, no cache.
-    public static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
-        let configuration = URLSessionConfiguration.ephemeral
-        // The whole answer has this long, not only each part of it.
-        configuration.timeoutIntervalForResource = request.timeoutInterval
-        // What is for this Mac never goes through a proxy, which would take it off the Mac.
-        if let host = request.url?.host?.lowercased(), isThisMac(host) {
-            configuration.connectionProxyDictionary = [:]
-        }
-        let session = URLSession(configuration: configuration)
+    /// to another server is not followed. Nothing is kept: no cookies, no cache. With `waitsForNetwork`, a
+    /// Mac without a connection has until the request's time limit to get one.
+    public static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async -> Result<(status: Int, data: Data), PluginFailure> {
+        let session = URLSession(configuration: configuration(for: request, waitsForNetwork: waitsForNetwork))
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: request, delegate: SameServer())
@@ -197,11 +204,25 @@ public enum PluginClient {
         }
     }
 
+    static func configuration(for request: URLRequest, waitsForNetwork: Bool) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The whole answer has this long, not only each part of it.
+        configuration.timeoutIntervalForResource = request.timeoutInterval
+        if let host = request.url?.host?.lowercased(), isThisMac(host) {
+            // What is for this Mac never goes through a proxy, which would take it off the Mac. It needs no
+            // network either: a server that doesn't run here would only be waited for.
+            configuration.connectionProxyDictionary = [:]
+        } else {
+            configuration.waitsForConnectivity = waitsForNetwork
+        }
+        return configuration
+    }
+
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: APIConnection, secrets: [String: String], values: [PluginValue: String],
-                                 timeout: TimeInterval = summaryTimeout) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = summaryTimeout, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
         switch request(connection, secrets: secrets, values: values, timeout: timeout) {
-        case .success(let request): return await send(request, resultPath: connection.resultPath)
+        case .success(let request): return await send(request, resultPath: connection.resultPath, waitsForNetwork: waitsForNetwork)
         case .failure(let failure): return .failure(failure)
         }
     }

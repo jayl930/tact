@@ -460,8 +460,7 @@ struct MeetingEditor: View {
             if count > 0 {
                 ActionButton(countOnly ? "\(count)" : AppLanguage.transcripts(count),
                              systemImage: countOnly ? "doc.text" : nil, kind: .quiet) {
-                    navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                    navigation.page = .transcripts
+                    navigation.open(notes: TranscriptFilter(meetingID: meeting.id))
                 }
                 .help(countOnly ? AppLanguage.transcripts(count) : "")
             }

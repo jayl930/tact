@@ -48,6 +48,17 @@ public enum FileFinder {
         try? URL(fileURLWithPath: path).bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
+    /// The file is in iCloud and not on this Mac: reading it would download it, and wait for that.
+    public static func isOnlyInCloud(_ path: String) -> Bool {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        return values?.ubiquitousItemDownloadingStatus == .notDownloaded
+    }
+
+    /// Asks macOS to bring such a file to this Mac, without waiting for it.
+    static func download(_ path: String) {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
+    }
+
     /// The Mac's Trash, a drive's, or Obsidian's own.
     static func isInTrash(_ url: URL) -> Bool {
         url.pathComponents.contains { [".Trash", ".Trashes", ".trash"].contains($0) }
@@ -170,7 +181,16 @@ extension Library {
         guard !looks.isEmpty else {
             return
         }
-        let followed = await Task.detached(priority: .userInitiated) { Self.follow(looks) }.value
+        let followed = await Task.detached(priority: .userInitiated) {
+            let followed = Self.follow(looks)
+            // A file of Tact's that is only in iCloud will be needed here: a change to the note writes it.
+            for look in followed where look.hash != nil {
+                if let path = look.found, FileFinder.isOnlyInCloud(path) {
+                    FileFinder.download(path)
+                }
+            }
+            return followed
+        }.value
         apply(followed.filter { $0.found != nil })
         let missing = followed.filter { $0.found == nil }
         guard !missing.isEmpty else {
@@ -187,6 +207,39 @@ extension Library {
             return
         }
         apply(await Task.detached(priority: .utility) { Self.follow(looks) }.value.filter { $0.found != nil })
+    }
+
+    /// A folder is somewhere else now, with its files: the transcripts and summaries saved in it are where they were in
+    /// it, and still Tact's to write. Both paths are without a slash at the end. A file that isn't there stays as
+    /// it is known.
+    public func filesMoved(from old: String, to new: String) throws {
+        for recording in recordings {
+            let transcript = Self.place(of: recording.exportPath, from: old, to: new)
+            let summary = Self.place(of: recording.summaryPath, from: old, to: new)
+            guard transcript != nil || summary != nil else {
+                continue
+            }
+            try update(recording.id) {
+                if let transcript {
+                    $0.exportPath = transcript
+                    $0.exportBookmark = FileFinder.bookmark(for: transcript)
+                }
+                if let summary {
+                    $0.summaryPath = summary
+                    $0.summaryBookmark = FileFinder.bookmark(for: summary)
+                }
+            }
+        }
+    }
+
+    /// Where a file from somewhere in `old` is in `new`, if it is there. Swift takes a Korean name for the same
+    /// however its letters are put together, which differs between a path that was picked and one that was read.
+    private static func place(of path: String?, from old: String, to new: String) -> String? {
+        guard let path, path.hasPrefix(old + "/") else {
+            return nil
+        }
+        let place = new + String(path.dropFirst(old.count))
+        return FileManager.default.fileExists(atPath: place) ? place : nil
     }
 
     private func looks(for recording: Recording) -> [FileLook] {

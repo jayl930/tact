@@ -144,7 +144,7 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private var peopleGrid: some View {
-        let people = pickedFirst(people.filter { matches($0.name) }) { [$0.id] }
+        let people = shownPeople
         if people.isEmpty {
             empty(self.people.isEmpty ? tr("Add people in Tact first", "Tact에서 사람을 먼저 추가해 주세요") : tr("No match", "결과 없음"))
         } else {
@@ -160,7 +160,7 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private var groupGrid: some View {
-        let groups = pickedFirst(library.groups.filter { matches($0.name) }, members: members)
+        let groups = shownGroups
         if groups.isEmpty {
             empty(library.groups.isEmpty ? tr("No groups yet", "아직 그룹이 없어요") : tr("No match", "결과 없음"))
         } else {
@@ -173,6 +173,9 @@ struct PeoplePicker: View {
             }
         }
     }
+
+    private var shownPeople: [Person] { pickedFirst(people.filter { matches($0.name) }) { [$0.id] } }
+    private var shownGroups: [PersonGroup] { pickedFirst(library.groups.filter { matches($0.name) }, members: members) }
 
     /// The picked ones first, in the order they were picked (the order of `ids`), then the rest as
     /// they were.
@@ -202,19 +205,21 @@ struct PeoplePicker: View {
         library.members(of: group).filter { !$0.isMe }.map(\.id)
     }
 
-    /// Return picks (or unpicks) the first one found, then starts the next search.
+    /// Return picks the first one shown that isn't picked yet, or unpicks the first when all are, then starts the
+    /// next search.
     private func pickFirst() {
         guard !search.trimmingCharacters(in: .whitespaces).isEmpty else {
             return
         }
-        let found = switch tab {
-        case .people: people.first { matches($0.name) }.map { [$0.id] }
-        case .groups: library.groups.first { matches($0.name) }.map(members)
+        let shown: [[UUID]] = switch tab {
+        case .people: shownPeople.map { [$0.id] }
+        case .groups: shownGroups.map(members).filter { !$0.isEmpty }
         }
-        guard let found, !found.isEmpty else {
+        let isPicked = { (members: [UUID]) in members.allSatisfy(ids.contains) }
+        guard let found = shown.first(where: { !isPicked($0) }) ?? shown.first else {
             return
         }
-        let on = found.allSatisfy(ids.contains)
+        let on = isPicked(found)
         if on || AttendeeLimit.fits(found, with: ids) {
             toggle(found, on: !on)
             search = ""

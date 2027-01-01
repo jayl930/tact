@@ -1,5 +1,6 @@
 import DesignSystem
 import SwiftUI
+import TactCore
 
 /// The screen icon at the top left of the popover.
 struct PresentationToggle: View {
@@ -110,6 +111,30 @@ private struct LinesShape: Shape {
                 path.move(to: CGPoint(x: rect.minX + 2.5, y: rect.minY + y))
                 path.addLine(to: CGPoint(x: rect.minX + end, y: rect.minY + y))
             }
+        }
+    }
+}
+
+extension PopoverModel {
+    /// The meeting the two switches at the top are for: the one the recording under way started as, or the
+    /// shown one.
+    private var switchedID: Meeting.ID? {
+        app.recorder.active == nil ? meeting?.id : app.recorder.startedAs
+    }
+
+    var offersLive: Bool { !app.settings.liveTextOff }
+    var showsLive: Bool { app.switches.showsLive(in: switchedID) }
+    var presentation: Bool { app.switches.presentation(in: switchedID) }
+
+    /// Kept with the meeting, like its people; the recording under way follows at once.
+    func toggleLive() {
+        app.switches.setShowsLive(!showsLive, in: switchedID)
+    }
+
+    func togglePresentation() {
+        app.switches.setPresentation(!presentation, in: switchedID)
+        if presentation, !app.recorder.isRecording {
+            app.presentation.askPermission(for: switchedID)
         }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 import TactCore
 
 /// Picks a person from the popover's grid of people with a search: who a voice in Teach voices is, or
-/// who to add to a group. Typing a name nobody has yet offers to add them.
+/// who to add to a group, where it stays open for the next one. Typing a name nobody has yet offers to add them.
 struct VoicePersonPicker: View {
     @Environment(Library.self) private var library
     /// Who the voice is now, ringed.
@@ -48,7 +48,7 @@ struct VoicePersonPicker: View {
                             .foregroundStyle(Palette.secondary)
                             .frame(width: 30, height: 30)
                             .overlay(Circle().strokeBorder(Palette.off, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
-                        Text(library.people.isEmpty ? tr("No one else available", "등록된 사람이 없어요") : tr("No one with that name yet", "일치하는 이름이 없어요"))
+                        Text(nobody)
                             .textRole(.small)
                             .foregroundStyle(Palette.secondary)
                     }
@@ -69,20 +69,9 @@ struct VoicePersonPicker: View {
             HStack(spacing: 8) {
                 ActionButton(closeTitle ?? tr("Cancel", "취소"), kind: .quiet, action: cancel)
                 Spacer(minLength: 0)
-                Button(action: addNew) {
-                    Text(typed.isEmpty ? tr("New person", "새로 추가") : tr("Add “\(typed)”", "\"\(typed)\" 추가"))
-                        .textRole(.secondary, emphasized: true)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: 160)
-                        .frame(height: 24)
-                        .foregroundStyle(offerNew ? Palette.buttonForeground : Palette.text)
-                        .background(offerNew ? Palette.buttonBackground : Palette.control, in: Capsule())
-                        .contentShape(Capsule())
+                if !isThere {
+                    newButton
                 }
-                .buttonStyle(.pressable)
-                .fixedSize()
             }
         }
         .padding(12)
@@ -92,6 +81,29 @@ struct VoicePersonPicker: View {
                 .fill(Palette.tile)
                 .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
         }
+        // Someone was added: the next one is searched for.
+        .onChange(of: excluded) { old, new in
+            if !new.isSubset(of: old) {
+                search = ""
+            }
+        }
+    }
+
+    private var newButton: some View {
+        Button(action: addNew) {
+            Text(typed.isEmpty ? tr("New person", "새로 추가") : tr("Add “\(typed)”", "\"\(typed)\" 추가"))
+                .textRole(.secondary, emphasized: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: 160)
+                .frame(height: 24)
+                .foregroundStyle(offerNew ? Palette.buttonForeground : Palette.text)
+                .background(offerNew ? Palette.buttonBackground : Palette.control, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.pressable)
+        .fixedSize()
     }
 
     private var typed: String { search.trimmingCharacters(in: .whitespaces) }
@@ -104,8 +116,23 @@ struct VoicePersonPicker: View {
         }
     }
 
+    /// Whoever has just the typed name, whatever its case.
+    private var named: Person? { typed.isEmpty ? nil : library.person(named: typed) }
+
+    /// That name is someone's who is there already, so there is nobody to pick and nobody to make.
+    private var isThere: Bool { named.map { excluded.contains($0.id) } ?? false }
+
     /// A typed name that matches nobody is the obvious next step.
-    private var offerNew: Bool { !typed.isEmpty && found.isEmpty }
+    private var offerNew: Bool { !typed.isEmpty && found.isEmpty && !isThere }
+
+    /// Why there are no faces.
+    private var nobody: String {
+        if isThere {
+            return tr("Already added.", "이미 추가된 사람이에요.")
+        }
+        return library.people.isEmpty ? tr("No one else available", "등록된 사람이 없어요")
+            : tr("No one with that name yet", "일치하는 이름이 없어요")
+    }
 
     private func cell(_ person: Person) -> some View {
         let mine = person.id == current
@@ -127,9 +154,15 @@ struct VoicePersonPicker: View {
         .accessibilityAddTraits(mine ? .isSelected : [])
     }
 
-    /// Return picks the only one found, or adds the typed name when nobody has it.
+    /// Return picks whoever has just this name, also when others have it in theirs, or the only one found.
+    /// It adds the typed name when nobody has it.
     private func pickFirst() {
-        if found.count == 1, let person = found.first, !typed.isEmpty {
+        guard !typed.isEmpty else {
+            return
+        }
+        let found = found
+        let named = named
+        if let person = found.first(where: { $0.id == named?.id }) ?? (found.count == 1 ? found.first : nil) {
             pick(person.id)
         } else if offerNew {
             addNew()

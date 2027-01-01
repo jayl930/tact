@@ -38,15 +38,18 @@ final class RecorderController {
     private(set) var takesMacSound = false
     /// Why the last recording didn't start or ended early, for the popover. Saved in English.
     private(set) var lastError: String?
-    /// The mic has given nothing since it started.
+    /// The mic stopped, and starting it again didn't help so far.
+    private(set) var micLost = false
+    /// The mic gives nothing but digital silence.
     private(set) var micSilent = false
     /// What is wrong with system audio, until it is back.
     private(set) var systemAudioWarning: RecordingWarning?
-    /// The disk of the recordings got nearly full during this one.
+    /// The disk of the recordings is nearly full.
     private(set) var isLowOnSpace = false
-    /// Shown under the timer.
+    /// Shown under the timer: the one that says most.
     var warning: RecordingWarning? {
-        micSilent ? .micSilent : systemAudioWarning ?? (isLowOnSpace ? .lowSpace : nil)
+        // One that is lost is silent too.
+        micLost ? .micLost : micSilent ? .micSilent : systemAudioWarning ?? (isLowOnSpace ? .lowSpace : nil)
     }
     /// On the audio's clock, which stands still while the Mac sleeps, so the timer matches the recording.
     private var startedAt: Double?
@@ -81,6 +84,8 @@ final class RecorderController {
     @ObservationIgnored private var session: RecordingSession?
     /// The devices being started. Stop cancels it and waits for it, so it is always over before the next Record.
     @ObservationIgnored private var starting: Task<Void, Never>?
+    /// The card said that the mic is silent. Once per recording: someone may mute it all the time.
+    @ObservationIgnored private var toldMicSilent = false
     /// Looks at the disk while it records.
     @ObservationIgnored private var spaceWatch: Task<Void, Never>?
     /// The recording being started or made. A new one on every Record, so anything still arriving from an
@@ -143,7 +148,8 @@ final class RecorderController {
         active = draft
         startedAs = draft.meetingID
         startedInAutomatic = draft.mode == .auto
-        // Automatic does without when macOS doesn't allow it, or it doesn't start, and says nothing.
+        // Automatic does without when macOS doesn't allow it, which the popover says before, or when it doesn't
+        // start, which is told once that is known.
         takesMacSound = draft.mode.needsSystemAudio || draft.mode.capturesSystemAudio && RecordingAccess.allowsSystemAudio
         lastError = nil
         systemAudioWarning = nil
@@ -242,7 +248,9 @@ final class RecorderController {
             live.end()
             spaceWatch?.cancel()
             isLowOnSpace = false
+            micLost = false
             micSilent = false
+            toldMicSilent = false
             systemAudioWarning = nil
             active = nil
             startedAs = nil
@@ -289,9 +297,10 @@ final class RecorderController {
             return
         }
         startedAt = HostClock.now
-        // Not after Stop: the mode would dim on a card that is on its way out.
-        if state == .starting {
-            takesMacSound = session.recordsSystemAudio
+        // Automatic goes on without it. Not after Stop: the mode would dim on a card that is on its way out.
+        if state == .starting, takesMacSound, !session.recordsSystemAudio {
+            takesMacSound = false
+            warn(.systemAudioLost, .systemAudioLost)
         }
         if !takesMacSound {
             // Another mode may have been picked before that was known.
@@ -323,16 +332,21 @@ final class RecorderController {
         }
     }
 
-    /// Looks at the disk now and every minute, until less than 1 GB is free: that is told once, and the recording
-    /// goes on. The folder is there by now, also for the first recording.
+    /// Looks at the disk now and every minute. Less than 1 GB free is told, and the recording goes on; it is
+    /// taken back once there is a little more than that again, so it doesn't come and go. The folder is there
+    /// by now, also for the first recording.
     private func watchSpace() {
         spaceWatch = Task { [recordingsDirectory] in
             while !Task.isCancelled {
                 let free = await Task.detached(priority: .utility) { recordingsDirectory.freeSpace }.value
-                if let free, free < 1_000_000_000, !Task.isCancelled {
-                    isLowOnSpace = true
-                    onNotice?(.lowSpace)
-                    return
+                if let free, !Task.isCancelled {
+                    if !isLowOnSpace, free < 1_000_000_000 {
+                        isLowOnSpace = true
+                        onNotice?(.lowSpace)
+                    } else if isLowOnSpace, free > 1_200_000_000 {
+                        isLowOnSpace = false
+                        onNoticeOver?([.lowSpace])
+                    }
                 }
                 try? await Task.sleep(for: .seconds(60))
             }
@@ -449,6 +463,19 @@ final class RecorderController {
         onNoticeOver?([.systemAudioLost, .systemAudioSilent])
     }
 
+    private func micIsOff(_ isOff: Bool) {
+        micSilent = isOff
+        guard isOff else {
+            onNoticeOver?([.micSilent])
+            return
+        }
+        if !toldMicSilent {
+            toldMicSilent = true
+            onNotice?(.micSilent)
+        }
+        RecordingNotification.micOff.post()
+    }
+
     private func handle(_ event: RecordingSession.Event, from id: UUID) {
         guard id == recordingID else {
             return
@@ -457,54 +484,37 @@ final class RecorderController {
         case .sourceLost(_, nothingLeft: true):
             send(.captureLost("Recording stopped because no audio was detected. Everything up to that point was saved."))
         case .sourceLost(.microphone, _):
-            Notifier.post(
-                title: tr("The microphone stopped", "마이크가 끊겼어요"),
-                body: tr("Tact is still recording system audio.", "시스템 오디오는 계속 녹음하고 있어요.")
-            )
+            if !micLost {
+                micLost = true
+                onNotice?(.micLost)
+            }
+            RecordingNotification.micLost.post()
         case .sourceLost(.systemAudio, _):
             warn(.systemAudioLost, .systemAudioLost)
-            Notifier.post(
-                title: tr("System audio stopped", "시스템 오디오가 끊겼어요"),
-                body: tr("Tact is still recording your microphone.", "마이크는 계속 녹음하고 있어요.")
-            )
+            RecordingNotification.systemAudioLost.post()
         case .writeFailed(let reason):
             send(.captureLost("Recording stopped: the audio couldn't be saved. \(reason)"))
         case .usingDefaultMicrophone:
-            Notifier.post(
-                title: tr("Your microphone isn't connected", "선택한 마이크가 연결되어 있지 않아요"),
-                body: tr("Tact is recording with the Mac's default microphone.", "Mac 기본 마이크로 녹음하고 있어요.")
-            )
+            RecordingNotification.defaultMicrophone.post()
         case .sourceSilent(.microphone):
             // Already told, when it gives no sound at all.
-            guard !micSilent else {
-                return
+            if !micSilent {
+                RecordingNotification.micSilent.post()
             }
-            Notifier.post(
-                title: tr("Microphone is silent", "마이크 소리가 들리지 않아요"),
-                body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
-                         "녹음 중이지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
-            )
-        case .micOff(let off):
-            micSilent = off
-            if off {
-                Notifier.post(
-                    title: tr("Microphone is silent", "마이크 소리가 들리지 않아요"),
-                    body: tr("Tact is recording but hears nothing. Check that the mic isn't muted and the MacBook's lid is open.",
-                             "녹음 중이지만 소리가 들어오지 않아요. 마이크 음소거 여부나 MacBook 덮개가 열려 있는지 확인해 주세요.")
-                )
-            }
+        case .micOff(let isOff):
+            micIsOff(isOff)
         case .sourceSilent(.systemAudio) where active?.mode.needsSystemAudio != true:
             // As it should be in person, which Automatic may turn out to be.
             break
         case .sourceSilent(.systemAudio):
-            warn(.systemAudioSilent, .systemAudioSilent)
-            Notifier.post(
-                title: tr("System audio is silent", "시스템 오디오 소리가 들리지 않아요"),
-                body: tr("Tact is recording but hears nothing. Check that it isn't muted.",
-                         "녹음 중이지만 소리가 들어오지 않아요. 음소거되어 있는지 확인해 주세요.")
-            )
+            // Already told when it was lost.
+            if systemAudioWarning != .systemAudioLost {
+                warn(.systemAudioSilent, .systemAudioSilent)
+                RecordingNotification.systemAudioSilent.post()
+            }
         case .sourceBack(.microphone):
-            break
+            micLost = false
+            onNoticeOver?([.micLost])
         case .sourceBack(.systemAudio):
             systemAudioIsBack()
         case .slept:

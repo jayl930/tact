@@ -75,10 +75,11 @@ public enum AlliClient {
 
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: AlliConnection, key: String, values: [PluginValue: String],
-                                 timeout: TimeInterval = PluginClient.summaryTimeout) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = PluginClient.summaryTimeout,
+                                 waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
         switch request(connection, key: key, values: values, timeout: timeout) {
         case .success(let request):
-            return await PluginClient.exchange(request).flatMap { summary(status: $0.status, answer: $0.data) }
+            return await PluginClient.exchange(request, waitsForNetwork: waitsForNetwork).flatMap { summary(status: $0.status, answer: $0.data) }
         case .failure(let failure):
             return .failure(failure)
         }

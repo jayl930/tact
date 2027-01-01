@@ -194,8 +194,9 @@ struct SummaryView: View {
             }
         }
         HStack(spacing: Space.small) {
-            // The settings of the one that failed, whichever is picked for the next try.
-            if library.plugins.contains(where: { $0.id == asked }) {
+            // The settings of the one that failed, whichever is picked for the next try. They are no help
+            // when its summary came but couldn't be saved.
+            if failure != .notSaved, library.plugins.contains(where: { $0.id == asked }) {
                 ActionButton(tr("Open plugin settings", "플러그인 설정 열기"), kind: .quiet) {
                     navigation.plugin = asked
                     navigation.page = .plugins

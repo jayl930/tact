@@ -18,6 +18,8 @@ final class PluginRunner {
     /// When the test that runs now started, and how long the last one that ended took.
     private(set) var testStarted: [UUID: Date] = [:]
     private(set) var testTook: [UUID: TimeInterval] = [:]
+    /// Told how a plugin was before it was changed, tested or deleted: summaries may be asked of it or wait for it.
+    @ObservationIgnored var onChange: ((Plugin) -> Void)?
     /// The user's own Codex and Claude Code, for the plugins that run them.
     @ObservationIgnored private let codex = CLIInfo(.codex)
     @ObservationIgnored private let claude = CLIInfo(.claude)
@@ -54,9 +56,22 @@ final class PluginRunner {
         if var current = library.plugins.first(where: { $0.id == plugin.id }) {
             current.testedAt = nil
             forgetTest(of: plugin.id)
-            try? library.update(current)
+            update(current)
         }
         return saved
+    }
+
+    /// Saves a change to a plugin as it is now: an answer, or a field's last write, can come after a view
+    /// was made.
+    func change(_ id: Plugin.ID, _ edit: (inout Plugin) -> Void) {
+        guard let current = library.plugins.first(where: { $0.id == id }) else {
+            return
+        }
+        var changed = current
+        edit(&changed)
+        if changed != current {
+            save(changed)
+        }
     }
 
     /// Saves a change to a plugin. A change to where or how it sends means it has to pass its test again.
@@ -66,16 +81,23 @@ final class PluginRunner {
     func save(_ plugin: Plugin) {
         var plugin = plugin
         guard let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.needsTest(after: old) else {
-            try? library.update(plugin)
+            update(plugin)
             return
         }
         plugin.testedAt = nil
         forgetTest(of: plugin.id)
-        try? library.update(plugin)
+        update(plugin)
         let picked = plugin.chosenModel ?? ""
         if plugin.tool != nil || !picked.isEmpty && picked != old.chosenModel {
             test(plugin)
         }
+    }
+
+    private func update(_ plugin: Plugin) {
+        guard let old = library.plugins.first(where: { $0.id == plugin.id }), (try? library.update(plugin)) != nil else {
+            return
+        }
+        onChange?(old)
     }
 
     /// Sends the made-up meeting, never a real one, and reads what comes back.
@@ -117,9 +139,12 @@ final class PluginRunner {
             plugin.testedAt = Date()
         case .failure(let failure):
             tests[id] = .failed(failure)
-            plugin.testedAt = nil
+            // One that worked as it is now still does: it stays in use, and the failure shows.
+            if !failure.isTemporary {
+                plugin.testedAt = nil
+            }
         }
-        try? library.update(plugin)
+        update(plugin)
     }
 
     private func forgetTest(of id: UUID) {
@@ -133,7 +158,9 @@ final class PluginRunner {
     func delete(_ plugin: Plugin) {
         forgetTest(of: plugin.id)
         secrets.set([:], of: plugin.id)
-        _ = try? library.delete(plugin)
+        if (try? library.delete(plugin)) != nil {
+            onChange?(plugin)
+        }
     }
 }
 
@@ -157,6 +184,7 @@ extension PluginFailure {
         case .invalidInputs: tr("App doesn't accept these variable names", "앱에서 지원하지 않는 변수 이름이에요")
         case .cli(let tool, let failure): failure.title(tool)
         case .model(let failure): failure.title
+        case .notSaved: tr("Couldn’t save the summary. Check your free space.", "요약을 저장하지 못했어요. 저장 공간을 확인해 주세요.")
         }
     }
 

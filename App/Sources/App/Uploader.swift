@@ -17,6 +17,8 @@ final class Uploader {
     private(set) var error: String?
     /// A file that was dropped or chosen but has no audio Tact can read.
     private(set) var unreadable: URL?
+    /// More than one file was dropped, and only the first was taken.
+    private(set) var leftOthers = false
     var choice = Choice()
 
     /// What was picked for the file: a saved meeting, or a new one with a name and people.
@@ -51,12 +53,14 @@ final class Uploader {
 
     var isRunning: Bool { recordingID != nil }
 
-    func pick(_ url: URL) {
-        guard !isRunning else {
+    /// Takes the first of them.
+    func pick(_ urls: [URL]) {
+        guard let url = urls.first, !isRunning else {
             return
         }
         error = nil
         unreadable = nil
+        leftOthers = urls.count > 1
         opening?.cancel()
         // Finding the length of a long file takes a moment.
         opening = Task {
@@ -82,6 +86,7 @@ final class Uploader {
         file = nil
         error = nil
         unreadable = nil
+        leftOthers = false
     }
 
     /// Copies the file into the library, then queues it like a recording.
@@ -92,6 +97,7 @@ final class Uploader {
         let id = UUID()
         recordingID = id
         error = nil
+        leftOthers = false
         let directory = audioDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
         let target = directory.appendingPathComponent("mic.\(file.url.pathExtension.isEmpty ? "m4a" : file.url.pathExtension)")
         copying = Task {

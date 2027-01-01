@@ -25,17 +25,20 @@ public enum ModelClient {
 
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: ModelConnection, key: String, values: [PluginValue: String],
-                                 timeout: TimeInterval) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
         switch request(connection, key: key, values: values, timeout: timeout) {
         case .success(let request):
-            return await exchange(request).flatMap { summary(connection.service, status: $0.status, answer: $0.data) }
+            return await exchange(request, waitsForNetwork: waitsForNetwork).flatMap {
+                summary(connection.service, status: $0.status, answer: $0.data)
+            }
         case .failure(let failure):
             return .failure(failure)
         }
     }
 
-    private static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
-        await PluginClient.exchange(request).mapError { timed($0, after: request.timeoutInterval) }
+    private static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async
+        -> Result<(status: Int, data: Data), PluginFailure> {
+        await PluginClient.exchange(request, waitsForNetwork: waitsForNetwork).mapError { timed($0, after: request.timeoutInterval) }
     }
 
     /// A model's timeout says how long Tact waited.

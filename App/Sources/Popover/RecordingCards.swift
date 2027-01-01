@@ -61,10 +61,33 @@ extension PopoverModel {
         }
     }
 
-    private func atOnce(_ change: () -> Void) {
+    func atOnce(_ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+
+    /// Stop came before the mic gave any sound, so there is no recording: the popover's card says what its card
+    /// said, also where that was changed since Record.
+    func takeOver(_ cards: PopoverModel) {
+        if cards.meeting == nil {
+            newTitle = cards.newTitle
+            newAttendees = cards.newAttendees
+            newOthers = cards.newOthers
+        }
+        // What is the same still follows the meeting and Settings.
+        let (own, last) = (draft, cards.draft)
+        var override = overrides[meeting?.id] ?? Override()
+        if last.mode != own.mode {
+            override.mode = last.mode
+        }
+        if last.language != own.language {
+            override.language = last.language
+        }
+        if last.folderID != own.folderID {
+            override.place = SavePlace(app.library.folder(last.folderID))
+        }
+        overrides[meeting?.id] = override
     }
 
     /// The cards the keyboard is for, and a folder just added.

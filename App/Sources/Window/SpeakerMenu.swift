@@ -103,6 +103,7 @@ struct SpeakerAvatar: View {
 struct SpeakerMenu: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Deletions.self) private var deletions
     @Environment(VoiceTeacher.self) private var teacher
     let recording: Recording
     let result: MeetingResult
@@ -155,8 +156,8 @@ struct SpeakerMenu: View {
     @ViewBuilder private var splitRow: some View {
         if splits {
             MenuRow(title: tr("Split combined voices", "목소리 다시 나누기")) {
-                let language = Languages.name(recording.language)
-                if (try? queue.split(recording.id, speaker: group.main.index, languageName: language)) != nil {
+                deletions.change(recording.id, .split) {
+                    try queue.split(recording.id, speaker: group.main.index, languageName: Languages.name(recording.language))
                     teacher.wasSplit(group, in: recording.id)
                 }
             } icon: {

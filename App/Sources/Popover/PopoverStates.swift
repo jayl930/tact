@@ -2,10 +2,19 @@ import DesignSystem
 import SwiftUI
 import TactCore
 
-/// The popover before the models are installed: what is missing, and the way to the setup page.
-/// While they download it shows how far along they are.
+/// The popover before the models are ready: what is missing, and the way to the setup page.
+/// While they download, and while macOS optimizes the one that transcribes, it shows how far along that is.
 struct SetupCard: View {
+    private enum Step {
+        case start
+        case downloading(Double)
+        case optimizing(Double)
+        case couldNotOptimize
+        case needsOtherModel
+    }
+
     @Environment(ModelStore.self) private var models
+    @Environment(NeuralEngineStore.self) private var neuralEngine
     @Environment(AppSettings.self) private var settings
     @Environment(\.appActions) private var actions
 
@@ -16,7 +25,7 @@ struct SetupCard: View {
                 .frame(width: 28, height: 28)
                 // The name is beside it; the mark itself says nothing more.
                 .accessibilityHidden(true)
-            Text(fraction == nil ? tr("Finish setting up Tact", "초기 설정을 마쳐 주세요") : tr("Setting up Tact", "Tact 설정 중"))
+            Text(title)
                 .font(.system(size: 15, weight: .semibold))
                 .padding(.top, 4)
             Text(note)
@@ -30,7 +39,7 @@ struct SetupCard: View {
             if let fraction {
                 ProgressBar(fraction: fraction).frame(width: 200).padding(.top, 6)
             }
-            ActionButton(fraction == nil ? tr("Open setup", "설정 열기") : tr("Show progress", "진행 상황 보기")) { actions.openWindow() }
+            button
                 .padding(.top, 8)
         }
         .frame(maxWidth: .infinity)
@@ -38,18 +47,68 @@ struct SetupCard: View {
         .padding(.bottom, 6)
     }
 
-    /// How far the models still to come are, or nil when nothing is downloading.
+    /// The same order as on the setup page.
+    private var step: Step {
+        let isInstalled = models.isInstalled(settings.modelID)
+        if neuralEngine.failed(settings.modelID), isInstalled {
+            return neuralEngine.needsOtherVersion ? .needsOtherModel : .couldNotOptimize
+        }
+        let progress = neuralEngine.progress(of: settings.modelID)
+        if progress != nil || (isInstalled && models.speakerModelsInstalled) {
+            return .optimizing(progress ?? 0)
+        }
+        let download = models.downloading[settings.modelID]?.fraction ?? models.speakerProgress
+        return download.map(Step.downloading) ?? .start
+    }
+
+    /// How far it is, or nil when nothing runs.
     private var fraction: Double? {
-        models.downloading[settings.modelID]?.fraction ?? models.speakerProgress
+        switch step {
+        case .downloading(let fraction), .optimizing(let fraction): fraction
+        case .start, .couldNotOptimize, .needsOtherModel: nil
+        }
+    }
+
+    private var title: String {
+        switch step {
+        case .start: tr("Finish setting up Tact", "초기 설정을 마쳐 주세요")
+        case .downloading: tr("Setting up Tact", "Tact 설정 중")
+        case .optimizing: tr("Optimizing for this Mac", "이 Mac에 맞게 최적화 중")
+        case .couldNotOptimize: tr("Couldn’t finish optimizing", "최적화에 실패했어요")
+        case .needsOtherModel: tr("This Mac needs a different model", "다른 버전의 모델이 필요해요")
+        }
     }
 
     private var note: String {
-        guard let fraction else {
+        switch step {
+        case .start:
             return tr("Download the speech models before you start recording.", "녹음하려면 먼저 음성 모델을 다운로드해야 해요.")
+        case .downloading(let fraction):
+            let percent = Int(fraction * 100)
+            return tr("Downloading speech model · \(percent)%. Ready to record once complete.",
+                      "음성 모델 다운로드 중 · \(percent)%. 완료되면 녹음할 수 있어요.")
+        case .optimizing:
+            return tr("Takes a few minutes. Only runs once.", "몇 분 소요 · 처음 한 번만 진행돼요.")
+        case .couldNotOptimize:
+            return tr("The model is already downloaded. Only the final optimization step will run again.",
+                      "모델 다운로드는 끝났어요. 마지막 최적화 단계만 다시 진행해요.")
+        case .needsOtherModel:
+            let size = ModelCatalog.gpu.size
+            return tr("Same accuracy. This requires an additional \(size) download.",
+                      "정확도는 그대로예요. 호환되는 모델(\(size))을 추가로 다운로드해요.")
         }
-        let percent = Int(fraction * 100)
-        return tr("Downloading speech model · \(percent)%. Ready to record once complete.",
-                  "음성 모델 다운로드 중 · \(percent)%. 완료되면 녹음할 수 있어요.")
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        switch step {
+        case .start, .needsOtherModel:
+            ActionButton(tr("Open setup", "설정 열기")) { actions.openWindow() }
+        case .downloading, .optimizing:
+            ActionButton(tr("Show progress", "진행 상황 보기")) { actions.openWindow() }
+        case .couldNotOptimize:
+            ActionButton(tr("Retry", "다시 시도")) { neuralEngine.retry() }
+        }
     }
 }
 

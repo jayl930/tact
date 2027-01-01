@@ -132,6 +132,10 @@ public final class Summarizer {
     @ObservationIgnored private var running: [Recording.ID: Task<Void, Never>] = [:]
     /// Which of its summaries each one being made is: a step told by an earlier one is not its own.
     @ObservationIgnored private var runs: [Recording.ID: UUID] = [:]
+    /// The plugin each one being made was asked of.
+    @ObservationIgnored private var asked: [Recording.ID: Plugin.ID] = [:]
+    /// Held while the Mac has to stay awake for a summary.
+    @ObservationIgnored private(set) var activity: (any NSObjectProtocol)?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Summary")
 
     public init(
@@ -168,6 +172,7 @@ public final class Summarizer {
             stopWaiting(id)
         }
         states[id] = .making(plugin.name)
+        asked[id] = plugin.id
         startedAt[id] = now()
         let current = UUID()
         runs[id] = current
@@ -177,6 +182,7 @@ public final class Summarizer {
         Task {
             for await step in told where runs[id] == current {
                 steps[id] = step
+                stayAwake()
             }
         }
         running[id] = Task { [send] in
@@ -187,6 +193,19 @@ public final class Summarizer {
             if !Task.isCancelled {
                 finish(id, plugin: plugin, answer, languageName: languageName)
             }
+        }
+        stayAwake()
+    }
+
+    /// The Mac doesn't fall asleep while a summary is being made, but it may while all there are wait for
+    /// something else. One in line for Codex or Claude Code counts: the one before it is being made.
+    private func stayAwake() {
+        let isMaking = asked.keys.contains { steps[$0] != .waiting }
+        if isMaking, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Summarizing a meeting")
+        } else if !isMaking, let held = activity {
+            ProcessInfo.processInfo.endActivity(held)
+            activity = nil
         }
     }
 
@@ -209,25 +228,39 @@ public final class Summarizer {
     private func clear(_ id: Recording.ID) {
         running[id] = nil
         runs[id] = nil
+        asked[id] = nil
         startedAt[id] = nil
         steps[id] = nil
+        stayAwake()
     }
 
     private func finish(_ id: Recording.ID, plugin: Plugin, _ answer: Result<String, PluginFailure>, languageName: String) {
         clear(id)
+        states[id] = nil
+        // Deleted meanwhile: there is nothing to say about it.
+        guard let recording = library.recording(id) else {
+            return
+        }
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)
             stopWaiting(id)
             onFailure?(id, plugin, failure)
         case .success(let text):
-            states[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
-            let folder = library.recording(id).flatMap(place)
-            try? library.update(id) {
-                $0.summary = summary
-                $0.summaryFolderID = folder
-                $0.summaryWaiting = nil
+            let folder = place(of: recording)
+            do {
+                try library.update(id) {
+                    $0.summary = summary
+                    $0.summaryFolderID = folder
+                    $0.summaryWaiting = nil
+                }
+            } catch {
+                // What a rule asked for goes on waiting, so it is asked for again.
+                logger.error("Could not save a summary: \(error.localizedDescription, privacy: .public)")
+                states[id] = .failed(.notSaved, plugin: plugin.id)
+                onFailure?(id, plugin, .notSaved)
+                return
             }
             if !export(id, languageName: languageName) {
                 // Made again over a file that was edited outside Tact: keep theirs, give the new one its own file.
@@ -455,11 +488,15 @@ public final class Summarizer {
     /// The plugin its rule names, if that passed its test and is on. A meeting's own plugin that is off
     /// is never replaced by another one: that would send the meeting where it wasn't meant to go.
     public func plugin(for recording: Recording) -> Plugin? {
-        let ready = library.plugins.filter(\.isReady)
+        plugin(for: recording, where: \.isReady)
+    }
+
+    private func plugin(for recording: Recording, where canBeAsked: (Plugin) -> Bool) -> Plugin? {
         if let chosen = meeting(of: recording)?.summaryRule?.pluginID, let plugin = library.plugins.first(where: { $0.id == chosen }) {
-            return plugin.isReady ? plugin : nil
+            return canBeAsked(plugin) ? plugin : nil
         }
-        return ready.first { $0.id == defaultRule().pluginID } ?? ready.first
+        let plugins = library.plugins.filter(canBeAsked)
+        return plugins.first { $0.id == defaultRule().pluginID } ?? plugins.first
     }
 
     /// What a recording still lacks before "when ready" asks for its summary.
@@ -488,9 +525,11 @@ public final class Summarizer {
             return
         }
         let rule = rule(for: recording)
-        // Transcribed again and silent after all: there is nothing to send.
+        // Transcribed again and silent after all: there is nothing to send. Without a plugin that is switched
+        // on it ends too, so switching one on later sends no old meetings. One that only has to pass its test
+        // again is waited for.
         guard recording.summary == nil, let result = recording.result, Transcript.hasSpeech(result),
-              rule.auto != .manual else {
+              rule.auto != .manual, plugin(for: recording, where: \.isOn) != nil else {
             stopWaiting(id)
             return
         }
@@ -517,9 +556,35 @@ public final class Summarizer {
         }
     }
 
-    /// Plugins were switched off: nothing waits for a summary any more, and switching them on again
-    /// doesn't bring that back.
+    /// A plugin was changed, tested or deleted; `old` is how it was. One that can't be asked any more stops
+    /// what was asked of it, and ends the wait of what its rule names it for once it is off or gone. One
+    /// that can be asked from now on is asked for what waits for it. A new name or text changes nothing.
+    public func pluginChanged(from old: Plugin) {
+        let plugin = library.plugins.first { $0.id == old.id }
+        guard plugin == nil || plugin?.isReady != old.isReady else {
+            return
+        }
+        if plugin?.isReady != true {
+            for (id, pluginID) in asked where pluginID == old.id {
+                cancel(id)
+            }
+        }
+        if plugin?.isOn != true {
+            for recording in library.recordings where recording.summaryWaiting == true {
+                if (meeting(of: recording)?.summaryRule?.pluginID ?? defaultRule().pluginID) == old.id {
+                    stopWaiting(recording.id)
+                }
+            }
+        }
+        checkWaiting()
+    }
+
+    /// Plugins were switched off: nothing is being made or waits for a summary any more, and switching them
+    /// on again doesn't bring that back.
     public func stopAllWaiting() {
+        for id in asked.keys {
+            cancel(id)
+        }
         for recording in library.recordings where recording.summaryWaiting == true {
             stopWaiting(recording.id)
         }

@@ -54,6 +54,9 @@ struct ModelSettings: View {
                     typedModelRow
                         .transition(Motion.reveal)
                 }
+                if let failure {
+                    PluginListFailure(failure: failure)
+                }
                 if !keySaved {
                     Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
@@ -305,5 +308,17 @@ struct ModelSettings: View {
 
     private static func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Why a list of models or apps couldn't be read, said without opening its menu.
+struct PluginListFailure: View {
+    let failure: PluginFailure
+
+    var body: some View {
+        Text(tr("Couldn’t load the list. \(failure.title)", "목록을 불러오지 못했어요. \(failure.title)"))
+            .textRole(.small)
+            .foregroundStyle(Palette.warning)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

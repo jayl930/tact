@@ -48,10 +48,10 @@ struct UploadPage: View {
         .animation(Motion.fade, value: uploader.file)
         .animation(Motion.fade, value: uploader.isRunning)
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, !uploader.isRunning else {
+            guard !urls.isEmpty, !uploader.isRunning else {
                 return false
             }
-            uploader.pick(url)
+            uploader.pick(urls)
             return true
         } isTargeted: { dropTargeted = $0 }
         // ⌘O from anywhere, or ⌘N here. After this update, since the panel holds the app until it closes.
@@ -92,21 +92,22 @@ struct UploadPage: View {
 
     @ViewBuilder private var problem: some View {
         if let unreadable = uploader.unreadable {
-            Text(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Choose an audio file or a video with sound.",
-                    "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 포함된 동영상을 선택해 주세요."))
-                .textRole(.secondary)
-                .foregroundStyle(Palette.failed)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: Self.card)
-                .padding(.top, 12)
+            message(tr("Tact can’t read “\(unreadable.lastPathComponent)”. Choose an audio file or a video with sound.",
+                       "“\(unreadable.lastPathComponent)” 파일을 읽을 수 없어요. 오디오 파일이나 소리가 포함된 동영상을 선택해 주세요."))
         } else if let error = uploader.error {
-            Text(ErrorText.show(error))
-                .textRole(.secondary)
-                .foregroundStyle(Palette.failed)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: Self.card)
-                .padding(.top, 12)
+            message(ErrorText.show(error))
+        } else if uploader.leftOthers {
+            message(tr("Tact transcribes one file at a time.", "한 번에 한 파일씩 변환할 수 있어요."))
         }
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .textRole(.secondary)
+            .foregroundStyle(Palette.failed)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: Self.card)
+            .padding(.top, 12)
     }
 
     // MARK: File
@@ -167,7 +168,7 @@ struct UploadPage: View {
             return
         }
         UserDefaults.standard.set(url.deletingLastPathComponent(), forKey: "uploadFolder")
-        uploader.pick(url)
+        uploader.pick([url])
     }
 
     // MARK: Meeting
@@ -355,6 +356,7 @@ private struct TranscribeControl: View {
     @Environment(Uploader.self) private var uploader
     @Environment(ProcessingQueue.self) private var queue
     @Environment(Library.self) private var library
+    @Environment(NeuralEngineStore.self) private var neuralEngine
     let start: () -> Void
     @State private var hovering = false
 
@@ -384,7 +386,7 @@ private struct TranscribeControl: View {
     }
 
     private var progress: some View {
-        let fraction = current?.fraction ?? 0
+        let fraction = current?.fraction ?? preparing ?? 0
         return HStack(spacing: 14) {
             VStack(spacing: 8) {
                 HStack {
@@ -416,9 +418,17 @@ private struct TranscribeControl: View {
         queue.current.flatMap { $0.recordingID == uploader.recordingID ? $0.progress : nil }
     }
 
+    /// How far macOS is with the model this waits for. Nothing is transcribed meanwhile.
+    private var preparing: Double? {
+        queue.current == nil ? neuralEngine.progress : nil
+    }
+
     private var phase: String {
         if let current {
             return current.stage.title
+        }
+        if preparing != nil {
+            return tr("Optimizing for this Mac", "이 Mac에 맞게 최적화 중")
         }
         let recording = uploader.recordingID.flatMap(library.recording)
         if recording?.nextAttemptAt != nil {

@@ -3,8 +3,33 @@ import Foundation
 import os
 
 /// A program Tact starts and talks to through pipes, such as the user's own Codex or Claude Code. It runs in a process
-/// group of its own, so stopping it also stops what it started.
+/// group of its own, so stopping it also stops what it started, and nothing else would stop it when Tact quits.
 public final class ChildProcess: @unchecked Sendable {
+    /// The programs that run now.
+    public final class Running: Sendable {
+        /// By pid, which is their group's too. One that ended isn't here: its pid can be another program's.
+        let pids = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+
+        func add(_ pid: pid_t) {
+            pids.withLock { _ = $0.insert(pid) }
+        }
+
+        func remove(_ pid: pid_t) {
+            pids.withLock { _ = $0.remove(pid) }
+        }
+
+        /// Asks all of them, and everything they started, to quit. For when Tact quits itself: it waits for nothing.
+        public func stopAll() {
+            pids.withLock { pids in
+                for pid in pids {
+                    killpg(pid, SIGTERM)
+                }
+            }
+        }
+    }
+
+    public static let running = Running()
+
     /// How it ended.
     public enum Exit: Sendable, Equatable {
         case status(Int32)
@@ -23,6 +48,7 @@ public final class ChildProcess: @unchecked Sendable {
     /// something it left running still holds the pipe.
     public let lines: AsyncStream<String>
     private let input: Int32
+    private let running: Running
     private let writes = DispatchQueue(label: "Kryptic.Tact.ChildProcess.input")
     private let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -37,8 +63,9 @@ public final class ChildProcess: @unchecked Sendable {
     static let errorLimit = 16_384
 
     /// Starts `executable` with exactly these arguments and this environment, in `directory`. Nothing of
-    /// Tact's own file descriptors reaches it.
-    public init(_ executable: URL, arguments: [String], environment: [String: String], directory: URL? = nil) throws {
+    /// Tact's own file descriptors reaches it. It is one of `running` until it has ended.
+    public init(_ executable: URL, arguments: [String], environment: [String: String], directory: URL? = nil,
+                running: Running = ChildProcess.running) throws {
         let pipes = try (Self.pipe(), Self.pipe(), Self.pipe())
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
@@ -81,7 +108,9 @@ public final class ChildProcess: @unchecked Sendable {
             close(pipes.2.read)
             throw StartError.failed(spawned)
         }
+        running.add(pid)
         self.pid = pid
+        self.running = running
         input = pipes.0.write
         // A write after it quit must not stop Tact with SIGPIPE.
         _ = fcntl(input, F_SETNOSIGPIPE, 1)
@@ -259,9 +288,10 @@ public final class ChildProcess: @unchecked Sendable {
 
     private func waitForExit() {
         let pid = pid
-        DispatchQueue.global(qos: .utility).async { [state] in
+        DispatchQueue.global(qos: .utility).async { [state, running] in
             var status: Int32 = 0
             while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            running.remove(pid)
             // The macros of <sys/wait.h>: the low 7 bits name a signal, or are 0 for a normal end.
             let signal = status & 0x7F
             let exit: Exit = signal == 0 ? .status((status >> 8) & 0xFF) : .signal(signal)

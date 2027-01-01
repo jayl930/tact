@@ -2,13 +2,15 @@ import AppKit
 import Observation
 import TactCore
 
-/// Every delete in the main window, so Edit › Undo can take it back. What it takes to undo one is kept
-/// until Tact quits; a transcript's files wait in the Trash.
+/// Every delete in the main window and every change to what a note says or is called, so Edit › Undo can take it
+/// back. What it takes to undo a delete is kept until Tact quits; a transcript's files wait in the Trash.
 @MainActor
 @Observable
 final class Deletions {
     enum Kind: CaseIterable {
-        case transcript, meeting, person, group, folder, voiceClip, favorite
+        case transcript, meeting, person, group, folder, voiceClip, favorite, word
+        /// Changes to a note.
+        case text, replaceAll, speaker, split, title
 
         /// As Edit › Undo names it, in English and Korean.
         var names: (String, String) {
@@ -20,6 +22,12 @@ final class Deletions {
             case .folder: ("Remove Folder", "폴더 제거")
             case .voiceClip: ("Remove Clip", "샘플 삭제")
             case .favorite: ("Remove Favorite", "즐겨찾기 제거")
+            case .word: ("Remove Word", "단어 제거")
+            case .text: ("Edit Text", "내용 수정")
+            case .replaceAll: ("Replace All", "모두 바꾸기")
+            case .speaker: ("Change Person", "사람 바꾸기")
+            case .split: ("Split Voices", "목소리 나누기")
+            case .title: ("Rename Note", "이름 변경")
             }
         }
     }
@@ -31,6 +39,8 @@ final class Deletions {
             guard let undoManager else {
                 return
             }
+            // A change to a note holds all that the note said, so they aren't kept without end.
+            undoManager.levelsOfUndo = 100
             // Each its own ⌘Z: by itself the undo manager makes one of all that is added at once.
             undoManager.groupsByEvent = false
             for delete in deletes {
@@ -41,8 +51,11 @@ final class Deletions {
             undoManager.groupsByEvent = true
         }
     }
-    /// What can be undone, oldest first.
+    /// The deletes that can be undone, oldest first. Not the changes to notes, which hold whole transcripts: they
+    /// go with the window.
     @ObservationIgnored private var deletes: [Delete] = []
+    /// Goes up when a change to a note was undone or done again: what the page has open is about the text before.
+    private(set) var noteSteps = 0
 
     private struct Delete {
         let id = UUID()
@@ -65,17 +78,23 @@ final class Deletions {
 
     /// Returns its Markdown file when it couldn't go to the Trash.
     func delete(_ recording: Recording) -> URL? {
-        guard let removed = try? queue.delete(recording.id) else {
+        let removed: ProcessingQueue.DeletedRecording
+        do {
+            guard let gone = try queue.delete(recording.id) else {
+                return nil
+            }
+            removed = gone
+        } catch {
+            SaveTrouble.tell(error)
             return nil
         }
+        // Only now: what comes back with an undo was read while it still waited for its summary, so that is asked
+        // for again.
+        summarizer.cancel(recording.id)
         undoable(.transcript) { [self] in
             try queue.restore(removed) { Languages.name($0) }
-            // Its summary may have come while it was gone.
             summarizer.check(recording.id)
-            if navigation.page != .transcripts || !navigation.filter.matches(recording) || !navigation.transcriptSearch.isEmpty {
-                navigation.open(transcript: recording.id)
-            }
-            navigation.transcript = recording.id
+            show(recording)
         } redo: { [self] in
             _ = delete(recording)
         }
@@ -125,6 +144,29 @@ final class Deletions {
         delete(favorite, .favorite) {}
     }
 
+    /// Takes a word off the glossary. It comes back in its place, with what it was heard as.
+    func delete(_ word: Glossary.Entry, from settings: AppSettings) {
+        guard let place = settings.glossary.entries.firstIndex(where: { $0.word == word.word }) else {
+            return
+        }
+        settings.glossary.remove(word.word)
+        undoable(.word) { [navigation] in
+            settings.glossary.restore(word, at: place)
+            navigation.page = .settings
+            navigation.settingsSection = .words
+        } redo: { [self] in
+            delete(word, from: settings)
+        }
+    }
+
+    /// A note that came back, or that something in it did: a filter or a search that it isn't in makes way.
+    private func show(_ recording: Recording) {
+        if navigation.page != .transcripts || !navigation.filter.matches(recording) || !navigation.transcriptSearch.isEmpty {
+            navigation.open(transcript: recording.id)
+        }
+        navigation.transcript = recording.id
+    }
+
     private func show(_ person: Person.ID) {
         navigation.page = .people
         navigation.teaching = false
@@ -133,7 +175,11 @@ final class Deletions {
     }
 
     private func delete<Record: LibraryRecord>(_ record: Record, _ kind: Kind, restored: @escaping () -> Void) {
-        guard let deleted = try? library.delete(record) else {
+        let deleted: Deleted
+        do {
+            deleted = try library.delete(record)
+        } catch {
+            SaveTrouble.tell(error)
             return
         }
         undoable(kind) { [self] in
@@ -180,10 +226,71 @@ final class Deletions {
 
     private func explain(_ error: any Error) {
         let alert = NSAlert()
-        alert.messageText = tr("Couldn't undo", "되돌리지 못했어요")
-        alert.informativeText = error is Library.NameTaken
-            ? tr("Its name is in use.", "이미 있는 이름이에요.")
-            : error.localizedDescription
+        alert.messageText = undoManager?.isRedoing == true ? tr("Couldn't redo", "다시 실행하지 못했어요") : tr("Couldn't undo", "되돌리지 못했어요")
+        alert.informativeText = switch error {
+        case is Library.NameTaken: tr("Its name is in use.", "이미 있는 이름이에요.")
+        case is NoteChanged: tr("This note has changed since.", "그 뒤에 내용이 바뀐 기록이에요.")
+        default: error.localizedDescription
+        }
         alert.runModal()
+    }
+}
+
+// MARK: Changes to a note
+
+extension Deletions {
+    /// Makes a change to what a note says or is called, for ⌘Z to take back. False when it couldn't be saved, which
+    /// it says.
+    @discardableResult
+    func change(_ id: Recording.ID, _ kind: Kind, _ make: () throws -> Void) -> Bool {
+        do {
+            try undoable(kind, in: id, make)
+            return true
+        } catch {
+            SaveTrouble.tell(error)
+            return false
+        }
+    }
+
+    /// Undoing it goes through here too: registered meanwhile, that is what ⇧⌘Z does, and the other way round.
+    private func undoable(_ kind: Kind, in id: Recording.ID, _ change: () throws -> Void) throws {
+        let before = queue.noteState(id)
+        try change()
+        if let before, let after = queue.noteState(id), after != before {
+            add(kind, back: before, from: after)
+        }
+    }
+
+    private func add(_ kind: Kind, back state: NoteState, from left: NoteState) {
+        guard let undoManager else {
+            return
+        }
+        undoManager.registerUndo(withTarget: self) { deletions in
+            MainActor.assumeIsolated { deletions.put(kind, back: state, from: left) }
+        }
+        undoManager.setActionName(tr(kind.names.0, kind.names.1))
+    }
+
+    private func put(_ kind: Kind, back state: NoteState, from left: NoteState) {
+        let language = Languages.name(library.recording(state.id)?.language ?? "")
+        do {
+            try undoable(kind, in: state.id) { try queue.put(back: state, from: left, languageName: language) }
+        } catch let error as NoteChanged {
+            // It won't fit later either. Kept, it would be in the way of the steps before it.
+            explain(error)
+            return
+        } catch {
+            SaveTrouble.tell(error)
+            if undoManager?.isUndoing == true {
+                // Still there to undo, say once there is room on the disk.
+                DispatchQueue.main.async { self.add(kind, back: state, from: left) }
+            }
+            return
+        }
+        noteSteps += 1
+        // Open already, it stays in the list whether it still fits what that is narrowed to or not.
+        if navigation.page != .transcripts || navigation.transcript != state.id, let recording = library.recording(state.id) {
+            show(recording)
+        }
     }
 }

@@ -55,9 +55,13 @@ final class Navigation {
     var addingFavorite = false
     /// A menu hangs over the page (`menuHost`). Only keys ask, so nothing is drawn again for it.
     @ObservationIgnored var menuOpen = false
+    /// The setup has the page's place. Only keys ask this too.
+    @ObservationIgnored var settingUp = false
     var filterTab = FilterTab.days
     /// The picked transcript.
     var transcript: UUID?
+    /// The notes the list shows, in its order, for what comes after one of them is deleted.
+    @ObservationIgnored var listedTranscripts: [UUID] = []
     /// Transcripts show their Summary side, where they have one. Kept from one transcript to the
     /// next, and while another page is open.
     var showsSummary = false
@@ -86,7 +90,7 @@ final class Navigation {
 
     /// What a key or a menu item asks of the page showing. Each page and detail acts on its own ones.
     /// `showNote` is a click on the row of the note that is open: the note, not its page for learning voices.
-    enum Command: Equatable {
+    enum Command: CaseIterable {
         case new, upload, find, rename, delete, previous, next, playPause, back, forward, showNote
     }
 
@@ -99,10 +103,13 @@ final class Navigation {
     /// Cleared once a page has acted on it, so a page shown later doesn't act on it again.
     var request: Request?
 
+    /// A menu or the filter's panel hangs over the page.
+    var isUnderMenu: Bool { menuOpen || choosingFilter }
+
     /// Whether the page showing has something for a key to act on; otherwise the key keeps its usual job.
     func takes(_ command: Command) -> Bool {
-        // The page is behind the intro, the panel or a menu.
-        guard !showsIntro, !addingFavorite, !menuOpen else {
+        // The page isn't there yet, or is behind the intro, a panel or a menu.
+        guard !settingUp, !showsIntro, !addingFavorite, !isUnderMenu else {
             return false
         }
         return switch command {
@@ -131,6 +138,9 @@ final class Navigation {
         }
     }
 
+    /// The page showing has a search field for ⌘F. People has none while voices are taught.
+    var searches: Bool { page == .transcripts || page == .meetings || page == .people && !teaching }
+
     func send(_ command: Command) {
         if command == .upload {
             page = .upload
@@ -149,6 +159,13 @@ final class Navigation {
         filter = TranscriptFilter()
         transcriptSearch = ""
         transcript = id
+        page = .transcripts
+    }
+
+    /// Notes with all that `filter` lets through: a search left there would hide some.
+    func open(notes filter: TranscriptFilter) {
+        self.filter = filter
+        transcriptSearch = ""
         page = .transcripts
     }
 }
@@ -181,7 +198,11 @@ struct MainWindow: View {
             .accessibilityHidden(locked)) {
             ZStack {
                 if locked {
-                    SetupPage(finish: open).transition(.identity)
+                    // It takes what keys and menus send, and does nothing with it. Left waiting, ⌘O would
+                    // open its panel once the setup is done.
+                    SetupPage(finish: open)
+                        .onRequest(Set(Navigation.Command.allCases), initial: true) { _ in }
+                        .transition(.identity)
                 } else {
                     PageContent(page: navigation.page)
                         .id(navigation.page)
@@ -204,6 +225,7 @@ struct MainWindow: View {
             }
             .onChange(of: navigation.page) { navigation.addingFavorite = false }
         }
+        .onChange(of: locked, initial: true) { _, now in navigation.settingUp = now }
         .onChange(of: ready) { wasReady, isReady in
             guard isReady, !wasReady else {
                 return

@@ -17,15 +17,27 @@ public struct TranscriptExporter: Sendable {
 
     public enum Failure: LocalizedError {
         case missingFolder(String)
+        /// The file is in iCloud and not on this Mac, so it can't be told whether someone edited it.
+        case onlyInCloud
 
         public var errorDescription: String? {
             switch self {
             case .missingFolder(let name): "Tact can't find the folder: \(name)"
+            case .onlyInCloud: "The file is still downloading from iCloud."
             }
         }
     }
 
-    public init() {}
+    /// Tests, which have no iCloud, say it themselves.
+    private let isOnlyInCloud: @Sendable (String) -> Bool
+
+    public init() {
+        self.init(isOnlyInCloud: FileFinder.isOnlyInCloud)
+    }
+
+    init(isOnlyInCloud: @escaping @Sendable (String) -> Bool) {
+        self.isOnlyInCloud = isOnlyInCloud
+    }
 
     /// `taken`: files that belong to other transcripts, even ones moved away in Finder. Asked for only
     /// when a new file needs a name: it goes through the whole library.
@@ -58,8 +70,16 @@ public struct TranscriptExporter: Sendable {
             guard let found = FileFinder.follow(path: existing, bookmark: bookmark) else {
                 return .missing
             }
-            // A file that can't be read (not downloaded from iCloud, say) may hold edits too.
-            guard found.path == existing, let hash, Self.owns(existing, hash: hash) else {
+            guard found.path == existing, let hash else {
+                return .leftAlone(path: found.path)
+            }
+            // Still Tact's as far as it is known: it is written once it is here.
+            guard !isOnlyInCloud(existing) else {
+                FileFinder.download(existing)
+                throw Failure.onlyInCloud
+            }
+            // A file that can't be read may hold edits too.
+            guard Self.owns(existing, hash: hash) else {
                 return .leftAlone(path: found.path)
             }
             url = found
@@ -84,9 +104,10 @@ public struct TranscriptExporter: Sendable {
         (markdown.hasSuffix("\n") ? markdown : markdown + "\n") + "\n" + mark + "\n"
     }
 
-    /// The file at `path` is just as Tact wrote it.
+    /// The file at `path` is just as Tact wrote it. One that is only in iCloud isn't read, which would wait for
+    /// its download: nobody knows then, so it counts as someone else's until it is here.
     public static func owns(_ path: String?, hash: String?) -> Bool {
-        guard let path, let hash, let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+        guard let path, let hash, !FileFinder.isOnlyInCloud(path), let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
             return false
         }
         return Self.hash(data) == hash

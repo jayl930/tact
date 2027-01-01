@@ -1,12 +1,14 @@
 /// What is wrong with the recording under way, shown under the timer.
 enum RecordingWarning {
-    case micSilent, systemAudioLost, systemAudioSilent
+    case micLost, micSilent, systemAudioLost, systemAudioSilent
     /// Automatic without the system audio permission, started where nobody saw the card that says so.
     case micOnly
     case lowSpace
 
     @MainActor var text: String {
         switch self {
+        case .micLost:
+            tr("No microphone. Tact is recording system audio only.", "마이크가 끊겨 시스템 오디오만 녹음하고 있어요.")
         case .micSilent:
             tr("No sound from the mic. Check that it isn't muted and the lid is open.", "마이크 소리가 들어오지 않아요. 음소거 여부나 MacBook 덮개를 확인해 주세요.")
         case .systemAudioLost:
