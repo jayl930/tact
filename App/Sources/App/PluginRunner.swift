@@ -94,7 +94,8 @@ final class PluginRunner {
     }
 
     private func update(_ plugin: Plugin) {
-        guard let old = library.plugins.first(where: { $0.id == plugin.id }), (try? library.update(plugin)) != nil else {
+        guard let old = library.plugins.first(where: { $0.id == plugin.id }),
+              SaveTrouble.telling({ try library.update(plugin) }) != nil else {
             return
         }
         onChange?(old)
@@ -157,10 +158,11 @@ final class PluginRunner {
     /// Its keys go with it.
     func delete(_ plugin: Plugin) {
         forgetTest(of: plugin.id)
-        secrets.set([:], of: plugin.id)
-        if (try? library.delete(plugin)) != nil {
-            onChange?(plugin)
+        guard SaveTrouble.telling({ try library.delete(plugin) }) != nil else {
+            return
         }
+        secrets.set([:], of: plugin.id)
+        onChange?(plugin)
     }
 }
 
