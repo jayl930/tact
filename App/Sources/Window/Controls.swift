@@ -241,6 +241,24 @@ struct ActionButton: View {
     }
 }
 
+/// Beside a progress bar.
+struct CancelButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: 28, height: 28)
+                .background(Palette.track, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(tr("Cancel", "취소"))
+        .accessibilityLabel(tr("Cancel", "취소"))
+    }
+}
+
 /// Asks before deleting, in place: "Delete Minji? Their voice goes too." with Cancel and Delete.
 struct InlineConfirm: View {
     let question: String

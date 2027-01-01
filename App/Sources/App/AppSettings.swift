@@ -53,6 +53,17 @@ final class AppSettings {
         var days: Int? { self == .forever ? nil : rawValue }
     }
 
+    /// How many minutes the question about a finished recording stays without being used.
+    enum QuestionTime: Int, CaseIterable {
+        case one = 1
+        case three = 3
+        case five = 5
+        case ten = 10
+
+        @MainActor var title: String { tr("\(rawValue) min", "\(rawValue)분") }
+        var seconds: Double { Double(rawValue) * 60 }
+    }
+
     private let defaults: UserDefaults
 
     var appearance: Appearance {
@@ -88,6 +99,13 @@ final class AppSettings {
     let capturesLiveText: Bool
     var timing: TranscriptionTiming { didSet { defaults.set(timing.rawValue, forKey: "timing") } }
     var keepRecordings: KeepRecordings { didSet { defaults.set(keepRecordings.rawValue, forKey: "keepRecordings") } }
+    var questionTime: QuestionTime {
+        didSet {
+            defaults.set(questionTime.rawValue, forKey: "questionTime")
+            onQuestionTimeChange?(questionTime)
+        }
+    }
+    @ObservationIgnored var onQuestionTimeChange: ((QuestionTime) -> Void)?
     /// The mic to record from (`Microphone.id`); nil follows the Mac's own choice.
     var microphoneID: String? { didSet { defaults.set(microphoneID, forKey: "microphoneID") } }
     var modelID: String {
@@ -230,6 +248,7 @@ final class AppSettings {
         capturesLiveText = defaults.bool(forKey: "capturesLiveText")
         timing = TranscriptionTiming(rawValue: defaults.string(forKey: "timing") ?? "") ?? .immediately
         keepRecordings = KeepRecordings(rawValue: defaults.object(forKey: "keepRecordings") as? Int ?? 30) ?? .month
+        questionTime = QuestionTime(rawValue: defaults.integer(forKey: "questionTime")) ?? .three
         microphoneID = defaults.string(forKey: "microphoneID")
         modelID = defaults.string(forKey: "modelID") ?? ModelCatalog.recommended.id
         introSeen = defaults.bool(forKey: "introSeen")

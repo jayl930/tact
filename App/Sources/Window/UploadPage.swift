@@ -398,16 +398,7 @@ private struct TranscribeControl: View {
                 .textRole(.secondary)
                 ProgressBar(fraction: fraction)
             }
-            Button(action: uploader.cancel) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .background(Palette.track, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help(tr("Cancel", "취소"))
-            .accessibilityLabel(tr("Cancel", "취소"))
+            CancelButton(action: uploader.cancel)
         }
         .padding(.leading, 16)
         .padding(.trailing, 12)
