@@ -104,6 +104,7 @@ final class AppModel {
         self.fileTeaching = TeachingSession(teacher: voices)
         connectFileNames()
         connectSummaries()
+        tellFailures()
         connectModels()
         connectSwitches()
         typing.openMicrophoneSettings = { [access] in access.allowMicrophone() }
@@ -216,14 +217,9 @@ final class AppModel {
         summarizer.macIsFree = { [weak recorder, weak queue] in
             recorder?.isRecording != true && queue?.current == nil
         }
+        summarizer.isTranscribing = { [weak queue] in queue?.current?.recordingID == $0 }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
-        }
-        // Most summaries are made while nobody is looking at them: a failed one is a notification, nothing more.
-        summarizer.onFailure = { [library] id, plugin, failure in
-            let title = library.recording(id)?.title ?? plugin.name
-            Notifier.post(title: tr("Couldn't make a summary", "요약을 만들지 못했어요"),
-                          body: "\(title) · \(plugin.name): \(SummaryView.reason(failure))")
         }
         // A new title or a speaker's new name reaches the summary's file after the transcript's.
         queue.onExport = { [weak summarizer] id, languageName in
@@ -232,14 +228,30 @@ final class AppModel {
         queue.onMeetingChange = { [weak summarizer] id, languageName in
             summarizer?.moved(id, languageName: languageName)
         }
-        // Transcribing goes on in the background too: one that was given up is told the same way.
+        connectSummaryRules()
+    }
+
+    /// What goes wrong while nobody is looking is a notification, which opens the note.
+    private func tellFailures() {
+        summarizer.onFailure = { [library] id, plugin, failure in
+            let title = library.recording(id)?.title ?? plugin.name
+            Notifier.post(title: tr("Couldn't make a summary", "요약을 만들지 못했어요"),
+                          body: "\(title) · \(plugin.name): \(SummaryView.reason(failure))", note: id)
+        }
         queue.onFailure = { [library] id, reason in
             guard let title = library.recording(id)?.title else {
                 return
             }
-            Notifier.post(title: tr("Couldn’t transcribe", "변환하지 못했어요"), body: "\(title): \(ErrorText.show(reason))")
+            Notifier.post(title: tr("Couldn’t transcribe", "변환하지 못했어요"), body: "\(title): \(ErrorText.show(reason))", note: id)
         }
-        connectSummaryRules()
+        queue.onUnsaved = { [library] id in
+            guard let title = library.recording(id)?.title else {
+                return
+            }
+            Notifier.post(title: tr("Couldn’t save the transcript", "변환한 대화를 저장하지 못했어요"),
+                          body: tr("\(title): Free up some space, and Tact will save it.", "\(title): 저장 공간을 확보하면 바로 저장해요."),
+                          note: id)
+        }
     }
 
     /// Summaries that are asked for without the button: by a meeting's rule, or the one in Settings for
@@ -255,6 +267,9 @@ final class AppModel {
             if !isOn {
                 summarizer?.stopAllWaiting()
             }
+        }
+        plugins.onChange = { [weak summarizer] old in
+            summarizer?.pluginChanged(from: old)
         }
         // A first transcript starts the rule; a new title or a speaker's name may be what it waited for.
         queue.onChange = { [weak summarizer] id, first in

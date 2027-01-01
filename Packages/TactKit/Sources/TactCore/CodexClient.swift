@@ -143,17 +143,20 @@ public enum CodexClient {
         var message: String?
         var failed: String?
         var error: String?
+        var finished = false
         for event in events {
             switch event {
             case .message(let text): message = text
             case .failed(let reason): failed = failed ?? reason
             case .error(let reason): error = error ?? reason
-            case .finished, .other: break
+            case .finished: finished = true
+            case .other: break
             }
         }
         if exit.succeeded, failed == nil {
-            let answer = written.flatMap { $0.isEmpty ? nil : $0 } ?? message?.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let answer, !answer.isEmpty {
+            // A message counts once the turn is over: until then it can be one on the way to the answer.
+            let last = finished ? message?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            if let answer = written.flatMap({ $0.isEmpty ? nil : $0 }) ?? last, !answer.isEmpty {
                 return .success(answer)
             }
             return .failure(.noSummary(""))

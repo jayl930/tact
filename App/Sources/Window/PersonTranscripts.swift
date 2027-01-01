@@ -38,9 +38,8 @@ struct PersonTranscripts: View {
             } accessory: {
                 if theirs.count > Self.shown {
                     ActionButton(tr("All", "모두 보기"), kind: .quiet) {
-                        navigation.filter = filter
                         navigation.transcript = nil
-                        navigation.page = .transcripts
+                        navigation.open(notes: filter)
                     }
                 }
             }

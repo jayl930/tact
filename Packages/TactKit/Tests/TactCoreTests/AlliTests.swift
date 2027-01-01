@@ -216,7 +216,8 @@ import Testing
             return nil
         }
         #expect(failure(403, #"{"type":"APIError","code":7001,"message":"API-KEY is not valid"}"#) == .refused)
-        #expect(failure(403, "") == .refused)
+        #expect(failure(403, "") == .forbidden)
+        #expect(failure(403, "Blocked") == .said(.forbidden, "Blocked"))
         let said = "Requested parameters are not valid."
         #expect(failure(400, #"{"code":7003,"message":"\#(said)"}"#) == .invalidInputs(said))
         #expect(failure(403, #"{"code":7004,"message":"Billing error"}"#) == .status(403, "Billing error"))

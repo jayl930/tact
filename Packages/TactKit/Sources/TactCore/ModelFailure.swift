@@ -14,7 +14,11 @@ public enum ModelFailure: Equatable, Sendable {
     case busy
     /// The account behind the key has no credit left.
     case noCredit
-    case timedOut(minutes: Int)
+    /// How long Tact waited.
+    case timedOut(seconds: Int)
+    /// The address of the user's own server is their Ollama's. Asked like other servers, Ollama cuts a long
+    /// meeting without a word, and may run the model in its cloud: its own plugin sees to both.
+    case ollamaServer
     /// Nothing answers on 127.0.0.1:11434.
     case ollamaNotRunning
     /// Ollama's version. Tact needs 0.12.6 or newer.

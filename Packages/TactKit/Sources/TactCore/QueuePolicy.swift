@@ -1,4 +1,5 @@
 import Foundation
+import TactEngineKit
 
 /// When transcription starts after a recording stops.
 public enum TranscriptionTiming: String, Codable, Sendable, CaseIterable {
@@ -52,6 +53,19 @@ public enum QueuePolicy {
             copy.nextAttemptAt = now.addingTimeInterval(30 * pow(4, Double(recording.attempts - 1)))
         }
         return copy
+    }
+
+    /// Why a transcript stays though the recording was transcribed again: the new one lacks what can't be had back,
+    /// a side of the conversation or the names the user gave. Nil when the new one can take its place. `people`
+    /// are the ones there are, since a name can be of someone who was deleted.
+    static func reasonToKeep(_ old: MeetingResult, over new: MeetingResult, people: Set<Person.ID>) -> EngineError? {
+        if let missing = new.missingTrack, old.segments.contains(where: { $0.track == missing }) {
+            return .unreadableAudio
+        }
+        let isNamed = old.speakers.contains { speaker in
+            speaker.named == true && speaker.personID.map { people.contains($0) } == true
+        }
+        return new.speakersFailed == true && isNamed ? .failed("Couldn't tell the voices apart.") : nil
     }
 
     /// After launch, anything that was mid-flight goes back to the queue.

@@ -51,7 +51,7 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
         #expect(sent["stream"] as? Bool == false)
         #expect(sent["truncate"] as? Bool == false)
         #expect(sent["shift"] as? Bool == false)
-        #expect(sent["keep_alive"] as? String == "30m")
+        #expect(sent["keep_alive"] as? String == "5m")
         #expect(sent["think"] == nil)
         let options = try #require(sent["options"] as? [String: Any])
         #expect(options["num_ctx"] as? Int == 16_384)
@@ -338,7 +338,7 @@ private final class Steps: Sendable {
             Issue.record("No answer came")
             return
         }
-        #expect(failure == .model(.timedOut(minutes: 15)))
+        #expect(failure == .model(.timedOut(seconds: 900)))
     }
 
     @Test func waitsWhileTheMacIsBusy() async {

@@ -115,6 +115,8 @@ public final class Summarizer {
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
     /// False while Tact records or transcribes: a summary by a model on this Mac waits for that.
     @ObservationIgnored public var macIsFree: @MainActor () -> Bool = { true }
+    /// Whether this recording is the one being transcribed, until its new transcript is saved and told.
+    @ObservationIgnored public var isTranscribing: @MainActor (Recording.ID) -> Bool = { _ in false }
     /// The glossary's words, as the user wants them written.
     @ObservationIgnored public var glossary: @MainActor () -> [String] = { [] }
     /// The name of a recording's language, from its code.
@@ -123,15 +125,27 @@ public final class Summarizer {
     @ObservationIgnored public var onFailure: (@MainActor (Recording.ID, Plugin, PluginFailure) -> Void)?
     /// The name a recording's transcript file gets while it has none.
     @ObservationIgnored public var transcriptFileName: (@MainActor (Recording, String) -> String)?
-    @ObservationIgnored private let library: Library
+    @ObservationIgnored let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
     @ObservationIgnored private let exporter: TranscriptExporter
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let removeFile: @Sendable (URL) throws -> URL?
-    @ObservationIgnored private var running: [Recording.ID: Task<Void, Never>] = [:]
+    @ObservationIgnored private(set) var running: [Recording.ID: Task<Void, Never>] = [:]
     /// Which of its summaries each one being made is: a step told by an earlier one is not its own.
     @ObservationIgnored private var runs: [Recording.ID: UUID] = [:]
+    /// The plugin each one being made was asked of.
+    @ObservationIgnored private(set) var asked: [Recording.ID: Plugin.ID] = [:]
+    /// How often the rule of each recording asked Ollama in vain, while it waits for Ollama to run.
+    @ObservationIgnored var ollamaTries: [Recording.ID: Int] = [:]
+    /// Looks whether Ollama runs by now; nil while no recording waits for that.
+    @ObservationIgnored var ollamaLook: Task<Void, Never>?
+    /// How long it waits before each look.
+    @ObservationIgnored var ollamaPause: Duration = .seconds(60)
+    /// The cheapest question there is to Ollama.
+    @ObservationIgnored var ollamaRuns: @Sendable () async -> Bool = { await OllamaClient.isRunning() }
+    /// Held while the Mac has to stay awake for a summary.
+    @ObservationIgnored private(set) var activity: (any NSObjectProtocol)?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Summary")
 
     public init(
@@ -155,7 +169,7 @@ public final class Summarizer {
         ask(id, plugin, byRule: false, languageName: languageName)
     }
 
-    private func ask(_ id: Recording.ID, _ plugin: Plugin, byRule: Bool, languageName: String) {
+    func ask(_ id: Recording.ID, _ plugin: Plugin, byRule: Bool, languageName: String) {
         guard plugin.isReady, running[id] == nil, let recording = library.recording(id), let result = recording.result else {
             return
         }
@@ -168,15 +182,18 @@ public final class Summarizer {
             stopWaiting(id)
         }
         states[id] = .making(plugin.name)
+        asked[id] = plugin.id
         startedAt[id] = now()
         let current = UUID()
         runs[id] = current
         // Through a stream, so steps are shown in the order they were told.
         let (told, progress) = AsyncStream.makeStream(of: SummaryStep?.self)
-        let run = SummaryRun(progress: { progress.yield($0) }, macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
+        let run = SummaryRun(waitsForNetwork: byRule, progress: { progress.yield($0) },
+                             macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
         Task {
             for await step in told where runs[id] == current {
                 steps[id] = step
+                stayAwake()
             }
         }
         running[id] = Task { [send] in
@@ -188,14 +205,32 @@ public final class Summarizer {
                 finish(id, plugin: plugin, answer, languageName: languageName)
             }
         }
+        stayAwake()
+    }
+
+    /// The Mac doesn't fall asleep while a summary is being made, but it may while all there are wait for
+    /// something else. One in line for Codex or Claude Code counts: the one before it is being made.
+    private func stayAwake() {
+        let isMaking = asked.keys.contains { steps[$0] != .waiting }
+        if isMaking, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Summarizing a meeting")
+        } else if !isMaking, let held = activity {
+            ProcessInfo.processInfo.endActivity(held)
+            activity = nil
+        }
     }
 
     /// Stops waiting for the plugin. What it already received can't be taken back.
     public func cancel(_ id: Recording.ID) {
+        drop(id)
+        stopWaiting(id)
+    }
+
+    /// It is no longer being made, and nothing is said about it. Whether its rule still wants one is another matter.
+    func drop(_ id: Recording.ID) {
         running[id]?.cancel()
         clear(id)
         states[id] = nil
-        stopWaiting(id)
     }
 
     /// Puts a failure away, back to what was there before.
@@ -209,25 +244,46 @@ public final class Summarizer {
     private func clear(_ id: Recording.ID) {
         running[id] = nil
         runs[id] = nil
+        asked[id] = nil
         startedAt[id] = nil
         steps[id] = nil
+        stayAwake()
     }
 
     private func finish(_ id: Recording.ID, plugin: Plugin, _ answer: Result<String, PluginFailure>, languageName: String) {
         clear(id)
+        states[id] = nil
+        // Deleted meanwhile: there is nothing to say about it.
+        guard let recording = library.recording(id) else {
+            return
+        }
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)
-            stopWaiting(id)
-            onFailure?(id, plugin, failure)
+            let tries = failure == .model(.ollamaNotRunning) ? waitForOllama(recording) : 0
+            if tries == 0 {
+                stopWaiting(id)
+            }
+            // Said once, for as long as it waits for Ollama.
+            if tries < 2 {
+                onFailure?(id, plugin, failure)
+            }
         case .success(let text):
-            states[id] = nil
+            ollamaTries[id] = nil
             let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
-            let folder = library.recording(id).flatMap(place)
-            try? library.update(id) {
-                $0.summary = summary
-                $0.summaryFolderID = folder
-                $0.summaryWaiting = nil
+            let folder = place(of: recording)
+            do {
+                try library.update(id) {
+                    $0.summary = summary
+                    $0.summaryFolderID = folder
+                    $0.summaryWaiting = nil
+                }
+            } catch {
+                // What a rule asked for goes on waiting, so it is asked for again.
+                logger.error("Could not save a summary: \(error.localizedDescription, privacy: .public)")
+                states[id] = .failed(.notSaved, plugin: plugin.id)
+                onFailure?(id, plugin, .notSaved)
+                return
             }
             if !export(id, languageName: languageName) {
                 // Made again over a file that was edited outside Tact: keep theirs, give the new one its own file.
@@ -360,6 +416,11 @@ public final class Summarizer {
         }
         let isOurs = TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash)
         do {
+            // Only in iCloud it can't be told whether it is still Tact's. Taken for someone else's, it would get a second file.
+            if recording.summaryHash != nil, let path = recording.summaryPath, FileFinder.isOnlyInCloud(path) {
+                FileFinder.download(path)
+                throw TranscriptExporter.Failure.onlyInCloud
+            }
             if let folder = library.folder(folderID) {
                 if !folder.holds(recording.summaryPath) {
                     if isOurs, let path = recording.summaryPath {
@@ -429,100 +490,6 @@ public final class Summarizer {
         } ?? transcriptFileName?(recording, languageName)
             ?? "\(recording.title).md"
         return SummaryRenderer.fileName(forTranscript: transcript, language: appLanguage)
-    }
-
-    // MARK: Rules
-
-    private func meeting(of recording: Recording) -> Meeting? {
-        recording.meetingID.flatMap { id in library.meetings.first { $0.id == id } }
-    }
-
-    /// The rule a recording follows: its meeting's, or the one for recordings without a meeting. The
-    /// plugin a meeting leaves to Settings is filled in from there.
-    public func rule(for recording: Recording) -> SummaryRule {
-        let standard = defaultRule()
-        guard let meeting = meeting(of: recording) else {
-            return standard
-        }
-        var rule = meeting.summaryRule ?? SummaryRule()
-        // A plugin that was deleted since is no choice any more.
-        if !library.plugins.contains(where: { $0.id == rule.pluginID }) {
-            rule.pluginID = standard.pluginID
-        }
-        return rule
-    }
-
-    /// The plugin its rule names, if that passed its test and is on. A meeting's own plugin that is off
-    /// is never replaced by another one: that would send the meeting where it wasn't meant to go.
-    public func plugin(for recording: Recording) -> Plugin? {
-        let ready = library.plugins.filter(\.isReady)
-        if let chosen = meeting(of: recording)?.summaryRule?.pluginID, let plugin = library.plugins.first(where: { $0.id == chosen }) {
-            return plugin.isReady ? plugin : nil
-        }
-        return ready.first { $0.id == defaultRule().pluginID } ?? ready.first
-    }
-
-    /// What a recording still lacks before "when ready" asks for its summary.
-    public func needs(of recording: Recording) -> [SummaryNeed] {
-        SummaryNeed.needs(of: recording, wait: rule(for: recording).wait, names: library.names)
-    }
-
-    /// A recording got its first transcript: from now on its rule may ask for the summary. Nothing
-    /// starts to wait while plugins are off or no plugin could be asked, so switching plugins on later
-    /// never sends old meetings anywhere.
-    public func transcribed(_ id: Recording.ID) {
-        guard isEnabled(), let recording = library.recording(id), recording.summary == nil,
-              let result = recording.result, Transcript.hasSpeech(result),
-              rule(for: recording).auto != .manual, plugin(for: recording) != nil else {
-            return
-        }
-        try? library.update(id) { $0.summaryWaiting = true }
-        check(id)
-    }
-
-    /// Asks for the summary of a recording that waits for it, once nothing it waits for is missing.
-    /// Each recording is asked about once, or again at launch if Tact quit before the answer: making it
-    /// again is up to the user.
-    public func check(_ id: Recording.ID) {
-        guard let recording = library.recording(id), recording.summaryWaiting == true else {
-            return
-        }
-        let rule = rule(for: recording)
-        // Transcribed again and silent after all: there is nothing to send.
-        guard recording.summary == nil, let result = recording.result, Transcript.hasSpeech(result),
-              rule.auto != .manual else {
-            stopWaiting(id)
-            return
-        }
-        guard isEnabled(), running[id] == nil, let plugin = plugin(for: recording) else {
-            return
-        }
-        if rule.auto == .whenReady, !needs(of: recording).isEmpty {
-            return
-        }
-        ask(id, plugin, byRule: true, languageName: languageName(recording.language))
-    }
-
-    /// After a rule changed, or at launch: every recording that waits is looked at again.
-    public func checkWaiting() {
-        for recording in library.recordings where recording.summaryWaiting == true {
-            check(recording.id)
-        }
-    }
-
-    /// The user doesn't want this one summarized by itself after all.
-    public func stopWaiting(_ id: Recording.ID) {
-        if library.recording(id)?.summaryWaiting == true {
-            try? library.update(id) { $0.summaryWaiting = nil }
-        }
-    }
-
-    /// Plugins were switched off: nothing waits for a summary any more, and switching them on again
-    /// doesn't bring that back.
-    public func stopAllWaiting() {
-        for recording in library.recordings where recording.summaryWaiting == true {
-            stopWaiting(recording.id)
-        }
     }
 
     /// Every other file Tact wrote, transcripts and summaries: no two may share one.

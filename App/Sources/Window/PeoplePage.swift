@@ -7,13 +7,19 @@ struct PeoplePage: View {
         case people, groups
     }
 
+    /// A new person or group being named at the top of its tab's list.
+    private struct Draft {
+        let tab: Tab
+        /// Who a new group starts with.
+        let members: [UUID]
+    }
+
     @Environment(Library.self) private var library
     @Environment(AppModel.self) private var app
     @Environment(Navigation.self) private var navigation
     /// Just added here, so the list scrolls to it.
     @State private var added: UUID?
-    /// A new person or group being named at the top of the list; the members a new group starts with.
-    @State private var drafting: [UUID]?
+    @State private var drafting: Draft?
     @Namespace private var selectionSpace
     /// The page is up, so what replaces what it shows slides in. What it opens with, People or Teach
     /// voices, doesn't: the page itself fades in then.
@@ -38,7 +44,10 @@ struct PeoplePage: View {
                 }
                 .onChange(of: tab) {
                     added = nil
-                    drafting = nil
+                    // Not the one "New group" on a person's page has just started on the other tab.
+                    if drafting?.tab != tab {
+                        drafting = nil
+                    }
                 }
                 // A deleted person's or group's place goes to the one below it.
                 .onChange(of: library.people.map(\.id)) { old, new in
@@ -54,11 +63,15 @@ struct PeoplePage: View {
         .transaction(value: teaching) { $0.animation = nil }
         .onAppear { shown = true }
         .onRequest([.previous, .next, .new]) { command in
+            // Teach voices has the lists' place: a new one's row would only be there after it.
+            guard !teaching else {
+                return
+            }
             if command == .new, tab == .people {
                 addPerson()
             } else if command == .new {
                 addGroup()
-            } else if !teaching, let id = rowBeside(shownID, in: tab == .people ? people.map(\.id) : groups.map(\.id), command) {
+            } else if let id = rowBeside(shownID, in: tab == .people ? people.map(\.id) : groups.map(\.id), command) {
                 select(id)
             }
         }
@@ -303,15 +316,15 @@ struct PeoplePage: View {
         search = ""
         added = nil
         self.tab = tab
-        withAnimation(Motion.row) { drafting = members }
+        withAnimation(Motion.row) { drafting = Draft(tab: tab, members: members) }
     }
 
     private var personDraft: some View {
         DraftRow(prompt: tr("Name", "이름 입력")) { name in
-            guard let person = try? library.addPerson(named: name) else {
-                return
+            // Not saved, its row stays with the name.
+            if let person = SaveTrouble.telling({ try library.addPerson(named: name) }) {
+                made(person.id)
             }
-            made(person.id)
         } problem: { name in
             library.person(named: name) == nil ? nil : tr("Someone already has this name.", "이미 있는 이름이에요.")
         } cancel: {
@@ -323,9 +336,10 @@ struct PeoplePage: View {
 
     private var groupDraft: some View {
         DraftRow(prompt: tr("Group name", "그룹 이름")) { name in
-            let group = PersonGroup(name: name, memberIDs: drafting ?? [])
-            try? library.save(group)
-            made(group.id)
+            let group = PersonGroup(name: name, memberIDs: drafting?.members ?? [])
+            if SaveTrouble.telling({ try library.save(group) }) != nil {
+                made(group.id)
+            }
         } cancel: {
             withAnimation(Motion.row) { drafting = nil }
         } leading: {
@@ -427,8 +441,10 @@ private struct PersonDetail: View {
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                } catch is Library.NameTaken {
+                    nameTaken = true
                 } catch {
-                    nameTaken = error is Library.NameTaken
+                    SaveTrouble.tell(error)
                 }
             })
             .layoutPriority(1)
@@ -492,7 +508,7 @@ private struct PersonDetail: View {
         if member {
             group.memberIDs.append(person.id)
         }
-        try? library.update(group)
+        SaveTrouble.telling { try library.update(group) }
     }
 
     /// The samples their voice was learned from. Removing one rebuilds the voice without it.
@@ -512,8 +528,8 @@ private struct PersonDetail: View {
                 .frame(height: Metrics.row)
             }
             if clips.isEmpty {
-                Text(tr("Use Teach voices to learn their voice from a recording or audio file.",
-                        "목소리 학습에서 기존 기록이나 오디오 파일로 목소리를 등록할 수 있어요."))
+                Text(tr("Learn their voice from an audio file with Teach voices, or name them in a note.",
+                        "목소리 학습에서 오디오 파일로 등록하거나, 기록에서 이름을 지정해 주세요."))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)

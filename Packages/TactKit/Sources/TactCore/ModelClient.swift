@@ -6,7 +6,13 @@ import Foundation
 public enum ModelClient {
     /// How long a summary of a real meeting may take: a model that thinks first needs minutes for a long one.
     public static let summaryTimeout: TimeInterval = 600
+    /// For a test, and for the list of models.
     public static let testTimeout: TimeInterval = 60
+
+    /// A server of the user's own may have to load the model first, as Ollama does.
+    static func testTimeout(of service: ModelService) -> TimeInterval {
+        service == .custom ? OllamaClient.testTimeout : testTimeout
+    }
 
     /// The version of Claude's API that the requests and answers here are written for.
     static let claudeVersion = "2026-10-21"
@@ -18,6 +24,7 @@ public enum ModelClient {
         switch modelsRequest(connection, key: key) {
         case .success(let request):
             return await exchange(request).flatMap { models(connection.service, status: $0.status, answer: $0.data) }
+                .mapError { $0.hiding([key]) }
         case .failure(let failure):
             return .failure(failure)
         }
@@ -25,22 +32,25 @@ public enum ModelClient {
 
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: ModelConnection, key: String, values: [PluginValue: String],
-                                 timeout: TimeInterval) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
         switch request(connection, key: key, values: values, timeout: timeout) {
         case .success(let request):
-            return await exchange(request).flatMap { summary(connection.service, status: $0.status, answer: $0.data) }
+            return await exchange(request, waitsForNetwork: waitsForNetwork).flatMap {
+                summary(connection.service, status: $0.status, answer: $0.data)
+            }.mapError { $0.hiding([key]) }
         case .failure(let failure):
             return .failure(failure)
         }
     }
 
-    private static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
-        await PluginClient.exchange(request).mapError { timed($0, after: request.timeoutInterval) }
+    private static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async
+        -> Result<(status: Int, data: Data), PluginFailure> {
+        await PluginClient.exchange(request, waitsForNetwork: waitsForNetwork).mapError { timed($0, after: request.timeoutInterval) }
     }
 
     /// A model's timeout says how long Tact waited.
     static func timed(_ failure: PluginFailure, after timeout: TimeInterval) -> PluginFailure {
-        failure == .timedOut ? .model(.timedOut(minutes: max(1, Int(timeout / 60)))) : failure
+        failure == .timedOut ? .model(.timedOut(seconds: Int(timeout))) : failure
     }
 
     // MARK: - Requests
@@ -48,13 +58,14 @@ public enum ModelClient {
     /// The request for one meeting, or why it can't be made.
     static func request(_ connection: ModelConnection, key: String, values: [PluginValue: String],
                         timeout: TimeInterval) -> Result<URLRequest, PluginFailure> {
-        guard !connection.modelID.isEmpty else {
-            return .failure(.model(.noModel))
-        }
+        // The address first: without a good one there is no list to choose a model from.
         let base: URL
         switch connection.base() {
         case .success(let found): base = found
         case .failure(let failure): return .failure(failure)
+        }
+        guard !connection.modelID.isEmpty else {
+            return .failure(.model(.noModel))
         }
         let text = PluginTemplate.fill(connection.text, with: values)
         var body: [String: Any] = ["model": connection.modelID, "messages": [["role": "user", "content": text]]]
@@ -185,14 +196,12 @@ public enum ModelClient {
     }
 
     /// The text without the `<think>` block that some models on the user's own server start with. One that
-    /// never closes is all thinking, so nothing is left.
+    /// never closes is all thinking, so nothing is left. Some servers leave out where it opens.
     static func withoutThinking(_ text: String) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasPrefix("<think>") else {
-            return text
-        }
-        guard let end = text.range(of: "</think>") else {
-            return ""
+        let opens = text.hasPrefix("<think>")
+        guard let end = text.range(of: "</think>"), opens || !text[..<end.lowerBound].contains("<think>") else {
+            return opens ? "" : text
         }
         return String(text[end.upperBound...])
     }
@@ -235,15 +244,18 @@ public enum ModelClient {
     }
 
     /// Whether a model can write a summary, going by its id: OpenAI and Gemini list the ones for
-    /// pictures, speech and search along with the rest, and nothing else in the list tells them apart.
+    /// pictures, speech and search along with the rest, and nothing else in the list tells them apart. OpenAI's
+    /// "pro", "codex" and "deep-research" models write, but not over Chat Completions.
     static func writesText(_ id: String, of service: ModelService) -> Bool {
         let id = id.lowercased()
         switch service {
         case .openai:
-            let others = ["audio", "realtime", "transcribe", "tts", "image", "search", "instruct", "embedding", "moderation"]
+            let others = ["audio", "realtime", "transcribe", "tts", "image", "search", "instruct", "embedding", "moderation",
+                          "codex", "deep-research"]
             let isChat = id.hasPrefix("gpt-") || id.hasPrefix("chatgpt-")
                 || id.range(of: "^o[0-9]", options: .regularExpression) != nil
-            return isChat && !others.contains { id.contains($0) }
+            // A word of its own, also before a date: "gpt-5-pro-2025-10-06".
+            return isChat && !others.contains { id.contains($0) } && !id.split(separator: "-").contains("pro")
         case .gemini:
             return id.contains("gemini") && !["embedding", "image", "tts", "live", "audio"].contains { id.contains($0) }
         case .claude, .deepseek, .openrouter, .custom:
@@ -253,18 +265,19 @@ public enum ModelClient {
 
     // MARK: - Errors
 
-    /// Why an answer that isn't a success has no summary. `listing` is for the list of models, where 404
-    /// is about the address and not about a model.
+    /// Why an answer that isn't a success has no summary, with what the service said. `listing` is for the list
+    /// of models, where 404 is about the address and not about a model.
     private static func failure(status: Int, error: ServiceError, listing: Bool = false) -> PluginFailure {
         switch status {
         case 300..<400: return .redirected
-        case 401, 403: return .refused
-        case 402: return .model(.noCredit)
-        case 404: return listing ? .notFound : .model(.modelMissing)
-        case 429: return .model(error.says("insufficient_quota") ? .noCredit : .busy)
-        case 503, 529: return .model(.busy)
+        case 401: return .refused
+        case 402: return error.about(.model(.noCredit))
+        case 403: return error.about(.forbidden)
+        case 404: return error.about(listing ? .notFound : .model(.modelMissing))
+        case 429: return error.about(.model(error.says("insufficient_quota") ? .noCredit : .busy))
+        case 503, 529: return error.about(.model(.busy))
         // 200 is an error that came without a number of its own.
-        case 200..<300, 400, 413: return error.meaning ?? .status(status, error.message)
+        case 200..<300, 400, 413: return error.meaning.map(error.about) ?? .status(status, error.message)
         default: return .status(status, error.message)
         }
     }
@@ -302,6 +315,11 @@ public enum ModelClient {
 
         func says(_ phrases: String...) -> Bool {
             phrases.contains { words.contains($0) }
+        }
+
+        /// The failure with the message, to show. What is said of a wrong key can have a part of it, so that is left out.
+        func about(_ failure: PluginFailure) -> PluginFailure {
+            message.isEmpty || failure == .refused ? failure : .said(failure, message)
         }
 
         /// What a refused request was about, for the services that say it only in words.

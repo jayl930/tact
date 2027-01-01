@@ -371,9 +371,12 @@ final class ModelStore {
         } ?? Download(received: before, total: whole)
         let partial = partial(file)
         Task {
+            // Keeps the Mac awake until all of it is in place.
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a model")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             var installed = false
             do {
-                let temp = try await Self.fetch(file.url, to: partial) { received, _ in
+                let temp = try await Self.fetchThroughLosses(file.url, to: partial) { received, _ in
                     Task { @MainActor in
                         self.downloading[key]?.update(received: before + received, total: whole)
                     }

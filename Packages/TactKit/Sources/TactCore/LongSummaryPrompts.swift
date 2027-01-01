@@ -13,7 +13,8 @@ public struct ModelPrompt: Sendable, Hashable {
     }
 }
 
-/// Asks a model one question. An answer that hit its length limit is the failure `.model(.cutOff)`.
+/// Asks a model one question. An answer that hit its length limit is the failure `.model(.cutOff)`, one with
+/// nothing in it is `.noSummary`.
 public typealias ModelAsk = @Sendable (ModelPrompt) async -> Result<String, PluginFailure>
 
 /// What Tact asks a model on this Mac for a long meeting, step by step. A small model follows Korean
@@ -264,17 +265,19 @@ struct LongSummaryPrompts: Sendable {
         ], maxTokens: min(4000, 500 + 70 * groups.reduce(0) { $0 + $1.notes.count }))
     }
 
-    /// The first paragraph. When the sections don't all fit, each is shortened by the same share.
-    func opening(contents: String, sections: [String]) -> ModelPrompt {
-        func made(_ body: String) -> ModelPrompt {
+    /// The first paragraph. When the sections don't all fit, each is shortened by the same share. Asked `again`, the
+    /// answer gets up to twice the room, and never more than the sections.
+    func opening(contents: String, sections: [String], again: Bool = false) -> ModelPrompt {
+        func made(_ body: String, maxTokens: Int = 1200) -> ModelPrompt {
             prompt(rules.open + extraRules(source: pick("the minutes", "본문")), [
                 header,
                 pick("Table of contents:\n", "목차:\n") + contents,
                 pick("<minutes>\n\(body)\n</minutes>", "<회의록 본문>\n\(body)\n</회의록 본문>"),
-            ], maxTokens: 1200)
+            ], maxTokens: maxTokens)
         }
-        let blank = made("")
-        return made(LongSummary.shortened(sections, to: room(after: blank) - blank.maxTokens).joined(separator: "\n\n"))
+        let left = room(after: made(""))
+        let maxTokens = again ? max(1200, min(2400, left / 2)) : 1200
+        return made(LongSummary.shortened(sections, to: left - maxTokens).joined(separator: "\n\n"), maxTokens: maxTokens)
     }
 
     /// The minutes of a meeting with nothing in it, in a language Tact has no words of its own for.

@@ -42,21 +42,42 @@ struct MeetingQuestion: View {
                 .frame(width: MeetingFace.width)
                 .padding(.top, -2)
         }
-        .onHover { pointerIsOn = $0 }
+        .onHover { on in
+            pointerIsOn = on
+            if on {
+                model.use()
+            }
+        }
         .background {
             if onPage {
                 SwipeReader(isOn: pointerIsOn) { model.handle($0) }
             }
         }
+        // No exit is reported when the popover closes under the pointer.
+        .onChange(of: model.isOpen) { _, open in
+            if !open {
+                pointerIsOn = false
+            }
+        }
         // Someone who is reading or typing here has not left it unanswered.
-        .onChange(of: model.draft) { model.keepAsking() }
-        .task(id: pointerIsOn || model.pickerShown) {
-            while pointerIsOn || model.pickerShown, !Task.isCancelled {
+        .onChange(of: model.draft) {
+            model.use()
+            model.keepPicks()
+        }
+        .onChange(of: model.pickerShown) { _, shown in
+            if shown {
+                model.use()
+            }
+        }
+        .task(id: isInUse) {
+            while isInUse, !Task.isCancelled {
                 model.keepAsking()
                 try? await Task.sleep(for: .seconds(20))
             }
         }
     }
+
+    private var isInUse: Bool { model.isOpen && (pointerIsOn || model.pickerShown) }
 
     private var title: String { tr("Which meeting was this?", "어떤 회의였나요?") }
 
@@ -69,18 +90,27 @@ struct MeetingQuestion: View {
 struct PageQuestion: View {
     @Environment(ProcessingQueue.self) private var queue
     @Environment(\.appActions) private var actions
+    private let app: AppModel
+    private let recording: Recording
     @State private var model: PopoverModel
 
     init(app: AppModel, recording: Recording) {
+        self.app = app
+        self.recording = recording
         _model = State(initialValue: PopoverModel(app: app, asking: recording))
     }
 
     var body: some View {
         MeetingQuestion(onPage: true)
+            // Other cards are drawn anew: the name that was being typed here goes with the ones it was typed on.
+            .id(ObjectIdentifier(model))
             .environment(model)
             .environment(\.appActions, actionsHere)
             .animation(Motion.fold, value: model.pickerShown)
             .animation(Motion.fold, value: model.showsSettings)
+            // Moved, renamed or saved elsewhere from the header, or filled in on the popover's question: the card
+            // starts from that. What is typed here comes back from the recording too, and changes nothing.
+            .onChange(of: MeetingAnswer(recording)) { model = model.caughtUp() }
     }
 
     /// A folder added from the card is picked on this card, not in the popover.
@@ -204,6 +234,7 @@ extension PopoverModel {
         self.init(app: app, role: .asking(recording.id), loop: MeetingLoop(shown: PopoverModel.firstCard(for: recording, in: app)),
                   startedAt: recording.startedAt)
         isOpen = true
+        askedRecording = AskedRecording(recording)
         let isSaved = recording.meetingID != nil
         if !isSaved {
             newTitle = AppLanguage.isUntitledMeeting(recording.title) ? "" : recording.title
@@ -280,18 +311,59 @@ extension PopoverModel {
         }
         closePicker()
         let draft = draft
-        try? app.queue.answer(asking, with: draft.answer, languageName: Languages.name(draft.language))
+        // One that couldn't be saved isn't transcribed, so the question stays.
+        SaveTrouble.telling {
+            try app.queue.answer(asking, with: draft.answer, after: askedRecording, languageName: Languages.name(draft.language))
+        }
+    }
+
+    /// What is typed and picked for a new meeting is kept in the recording as it changes, as while it was
+    /// recorded: leaving the question loses nothing. That it was a saved meeting takes the ✓. Put away with the
+    /// popover, these cards may be behind what was typed on the note's page, and keep nothing.
+    func keepPicks() {
+        // One that can't be written is tried again at the next change, and with the ✓.
+        if isOpen, meeting == nil, let askedRecording, let kept = try? app.queue.keepPicks(draft.answer, of: askedRecording) {
+            self.askedRecording = kept
+        }
+    }
+
+    /// Something was done at the question: changed, the pointer came, or the people were opened.
+    func use() {
+        lastUsed = Date()
+        keepAsking()
     }
 
     func keepAsking() {
         if let asking {
-            app.queue.keepHolding(asking)
+            app.queue.keepHolding(asking, lastUsed: lastUsed)
         }
     }
 
+    /// The popover opens over the question. A recording that was changed in the window since is asked about as it
+    /// is now.
+    func openQuestion() {
+        guard let question else {
+            return
+        }
+        asked = question.caughtUp()
+        asked?.opened()
+    }
+
+    /// These cards, or new ones when their recording was changed elsewhere since: they start as it is now.
+    func caughtUp() -> PopoverModel {
+        guard let asking, let recording = app.library.recordings.first(where: { $0.id == asking }),
+              askedRecording?.isBehind(recording) == true else {
+            return self
+        }
+        return PopoverModel(app: app, asking: recording)
+    }
+
     /// The shortcut: Stop, or a new meeting, whichever one the popover was left on. Which it was is asked
-    /// after it. False when the popover has something to say.
+    /// after it. False when the popover has something to say, or the last recording is still being put away.
     func recordNew() -> Bool {
+        guard app.recorder.state != .stopping else {
+            return app.switches.presentation(in: app.recorder.startedAs)
+        }
         guard !app.recorder.isRecording else {
             return toggleRecording()
         }

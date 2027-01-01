@@ -46,6 +46,8 @@ struct PlayerBar: View {
     private var open: Bool { showsLanes && !lanes.isEmpty }
     /// Nothing starts to play while recording: the mic would record it. Pause always works.
     private var rests: Bool { recorder.isRecording && !player.isPlaying }
+    /// What a ▶ that rests says, here and beside a paragraph.
+    static var whyItRests: String { tr("You can't play notes while recording.", "녹음 중에는 재생할 수 없어요") }
 
     var body: some View {
         let columns = Columns(lanes: lanes, duration: duration, open: open)
@@ -122,7 +124,7 @@ struct PlayerBar: View {
                 .disabled(rests)
                 .opacity(rests ? 0.4 : 1)
                 .accessibilityLabel(player.isPlaying ? tr("Pause", "일시정지") : tr("Play", "재생"))
-                .help(tr("Space · ← → 5 seconds", "Space · ← → 5초"))
+                .help(rests ? Self.whyItRests : tr("Space · ← → 5 seconds", "Space · ← → 5초"))
                 Text(Self.clock(position))
                     .foregroundStyle(Palette.text)
                     .frame(width: columns.time, alignment: .leading)

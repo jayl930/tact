@@ -54,6 +54,9 @@ struct ModelSettings: View {
                     typedModelRow
                         .transition(Motion.reveal)
                 }
+                if let failure {
+                    PluginListFailure(failure: failure)
+                }
                 if !keySaved {
                     Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
@@ -180,7 +183,9 @@ struct ModelSettings: View {
         .layoutPriority(1)
         Spacer(minLength: 0)
             .layoutPriority(-1)
-        if !canLoad {
+        if let refused = connection.addressFailure {
+            PluginRowHint(text: refused.title, warning: true)
+        } else if !canLoad {
             PluginRowHint(text: connection.service == .custom ? tr("Enter URL to load", "서버 주소 입력 후 표시")
                 : tr("Enter API key to load", "API 키 입력 후 표시"))
         } else if loading != nil {
@@ -305,5 +310,17 @@ struct ModelSettings: View {
 
     private static func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Why a list of models or apps couldn't be read, said without opening its menu.
+struct PluginListFailure: View {
+    let failure: PluginFailure
+
+    var body: some View {
+        Text(tr("Couldn’t load the list. \(failure.title)", "목록을 불러오지 못했어요. \(failure.title)"))
+            .textRole(.small)
+            .foregroundStyle(Palette.warning)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

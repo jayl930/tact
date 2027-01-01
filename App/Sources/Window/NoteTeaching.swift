@@ -9,6 +9,7 @@ struct NotePages: ViewModifier {
     @Environment(VoiceTeacher.self) private var teacher
     @Environment(VoiceListener.self) private var listener
     @Environment(Navigation.self) private var navigation
+    @Environment(RecorderController.self) private var recorder
     let recording: Recording
     let player: TrackPlayer
     @Binding var choosesSegments: Bool
@@ -54,6 +55,12 @@ struct NotePages: ViewModifier {
                 listener.stop()
             }
         }
+        // The mic would record it. Asked here and not in the note, whose text would be drawn again for it.
+        .onChange(of: recorder.isRecording) { _, now in
+            if now {
+                player.pause()
+            }
+        }
         .onLeave(listener.stop)
     }
 }
@@ -61,6 +68,7 @@ struct NotePages: ViewModifier {
 /// The voices of one note, each with the segments it is learned from.
 private struct NoteTeaching: View {
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(Deletions.self) private var deletions
     @Environment(VoiceListener.self) private var listener
     let recording: Recording
     let done: () -> Void
@@ -78,9 +86,11 @@ private struct NoteTeaching: View {
             if session.phase == .ready {
                 // The first voice left to learn is open: its segments are what the page is for.
                 TeachVoices(session: session, open: session.nextToLearn()) { voice, person in
-                    // In the note first, which the page then follows.
-                    _ = try? queue.relabel(recording.id, speaker: voice.id, as: person, languageName: Languages.name(recording.language))
-                    session.setPerson(person, for: voice.id)
+                    deletions.change(recording.id, .speaker) {
+                        // In the note first, which the page then follows.
+                        try queue.relabel(recording.id, speaker: voice.id, as: person, languageName: Languages.name(recording.language))
+                        session.setPerson(person, for: voice.id)
+                    }
                 }
             }
         }

@@ -33,11 +33,10 @@ public enum LongSummary {
             let topics = try await findTopics(headings, prompts, progress, ask)
             let contents = prompts.contents(topics.map(\.title))
             let sections = try await writeSections(topics, contents, prompts, progress, ask)
-            let answer = try await reply(to: prompts.opening(contents: contents, sections: sections), .opening, progress, ask)
-            guard let opener = Self.opener(in: answer, language: prompts.language) else {
-                throw noSummary(answer)
-            }
-            return .success(([opener] + sections).joined(separator: "\n\n"))
+            let asks = [false, true].map { prompts.opening(contents: contents, sections: sections, again: $0) }
+            let opener = try await firstUse(of: asks, .opening, progress, ask) { Self.opener(in: $0, language: prompts.language) }
+            // Without an opening they are the minutes all the same.
+            return .success(([opener].compactMap(\.self) + sections).joined(separator: "\n\n"))
         } catch {
             return .failure(error)
         }
@@ -56,14 +55,28 @@ extension LongSummary {
         return await ask(prompt).map(plain)
     }
 
-    /// With `orNothing`, an answer that was cut off is "": half of one is no use, but the minutes can do without.
+    /// With `orNothing`, an answer that was cut off or has nothing in it is "": half of one is no use, but the
+    /// minutes can do without.
     private static func reply(to prompt: ModelPrompt, _ step: SummaryStep, _ progress: @Sendable (SummaryStep?) -> Void,
                               _ ask: ModelAsk, orNothing: Bool = false) async throws(PluginFailure) -> String {
         switch await result(of: prompt, step, progress, ask) {
         case .success(let answer): return answer
-        case .failure(.model(.cutOff)) where orNothing: return ""
+        case .failure(.model(.cutOff)) where orNothing, .failure(.noSummary) where orNothing: return ""
         case .failure(let failure): throw failure
         }
+    }
+
+    /// What `read` makes of the first answer it can use, asking one prompt after the other. Nil when there is none:
+    /// the model's own bad answers don't end a summary whose other parts are done, as any other failure does.
+    private static func firstUse(of prompts: [ModelPrompt], _ step: SummaryStep, _ progress: @Sendable (SummaryStep?) -> Void,
+                                 _ ask: ModelAsk, read: (String) -> String?) async throws(PluginFailure) -> String? {
+        for prompt in prompts {
+            let answer = try await reply(to: prompt, step, progress, ask, orNothing: true)
+            if let found = read(answer) {
+                return found
+            }
+        }
+        return nil
     }
 
     private static func noSummary(_ answer: String) -> PluginFailure {
@@ -90,7 +103,7 @@ extension LongSummary {
             let step = SummaryStep.notes(number, total: pieces.count)
             let earlier = headings.map(\.title)
             var answer = try await reply(to: prompts.notes(piece, number: number, of: pieces.count, earlier: earlier, again: false),
-                                         step, progress, ask)
+                                         step, progress, ask, orNothing: true)
             var found = notes(in: answer, piece: number)
             if found == nil {
                 answer = try await reply(to: prompts.notes(piece, number: number, of: pieces.count, earlier: earlier, again: true),
@@ -141,32 +154,26 @@ extension LongSummary {
             for (place, groups) in parts[index].enumerated() {
                 written += 1
                 let prompt = prompts.write(groups, topic: names[index], part: place + 1, of: parts[index].count, contents: contents)
-                let longer = min(prompt.maxTokens * 2, prompts.room(after: prompt))
-                let answer = try await write(prompt, longer: longer, .writing(written, total: total), progress, ask)
-                let body = body(in: answer, number: index + 1, title: topic.title)
-                guard !body.isEmpty else {
-                    throw noSummary(answer)
+                var longer = prompt
+                longer.maxTokens = min(prompt.maxTokens * 2, prompts.room(after: prompt))
+                let text = try await firstUse(of: [prompt, longer], .writing(written, total: total), progress, ask) { answer in
+                    let body = Self.body(in: answer, number: index + 1, title: topic.title)
+                    return body.isEmpty ? nil : body
                 }
-                bodies.append(body)
+                bodies.append(text ?? listed(groups))
             }
             sections.append("## \(names[index])\n" + bodies.joined(separator: "\n\n"))
         }
         return sections
     }
 
-    /// Asks once more, for an answer of up to `longer` tokens, when the first one was cut off.
-    private static func write(_ prompt: ModelPrompt, longer: Int, _ step: SummaryStep, _ progress: @Sendable (SummaryStep?) -> Void,
-                              _ ask: ModelAsk) async throws(PluginFailure) -> String {
-        switch await result(of: prompt, step, progress, ask) {
-        case .success(let answer):
-            return answer
-        case .failure(.model(.cutOff)) where longer > prompt.maxTokens:
-            var again = prompt
-            again.maxTokens = longer
-            return try await reply(to: again, step, progress, ask)
-        case .failure(let failure):
-            throw failure
+    /// The notes as they are, where the model wrote nothing from them.
+    private static func listed(_ groups: [NoteGroup]) -> String {
+        groups.map { group in
+            let notes = group.notes.map { "- " + untimed($0) }.joined(separator: "\n")
+            return group.title.map { "**\($0)**\n" + notes } ?? notes
         }
+        .joined(separator: "\n\n")
     }
 }
 
@@ -334,6 +341,9 @@ extension LongSummary {
             text = rest
         }
 
+        /// It ends in a time, as a note does.
+        var isTimed: Bool { LongSummary.untimed(text) != text }
+
         /// What is in "**...**" or "**...**:", when that is all there is.
         private static func insideBold(_ text: String) -> String? {
             let marked = text.hasSuffix(":") ? String(text.dropLast()) : text
@@ -345,34 +355,65 @@ extension LongSummary {
         }
     }
 
-    /// The headings and notes in an answer. Empty when it says there is nothing to note; nil when it
-    /// can't be read.
+    /// The headings and notes in an answer. Every line under a heading is a note, so nothing the model wrote
+    /// down gets lost. Empty when it says there is nothing to note; nil when it can't be read.
     static func notes(in answer: String, piece: Int) -> [Heading]? {
         let lines = answer.split(whereSeparator: \.isNewline).map { MarkedLine(String($0)) }.filter { !$0.text.isEmpty }
         var found: [Heading] = []
+        // Notes above the first heading go under it. Something like "Here are the notes:" is none.
+        var early: [String] = []
         var saysNothing = false
         for (index, line) in lines.enumerated() {
-            let isTimed = untimed(line.text) != line.text
-            let hasBullets = index + 1 < lines.count && lines[index + 1].isBullet
-            let isNumbered = line.number != nil && !line.isBullet
             if isNone(line.text) {
                 saysNothing = true
-            } else if line.hashes > 0 || !isTimed && (line.isBold || isNumbered && hasBullets) {
+            } else if isHeading(line, before: lines[(index + 1)...]) {
                 found.append(Heading(id: "", title: title(line.text), notes: []))
-            } else if line.isBullet || isNumbered, !found.isEmpty {
-                let note = (line.isBullet ? line.content : line.text).replacingOccurrences(of: "**", with: "")
-                if note.contains(where: { $0.isLetter || $0.isNumber }) {
-                    found[found.count - 1].notes.append(clipped(note, to: LongSummaryPrompts.noteTokens * 3))
+            } else if let note = note(line) {
+                if !found.isEmpty {
+                    found[found.count - 1].notes.append(note)
+                } else if line.isBullet || line.number != nil || line.isTimed {
+                    early.append(note)
                 }
             }
         }
-        found.removeAll { $0.notes.isEmpty || $0.title.isEmpty }
+        found.removeAll { $0.notes.isEmpty }
         guard !found.isEmpty else {
             return saysNothing ? [] : nil
         }
+        found[0].notes.insert(contentsOf: early, at: 0)
         return found.enumerated().map { place, heading in
             Heading(id: "C\(piece)-\(place + 1)", title: heading.title, notes: heading.notes)
         }
+    }
+
+    /// Whether a line is a heading, by the ones after it too. Without "#" only a short one with notes under it is:
+    /// some models number their notes, or write one in bold throughout.
+    private static func isHeading(_ line: MarkedLine, before rest: ArraySlice<MarkedLine>) -> Bool {
+        guard !title(line.text).isEmpty else {
+            return false
+        }
+        if line.hashes > 0 {
+            // With a time and nothing under it, it is a note.
+            return !line.isTimed || rest.first?.hashes == 0
+        }
+        guard !line.isTimed, line.text.count < 60 else {
+            return false
+        }
+        if line.isBold {
+            let isSentence = line.isBullet && line.text.last.map { ".?!。？！".contains($0) } == true
+            let under = rest.prefix { $0.hashes == 0 && (!$0.isBold || $0.isTimed) }
+            return !isSentence && under.contains { $0.isBullet || $0.number != nil || $0.isTimed }
+        }
+        return line.number != nil && !line.isBullet && rest.first?.isBullet == true
+    }
+
+    /// What a line says, as a note. Nil for one without words, such as "---".
+    private static func note(_ line: MarkedLine) -> String? {
+        let note = (line.isBullet ? line.content : line.text).replacingOccurrences(of: "**", with: "")
+        guard note.contains(where: { $0.isLetter || $0.isNumber }) else {
+            return nil
+        }
+        return clipped(note, to: LongSummaryPrompts.noteTokens * 3)
     }
 
     /// The word a model answers with when a piece has nothing to note.
@@ -425,6 +466,11 @@ extension LongSummary {
                         || !top.isBullet && self.title(top.text) == title {
                 lines.removeFirst(first + 1)
             }
+        }
+        // A model that goes on writes the next section too, without its notes. Numbers of a section's own start at 1.
+        let next = lines.firstIndex { (1...2).contains(MarkedLine($0).hashes) && MarkedLine($0).number != nil }
+        if let next, MarkedLine(lines[next]).number == number + 1 {
+            lines.removeSubrange(next...)
         }
         return joined(lines)
     }

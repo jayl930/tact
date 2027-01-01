@@ -86,7 +86,7 @@ struct GroupDetail: View {
             EditableTitle(name: group.name, size: TextRole.title.size, editing: $renaming) { name in
                 var group = group
                 group.name = name
-                try? library.update(group)
+                SaveTrouble.telling { try library.update(group) }
             }
             .layoutPriority(1)
             .opacity(confirmingDelete ? 0.5 : 1)
@@ -131,6 +131,6 @@ struct GroupDetail: View {
     private func set(_ members: [UUID]) {
         var group = group
         group.memberIDs = members
-        try? library.update(group)
+        SaveTrouble.telling { try library.update(group) }
     }
 }

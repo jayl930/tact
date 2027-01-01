@@ -64,6 +64,8 @@ final class MainWindowController {
         window.setFrameAutosaveName("")
         window.contentViewController = nil
         self.window = nil
+        // The next one's content says it again when it is so.
+        navigation.settingUp = false
         model.library.dropWhole()
         model.voices.dropMeasured()
         return true
@@ -84,7 +86,7 @@ final class MainWindowController {
         // Not merely behind other windows, in the Dock or hidden with the app: then it goes on as it was.
         let opens = window.map { !$0.isVisible && !$0.isMiniaturized && !NSApp.isHidden } ?? true
         if window == nil {
-            let window = NSWindow(
+            let window = PageWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1_060, height: 660),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered,
@@ -171,9 +173,20 @@ final class MainWindowController {
     }
 
     /// Space, the arrow keys, Return and ⌘⌫ act on the page, unless something is being typed in.
-    private func watchKeys(in window: NSWindow) {
+    ///
+    /// With the keyboard going from button to button (Keyboard navigation in System Settings), Space is the
+    /// button's: it goes to what has the keyboard first, and is the page's once it comes back unused. The
+    /// others stay the page's: on the Mac Return never presses the button the keyboard is on, and no control
+    /// here has a use for the arrows.
+    private func watchKeys(in window: PageWindow) {
+        window.unused = { [weak self] event in
+            Self.command(for: event) == .playPause && self?.act(on: .playPause) == true
+        }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
             let taken = MainActor.assumeIsolated {
+                if let window, event.window === window, Self.endsSyllable(event, in: window) {
+                    return true
+                }
                 // The next record shortcut is being pressed in Settings, and it may be any of these.
                 if self?.model.hotkey.isResting == true {
                     return false
@@ -188,29 +201,43 @@ final class MainWindowController {
                       let command = Self.command(for: event) else {
                     return false
                 }
-                if self.navigation.menuOpen {
-                    return self.holds(command, under: window)
-                }
-                guard self.navigation.takes(command) else {
-                    return false
-                }
-                self.navigation.send(command)
-                return true
+                return command == .playPause && NSApp.isFullKeyboardAccessEnabled ? false : self.act(on: command)
             }
             return taken ? nil : event
         }
     }
 
-    /// A key pressed while a menu is open does nothing to the page behind it, and doesn't beep. Space stops a
-    /// voice that is heard. With the keyboard going from button to button, Space presses the one it is on.
-    private func holds(_ command: Navigation.Command, under window: NSWindow) -> Bool {
-        guard command == .playPause else {
+    /// Hands a key to the page. One pressed while a menu is open does nothing to the page behind it, and
+    /// doesn't beep: Space only stops a voice that is heard. False when nothing came of it.
+    private func act(on command: Navigation.Command) -> Bool {
+        if navigation.isUnderMenu {
+            if command == .playPause {
+                model.listener.stop()
+            }
             return true
         }
-        if NSApp.isFullKeyboardAccessEnabled, window.firstResponder !== window {
+        guard navigation.takes(command) else {
             return false
         }
-        model.listener.stop()
+        navigation.send(command)
+        return true
+    }
+
+    /// Esc while a syllable is being composed ends that and does nothing more: the next one cancels or closes.
+    ///
+    /// A Korean input method ends the syllable on Esc and passes the key on, and the field then takes it for a
+    /// cancel. So the key goes no further than this. Other languages' have a use of their own for Esc, like
+    /// undoing a conversion, so it goes straight to them, past the fields that would take it first.
+    private static func endsSyllable(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard event.keyCode == 53, let text = window.firstResponder as? NSTextView, text.hasMarkedText() else {
+            return false
+        }
+        let composed = (text.string as NSString).substring(with: text.markedRange())
+        guard composed.range(of: #"\p{Hangul}"#, options: .regularExpression) != nil else {
+            text.inputContext?.handleEvent(event)
+            return true
+        }
+        text.endComposing()
         return true
     }
 
@@ -242,6 +269,7 @@ final class MainWindowController {
                 // The text of a paragraph has a box around it that belongs to it.
                 if let window, event.window === window, let editor = window.firstResponder as? NSTextView,
                    !editor.bounds.insetBy(dx: -14, dy: -10).contains(editor.convert(event.locationInWindow, from: nil)) {
+                    editor.endComposing()
                     NotificationCenter.default.post(name: Self.clickedElsewhere, object: nil)
                     // After the click: a click on another field has given it the keyboard by then.
                     DispatchQueue.main.async { [weak window, weak editor] in
@@ -252,6 +280,18 @@ final class MainWindowController {
                 }
             }
             return event
+        }
+    }
+}
+
+/// The window is the last to get a key that nothing in it used.
+private final class PageWindow: NSWindow {
+    /// True when it did something after all. Otherwise macOS beeps, as for any other key.
+    var unused: ((NSEvent) -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        if unused?(event) != true {
+            super.keyDown(with: event)
         }
     }
 }

@@ -79,8 +79,10 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case invalidBody
     /// The place of the summary can't be read.
     case invalidResultPath
-    /// 401 or 403: the key is wrong or missing.
+    /// 401: the key is wrong or missing.
     case refused
+    /// 403: whoever has this key may not do that, or not from here.
+    case forbidden
     /// 404.
     case notFound
     /// Another status that isn't a success, with the start of what the server said about it.
@@ -102,6 +104,39 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case cli(CLITool, CLIFailure)
     /// A model, asked directly, gave no summary.
     case model(ModelFailure)
+    /// The summary came, but the library couldn't be written: the disk is full, say.
+    case notSaved
+    /// One of the others, with what the server said about it.
+    indirect case said(PluginFailure, String)
+
+    /// The network, a limit or the time was in the way. That says nothing against a connection that worked.
+    public var isTemporary: Bool {
+        switch self {
+        case .network, .timedOut, .status(429, _), .cli(_, .limit), .cli(_, .timedOut), .model(.busy), .model(.noCredit), .model(.timedOut),
+             .model(.ollamaNotRunning):
+            true
+        case .said(let failure, _):
+            failure.isTemporary
+        default:
+            false
+        }
+    }
+
+    /// The same without these keys in what the server said: some repeat the one they were sent. Of a header such as
+    /// "Bearer abc", the key is the last word.
+    func hiding(_ keys: [String]) -> PluginFailure {
+        func clean(_ text: String) -> String {
+            keys.compactMap { $0.split(whereSeparator: \.isWhitespace).last }.reduce(text) { text, key in
+                text.replacingOccurrences(of: key, with: "••••")
+            }
+        }
+        return switch self {
+        case .status(let code, let text): .status(code, clean(text))
+        case .noSummary(let text): .noSummary(clean(text))
+        case .said(let failure, let text): .said(failure, clean(text))
+        default: self
+        }
+    }
 }
 
 /// Asks an API connection for a summary. It talks to the one server the user named and no other.
@@ -148,6 +183,7 @@ public enum PluginClient {
 
     /// What an answer means: the summary, or why there is none.
     public static func summary(status: Int, answer: Data, resultPath: String) -> Result<String, PluginFailure> {
+        let start = String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
         switch status {
         case 200..<300:
             guard let path = ResultPath(resultPath) else {
@@ -156,33 +192,28 @@ public enum PluginClient {
             if let summary = path.summary(in: answer) {
                 return .success(summary)
             }
-            return .failure(.noSummary(String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")))
+            return .failure(.noSummary(start))
         case 300..<400: return .failure(.redirected)
-        case 401, 403: return .failure(.refused)
+        case 401: return .failure(.refused)
+        case 403: return .failure(start.isEmpty ? .forbidden : .said(.forbidden, start))
         case 404: return .failure(.notFound)
-        default: return .failure(.status(status, String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")))
+        default: return .failure(.status(status, start))
         }
     }
 
     /// Sends the request and reads the summary out of the answer. Nothing is kept: no cookies, no cache.
-    public static func send(_ request: URLRequest, resultPath: String) async -> Result<String, PluginFailure> {
-        switch await exchange(request) {
+    public static func send(_ request: URLRequest, resultPath: String, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
+        switch await exchange(request, waitsForNetwork: waitsForNetwork) {
         case .success(let answer): return summary(status: answer.status, answer: answer.data, resultPath: resultPath)
         case .failure(let failure): return .failure(failure)
         }
     }
 
     /// Sends a request and hands back the answer as it came: its status and what it said. A redirect
-    /// to another server is not followed. Nothing is kept: no cookies, no cache.
-    public static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
-        let configuration = URLSessionConfiguration.ephemeral
-        // The whole answer has this long, not only each part of it.
-        configuration.timeoutIntervalForResource = request.timeoutInterval
-        // What is for this Mac never goes through a proxy, which would take it off the Mac.
-        if let host = request.url?.host?.lowercased(), isThisMac(host) {
-            configuration.connectionProxyDictionary = [:]
-        }
-        let session = URLSession(configuration: configuration)
+    /// to another server is not followed. Nothing is kept: no cookies, no cache. With `waitsForNetwork`, a
+    /// Mac without a connection has until the request's time limit to get one.
+    public static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async -> Result<(status: Int, data: Data), PluginFailure> {
+        let session = URLSession(configuration: configuration(for: request, waitsForNetwork: waitsForNetwork))
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: request, delegate: SameServer())
@@ -197,11 +228,27 @@ public enum PluginClient {
         }
     }
 
+    static func configuration(for request: URLRequest, waitsForNetwork: Bool) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The whole answer has this long, not only each part of it.
+        configuration.timeoutIntervalForResource = request.timeoutInterval
+        if let host = request.url?.host?.lowercased(), isThisMac(host) {
+            // What is for this Mac never goes through a proxy, which would take it off the Mac. It needs no
+            // network either: a server that doesn't run here would only be waited for.
+            configuration.connectionProxyDictionary = [:]
+        } else {
+            configuration.waitsForConnectivity = waitsForNetwork
+        }
+        return configuration
+    }
+
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: APIConnection, secrets: [String: String], values: [PluginValue: String],
-                                 timeout: TimeInterval = summaryTimeout) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = summaryTimeout, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
         switch request(connection, secrets: secrets, values: values, timeout: timeout) {
-        case .success(let request): return await send(request, resultPath: connection.resultPath)
+        case .success(let request):
+            return await send(request, resultPath: connection.resultPath, waitsForNetwork: waitsForNetwork)
+                .mapError { $0.hiding(Array(secrets.values)) }
         case .failure(let failure): return .failure(failure)
         }
     }

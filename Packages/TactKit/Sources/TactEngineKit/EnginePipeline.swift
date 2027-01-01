@@ -48,6 +48,7 @@ public struct EnginePipeline: Sendable {
         }
         var outputs: [TrackOutput] = []
         var speakersFailed = false
+        var missingTrack: TrackKind?
         let share = 1.0 / Double(max(job.tracks.count, 1))
         for (number, track) in job.tracks.enumerated() {
             let base = Double(number) * share
@@ -57,6 +58,7 @@ public struct EnginePipeline: Sendable {
                 audio = try loader.load(path: track.path)
             } catch EngineError.unreadableAudio where job.tracks.count > 1 {
                 // Half a meeting is better than none: a crash can leave one of the files empty.
+                missingTrack = track.kind
                 continue
             }
             let output = try await process(
@@ -91,6 +93,7 @@ public struct EnginePipeline: Sendable {
             embeddingModelID: diarizer.embeddingModelID
         )
         result.speakersFailed = speakersFailed ? true : nil
+        result.missingTrack = missingTrack
         return result
     }
 

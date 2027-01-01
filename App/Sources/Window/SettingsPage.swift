@@ -334,13 +334,14 @@ struct SettingsPage: View {
             ForEach(ModelCatalog.all) { model in
                 VStack(spacing: 0) {
                     row(model.name, detail: detail(model), divided: false) {
-                        modelControl(model)
+                        ModelControl(model: model, deleting: $deletingModel)
                     }
                     if deletingModel == model.id {
                         InlineConfirm(question: tr("Delete it?", "삭제할까요?"),
                                       cancel: { deletingModel = nil },
                                       confirm: {
                                           models.delete(model.id)
+                                          neuralEngine.forget(model.id)
                                           deletingModel = nil
                                       })
                             .padding(.bottom, Space.small)
@@ -387,61 +388,6 @@ struct SettingsPage: View {
     private func detail(_ model: ModelInfo) -> String {
         let piece = (model.variant.map { "\($0) · " } ?? "· ") + model.size
         return (model.variant == nil ? " " : "  ") + piece.replacingOccurrences(of: " ", with: "\u{00A0}")
-    }
-
-    @ViewBuilder
-    private func modelControl(_ model: ModelInfo) -> some View {
-        if settings.modelID == model.id {
-            if model.encoder != nil, let progress = neuralEngine.progress {
-                bar(tr("Preparing · \(Int(progress * 100))%", "준비 중 · \(Int(progress * 100))%"), fraction: progress)
-            } else if model.encoder != nil, neuralEngine.failed {
-                HStack(spacing: 10) {
-                    Text(tr("Couldn’t finish optimizing", "최적화에 실패했어요")).textRole(.secondary).foregroundStyle(Palette.failed)
-                    ActionButton(tr("Retry", "다시 시도")) { neuralEngine.retry() }
-                }
-            } else if let download = models.downloading[model.id], !models.isInstalled(model.id) {
-                bar(amount(download), fraction: download.fraction)
-            } else {
-                Text(tr("In use", "사용 중"))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                    .frame(height: Metrics.control)
-            }
-        } else if let download = models.downloading[model.id] {
-            bar(amount(download), fraction: download.fraction)
-        } else if models.isInstalled(model.id) {
-            HStack(spacing: Space.tight) {
-                ActionButton(tr("Use", "사용")) { settings.modelID = model.id }
-                // The GPU version's file stands in for the Neural Engine version's until that one is in.
-                if !models.isNeeded(model.id, using: settings.modelID) {
-                    MoreMenu {
-                        MenuRow(tr("Delete", "삭제"), danger: true) { deletingModel = model.id }
-                    }
-                }
-            }
-        } else if models.stopped[model.id] != nil {
-            HStack(spacing: 10) {
-                Text(models.outOfSpace ? tr("Not enough free space", "저장 공간이 부족해요") : tr("Download stopped", "다운로드가 중단됐어요"))
-                    .textRole(.secondary)
-                    .foregroundStyle(Palette.secondary)
-                ActionButton(tr("Retry", "다시 시도")) { models.download(model) }
-            }
-        } else {
-            ActionButton(tr("Download", "다운로드")) { models.download(model) }
-        }
-    }
-
-    /// "0.8 / 2.3 GB"
-    private func amount(_ download: ModelStore.Download) -> String {
-        String(format: "%.1f / %.1f GB", Double(download.received) / 1e9, Double(download.total) / 1e9)
-    }
-
-    private func bar(_ text: String, fraction: Double) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            Text(text).textRole(.small).monospacedDigit().foregroundStyle(Palette.secondary)
-            ProgressBar(fraction: fraction).frame(width: 120)
-        }
-        .frame(minHeight: Metrics.control)
     }
 
     // MARK: Layout

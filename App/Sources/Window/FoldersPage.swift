@@ -19,7 +19,7 @@ struct FoldersPage: View {
         content
             .onRequest([.new, .previous, .next]) { command in
                 if command == .new {
-                    Task { FolderChooser.choose(for: queue) }
+                    Task { add() }
                 } else {
                     navigation.folder = rowBeside(selected?.id, in: library.folders.map(\.id), command)
                 }
@@ -37,7 +37,7 @@ struct FoldersPage: View {
                 EmptyState(title: tr("No folders yet", "아직 폴더가 없어요"),
                            note: tr("Add a folder to also save transcripts and summaries as Markdown files.",
                                     "폴더를 추가하면 대화와 요약을 Markdown 파일로도 저장할 수 있어요.")) {
-                    ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus") { FolderChooser.choose(for: queue) }
+                    ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus", action: add)
                 }
             }
         } else {
@@ -73,7 +73,14 @@ struct FoldersPage: View {
     }
 
     private var addButton: some View {
-        ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus", kind: .quiet, iconOnly: true) { FolderChooser.choose(for: queue) }
+        ActionButton(tr("Add folder", "폴더 추가"), systemImage: "plus", kind: .quiet, iconOnly: true, action: add)
+    }
+
+    /// Shows the folder that was picked, also when it was on the list already.
+    private func add() {
+        if let folder = FolderChooser.choose(for: queue) {
+            navigation.folder = folder.id
+        }
     }
 
     private func subtitle(_ folder: Folder) -> String {
@@ -101,6 +108,8 @@ private struct FolderDetail: View {
     @Environment(AppSettings.self) private var settings
     let folder: Folder
     @State private var confirming = false
+    /// What was picked with Locate… is another folder on the list.
+    @State private var isListed = false
 
     private var missing: Bool { FoldersPage.missing(folder) }
     /// What Tact saved here, the latest meeting first.
@@ -150,9 +159,7 @@ private struct FolderDetail: View {
                 VStack(alignment: .leading, spacing: 0) {
                     DetailSection(title: tr("Location", "위치"), rule: false) {
                         VStack(spacing: 0) {
-                            info(tr("Path", "경로"), missing ? tr("Can’t find this folder. It may have been moved or renamed.",
-                                                                "폴더를 찾을 수 없어요. 이동되었거나 이름이 변경되었을 수 있어요.") : path,
-                                 warning: missing, first: true, help: missing ? nil : fullPath)
+                            info(tr("Path", "경로"), missing ? lost : path, warning: missing, first: true, help: missing ? nil : fullPath)
                             info(tr("Files", "파일"), Self.contents(files.map(\.kind)))
                         }
                     }
@@ -249,6 +256,13 @@ private struct FolderDetail: View {
         }
     }
 
+    /// In place of the path, for a folder that isn't where it was.
+    private var lost: String {
+        isListed
+            ? tr("This folder is already in Tact.", "이미 추가한 폴더예요.")
+            : tr("Can’t find this folder. It may have been moved or renamed.", "폴더를 찾을 수 없어요. 이동되었거나 이름이 변경되었을 수 있어요.")
+    }
+
     /// The last two folders, as in a transcript's header: "exports › 04_회의록".
     private var path: String {
         folder.path.split(separator: "/", omittingEmptySubsequences: true).suffix(2).joined(separator: " › ")
@@ -277,7 +291,8 @@ private struct FolderDetail: View {
                   "\(folder.name) 폴더를 목록에서 제거할까요? 저장된 파일은 유지되며, \(savers.joined(separator: "와 "))\(isDefault ? "은" : "는") 앞으로 Tact 내부에 저장돼요.")
     }
 
-    /// A folder that was moved or renamed: point Tact at where it is now.
+    /// A folder that was moved or renamed: point Tact at where it is now, with the files in it. Two of the list
+    /// can't be one and the same.
     private func locate() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -288,10 +303,17 @@ private struct FolderDetail: View {
         guard panel.runModal() == .OK, let url = panel.url else {
             return
         }
+        isListed = library.folders.contains { $0.id != folder.id && $0.path == url.path }
+        guard !isListed else {
+            return
+        }
         var moved = folder
         moved.path = url.path
         moved.name = url.lastPathComponent
-        try? library.update(moved)
+        SaveTrouble.telling {
+            try library.update(moved)
+            try library.filesMoved(from: folder.path, to: moved.path)
+        }
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.saveMissingFiles()
     }
@@ -300,8 +322,7 @@ private struct FolderDetail: View {
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
-    /// The folder that was added, or the one on the list already.
-    @discardableResult
+    /// The folder that was added, or the one on the list already. Nil when none was picked or it couldn't be saved.
     static func choose(for queue: ProcessingQueue) -> Folder? {
         let library = queue.library
         let panel = NSOpenPanel()
@@ -318,7 +339,7 @@ enum FolderChooser {
         }
         let last = library.folders.map(\.position).max() ?? -1
         let folder = Folder(name: url.lastPathComponent, path: url.path, position: last + 1)
-        try? library.save(folder)
+        SaveTrouble.telling { try library.save(folder) }
         return library.folder(folder.id)
     }
 }

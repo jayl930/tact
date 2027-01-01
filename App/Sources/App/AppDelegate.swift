@@ -2,6 +2,7 @@ import AppKit
 import DesignSystem
 import os
 import SwiftUI
+import TactCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -83,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = statusItem
         makeCards(model: model, popover: popover, statusItem: statusItem)
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
+        openClickedNotes(model: model, actions: actions)
         hearShortcut(model: model, popover: popover)
         model.settings.onShowsInDockChange = { [weak self] in self?.applyDock() }
         NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] _ in
@@ -96,6 +98,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showWindow()
             if !atLogin {
                 comeForward()
+            }
+        }
+    }
+
+    /// A click on a notification about a note opens it. One that was deleted meanwhile leaves the window.
+    private func openClickedNotes(model: AppModel, actions: AppActions) {
+        Notifier.onOpen = { [library = model.library] id in
+            if library.recordings.contains(where: { $0.id == id }) {
+                actions.openTranscript(id)
+            } else {
+                actions.openWindow()
             }
         }
     }
@@ -191,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        statusItem?.endTyping()
         guard let model, model.recorder.isRecording else {
             return .terminateNow
         }
@@ -215,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.presentation.restoreBeforeQuit()
+        ChildProcess.running.stopAll()
     }
 
     func showWindow(page: Page? = nil) {

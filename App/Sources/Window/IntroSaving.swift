@@ -58,13 +58,15 @@ struct IntroSaving: View {
     }
 }
 
-/// Adds a folder, then says which one.
+/// Adds a folder that notes without a meeting are saved in from then on, then says which one. Folders that are
+/// only on the list are no reason to say so: the cards can be opened again long after the setup.
 private struct IntroFolder: View {
     @Environment(Library.self) private var library
     @Environment(ProcessingQueue.self) private var queue
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        if let folder = library.folders.last {
+        if let folder = library.folder(settings.transcriptFolderID) {
             HStack(spacing: 6) {
                 Text(place(of: folder))
                     .lineLimit(1)
@@ -80,7 +82,18 @@ private struct IntroFolder: View {
             .frame(height: Metrics.control)
             .help(folder.path)
         } else {
-            ActionButton(tr("Add folder", "폴더 추가")) { FolderChooser.choose(for: queue) }
+            ActionButton(tr("Add folder", "폴더 추가"), action: add)
+        }
+    }
+
+    private func add() {
+        guard let folder = FolderChooser.choose(for: queue) else {
+            return
+        }
+        settings.transcriptFolderID = folder.id
+        // Summaries may have a folder of their own already, picked in Settings.
+        if library.folder(settings.summaryFolderID) == nil {
+            settings.summaryFolderID = folder.id
         }
     }
 

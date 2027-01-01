@@ -61,22 +61,47 @@ extension PopoverModel {
         }
     }
 
-    private func atOnce(_ change: () -> Void) {
+    func atOnce(_ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+
+    /// Stop came before the mic gave any sound, so there is no recording: the popover's card says what its card
+    /// said, also where that was changed since Record.
+    func takeOver(_ cards: PopoverModel) {
+        if cards.meeting == nil {
+            newTitle = cards.newTitle
+            newAttendees = cards.newAttendees
+            newOthers = cards.newOthers
+        }
+        // What is the same still follows the meeting and Settings.
+        let (own, last) = (draft, cards.draft)
+        var override = overrides[meeting?.id] ?? Override()
+        if last.mode != own.mode {
+            override.mode = last.mode
+        }
+        if last.language != own.language {
+            override.language = last.language
+        }
+        if last.folderID != own.folderID {
+            override.place = SavePlace(app.library.folder(last.folderID))
+        }
+        overrides[meeting?.id] = override
     }
 
     /// The cards the keyboard is for, and a folder just added.
     var frontCards: PopoverModel { question ?? recorded ?? self }
 
     /// What the recording is put away as. The people of its meeting may have been changed in the window
-    /// since. One whose meeting was deleted keeps its name and people, as any recording does.
+    /// since. One whose meeting was deleted keeps its name and people, as any recording does, and its folder unless
+    /// that is gone too.
     var finalDraft: LaunchDraft {
         guard meeting == nil, var last = app.recorder.active, last.meetingID != nil else {
             return draft
         }
         last.meetingID = nil
+        last.folderID = app.library.folder(last.folderID)?.id
         return last
     }
 }

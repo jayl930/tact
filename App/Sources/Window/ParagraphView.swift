@@ -175,9 +175,7 @@ struct ParagraphView: View {
                     revealButton(reveal)
                 }
                 if canPlay {
-                    ActionButton(tr("Play", "재생"), systemImage: "play.fill", kind: .quiet, iconOnly: true, size: Metrics.smallControl) {
-                        play(paragraph.id)
-                    }
+                    PlayButton { play(paragraph.id) }
                 }
                 if canEdit {
                     ActionButton(tr("Edit", "수정"), systemImage: "pencil", kind: .quiet, iconOnly: true, size: Metrics.smallControl, action: edit)
@@ -277,6 +275,19 @@ struct ParagraphView: View {
             )
         }
         return Sentences(all: all, language: recording.language, found: found?.text)
+    }
+}
+
+/// ▶ beside a paragraph. It rests while recording, like the player's. A view of its own, so that only it is drawn
+/// again when a recording starts or ends, and not the text beside it.
+private struct PlayButton: View {
+    @Environment(RecorderController.self) private var recorder
+    let action: () -> Void
+
+    var body: some View {
+        ActionButton(recorder.isRecording ? PlayerBar.whyItRests : tr("Play", "재생"), systemImage: "play.fill", kind: .quiet, iconOnly: true,
+                     size: Metrics.smallControl, action: action)
+            .disabled(recorder.isRecording)
     }
 }
 
