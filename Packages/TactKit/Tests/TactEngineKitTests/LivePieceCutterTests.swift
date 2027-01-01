@@ -113,6 +113,92 @@ import Testing
         #expect(abs(cutter.end - 11.6) < 0.001)
     }
 
+    // MARK: Voice typing
+
+    @Test func aDictationGoesOnThroughShortPauses() throws {
+        var cutter = LivePieceCutter(rules: .typing)
+        #expect(feed(&cutter, [(0.9, 3.2), (0, 1.6), (0.9, 3.2), (0, 0.8)]).isEmpty)
+        #expect(cutter.isSpeaking)
+        let finished = cutter.finish()
+        let piece = try #require(finished)
+        #expect(piece.start == 0)
+        // Up to the last word and a little room behind it.
+        #expect(abs(piece.duration - 8.25) < 0.001)
+    }
+
+    @Test func aPauseEndsADictationsPieceOnceEnoughWasSaid() {
+        var cutter = LivePieceCutter(rules: .typing)
+        #expect(feed(&cutter, [(0.9, 12.8), (0, 0.48)]).isEmpty)
+        let pieces = feed(&cutter, [(0, 0.032)], from: windows(13.28) * Self.window)
+        #expect(pieces.count == 1)
+        #expect(abs((pieces.first?.duration ?? 0) - 13.05) < 0.001)
+        #expect(!cutter.isSpeaking)
+    }
+
+    @Test func aPauseUnderWayCountsWhenThePieceGetsLongEnough() {
+        var cutter = LivePieceCutter(rules: .typing)
+        #expect(feed(&cutter, [(0.9, 11.2), (0, 0.64)]).isEmpty)
+        let pieces = feed(&cutter, [(0, 0.32)], from: windows(11.84) * Self.window)
+        #expect(pieces.count == 1)
+        #expect(abs((pieces.first?.duration ?? 0) - 11.45) < 0.001)
+    }
+
+    @Test func aLongSilenceEndsADictationsPieceHoweverShort() {
+        var cutter = LivePieceCutter(rules: .typing)
+        #expect(feed(&cutter, [(0.9, 1.6), (0, 3.968)]).isEmpty)
+        let pieces = feed(&cutter, [(0, 0.032)], from: windows(5.568) * Self.window)
+        #expect(pieces.count == 1)
+        #expect(abs((pieces.first?.duration ?? 0) - 1.85) < 0.001)
+        #expect(cutter.finish() == nil)
+    }
+
+    @Test func aNonstopDictationFitsTheModelAndLosesNothing() throws {
+        var cutter = LivePieceCutter(rules: .typing)
+        var pieces = feed(&cutter, [(0.9, 60.8)])
+        #expect(pieces.count == 2)
+        let finished = cutter.finish()
+        let last = try #require(finished)
+        pieces.append(last)
+        #expect(pieces.allSatisfy { $0.duration <= 28 })
+        let samples = pieces.reduce(0) { $0 + $1.samples.count }
+        #expect(samples == windows(60.8) * Self.window)
+        for (piece, next) in zip(pieces, pieces.dropFirst()) {
+            #expect(next.samples.first == (piece.samples.last ?? 0) + 1)
+        }
+    }
+
+    @Test func oneShortWordIsEnoughForADictation() {
+        var typing = LivePieceCutter(rules: .typing)
+        #expect(feed(&typing, [(0, 0.8), (0.9, 0.16), (0, 0.16)]).isEmpty)
+        #expect(typing.finish() != nil)
+        // For captions that is a noise.
+        var captions = LivePieceCutter()
+        #expect(feed(&captions, [(0, 0.8), (0.9, 0.16), (0, 0.16)]).isEmpty)
+        #expect(captions.finish() == nil)
+    }
+
+    @Test func aDictationWithoutAWordGivesNothing() {
+        var cutter = LivePieceCutter(rules: .typing)
+        #expect(cutter.finish() == nil)
+        #expect(feed(&cutter, [(0, 8)]).isEmpty)
+        #expect(cutter.finish() == nil)
+    }
+
+    @Test func aBacklogWithoutALimitKeepsEverything() {
+        var backlog = LiveBacklog(limit: .infinity)
+        let piece = LivePiece(start: 0, samples: [Float](repeating: 0, count: 28 * 16_000))
+        let entries = (0..<5).map { _ in LiveBacklog.Entry(track: .mic, piece: piece) }
+        for entry in entries {
+            #expect(backlog.add(entry).isEmpty)
+        }
+        for entry in entries {
+            #expect(backlog.next()?.id == entry.id)
+        }
+        #expect(backlog.next() == nil)
+    }
+
+    // MARK: Backlog and messages
+
     @Test func aBacklogLetsTheOldestGo() {
         var backlog = LiveBacklog(limit: 20)
         func entry(_ start: Double, seconds: Int, _ track: TrackKind) -> LiveBacklog.Entry {

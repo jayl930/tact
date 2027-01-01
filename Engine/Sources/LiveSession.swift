@@ -7,6 +7,8 @@ import transcribe2
 /// The live text of one recording: finds the speech in what arrives, and transcribes each piece once.
 /// Listening and transcribing have a queue each, so audio is taken in at once however long a piece takes.
 /// Whose voice a piece is, `LiveVoices` finds out beside that.
+/// A dictation (`LiveJob.Purpose.typing`) is the same without the voices, and strict: its lines are kept for
+/// `finish`, and what can't be transcribed ends it with an error, so no word goes missing unseen.
 /// It counts as a job for `IdleExit` from the start until `end`.
 final class LiveSession: @unchecked Sendable {
     let id: String
@@ -25,19 +27,27 @@ final class LiveSession: @unchecked Sendable {
     private static let failuresBeforeGivingUp = 3
 
     private let job: LiveJob
+    private let isTyping: Bool
     private let vadPath: String?
     private let send: @Sendable (LiveEvent) -> Void
-    private let listening = DispatchQueue(label: "Kryptic.Tact.Engine.live.listening", qos: .utility)
-    private let transcribing = DispatchQueue(label: "Kryptic.Tact.Engine.live.transcribing", qos: .utility)
+    private let listening: DispatchQueue
+    private let transcribing: DispatchQueue
     /// Stops the piece under way when the session ends.
     private let ended = CancelFlag()
     private let hasEnded = Mutex(false)
-    private let voices: LiveVoices
-    private let backlog = Mutex(LiveBacklog())
+    /// Why it ended by itself.
+    private let problem = Mutex<String?>(nil)
+    /// Nil for a dictation: there is one person, and their models stay out of memory.
+    private let voices: LiveVoices?
+    private let backlog: Mutex<LiveBacklog>
     private let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Live")
     /// Only touched on `listening`. Its own copy, so it never waits for a transcript's.
     private var vad: OpaquePointer?
     private var ears: [TrackKind: Ear] = [:]
+    /// Something was said. Only touched on `listening`.
+    private var hasPieces = false
+    /// What a dictation said so far. Only touched on `transcribing`, or before there is a piece.
+    private var lines: [LiveLine] = []
     /// Only touched on `transcribing`.
     private var failures = 0
     /// Only touched on `transcribing`.
@@ -48,7 +58,13 @@ final class LiveSession: @unchecked Sendable {
         self.job = job
         self.vadPath = vadPath
         self.send = send
-        voices = LiveVoices(job, send: send)
+        isTyping = job.purpose == .typing
+        // Someone waits for a dictation; captions leave the fast cores to the meeting.
+        let qos: DispatchQoS = isTyping ? .userInitiated : .utility
+        listening = DispatchQueue(label: "Kryptic.Tact.Engine.live.listening", qos: qos)
+        transcribing = DispatchQueue(label: "Kryptic.Tact.Engine.live.transcribing", qos: qos)
+        voices = isTyping ? nil : LiveVoices(job, send: send)
+        backlog = Mutex(isTyping ? LiveBacklog(limit: .infinity) : LiveBacklog())
         language = LiveLanguage(job.language)
         IdleExit.shared.jobStarted()
         listening.async { self.loadVAD() }
@@ -66,6 +82,33 @@ final class LiveSession: @unchecked Sendable {
         listening.async { self.finishPiece(track, nextStart: nil) }
     }
 
+    /// Ends a dictation. `done` is called once: with everything said, after the last of it was transcribed, or
+    /// with why that isn't possible. Behind all audio that came before, which `listening` may still have to
+    /// take in, and behind the pieces of it, which may still wait for the model.
+    func finish(_ done: @escaping @Sendable (Result<[LiveLine], EngineError>) -> Void) {
+        listening.async {
+            TrackKind.allCases.forEach { self.finishPiece($0, nextStart: nil) }
+            guard self.hasPieces else {
+                // Nothing was said: no reason to wait until the model is loaded.
+                self.answer(done)
+                return
+            }
+            self.transcribing.async { self.answer(done) }
+        }
+    }
+
+    /// The session is over with it, however it went.
+    private func answer(_ done: @Sendable (Result<[LiveLine], EngineError>) -> Void) {
+        if let problem = problem.withLock({ $0 }) {
+            done(.failure(.failed(problem)))
+        } else if ended.isSet {
+            done(.failure(.cancelled))
+        } else {
+            done(.success(lines))
+        }
+        end()
+    }
+
     /// Safe to call more than once. What is being transcribed stops within one step of the model.
     func end() {
         let first = hasEnded.withLock { hasEnded in
@@ -76,7 +119,7 @@ final class LiveSession: @unchecked Sendable {
             return
         }
         ended.set()
-        voices.end()
+        voices?.end()
         listening.async {
             self.ears.values.forEach { t2_silero_state_free($0.state) }
             self.ears = [:]
@@ -109,8 +152,9 @@ final class LiveSession: @unchecked Sendable {
             finishPiece(audio.track, nextStart: audio.start)
         }
         guard var ear = ears[audio.track] ?? t2_silero_state_init(vad).map({
-            Ear(state: $0, cutter: LivePieceCutter(startingAt: audio.start))
+            Ear(state: $0, cutter: LivePieceCutter(startingAt: audio.start, rules: isTyping ? .typing : .init()))
         }) else {
+            leaveOut("Could not start the speech detection.")
             return
         }
         var found: UnsafeMutablePointer<Float>?
@@ -119,6 +163,7 @@ final class LiveSession: @unchecked Sendable {
         }
         defer { t2_vad_free(found) }
         guard count >= 0 else {
+            leaveOut("The speech detection failed.")
             return
         }
         let probabilities = Array(UnsafeBufferPointer(start: found, count: Int(count)))
@@ -126,6 +171,13 @@ final class LiveSession: @unchecked Sendable {
         note(&ear, on: audio.track)
         ears[audio.track] = ear
         pieces.forEach { queue(LiveBacklog.Entry(track: audio.track, piece: $0)) }
+    }
+
+    /// Some audio can't be taken in. Captions go on without it.
+    private func leaveOut(_ reason: String) {
+        if isTyping {
+            fail(reason)
+        }
     }
 
     /// What follows is new audio: silence in between, or the recording was paused.
@@ -150,10 +202,11 @@ final class LiveSession: @unchecked Sendable {
     }
 
     private func queue(_ entry: LiveBacklog.Entry) {
+        hasPieces = true
         // Also for pieces that become no text: they too tell how someone sounds.
-        voices.hear(entry)
+        voices?.hear(entry)
         let dropped = backlog.withLock { $0.add(entry) }
-        dropped.forEach { voices.leaveOut($0) }
+        dropped.forEach { voices?.leaveOut($0) }
         if !dropped.isEmpty {
             logger.warning("Live text can't keep up: \(dropped.count) pieces left out")
         }
@@ -187,7 +240,7 @@ final class LiveSession: @unchecked Sendable {
             let heard = try T2Runtime.shared.transcribeLive(request, cancel: ended)
             failures = 0
             guard var said = heard else {
-                voices.leaveOut(next.id)
+                voices?.leaveOut(next.id)
                 return
             }
             if let another = language.secondTry(for: said.text, seconds: seconds),
@@ -197,21 +250,26 @@ final class LiveSession: @unchecked Sendable {
             }
             language.add(said.text, seconds: seconds, on: next.track)
             let start = next.piece.start
-            voices.show(LiveLine(
+            let line = LiveLine(
                 id: next.id,
                 track: next.track,
                 start: start + said.start,
                 end: start + said.end,
                 text: said.text,
                 wordStarts: said.wordStarts?.map { start + $0 }
-            ))
+            )
+            if isTyping {
+                lines.append(line)
+            }
+            voices?.show(line)
         } catch is CancellationError {
             return
         } catch {
-            voices.leaveOut(next.id)
+            voices?.leaveOut(next.id)
             logger.error("A piece of live text failed: \(error.localizedDescription, privacy: .public)")
             failures += 1
-            if failures == Self.failuresBeforeGivingUp {
+            // A dictation would have a hole in it.
+            if isTyping || failures == Self.failuresBeforeGivingUp {
                 fail(error.localizedDescription)
             }
         }
@@ -234,6 +292,8 @@ final class LiveSession: @unchecked Sendable {
             return
         }
         logger.error("Live text ended: \(reason, privacy: .public)")
+        // Before `end`, so a `finish` that finds the session over knows why.
+        problem.withLock { $0 = reason }
         send(.failed(reason))
         end()
     }

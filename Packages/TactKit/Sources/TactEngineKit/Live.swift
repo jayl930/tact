@@ -2,7 +2,15 @@ import Foundation
 
 /// Live text while recording: the helper cuts what it hears into pieces at the pauses and transcribes each
 /// once. Nothing of it is saved; the transcript is made from the files afterwards, as always.
+/// Voice typing is such a session too, of the microphone alone.
 public struct LiveJob: Codable, Sendable, Equatable {
+    public enum Purpose: String, Codable, Sendable {
+        /// The text of a recording, line by line as it is said. A line may be missing.
+        case captions
+        /// Words that go in at the cursor: all of them at once when it is over, or an error.
+        case typing
+    }
+
     public var id: UUID
     public var language: String
     public var modelDirectory: String
@@ -14,6 +22,7 @@ public struct LiveJob: Codable, Sendable, Equatable {
     public var expectedPeople: [UUID]
     /// Only the user is heard by the microphone, so its voices aren't told apart.
     public var micIsMe: Bool
+    public var purpose: Purpose
 
     public init(
         id: UUID = UUID(),
@@ -23,7 +32,8 @@ public struct LiveJob: Codable, Sendable, Equatable {
         hotwords: [String] = [],
         voiceprints: [Voiceprint] = [],
         expectedPeople: [UUID] = [],
-        micIsMe: Bool = false
+        micIsMe: Bool = false,
+        purpose: Purpose = .captions
     ) {
         self.id = id
         self.language = language
@@ -33,9 +43,11 @@ public struct LiveJob: Codable, Sendable, Equatable {
         self.voiceprints = voiceprints
         self.expectedPeople = expectedPeople
         self.micIsMe = micIsMe
+        self.purpose = purpose
     }
 
-    /// A job without what tells people apart is read as one that has none of it.
+    /// A job without what tells people apart is read as one that has none of it, and one that doesn't say
+    /// what it is for as captions.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
@@ -46,6 +58,7 @@ public struct LiveJob: Codable, Sendable, Equatable {
         voiceprints = try values.decodeIfPresent([Voiceprint].self, forKey: .voiceprints) ?? []
         expectedPeople = try values.decodeIfPresent([UUID].self, forKey: .expectedPeople) ?? []
         micIsMe = try values.decodeIfPresent(Bool.self, forKey: .micIsMe) ?? false
+        purpose = try values.decodeIfPresent(Purpose.self, forKey: .purpose) ?? .captions
     }
 }
 

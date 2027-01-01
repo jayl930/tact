@@ -10,14 +10,17 @@ public enum EngineService {
     func run(_ job: Data, reply: @escaping @Sendable (Data?, String?) -> Void)
     func cancel(jobID: String)
 
-    /// Live text of the recording that is running, one session per connection. `job` is a JSON-encoded
-    /// `LiveJob`; what comes of it is told through `EngineProgressReceiver.live`.
+    /// Live text of the recording that is running, or a dictation, one session per connection. `job` is a
+    /// JSON-encoded `LiveJob`; what comes of it is told through `EngineProgressReceiver.live`.
     func startLive(_ job: Data)
     /// `track` is a `TrackKind`, `samples` are `LiveAudio.data`. Replies once the audio is taken in, which
     /// is how the app knows that the helper keeps up.
     func liveAudio(_ samples: Data, track: String, start: Double, sessionID: String, reply: @escaping @Sendable () -> Void)
     /// The recording is paused: what was said so far on this track is a piece.
     func flushLive(track: String, sessionID: String)
+    /// Ends a dictation (`LiveJob.Purpose.typing`): what was said so far is transcribed to the last word.
+    /// Replies after that with all of it, a JSON-encoded `[LiveLine]`, or with what went wrong.
+    func finishLive(sessionID: String, reply: @escaping @Sendable (Data?, String?) -> Void)
     func endLive(sessionID: String)
 }
 

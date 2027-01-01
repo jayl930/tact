@@ -18,4 +18,19 @@ extension ProcessingQueue {
             micIsMe: mode == .online
         )
     }
+
+    /// Voice typing with the model and the glossary's words that transcripts are made with. Whose voice it is
+    /// doesn't matter there, so it looks for none. Nil while no model is ready.
+    public func typingJob(language: String) -> LiveJob? {
+        guard let context = context() else {
+            return nil
+        }
+        return LiveJob(
+            language: language,
+            modelDirectory: context.modelDirectory,
+            encoderDirectory: context.encoderDirectory,
+            hotwords: context.usesHotwords ? hotwords(attendees: [], words: context.words) : [],
+            purpose: .typing
+        )
+    }
 }

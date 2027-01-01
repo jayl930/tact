@@ -33,6 +33,10 @@ final class AppModel {
     /// Live text and Presentation Mode, for each meeting.
     let switches: MeetingSwitches
     let access = RecordingAccess()
+    /// Words typed by voice into any app, as long as a key is held.
+    let typing: VoiceTypingController
+    /// What typing into other apps needs from macOS.
+    var accessibility: AccessibilityAccess { typing.access }
     /// A recording begins or is over, for what is built after the services.
     @ObservationIgnored var onRecordingChange: ((Bool) -> Void)?
 
@@ -56,7 +60,8 @@ final class AppModel {
         try library.nameMe(settings.appLanguage)
 
         let liveEngine = LiveEngineClient()
-        let engine = EngineClient { liveEngine.isRunning }
+        let typingEngine = TypingEngineClient()
+        let engine = EngineClient { liveEngine.isRunning || typingEngine.isRunning }
         let models = ModelStore(
             directory: Self.support.appendingPathComponent("Transcription Models", isDirectory: true),
             speakerDirectory: Self.support.appendingPathComponent("Speaker Models", isDirectory: true),
@@ -79,11 +84,7 @@ final class AppModel {
         self.neuralEngine = neuralEngine
         self.engine = engine
         self.queue = queue
-        queue.appLanguage = settings.appLanguage
-        queue.defaultFileName = settings.fileName
-        settings.onFileNameChange = { [weak queue] template in
-            queue?.defaultFileName = template
-        }
+        self.typing = Self.voiceTyping(settings, models, neuralEngine, queue, typingEngine)
         let audio = Self.support.appendingPathComponent("Meeting Audio", isDirectory: true)
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
         let liveCapture = LiveCapture(engine: liveEngine, library: library, queue: queue) { [settings, neuralEngine, switches] meetingID in
@@ -101,10 +102,12 @@ final class AppModel {
             language: { .current }, copyAudio: FileCopy.copy
         )
         self.fileTeaching = TeachingSession(teacher: voices)
+        connectFileNames()
         connectSummaries()
         tellFailures()
         connectModels()
         connectSwitches()
+        typing.openMicrophoneSettings = { [access] in access.allowMicrophone() }
     }
 
     /// What transcripts are made with now, and live text; nil while no model is ready.
@@ -124,8 +127,24 @@ final class AppModel {
             terms: settings.glossary.replacements,
             words: settings.glossary.words,
             usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords,
-            isLiveOn: makesText(settings, neuralEngine, isShown: switches.usesLive)
+            // Somebody who types by voice may do it at any moment, and doesn't wait for a long transcript.
+            isLiveOn: makesText(settings, neuralEngine, isShown: switches.usesLive) || settings.typesByVoice
         )
+    }
+
+    /// Voice typing hears with the model transcripts are made with.
+    private static func voiceTyping(
+        _ settings: AppSettings, _ models: ModelStore, _ neuralEngine: NeuralEngineStore, _ queue: ProcessingQueue,
+        _ engine: any TypingEngine
+    ) -> VoiceTypingController {
+        VoiceTypingController(settings: settings, access: AccessibilityAccess(), engine: engine) { [models, neuralEngine, queue] language in
+            if let job = queue.typingJob(language: language) {
+                return .ready(job)
+            }
+            // It is all there, and macOS gets it ready for this Mac.
+            let isPreparing = models.isInstalled(settings.modelID) && neuralEngine.isPreparing
+            return .missing(isPreparing ? .preparing : .needsModel)
+        }
     }
 
     /// Whether a recording gets live text now.
@@ -172,6 +191,15 @@ final class AppModel {
     private func applyPresentation(recording: Bool) {
         let meetingID = recorder.startedAs
         presentation.apply(hides: recording && switches.presentation(in: meetingID), for: meetingID)
+    }
+
+    /// Files are named in the app's language and the way Settings says.
+    private func connectFileNames() {
+        queue.appLanguage = settings.appLanguage
+        queue.defaultFileName = settings.fileName
+        settings.onFileNameChange = { [weak queue] template in
+            queue?.defaultFileName = template
+        }
     }
 
     /// The app's language reaches the files Tact writes. Summaries are named after their transcripts'
@@ -263,6 +291,7 @@ final class AppModel {
                 listener.stop()
             }
         }
+        typing.follow()
         moveOldEncoder()
         // As they were left: the queue gives those that never got their stop a mode for now.
         let automatic = library.recordings.filter { $0.status == .recording && $0.mode == .auto && $0.hasSystemTrack }

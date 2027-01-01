@@ -31,8 +31,23 @@ public struct LivePieceCutter: Sendable {
         public var reach = 1.5
         /// Less speech than this between two pauses is a noise.
         public var shortest = 0.25
+        /// A piece shorter than this, in seconds of audio, goes on through a `pause`.
+        public var settled = 0.0
+        /// A pause this long ends a piece however short it is. Nil: only `pause` counts.
+        public var silence: Double?
 
         public init() {}
+
+        /// For voice typing. Nobody reads along, and the model writes better text and punctuation from whole
+        /// sentences (it takes up to 35 s at once), so a piece only ends early when enough was said for one.
+        public static let typing: Rules = {
+            var rules = Rules()
+            rules.longest = 28
+            rules.shortest = 0.15
+            rules.settled = 12
+            rules.silence = 4
+            return rules
+        }()
     }
 
     /// Samples per probability.
@@ -109,7 +124,7 @@ public struct LivePieceCutter: Sendable {
         } else if probability < rules.quiet, piece.quietSince == nil {
             piece.quietSince = at
         }
-        if let quiet = piece.quietSince, judged - quiet >= Self.count(rules.pause) {
+        if let quiet = piece.quietSince, endsPiece(pause: judged - quiet, after: judged - piece.start) {
             open = nil
             return close(piece, at: min(quiet + Self.count(rules.padding), judged))
         }
@@ -118,6 +133,14 @@ public struct LivePieceCutter: Sendable {
         }
         open = piece
         return nil
+    }
+
+    /// Both count samples: of the pause so far, and of the piece with it.
+    private func endsPiece(pause: Int, after length: Int) -> Bool {
+        if let silence = rules.silence, pause >= Self.count(silence) {
+            return true
+        }
+        return pause >= Self.count(rules.pause) && length >= Self.count(rules.settled)
     }
 
     /// Ends a piece that got too long where a gap between words is likeliest; the rest goes on as the next.
@@ -165,7 +188,8 @@ public struct LivePieceCutter: Sendable {
 }
 
 /// Pieces waiting to be transcribed. When the Mac can't keep up the oldest go: live text that comes a
-/// minute late is worth less than the text of what is said now, and the transcript has all of it.
+/// minute late is worth less than the text of what is said now, and the transcript has all of it. What is
+/// dictated is nowhere else: it gets a backlog without a limit.
 public struct LiveBacklog: Sendable {
     public struct Entry: Sendable, Equatable {
         /// Also the id of the line it becomes.
@@ -183,7 +207,7 @@ public struct LiveBacklog: Sendable {
     private let limit: Double
     private var entries: [Entry] = []
 
-    /// `limit`: seconds of audio.
+    /// `limit`: seconds of audio. With `.infinity` nothing ever goes.
     public init(limit: Double = 60) {
         self.limit = limit
     }

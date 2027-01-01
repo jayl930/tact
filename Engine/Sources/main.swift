@@ -126,6 +126,26 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
         }
     }
 
+    func finishLive(sessionID: String, reply: @escaping @Sendable (Data?, String?) -> Void) {
+        guard let session = session(sessionID) else {
+            // Its job couldn't be read, or another helper heard it and went away. Not "cancelled", which would
+            // let what was said go without a word.
+            reply(nil, EngineError.crashed.localizedDescription)
+            return
+        }
+        // Stays the session until then: `endLive` can still stop it.
+        session.finish { [weak self] said in
+            self?.release(session)
+            do {
+                reply(try EngineCoding.encode(said.get()), nil)
+            } catch EngineError.cancelled {
+                reply(nil, EngineError.cancelledReply)
+            } catch {
+                reply(nil, error.localizedDescription)
+            }
+        }
+    }
+
     func endLive(sessionID: String) {
         if session(sessionID) != nil {
             endLive()
@@ -138,6 +158,15 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
             return live
         }
         ended?.end()
+    }
+
+    /// It ended by itself. Another may have taken its place.
+    private func release(_ session: LiveSession) {
+        lock.withLock {
+            if live === session {
+                live = nil
+            }
+        }
     }
 
     private func session(_ id: String) -> LiveSession? {
