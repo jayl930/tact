@@ -1,138 +1,236 @@
 import CoreGraphics
 
-/// Where the live text's handle was put: the side of the screen, and how far down it. Kept for the next
-/// recording, on whatever screen that is.
-public struct DrawerPlace: Equatable, Sendable {
-    public enum Side: String, Sendable {
-        case left, right
+/// The edges of the live text's panel that a drag moves: one, or the two of a corner.
+public struct DrawerEdges: OptionSet, Hashable, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
     }
 
-    public var side: Side
-    /// 0 is as high as the handle goes, 1 as low.
-    public var height: Double
-
-    /// Until it is dragged somewhere: the right side, a little above the middle.
-    public static let usual = DrawerPlace(side: .right, height: 0.46)
-
-    public init(side: Side, height: Double) {
-        self.side = side
-        self.height = min(max(height, 0), 1)
-    }
-
-    /// As `stored` wrote it; the usual place for anything else.
-    public init(stored: String?) {
-        let parts = (stored ?? "").split(separator: " ")
-        guard parts.count == 2, let side = Side(rawValue: String(parts[0])), let height = Double(parts[1]), height.isFinite else {
-            self = .usual
-            return
-        }
-        self.init(side: side, height: height)
-    }
-
-    public var stored: String { "\(side.rawValue) \(height)" }
+    public static let left = DrawerEdges(rawValue: 1)
+    public static let right = DrawerEdges(rawValue: 2)
+    public static let top = DrawerEdges(rawValue: 4)
+    public static let bottom = DrawerEdges(rawValue: 8)
 }
 
-/// Where the live text's handle and panel are on a screen, in the screen's own coordinates (from the
-/// bottom up). They are one piece: the panel lies past the screen's edge with the handle in front of it,
-/// and slides out with the handle on its inner side.
+/// Where the live text's panel, the bar beside it and its tab can be on a screen, in the screen's own
+/// coordinates (from the bottom up). Everything is on whole points, as windows are.
 public struct DrawerGeometry: Equatable, Sendable {
-    /// The box around the handle that takes the pointer; the handle itself is much thinner.
-    public static let handle = CGSize(width: 22, height: 76)
-    public static let panel = CGSize(width: 300, height: 232)
-    /// Room for the panel's shadow.
-    public static let shadow: CGFloat = 32
-    /// Between the panel and the screen's edge.
+    /// The panel's size: at first, and the least and the most it can be.
+    public static let usual = CGSize(width: 300, height: 232)
+    public static let least = CGSize(width: 220, height: 88)
+    public static let most = CGSize(width: 640, height: 520)
+    public static let tab = CGSize(width: 20, height: 56)
+    /// The box around the bar that takes the pointer; the bar itself is much thinner.
+    public static let bar = CGSize(width: 18, height: 68)
+    /// How far the bar's box reaches over the panel's edge, so there is no gap between them.
+    static let overlap: CGFloat = 1
+    /// Between the panel and the screen's edges.
     static let inset: CGFloat = 8
-    /// How far the handle's box reaches over the edge.
-    static let overlap: CGFloat = 3
-    /// The least room above and below the panel.
-    static let above: CGFloat = 14
-    static let below: CGFloat = 12
-    /// From the menu bar to the middle of the handle, at its highest.
-    static let highest: CGFloat = 54
+    /// The panel goes to its margin when it is let go of or dragged this near.
+    static let snap: CGFloat = 16
+    /// Pushed further than this past a side of the screen, the panel folds.
+    static let pushed: CGFloat = 50
+    /// The least of the panel that stays on the screen while it is pushed out.
+    static let remains: CGFloat = 30
+    /// The least room between the tab and the highest and lowest place of the panel.
+    static let tabInset: CGFloat = 4
+    /// How far past the screen's edge something goes that leaves.
+    static let gap: CGFloat = 12
+    /// How far around an edge a drag takes hold of it, on both sides.
+    static let reach: CGFloat = 5
 
     public var screen: CGRect
     /// The height of the menu bar, there or hidden.
     public var menuBar: CGFloat
-    public var place: DrawerPlace
 
-    public init(screen: CGRect, menuBar: CGFloat, place: DrawerPlace) {
+    public init(screen: CGRect, menuBar: CGFloat) {
         self.screen = screen
         self.menuBar = menuBar
-        self.place = place
     }
 
-    /// How far below the screen's top the middle of the handle can be.
-    private var range: ClosedRange<CGFloat> {
-        let top = menuBar + Self.highest
-        return top...max(top, screen.height - Self.below - Self.handle.height / 2)
+    /// All the panel may cover.
+    private var area: CGRect {
+        let bottom = screen.minY + Self.inset
+        let top = (screen.maxY - menuBar - Self.inset).rounded(.down)
+        return CGRect(x: screen.minX + Self.inset, y: bottom, width: max(0, screen.width - Self.inset * 2), height: max(0, top - bottom))
     }
 
-    /// The middle of the handle, from the bottom up. On a whole point, as the window around it is.
-    private var middle: CGFloat {
-        (screen.maxY - range.lowerBound - (range.upperBound - range.lowerBound) * CGFloat(place.height)).rounded()
+    // MARK: The panel
+
+    public func panel(at place: DrawerPlace) -> CGRect {
+        let size = CGSize(width: min(place.size.width.rounded(), area.width), height: min(place.size.height.rounded(), area.height))
+        let x = area.minX + (area.width - size.width) * CGFloat(place.across)
+        let y = switch place.height {
+        case let .panel(part): area.maxY - size.height - (area.height - size.height) * CGFloat(part)
+        case let .tab(part): tabMiddle(part) - size.height / 2
+        }
+        return inside(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size))
     }
 
-    /// The handle at the screen's edge. A little of its box is past the edge.
-    public var closedHandle: CGRect {
-        let x = place.side == .right ? screen.maxX - Self.handle.width + Self.overlap : screen.minX - Self.overlap
-        return CGRect(x: x, y: middle - Self.handle.height / 2, width: Self.handle.width, height: Self.handle.height)
+    /// The place of a panel that is there now.
+    public func place(of panel: CGRect, isFolded: Bool = false) -> DrawerPlace {
+        let across = area.width - panel.width
+        let down = area.height - panel.height
+        return DrawerPlace(
+            across: across > 0 ? Double((panel.minX - area.minX) / across) : 0,
+            height: .panel(down > 0 ? Double((area.maxY - panel.maxY) / down) : 0),
+            size: panel.size,
+            isFolded: isFolded
+        )
     }
 
-    /// The handle with the panel out, on the panel's inner side.
-    public var openHandle: CGRect { closedHandle.offsetBy(dx: -slide, dy: 0) }
-
-    /// The panel out, around the height of the handle and inside the screen.
-    public var openPanel: CGRect {
-        let x = place.side == .right ? screen.maxX - Self.inset - Self.panel.width : screen.minX + Self.inset
-        let lowest = screen.minY + Self.below
-        let highest = max(lowest, screen.maxY - menuBar - Self.above - Self.panel.height)
-        let y = min(max(middle - Self.panel.height / 2, lowest), highest)
-        return CGRect(origin: CGPoint(x: x, y: y), size: Self.panel)
+    /// The side a panel or a tab is nearer to.
+    public func side(of frame: CGRect) -> DrawerPlace.Side {
+        frame.midX < screen.midX ? .left : .right
     }
 
-    /// How far the drawer goes back towards the edge to close: to the right this is more than 0.
-    public var slide: CGFloat {
-        let distance = Self.panel.width + Self.inset + Self.overlap
-        return place.side == .right ? distance : -distance
+    /// The bar's box, on the panel's inner side.
+    public func bar(beside panel: CGRect) -> CGRect {
+        let x = side(of: panel) == .right ? panel.minX - Self.bar.width + Self.overlap : panel.maxX - Self.overlap
+        return CGRect(x: x, y: panel.midY - Self.bar.height / 2, width: Self.bar.width, height: Self.bar.height)
     }
 
-    /// The same from its closed place until nothing of the handle is on the screen.
-    public var leave: CGFloat {
-        let distance = Self.handle.width - Self.overlap + 10
-        return place.side == .right ? distance : -distance
+    /// The same panel with none of it outside.
+    public func inside(_ panel: CGRect) -> CGRect {
+        CGRect(
+            x: panel.minX.clamped(area.minX, area.maxX - panel.width),
+            y: panel.minY.clamped(area.minY, area.maxY - panel.height),
+            width: panel.width, height: panel.height
+        )
     }
 
-    /// All the drawer is drawn in, open or closed, with its shadow. A part may be past the screen's edge.
-    public var canvas: CGRect {
-        openPanel.insetBy(dx: -Self.shadow, dy: -Self.shadow).union(closedHandle).union(openHandle)
+    // MARK: Dragging the panel
+
+    /// A panel dragged from `start`. It goes to its margin near an edge, and only sideways past the screen.
+    public func moved(_ start: CGRect, x: CGFloat, y: CGFloat) -> CGRect {
+        let x = (start.minX + x).rounded().clamped(screen.minX - start.width + Self.remains, screen.maxX - Self.remains)
+        let y = (start.minY + y).rounded().clamped(area.minY, area.maxY - start.height)
+        return CGRect(
+            x: snapped(x, area.minX, area.maxX - start.width),
+            y: snapped(y, area.minY, area.maxY - start.height),
+            width: start.width, height: start.height
+        )
     }
 
-    /// The window around the drawer: only what shows of it.
-    public func window(isOpen: Bool) -> CGRect {
-        (isOpen ? canvas : closedHandle).intersection(screen)
+    /// `snap` from the margin on the inside, and as far from the screen's edge on the outside.
+    private func snapped(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        let outside = Self.snap + Self.inset
+        if value > low - outside, value < low + Self.snap {
+            return low
+        }
+        return value > high - Self.snap && value < high + outside ? high : value
     }
 
-    /// A frame on the screen as it is in the canvas, from its top left down.
-    public func inCanvas(_ frame: CGRect) -> CGRect {
-        CGRect(x: frame.minX - canvas.minX, y: canvas.maxY - frame.maxY, width: frame.width, height: frame.height)
+    /// Far enough past a side of the screen to fold when it is let go of.
+    public func isPushedOut(_ panel: CGRect) -> Bool {
+        panel.minX < screen.minX - Self.pushed || panel.maxX > screen.maxX + Self.pushed
     }
 
-    // MARK: Dragging
-
-    /// The handle under a pointer that drags it: its middle follows the pointer sideways, and it stays as
-    /// high up as it can be put. `y` is where its middle would be.
-    public func draggedHandle(x: CGFloat, y: CGFloat) -> CGRect {
-        let half = Self.handle.width / 2
-        let x = min(max(x, screen.minX + half), max(screen.minX + half, screen.maxX - half))
-        let y = min(max(y, screen.maxY - range.upperBound), screen.maxY - range.lowerBound)
-        return CGRect(x: x - half, y: y - Self.handle.height / 2, width: Self.handle.width, height: Self.handle.height)
+    /// The edges that a drag from `point` moves, or none. The corners reach further in than the edges, the
+    /// one with the mark in it the furthest.
+    public static func edges(of panel: CGRect, at point: CGPoint) -> DrawerEdges? {
+        let left = point.x - panel.minX, right = panel.maxX - point.x
+        let top = panel.maxY - point.y, bottom = point.y - panel.minY
+        guard min(left, right, top, bottom) >= -reach else {
+            return nil
+        }
+        if max(bottom, right) < 17 {
+            return [.bottom, .right]
+        }
+        if max(bottom, left) < 13 {
+            return [.bottom, .left]
+        }
+        if max(top, left) < 13 {
+            return [.top, .left]
+        }
+        if max(top, right) < 9 {
+            return [.top, .right]
+        }
+        let edges: [(edge: DrawerEdges, distance: CGFloat)] = [(.left, left), (.right, right), (.top, top), (.bottom, bottom)]
+        return edges.first { $0.distance < reach }?.edge
     }
 
-    /// Where a handle that is let go of belongs: the side it is nearer to, at that height.
-    public func place(droppedAt handle: CGRect) -> DrawerPlace {
-        let span = range.upperBound - range.lowerBound
-        let height = span > 0 ? (screen.maxY - handle.midY - range.lowerBound) / span : 0
-        return DrawerPlace(side: handle.midX < screen.midX ? .left : .right, height: Double(height))
+    /// A panel whose `edges` are dragged from `start`. The other edges stay where they are.
+    public func resized(_ start: CGRect, _ edges: DrawerEdges, x: CGFloat, y: CGFloat) -> CGRect {
+        var frame = start
+        if edges.contains(.right) {
+            frame.size.width = length(start.width + x, Self.least.width, Self.most.width, room: area.maxX - start.minX)
+        } else if edges.contains(.left) {
+            frame.size.width = length(start.width - x, Self.least.width, Self.most.width, room: start.maxX - area.minX)
+            frame.origin.x = start.maxX - frame.width
+        }
+        if edges.contains(.top) {
+            frame.size.height = length(start.height + y, Self.least.height, Self.most.height, room: area.maxY - start.minY)
+        } else if edges.contains(.bottom) {
+            frame.size.height = length(start.height - y, Self.least.height, Self.most.height, room: start.maxY - area.minY)
+            frame.origin.y = start.maxY - frame.height
+        }
+        return frame
+    }
+
+    /// Never more than there is room for, also where that is less than the least.
+    private func length(_ wanted: CGFloat, _ least: CGFloat, _ most: CGFloat, room: CGFloat) -> CGFloat {
+        min(wanted.rounded().clamped(least, most), room)
+    }
+
+    // MARK: The tab
+
+    /// The middle of the tab, from the bottom up: as low and as high as it goes.
+    private var tabRange: (low: CGFloat, high: CGFloat) {
+        let room = Self.tabInset + Self.tab.height / 2
+        let low = area.minY + room
+        return (low, max(low, area.maxY - room))
+    }
+
+    private func tabMiddle(_ part: Double) -> CGFloat {
+        tabRange.high - (tabRange.high - tabRange.low) * CGFloat(part)
+    }
+
+    /// The tab of a folded panel: at the edge that is nearer, as high up as the panel's middle.
+    public func tab(at place: DrawerPlace) -> CGRect {
+        let panel = panel(at: place)
+        let wanted = switch place.height {
+        case .panel: panel.midY
+        case let .tab(part): tabMiddle(part)
+        }
+        let middle = wanted.clamped(tabRange.low, tabRange.high).rounded()
+        let x = side(of: panel) == .right ? screen.maxX - Self.tab.width : screen.minX
+        return CGRect(x: x, y: middle - Self.tab.height / 2, width: Self.tab.width, height: Self.tab.height)
+    }
+
+    /// A tab dragged from `start`, anywhere on the screen.
+    public func movedTab(_ start: CGRect, x: CGFloat, y: CGFloat) -> CGRect {
+        let half = start.height / 2
+        return CGRect(
+            x: (start.minX + x).rounded().clamped(screen.minX, screen.maxX - start.width),
+            y: (start.minY + y).rounded().clamped(tabRange.low - half, tabRange.high - half),
+            width: start.width, height: start.height
+        )
+    }
+
+    /// Where a tab that is let go of belongs: the side it is nearer to, at that height. The panel opens there.
+    public func place(ofTab tab: CGRect, size: CGSize) -> DrawerPlace {
+        let span = tabRange.high - tabRange.low
+        return DrawerPlace(
+            across: side(of: tab) == .left ? 0 : 1,
+            height: .tab(span > 0 ? Double((tabRange.high - tab.midY) / span) : 0),
+            size: size,
+            isFolded: true
+        )
+    }
+
+    // MARK: Coming and going
+
+    /// How far a panel or a tab goes until nothing of it is on the screen: to the right this is more than 0.
+    public func way(of frame: CGRect) -> CGFloat {
+        side(of: frame) == .right ? screen.maxX - frame.minX + Self.gap : screen.minX - frame.maxX - Self.gap
+    }
+
+    /// The part of `canvas` that is on the screen, for the window.
+    public func onScreen(_ canvas: CGRect) -> CGRect {
+        let shown = canvas.intersection(screen)
+        return shown.isEmpty ? canvas : shown
     }
 }

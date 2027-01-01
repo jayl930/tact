@@ -78,7 +78,7 @@ final class AppSettings {
     var presentation: Bool { didSet { defaults.set(presentation, forKey: Self.presentationKey) } }
     /// The cards of the popover show mode, language and save to under the people. Its arrow changes it for all of them.
     var showsCardSettings: Bool { didSet { defaults.set(showsCardSettings, forKey: "showsCardSettings") } }
-    /// Where the live text's handle was dragged to.
+    /// Where the live text's panel was put, how large it is, and whether it is folded.
     var drawerPlace: DrawerPlace { didSet { defaults.set(drawerPlace.stored, forKey: "liveDrawerPlace") } }
     /// Not in Settings: no text is made while recording, and nothing about it shows.
     let liveTextOff: Bool

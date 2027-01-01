@@ -27,11 +27,11 @@ import Testing
             .model(.busy), .model(.noCredit), .model(.timedOut(seconds: 60)), .model(.ollamaNotRunning),
             .said(.model(.busy), "Slow down"),
         ]
-        #expect(temporary.allSatisfy(\.isTemporary))
+        #expect(temporary.allSatisfy { $0.isTemporary })
         let others: [PluginFailure] = [
             .refused, .notFound, .status(500, ""), .invalidAddress, .noSummary(""), .cli(.codex, .signedOut), .cli(.claude, .missing),
             .model(.modelMissing), .model(.ollamaOutdated("0.1.0")), .forbidden, .said(.forbidden, "No access"),
         ]
-        #expect(!others.contains(where: \.isTemporary))
+        #expect(!others.contains { $0.isTemporary })
     }
 }

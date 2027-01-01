@@ -15,7 +15,7 @@ import Testing
         try library.seedIfEmpty()
         ana = try library.addPerson(named: "Ana")
         ben = try library.addPerson(named: "Ben")
-        me = try #require(library.people.first(where: \.isMe))
+        me = try #require(library.people.first { $0.isMe })
     }
 
     @Test func aGroupHasEveryoneOnceInItsOrder() throws {

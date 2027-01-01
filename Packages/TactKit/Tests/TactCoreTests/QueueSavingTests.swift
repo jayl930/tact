@@ -230,7 +230,7 @@ private func transcript(_ text: String, on tracks: [TrackKind] = [.mic], by peop
         let id = try add()
         let engine = FakeEngine(transcript("hello"), firstTakes: 0.1)
         let queue = makeQueue(engine)
-        try db.write { db in
+        try await db.write { db in
             try db.execute(sql: """
                 CREATE TRIGGER staysHere BEFORE DELETE ON recording BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END
                 """)
