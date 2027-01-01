@@ -13,6 +13,8 @@ struct PluginDetail: View {
     @State private var confirmingDelete = false
     /// What would be sent shows under the body.
     @State private var previewing = false
+    /// Too narrow for a name beside its field.
+    @State private var narrow = false
     @State private var inserter = ValueInserter()
     /// The cursor is in the text to send, or in the body around it.
     @State private var typingText = false
@@ -34,6 +36,12 @@ struct PluginDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     switch plugin.kind {
+                    case .model:
+                        ModelSettings(plugin: plugin)
+                        text
+                    case .ollama:
+                        OllamaSettings(plugin: plugin)
+                        extraRequests
                     case .api:
                         PluginAddress(plugin: plugin)
                         text
@@ -133,13 +141,31 @@ struct PluginDetail: View {
 
     // MARK: What is sent
 
+    private func textEditor(label: String? = nil) -> some View {
+        ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
+                        inserter: inserter, focused: $typingText, label: label)
+            .frame(height: 132)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+            .focusRing(typingText)
+    }
+
+    /// For Ollama, where the prompt is Tact's own: it comes in parts that belong together.
+    private var extraRequests: some View {
+        DetailSection(title: tr("Extra requests", "추가 요청")) {
+            VStack(alignment: .leading, spacing: Space.small) {
+                textEditor(label: tr("Extra requests", "추가 요청"))
+                Text(tr("Tact uses its own built-in prompt. If you want something more, add it here.",
+                        "Tact에 내장된 프롬프트로 요약해요. 더 원하는 점이 있으면 여기에 적어 주세요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var text: some View {
         DetailSection(title: PluginTemplate.textName(.current)) {
-            ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
-                            inserter: inserter, focused: $typingText)
-                .frame(height: 132)
-                .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-                .focusRing(typingText)
+            textEditor()
         } accessory: {
             AddMenu(title: tr("Insert value", "값 넣기")) {
                 ForEach(PluginValue.allCases, id: \.self) { value in
@@ -156,7 +182,10 @@ struct PluginDetail: View {
                     .frame(height: 72)
                     .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
                     .focusRing(typingBody)
-                HStack(spacing: Space.medium) {
+                // In a narrow window the name goes above, so the field has room for its hint.
+                let row = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.tight))
+                    : AnyLayout(HStackLayout(spacing: Space.medium))
+                row {
                     Text(tr("Response path", "응답 경로")).textRole(.body)
                     PluginField(hint: tr("Leave blank to use the full response", "비워 두면 응답 전체를 요약으로 사용해요"), text: part(\.resultPath))
                 }
@@ -165,6 +194,7 @@ struct PluginDetail: View {
                         .transition(Motion.reveal)
                 }
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 420 } action: { narrow = $0 }
         } accessory: {
             ActionButton(previewing ? tr("Hide preview", "미리 보기 닫기") : tr("Preview request", "요청 미리 보기"), kind: .quiet) {
                 previewing.toggle()
@@ -211,6 +241,8 @@ struct PluginDetail: View {
 struct PluginField: View {
     let hint: String
     @Binding var text: String
+    /// The typing ended: Return, or a click elsewhere.
+    var onEnd: () -> Void = {}
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -226,6 +258,70 @@ struct PluginField: View {
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
             .focusRing(focused)
             .accessibilityLabel(hint)
+            .onChange(of: focused) { _, now in
+                if !now {
+                    onEnd()
+                }
+            }
+    }
+}
+
+/// A line of a plugin's connection: what it is, in a column of its own, and its value.
+struct PluginRow<Content: View>: View {
+    let label: String
+    let content: Content
+
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: Space.medium) {
+            Text(label).textRole(.body).foregroundStyle(Palette.secondary).frame(width: 92, alignment: .leading)
+            content
+        }
+    }
+}
+
+/// What a list in a row waits for, at the row's end. On two lines where the row is narrow.
+struct PluginRowHint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .textRole(.small)
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// An API key: typed hidden, with a mark that it is kept in the Keychain.
+struct PluginKeyField: View {
+    let hint: String
+    @Binding var key: String
+    let focused: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.small) {
+            SecureField("", text: $key, prompt: Text(hint).foregroundStyle(Palette.secondary))
+                .textFieldStyle(.plain)
+                .textRole(.secondary)
+                .focused(focused)
+                .onSubmit(onSubmit)
+                .accessibilityLabel(tr("API key", "API 키"))
+            HStack(spacing: 4) {
+                Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
+            }
+            .foregroundStyle(Palette.secondary)
+        }
+        .padding(.horizontal, Space.small)
+        .frame(height: Metrics.control)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+        .focusRing(focused.wrappedValue)
     }
 }
 
@@ -288,7 +384,8 @@ private struct PluginAddress: View {
     private func line(_ id: UUID) -> some View {
         HStack(spacing: Space.small) {
             PluginField(hint: tr("Header name", "헤더 이름"), text: side(\.name, of: id))
-                .frame(width: 180)
+                // Half the row in a narrow window, so the value's mark keeps its room.
+                .frame(maxWidth: 180)
             HStack(spacing: Space.small) {
                 SecureField("", text: side(\.value, of: id), prompt: Text(tr("Value", "값")).foregroundStyle(Palette.secondary))
                     .textFieldStyle(.plain)
@@ -300,7 +397,7 @@ private struct PluginAddress: View {
                     Image(systemName: "lock")
                         .font(.system(size: 9, weight: .semibold))
                         .accessibilityHidden(true)
-                    Text(tr("Keychain", "키체인")).textRole(.small)
+                    Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
                 }
                 .foregroundStyle(Palette.secondary)
             }
@@ -368,18 +465,22 @@ struct PluginTestBar: View {
     var body: some View {
         HStack(spacing: Space.small) {
             status
+            // The space gives way first, then the note.
             Spacer(minLength: Space.small)
+                .layoutPriority(-1)
             if answer != nil {
                 ActionButton(answerTitle, kind: .quiet) { result = plugin.id }
+                    .layoutPriority(1)
             }
             if test == .running {
-                // A test may wait up to thirty seconds, or three minutes for Codex and Claude Code: it can be stopped, also with Esc.
+                // A test may take minutes with a program or a model on this Mac: it can be stopped, also with Esc.
                 ActionButton(tr("Stop test", "테스트 중지"), kind: .quiet) { runner.cancelTest(of: plugin) }
                     .keyboardShortcut(.cancelAction)
             } else {
                 ActionButton(tr("Test", "테스트"), kind: plugin.testedAt == nil ? .primary : .secondary) {
                     runner.test(plugin)
                 }
+                .layoutPriority(1)
             }
         }
         .padding(.horizontal, Metrics.inset)
@@ -428,7 +529,9 @@ struct PluginTestBar: View {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.on)
                     .accessibilityHidden(true)
                 let took = runner.testTook[plugin.id].map { " · " + tr("Took \(Self.seconds($0))", "\(Self.seconds($0)) 소요") } ?? ""
-                line(tr("Test passed", "테스트 통과"), note: "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))" + took)
+                let when = "\(AppLanguage.current.day(testedAt)) \(AppLanguage.current.time(testedAt))"
+                line(tr("Test passed", "테스트 통과"), note: nil)
+                whole(when + took, when)
             } else {
                 Image(systemName: "circle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                     .accessibilityHidden(true)
@@ -454,11 +557,32 @@ struct PluginTestBar: View {
             .foregroundStyle(warning ? Palette.warning : Palette.text)
             // Why it failed is never cut short in a narrow window.
             .lineLimit(warning ? 3 : 1)
+            .layoutPriority(1)
         if let note {
-            Text(note)
-                .textRole(.secondary)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
+            // On one line, on two, or not at all: never cut.
+            ViewThatFits(in: .horizontal) {
+                self.note(note)
+                self.note(note, lines: 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(idealWidth: 156, maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 0, height: 0)
+            }
         }
+    }
+
+    /// A note, or its shorter form, where there is room. A narrow window leaves it out rather than cutting it.
+    private func whole(_ text: String, _ shorter: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            note(text)
+            note(shorter)
+            Color.clear.frame(width: 0, height: 0)
+        }
+    }
+
+    private func note(_ text: String, lines: Int = 1) -> some View {
+        Text(text)
+            .textRole(.secondary)
+            .foregroundStyle(Palette.secondary)
+            .lineLimit(lines)
     }
 }

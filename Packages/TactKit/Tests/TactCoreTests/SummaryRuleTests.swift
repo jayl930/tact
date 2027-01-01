@@ -21,7 +21,7 @@ private final class Asked: @unchecked Sendable {
     var urls: [String] = []
 
     var send: Summarizer.Send {
-        { [self] plugin, _, _ in
+        { [self] plugin, _, _, _ in
             urls.append(plugin.connection.url)
             return answer
         }
@@ -341,7 +341,7 @@ private final class Asked: @unchecked Sendable {
     @Test func aSummaryLostByQuittingIsAskedForAgainAtLaunch() async throws {
         let world = try make()
         // Tact as it was before it quit: its plugin never got to answer.
-        let before = Summarizer(library: world.library, secrets: MemoryPluginSecrets(), send: { _, _, _ in
+        let before = Summarizer(library: world.library, secrets: MemoryPluginSecrets(), send: { _, _, _, _ in
             try? await Task.sleep(for: .seconds(60))
             return .failure(.refused)
         })

@@ -81,12 +81,24 @@ struct CLIRun: Sendable {
     }
 }
 
-/// Whose turn it is to run a tool for a summary: one at a time, in the order they asked.
+/// Whose turn it is to run a tool, or a model on this Mac, for a summary: one at a time, in the order they asked.
 actor CLITurns {
+    private struct Waiter {
+        let id: UUID
+        /// Gets true with the turn, false when it left the line.
+        let continuation: CheckedContinuation<Bool, Never>
+    }
+
+    /// Summaries by Ollama: two at once would need the memory of two.
+    static let ollama = CLITurns()
     private static let codex = CLITurns()
     private static let claude = CLITurns()
     private var busy = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [Waiter] = []
+
+    var isBusy: Bool { busy }
+    /// Whether someone is in line behind the one whose turn it is.
+    var hasWaiting: Bool { !waiting.isEmpty }
 
     static func shared(_ tool: CLITool) -> CLITurns {
         switch tool {
@@ -100,15 +112,52 @@ actor CLITurns {
             busy = true
             return
         }
-        await withCheckedContinuation { waiting.append($0) }
+        _ = await withCheckedContinuation { waiting.append(Waiter(id: UUID(), continuation: $0)) }
     }
 
-    /// The next one in line gets the turn as it is, still busy.
-    func give() {
-        if waiting.isEmpty {
-            busy = false
-        } else {
-            waiting.removeFirst().resume()
+    /// Takes a turn, or leaves the line at once when the task is cancelled: false, and there is no turn to give back.
+    func takeUnlessCancelled() async -> Bool {
+        guard !Task.isCancelled else {
+            return false
         }
+        guard busy else {
+            busy = true
+            return true
+        }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // Cancelled before it was in line, `leave` finds nobody.
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    waiting.append(Waiter(id: id, continuation: continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+    }
+
+    private func leave(_ id: UUID) {
+        if let index = waiting.firstIndex(where: { $0.id == id }) {
+            waiting.remove(at: index).continuation.resume(returning: false)
+        }
+    }
+
+    func give() {
+        if !giveToNext() {
+            busy = false
+        }
+    }
+
+    /// The next one in line gets the turn as it is, still busy. False when nobody is in line: the turn
+    /// is still the caller's then.
+    func giveToNext() -> Bool {
+        guard !waiting.isEmpty else {
+            return false
+        }
+        waiting.removeFirst().continuation.resume(returning: true)
+        return true
     }
 }

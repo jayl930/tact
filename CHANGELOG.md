@@ -28,6 +28,9 @@ The notes of a version are also what people see when Tact offers the update.
 ### Summaries
 
 - An automatic summary that was still being made when you quit Tact is made the next time you open it.
+- AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
+- Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
+- While a summary is made in parts, the note says which step it is at.
 
 ### Menu bar
 

@@ -61,7 +61,8 @@ final class PluginRunner {
 
     /// Saves a change to a plugin. A change to where or how it sends means it has to pass its test again.
     /// Codex and Claude Code test themselves again at once: a model or effort is picked from a menu, so
-    /// the change is whole.
+    /// the change is whole. So does a model just chosen for an API or Ollama; a service or an address is
+    /// only half of a connection.
     func save(_ plugin: Plugin) {
         var plugin = plugin
         guard let old = library.plugins.first(where: { $0.id == plugin.id }), plugin.needsTest(after: old) else {
@@ -71,7 +72,8 @@ final class PluginRunner {
         plugin.testedAt = nil
         forgetTest(of: plugin.id)
         try? library.update(plugin)
-        if plugin.tool != nil {
+        let picked = plugin.chosenModel ?? ""
+        if plugin.tool != nil || !picked.isEmpty && picked != old.chosenModel {
             test(plugin)
         }
     }
@@ -85,7 +87,7 @@ final class PluginRunner {
         let values = PluginSample.values(.current)
         testStarted[id] = Date()
         running[id] = Task {
-            let result = await plugin.summarize(secrets: keys, values: values, test: true)
+            let result = await plugin.summarize(secrets: keys, values: values, run: .test)
             if !Task.isCancelled {
                 finish(id, tested: plugin, result)
             }
@@ -154,6 +156,7 @@ extension PluginFailure {
         case .invalidAgentEmail: tr("Enter the account email", "계정 이메일을 입력해 주세요")
         case .invalidInputs: tr("App doesn't accept these variable names", "앱에서 지원하지 않는 변수 이름이에요")
         case .cli(let tool, let failure): failure.title(tool)
+        case .model(let failure): failure.title
         }
     }
 
@@ -164,6 +167,24 @@ extension PluginFailure {
         case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer): answer.isEmpty ? nil : answer
         case .cli(let tool, let failure): failure.detail(tool)
         default: nil
+        }
+    }
+}
+
+extension ModelFailure {
+    @MainActor var title: String {
+        switch self {
+        case .noModel: tr("Choose a model", "모델을 선택해 주세요")
+        case .modelMissing: tr("Can't find the selected model", "선택한 모델을 찾을 수 없어요")
+        case .cutOff: tr("The summary was cut off, so it wasn't saved", "요약이 중간에 끊겨서 저장하지 않았어요")
+        case .tooLong: tr("Transcript exceeds this model's context limit", "이 모델이 한 번에 처리하기엔 대화 내용이 너무 길어요")
+        case .declined: tr("The model declined to summarize", "모델이 요약을 거절했어요")
+        case .busy: tr("Too many requests. Try again in a moment", "요청이 많아 처리하지 못했어요. 잠시 후 다시 시도해 주세요")
+        case .noCredit: tr("Check your API usage limit or credit balance", "API 사용 한도나 잔액을 확인해 주세요")
+        case .timedOut(let minutes):
+            tr(minutes == 1 ? "Timed out after 1 minute" : "Timed out after \(minutes) minutes", "\(minutes)분 동안 응답이 없어요")
+        case .ollamaNotRunning: tr("Ollama isn't running", "Ollama가 실행 중이 아니에요")
+        case .ollamaOutdated(let version): tr("Update Ollama (current: \(version))", "Ollama를 업데이트해 주세요 (현재 \(version))")
         }
     }
 }
