@@ -56,6 +56,12 @@ import Testing
         #expect(Motion.grip == Animation.easeOut(duration: 0.15))
         #expect(Motion.roll == Animation.easeInOut(duration: 0.3))
         #expect(Motion.line == Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.6))
+        #expect(Motion.pillIn == Animation.spring(duration: 0.28, bounce: 0.18))
+        #expect(Motion.pillShow == Animation.easeOut(duration: 0.08))
+        #expect(Motion.pillSize == Animation.spring(duration: 0.26, bounce: 0))
+        // Played by its transition, so it has no name of its own.
+        #expect(Motion.Timing.pillPart.animation == Animation.easeOut(duration: 0.12))
+        #expect(Motion.pillOut == Animation.easeOut(duration: 0.16))
     }
 
     /// The test above compares animations, so it only pins something if two that differ compare
@@ -77,6 +83,8 @@ import Testing
         #expect(Motion.quiet == .seconds(2))
         #expect(Motion.drawerSeconds == 0.32)
         #expect(Motion.drawerInSeconds == 0.08)
+        #expect(Motion.pillOutSeconds == 0.16)
+        #expect(Motion.waitingSeconds == 0.9)
         #expect(Motion.Wait.allCases.map(\.name) == ["spinnerDelay", "savedFor", "quiet"])
     }
 
@@ -210,11 +218,13 @@ import Testing
         Motion.Playback.reducedOverride = true
         defer { Motion.Playback.reducedOverride = nil }
         let movements = [Motion.toggle, Motion.row, Motion.expand, Motion.drag, Motion.cards, Motion.aside,
-                         Motion.scroll, Motion.lift, Motion.fold, Motion.reorder, Motion.drawer, Motion.grip, Motion.roll]
+                         Motion.scroll, Motion.lift, Motion.fold, Motion.reorder, Motion.drawer, Motion.grip, Motion.roll,
+                         Motion.pillIn, Motion.pillSize]
         #expect(movements.allSatisfy { $0 == nil })
         // The table knows which rows these are.
         #expect(Motion.Timing.allCases.filter(\.moves) == [
             .toggle, .row, .expand, .drag, .aside, .scroll, .lift, .fold, .reorder, .drawer, .grip, .roll,
+            .pillIn, .pillSize,
         ])
         #expect(Motion.Timing.allCases.filter(\.moves).allSatisfy { $0.movement == nil })
         // The rest still plays: a fade or a color is not a movement.

@@ -10,12 +10,13 @@ import TactEngineKit
 
 /// The parts of Settings, each its own row in the list.
 enum SettingsSection: CaseIterable {
-    case general, recording, saving, words, model, plugins, about
+    case general, recording, typing, saving, words, model, plugins, about
 
     @MainActor var title: String {
         switch self {
         case .general: tr("General", "일반")
         case .recording: tr("Recording", "녹음")
+        case .typing: tr("Voice typing", "음성 입력")
         case .saving: tr("Saving", "저장")
         case .words: tr("Glossary", "단어장")
         case .model: tr("Transcription model", "텍스트 변환 모델")
@@ -28,6 +29,7 @@ enum SettingsSection: CaseIterable {
         switch self {
         case .general: "gearshape"
         case .recording: "mic"
+        case .typing: "text.cursor"
         case .saving: "folder"
         case .words: "character.book.closed"
         case .model: "waveform"
@@ -113,6 +115,7 @@ struct SettingsPage: View {
         switch section {
         case .general: general
         case .recording: recording
+        case .typing: TypingSettings()
         case .saving: saving
         case .words: GlossaryEditor(glossary: $settings.glossary, addRequest: addWord)
         case .model: model
