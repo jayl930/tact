@@ -169,20 +169,20 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     }
 
     /// Asks it for a summary of these values, the way its kind works. A test, with the made-up meeting,
-    /// gets less time and waits neither for another summary of the same tool to end nor for the network.
+    /// gets less time and doesn't wait for another summary of the same tool to end.
     public func summarize(secrets: [String: String], values: [PluginValue: String], run: SummaryRun = SummaryRun()) async
         -> Result<String, PluginFailure> {
         switch kind {
         case .model:
             await ModelClient.summarize(model, key: secrets[model.keyName] ?? "", values: values,
                                         timeout: run.isTest ? ModelClient.testTimeout(of: model.service) : ModelClient.summaryTimeout,
-                                        waitsForNetwork: !run.isTest)
+                                        waitsForNetwork: run.waitsForNetwork)
         case .ollama:
             await OllamaClient.summarize(ollama, values: values, run: run)
         case .api:
             await PluginClient.summarize(connection, secrets: secrets, values: values,
                                          timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
-                                         waitsForNetwork: !run.isTest)
+                                         waitsForNetwork: run.waitsForNetwork)
         case .codex:
             await summarize(with: .codex, codex, values: values, test: run.isTest)
         case .claude:
@@ -190,7 +190,7 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         case .alli:
             await AlliClient.summarize(alli, key: secrets[AlliConnection.keyHeader] ?? "", values: values,
                                        timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
-                                       waitsForNetwork: !run.isTest)
+                                       waitsForNetwork: run.waitsForNetwork)
         }
     }
 

@@ -95,6 +95,21 @@ private final class HeldPlugins {
         }
     }
 
+    // MARK: No network
+
+    @Test func onlyASummaryNobodyIsInFrontOfWaitsForTheNetwork() async throws {
+        let world = try make(SummaryRule(auto: .immediately))
+        let plugin = try addPlugin(to: world.library)
+        world.summarizer.transcribed(world.id)
+        await wait { world.plugins.runs.count == 1 }
+        #expect(world.plugins.runs.last?.waitsForNetwork == true)
+        world.summarizer.cancel(world.id)
+        world.summarizer.summarize(world.id, with: plugin, languageName: "Korean")
+        await wait { world.plugins.runs.count == 2 }
+        #expect(world.plugins.runs.last?.waitsForNetwork == false)
+        world.summarizer.cancel(world.id)
+    }
+
     // MARK: The disk is full, or the note is gone
 
     @Test func aSummaryThatCannotBeSavedIsAFailureAndStillWanted() async throws {

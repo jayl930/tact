@@ -188,7 +188,8 @@ public final class Summarizer {
         runs[id] = current
         // Through a stream, so steps are shown in the order they were told.
         let (told, progress) = AsyncStream.makeStream(of: SummaryStep?.self)
-        let run = SummaryRun(progress: { progress.yield($0) }, macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
+        let run = SummaryRun(waitsForNetwork: byRule, progress: { progress.yield($0) },
+                             macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
         Task {
             for await step in told where runs[id] == current {
                 steps[id] = step

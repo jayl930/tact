@@ -8,7 +8,7 @@ import Testing
         return PluginClient.configuration(for: request, waitsForNetwork: waits)
     }
 
-    @Test func aSummaryWaitsForTheNetworkWithinItsTimeAndATestDoesNot() throws {
+    @Test func itWaitsForTheNetworkWithinItsTimeOnlyWhenTold() throws {
         let summary = try configuration("https://api.example.com/v1/messages", waits: true)
         #expect(summary.waitsForConnectivity)
         #expect(summary.timeoutIntervalForResource == 300)
