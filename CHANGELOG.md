@@ -72,6 +72,7 @@ The notes of a version are also what people see when Tact offers the update.
 - A change that can't be saved says so instead of getting lost, and text you were typing stays.
 - Clicking a notification about a failed transcription or summary opens that note.
 - In the main window too, Esc first ends a Korean syllable you are typing, and only then cancels.
+- A Korean syllable you haven't finished typing is kept when you click a button, close the menu bar window or quit.
 - With macOS's Keyboard navigation on, Space presses the button the keyboard is on.
 - In the people search, Return picks the first match that isn't picked yet. Nobody is added to a group twice.
 

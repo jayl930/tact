@@ -128,6 +128,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         guard panel.isVisible, !panel.isFadingOut else {
             return
         }
+        endTyping()
         stopMonitors()
         closedAt = Date()
         model.recorder.clearError()
@@ -135,6 +136,12 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             self?.popoverModel.closed()
             self?.onOpenChange?(false)
         }
+    }
+
+    /// What is being typed in the popover is kept, with the syllable that isn't finished.
+    func endTyping() {
+        panel.endComposing()
+        popoverModel.question?.keepPicks()
     }
 
     /// Hangs the panel from the icon, inside the screen. The popover's shadow is drawn inside the
@@ -211,6 +218,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 }
                 if event.type == .leftMouseDown || event.type == .rightMouseDown {
                     guard self.isOutsidePopover(event) else {
+                        self.panel.endComposing()
                         return false
                     }
                     self.closePopover()

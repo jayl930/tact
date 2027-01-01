@@ -180,8 +180,14 @@ final class MainWindowController {
         window.unused = { [weak self] event in
             Self.command(for: event) == .playPause && self?.act(on: .playPause) == true
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self, weak window] event in
             let taken = MainActor.assumeIsolated {
+                if event.type == .leftMouseDown {
+                    if let window, event.window === window {
+                        window.endComposing()
+                    }
+                    return false
+                }
                 if let window, event.window === window, Self.endsSyllable(event, in: window) {
                     return true
                 }
@@ -224,10 +230,8 @@ final class MainWindowController {
     /// Esc while a syllable is being composed ends that and does nothing more: the next one cancels or closes.
     ///
     /// A Korean input method ends the syllable on Esc and passes the key on, and the field then takes it for a
-    /// cancel. So the key goes no further than this. The syllable is in the text already, marked as not
-    /// final: the input method is told to forget it, which leaves the text alone, and it is typed over itself,
-    /// as the input method would have done. Other languages' have a use of their own for Esc, like undoing a
-    /// conversion, so it goes straight to them, past the fields that would take it first.
+    /// cancel. So the key goes no further than this. Other languages' have a use of their own for Esc, like
+    /// undoing a conversion, so it goes straight to them, past the fields that would take it first.
     private static func endsSyllable(_ event: NSEvent, in window: NSWindow) -> Bool {
         guard event.keyCode == 53, let text = window.firstResponder as? NSTextView, text.hasMarkedText() else {
             return false
@@ -237,10 +241,7 @@ final class MainWindowController {
             text.inputContext?.handleEvent(event)
             return true
         }
-        text.inputContext?.discardMarkedText()
-        if text.hasMarkedText() {
-            text.insertText(composed, replacementRange: NSRange(location: NSNotFound, length: 0))
-        }
+        text.endComposing()
         return true
     }
 
