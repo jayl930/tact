@@ -120,9 +120,10 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         guard let button = item.button, let window = button.window else {
             return nil
         }
-        // For a moment after Tact starts, macOS has the icon below the screen. What hangs from it opens at the end
-        // of the menu bar then: below the screen nobody would see it.
-        if let screen = NSScreen.main, NSScreen.screens.allSatisfy({ window.frame.midY < $0.frame.minY }) {
+        // For a moment after Tact starts, macOS has the icon at the screen's lower edge without a height, or below
+        // it. What hangs from it opens at the end of the menu bar then: down there nobody would see it.
+        if let screen = NSScreen.main,
+           window.frame.isEmpty || NSScreen.screens.allSatisfy({ window.frame.midY < $0.frame.minY }) {
             return (NSPoint(x: screen.visibleFrame.maxX, y: screen.visibleFrame.maxY), screen)
         }
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
