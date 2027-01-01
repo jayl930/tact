@@ -115,8 +115,10 @@ import Testing
             Issue.record("removed \(file.path)")
             return nil
         }, context: { nil })
-        let recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
+        var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
                                   language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "", hasSystemTrack: false)
+        // One that is still being recorded is never deleted.
+        recording.status = .done
         try library.save(recording)
         try queue.delete(recording.id)
         #expect(library.recordings.isEmpty)
