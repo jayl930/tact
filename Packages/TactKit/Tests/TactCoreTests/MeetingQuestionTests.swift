@@ -77,27 +77,66 @@ private struct ListeningEngine: Engine {
 
     // MARK: Holding
 
-    @Test func waitsAnotherMinuteWhileItIsUsed() {
-        #expect(transcribedAt == 120)
+    /// A little longer than the question is there, which goes first.
+    @Test func waitsThreeMinutesAfterTheLastUse() {
+        #expect(transcribedAt == 190)
         clock.value = Self.start + 100
-        queue.keepHolding(id, lastUsed: Self.start + 90)
-        #expect(transcribedAt == 160)
+        queue.keepHolding(id)
+        #expect(transcribedAt == 290)
     }
 
-    /// The pointer stays on it, or the people picker open, with nobody there.
-    @Test func waitsNoLongerThanFiveMinutesAfterTheLastUse() {
-        for seconds in stride(from: 20.0, through: 600, by: 20) {
-            clock.value = Self.start + seconds
-            queue.keepHolding(id, lastUsed: Self.start + 10)
+    /// Every letter is a use, and is no change to the library.
+    @Test func aUseRightAfterAnotherChangesNothing() {
+        clock.value = Self.start + 4
+        queue.keepHolding(id)
+        #expect(transcribedAt == 190)
+    }
+
+    @Test func waitsAsLongAsSettingsSay() {
+        queue.answerTime = 600
+        clock.value = Self.start + 60
+        queue.keepHolding(id)
+        #expect(transcribedAt == 670)
+    }
+
+    @Test func isLetGoWithWhatWasTypedLastWhenNobodyUsesIt() async throws {
+        let asked = try ask()
+        queue.onNoAnswer = { [queue, id] in
+            #expect(queue.held == id)
+            _ = try? queue.keepPicks(card("예산"), of: asked)
         }
-        #expect(transcribedAt == 310)
-        queue.keepHolding(id, lastUsed: Self.start + 600)
-        #expect(transcribedAt == 660)
+        queue.answerTime = 0.05
+        queue.hold(id)
+        try await untilLetGo()
+        #expect(recording?.title == "예산" && recording?.status == .queued && recording?.nextAttemptAt == nil)
     }
 
-    @Test func anOldUseDoesNotShortenTheWait() {
-        queue.keepHolding(id, lastUsed: Self.start - 400)
-        #expect(transcribedAt == 120)
+    /// On return and Manual: the question goes, and the recording waits as it would have.
+    @Test func oneThatWaitsAnywayIsNotStartedByThat() async throws {
+        try library.update(id) {
+            $0.status = .waiting
+            $0.waitReason = .onReturn
+            $0.nextAttemptAt = nil
+        }
+        queue.answerTime = 0.05
+        queue.hold(id)
+        #expect(queue.held == id && recording?.nextAttemptAt == nil)
+        try await untilLetGo()
+        #expect(recording?.status == .waiting && recording?.waitReason == .onReturn)
+        let waiting = try #require(recording)
+        #expect(queue.canAnswer(waiting))
+    }
+
+    @Test func isOverOnceItIsAskedForElsewhere() {
+        queue.transcribeNow(id)
+        #expect(queue.held == nil && recording?.nextAttemptAt == nil)
+    }
+
+    private func untilLetGo() async throws {
+        for _ in 0..<200 where queue.held != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(queue.held == nil)
     }
 
     // MARK: Without an answer

@@ -53,12 +53,6 @@ struct MeetingQuestion: View {
                 SwipeReader(isOn: pointerIsOn) { model.handle($0) }
             }
         }
-        // No exit is reported when the popover closes under the pointer.
-        .onChange(of: model.isOpen) { _, open in
-            if !open {
-                pointerIsOn = false
-            }
-        }
         // Someone who is reading or typing here has not left it unanswered.
         .onChange(of: model.draft) {
             model.use()
@@ -69,15 +63,7 @@ struct MeetingQuestion: View {
                 model.use()
             }
         }
-        .task(id: isInUse) {
-            while isInUse, !Task.isCancelled {
-                model.keepAsking()
-                try? await Task.sleep(for: .seconds(20))
-            }
-        }
     }
-
-    private var isInUse: Bool { model.isOpen && (pointerIsOn || model.pickerShown) }
 
     private var title: String { tr("Which meeting was this?", "어떤 회의였나요?") }
 
@@ -285,11 +271,11 @@ extension PopoverModel {
             && !app.switches.presentation(in: app.recorder.startedAs)
     }
 
-    /// The question the popover shows. It is over once the recording is transcribed, asked for elsewhere
-    /// or deleted.
+    /// The question the popover shows. It is over once nobody has used it for a while, or the recording is
+    /// transcribed, asked for elsewhere or deleted.
     var question: PopoverModel? {
         guard let asked, let id = asked.asking, let recording = app.library.recordings.first(where: { $0.id == id }),
-              recording.meetingID == nil, app.queue.canAnswer(recording), !app.recorder.isRecording else {
+              app.queue.held == id, recording.meetingID == nil, app.queue.canAnswer(recording), !app.recorder.isRecording else {
             return nil
         }
         return asked
@@ -327,15 +313,10 @@ extension PopoverModel {
         }
     }
 
-    /// Something was done at the question: changed, the pointer came, or the people were opened.
+    /// Something was done at the question: a click, a key, the pointer came, or the popover was opened on it.
     func use() {
-        lastUsed = Date()
-        keepAsking()
-    }
-
-    func keepAsking() {
         if let asking {
-            app.queue.keepHolding(asking, lastUsed: lastUsed)
+            app.queue.keepHolding(asking)
         }
     }
 
@@ -347,6 +328,7 @@ extension PopoverModel {
         }
         asked = question.caughtUp()
         asked?.opened()
+        asked?.use()
     }
 
     /// These cards, or new ones when their recording was changed elsewhere since: they start as it is now.

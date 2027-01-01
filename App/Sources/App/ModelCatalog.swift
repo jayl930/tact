@@ -97,6 +97,7 @@ final class ModelStore {
         fileprivate var started: (at: Date, received: Int64)?
 
         var fraction: Double { total > 0 ? Double(received) / Double(total) : 0 }
+        var isComplete: Bool { total > 0 && received >= total }
 
         /// Nil until there is enough to go by.
         var secondsLeft: Double? {
@@ -126,6 +127,8 @@ final class ModelStore {
     /// The last download didn't start or failed because the disk is too full, not because of the connection.
     private(set) var shortage: ModelShortage?
     var outOfSpace: Bool { shortage != nil }
+    /// The downloads under way, by model id, to cancel them.
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
 
@@ -370,7 +373,7 @@ final class ModelStore {
             Download(received: $0.received, total: $0.total)
         } ?? Download(received: before, total: whole)
         let partial = partial(file)
-        Task {
+        tasks[key] = Task {
             // Keeps the Mac awake until all of it is in place.
             let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a model")
             defer { ProcessInfo.processInfo.endActivity(activity) }
@@ -385,9 +388,17 @@ final class ModelStore {
                     try? FileManager.default.removeItem(at: temp)
                     throw EngineError.failed("The downloaded file was damaged.")
                 }
+                try Task.checkCancellation()
                 try await Task.detached(priority: .utility) { try install(temp) }.value
                 try? FileManager.default.removeItem(at: temp)
+                // Its next part isn't started either.
+                if !isInstalled(key) {
+                    try Task.checkCancellation()
+                }
                 installed = true
+            } catch where Task.isCancelled {
+                // What is gone on with at the next launch goes by what has arrived, so none of it stays.
+                discard(key)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
                 // Unpacking needs room too, after all has arrived. With enough, what the speaker models found stays.
@@ -395,11 +406,30 @@ final class ModelStore {
                 stopped[key] = downloading[key] ?? Download()
             }
             downloading[key] = nil
+            tasks[key] = nil
             changes += 1
             onChange?()
             if installed {
                 then?()
             }
+        }
+    }
+
+    /// Ends a download as if it had never been started. Not once all has arrived: it is put in place then.
+    func cancel(_ id: String) {
+        if downloading[id]?.isComplete == false {
+            tasks[id]?.cancel()
+        }
+    }
+
+    /// Removes what has arrived of a model, but never one that works, as while only its own file was on the way.
+    private func discard(_ id: String) {
+        guard isInstalled(id) else {
+            delete(id)
+            return
+        }
+        for file in ModelCatalog.info(id).files {
+            try? FileManager.default.removeItem(at: partial(file))
         }
     }
 
@@ -449,15 +479,17 @@ final class ModelStore {
     }
 
     private nonisolated static func sha256(of file: URL) async throws -> String {
-        try await Task.detached(priority: .utility) {
+        let hashing = Task.detached(priority: .utility) {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             var hasher = SHA256()
             while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty {
+                try Task.checkCancellation()
                 hasher.update(data: chunk)
             }
             return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        }.value
+        }
+        return try await withTaskCancellationHandler { try await hashing.value } onCancel: { hashing.cancel() }
     }
 }
 
@@ -484,10 +516,20 @@ private final class FileDownload: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     func run(_ task: URLSessionDataTask) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            state.withLock { $0.continuation = continuation }
-            task.delegate = self
-            task.resume()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                state.withLock { $0.continuation = continuation }
+                task.delegate = self
+                task.resume()
+                if Task.isCancelled {
+                    task.cancel()
+                }
+            }
+        } onCancel: {
+            // Cancelled before it was resumed, it would end without a word to its delegate.
+            if task.state != .suspended {
+                task.cancel()
+            }
         }
     }
 

@@ -100,34 +100,43 @@ extension Recording {
 }
 
 extension ProcessingQueue {
-    /// How long a recording that would be transcribed at once waits for the user to say what it was.
-    public static let answerTime: TimeInterval = 120
-    /// How long it waits at most after the user last did something at the question.
-    public static let idleTime: TimeInterval = 300
-
-    /// A queued recording waits a while, so the user can say which meeting it was. Without an answer it is
-    /// transcribed as it is, also after Tact was quit. One that waits anyway needs no holding.
+    /// Asks the user which meeting a finished recording was, until they answer or haven't done anything at the
+    /// question for `answerTime`. One that would be transcribed at once waits for that, also when Tact is quit
+    /// meanwhile; the others wait for a time of their own anyway.
     public func hold(_ id: Recording.ID) {
-        guard library.recordings.first(where: { $0.id == id })?.status == .queued else {
+        guard let status = library.recordings.first(where: { $0.id == id })?.status, [.queued, .waiting].contains(status) else {
             return
         }
         do {
-            try library.update(id) { $0.nextAttemptAt = now().addingTimeInterval(Self.answerTime) }
+            try waitForAnswer(about: id)
             held = id
         } catch {
             // Not held, it is transcribed at once.
         }
     }
 
-    /// The user is still at it: at least another minute, but no longer than `idleTime` after they last did
-    /// something there. A pointer that was left on the question is no answer on its way.
-    public func keepHolding(_ id: Recording.ID, lastUsed: Date) {
-        guard held == id, let until = library.recordings.first(where: { $0.id == id })?.nextAttemptAt else {
-            return
+    /// The user did something at the question. Every letter and click counts, so one right after another changes
+    /// nothing.
+    public func keepHolding(_ id: Recording.ID) {
+        if held == id, now().timeIntervalSince(lastAnswering) >= 5 {
+            try? waitForAnswer(about: id)
         }
-        let later = min(now().addingTimeInterval(Self.answerTime / 2), lastUsed.addingTimeInterval(Self.idleTime))
-        if later > until {
-            try? library.update(id) { $0.nextAttemptAt = later }
+    }
+
+    private func waitForAnswer(about id: Recording.ID) throws {
+        if library.recordings.first(where: { $0.id == id })?.status == .queued {
+            // A little longer than the question is there: it is let go first, with what was typed last.
+            try library.update(id) { $0.nextAttemptAt = now().addingTimeInterval(answerTime + 10) }
+        }
+        lastAnswering = now()
+        holdTimer?.cancel()
+        holdTimer = Task { [weak self, answerTime] in
+            try? await Task.sleep(for: .seconds(answerTime))
+            guard !Task.isCancelled, let self, held == id else {
+                return
+            }
+            onNoAnswer?()
+            letGo(id)
         }
     }
 

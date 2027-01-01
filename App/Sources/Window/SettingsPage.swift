@@ -225,6 +225,13 @@ struct SettingsPage: View {
         if settings.asksToRecord, !settings.unaskedApps.isEmpty {
             row(tr("Don’t ask for", "묻지 않는 앱")) { UnaskedApps(apps: $settings.unaskedApps) }
         }
+        row(tr("Hide meeting question after", "회의 질문 표시 시간"),
+            note: tr("Tact asks which meeting it was after you stop. Without an answer, the question goes away.",
+                     "정지 후 어떤 회의였는지 묻는 질문이에요. 이 시간 동안 답하지 않으면 사라져요.")) {
+            SegmentedOrMenu(selection: $settings.questionTime, options: AppSettings.QuestionTime.allCases,
+                            label: tr("Hide meeting question after", "회의 질문 표시 시간"),
+                            compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420), menuWidth: 140) { $0.title }
+        }
         row(tr("Keep audio", "오디오 보관"), note: tr("Notes and transcripts are never deleted.", "텍스트 기록은 삭제되지 않아요.")) {
             SegmentedOrMenu(selection: $settings.keepRecordings, options: AppSettings.KeepRecordings.allCases,
                             label: tr("Keep audio", "오디오 보관"), compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420),

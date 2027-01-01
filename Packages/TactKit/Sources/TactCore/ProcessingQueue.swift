@@ -45,6 +45,12 @@ public final class ProcessingQueue {
     /// The recording the worker is on, set as soon as it starts (before `current`).
     @ObservationIgnored var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
+    /// How long the user is asked about a recording, in seconds after they last did something at the question.
+    @ObservationIgnored public var answerTime = 180.0
+    @ObservationIgnored var lastAnswering = Date.distantPast
+    @ObservationIgnored var holdTimer: Task<Void, Never>?
+    /// Called before a recording nobody answered for is let go: what is still being typed for it is kept.
+    @ObservationIgnored public var onNoAnswer: (@MainActor () -> Void)?
     /// How long to wait, in seconds, before the library is written again when that failed.
     @ObservationIgnored var saveWait = 30.0
     /// Recordings the person stopped while the library couldn't be written, see `recoverLeftovers`.
@@ -71,7 +77,7 @@ public final class ProcessingQueue {
         library.recordings.filter { $0.status == .queued }.count
     }
 
-    /// The recording that waits for the user to say which meeting it was; see `hold`.
+    /// The recording the user is asked about, which meeting it was; see `hold`.
     public internal(set) var held: Recording.ID?
 
     /// Call once at launch. Starting the Mac again counts as a return, like waking it.
@@ -164,6 +170,9 @@ public final class ProcessingQueue {
 
     private func promote(_ matches: (Recording) -> Bool) throws {
         for recording in library.recordings where matches(recording) {
+            if held == recording.id {
+                held = nil
+            }
             try library.update(recording.id) {
                 $0.status = .queued
                 $0.waitReason = nil
