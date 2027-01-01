@@ -60,6 +60,7 @@ func tr(_ english: String, _ korean: String) -> String {
 enum ErrorText {
     static func show(_ saved: String) -> String {
         let message = renamed.reduce(saved) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
+            .replacingOccurrences(of: fullDisk, with: "Not enough free space.", options: .regularExpression)
         guard AppLanguage.current == .korean else {
             return message
         }
@@ -76,6 +77,9 @@ enum ErrorText {
         show(error.localizedDescription)
     }
 
+    /// SQLite's own words for it, which end with the command that failed.
+    private static let fullDisk = "(?s)(SQLite error \\d+: )?database or disk is full.*"
+
     /// What messages said in an earlier version, where they may have been saved, and what they say now.
     /// Also found inside a longer message, after "Couldn't transcribe again: ".
     private static let renamed = [
@@ -91,6 +95,8 @@ enum ErrorText {
         "The engine could not read the job: ": "The transcription engine couldn't read the job: ",
         "No transcriber for this job.": "No transcriber available for this job.",
         "Nothing prepares the encoder here.": "Encoder setup isn't available on this Mac.",
+        "Could not load the transcription model.":
+            "Couldn't load the transcription model. In Settings, use another model, then delete this one and download it again.",
     ]
 
     private static let korean = [
@@ -100,7 +106,9 @@ enum ErrorText {
         "Tact quit while recording.": "녹음하는 중에 Tact가 종료됐어요.",
         "Unexpected engine result.": "변환 결과를 읽을 수 없어요.",
         "The transcription model is not installed. Download it in Settings.": "변환 모델이 없어요. 설정에서 다운로드해 주세요.",
-        "Could not load the transcription model.": "변환 모델을 불러오지 못했어요.",
+        "Couldn't load the transcription model. In Settings, use another model, then delete this one and download it again.":
+            "변환 모델을 불러오지 못했어요. 설정에서 다른 모델을 사용한 다음, 이 모델을 삭제하고 다시 다운로드해 주세요.",
+        "Couldn't tell the voices apart.": "목소리를 구분하지 못했어요.",
         "No speech in the selected segments.": "선택한 구간에 말소리가 없어요.",
         "Couldn't learn a voice from the selected segments.": "이 구간으로는 학습하기 어려워요",
         "This audio format isn't supported.": "지원하지 않는 오디오 형식이에요.",
@@ -122,6 +130,8 @@ enum ErrorText {
         "The Neural Engine models are missing.": "Neural Engine 모델 파일을 찾을 수 없어요.",
         "No transcriber available for this job.": "이 작업을 처리할 변환기가 없어요.",
         "Encoder setup isn't available on this Mac.": "이 Mac에서는 인코더를 준비할 수 없어요.",
+        "Not enough free space.": "저장 공간이 부족해요.",
+        "The file is still downloading from iCloud.": "iCloud에서 파일을 다운로드하고 있어요.",
     ]
 
     private static let prefixes = [

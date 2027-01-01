@@ -71,6 +71,14 @@ public struct ModelConnection: Codable, Sendable, Hashable {
         (try? base().get())?.host?.lowercased()
     }
 
+    /// Why Tact doesn't send to the address of the user's own server; nil when it does, or while none is typed.
+    public var addressFailure: PluginFailure? {
+        guard service == .custom, !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, case .failure(let failure) = base() else {
+            return nil
+        }
+        return failure
+    }
+
     /// The name of its key in `PluginSecrets`. Each service has its own, and so has each server of the
     /// user's own ("custom localhost:1234"), so changing the service or the address never sends one's key
     /// to another. Just "custom" while the address can't be read: nothing is sent then.
@@ -99,8 +107,8 @@ public struct ModelConnection: Codable, Sendable, Hashable {
         model.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The API's address, checked: https, or plain http to this Mac; no user, password, query or
-    /// fragment, which would let what Tact adds be read as something else.
+    /// The API's address, checked: https, or plain http to this Mac, and not this Mac's Ollama; no user, password,
+    /// query or fragment, which would let what Tact adds be read as something else.
     func base() -> Result<URL, PluginFailure> {
         let address = (service.address ?? server).trimmingCharacters(in: .whitespacesAndNewlines)
         guard var parts = URLComponents(string: address), let scheme = parts.scheme?.lowercased(),
@@ -110,6 +118,9 @@ public struct ModelConnection: Codable, Sendable, Hashable {
         }
         guard scheme == "https" || scheme == "http" && PluginClient.isThisMac(host) else {
             return .failure(scheme == "http" ? .insecureAddress : .invalidAddress)
+        }
+        guard parts.port != OllamaClient.port || !PluginClient.isThisMac(host) else {
+            return .failure(.model(.ollamaServer))
         }
         var path = Self.withoutLastSlashes(parts.path)
         // Servers often show the whole address of a request; Tact adds this part itself.

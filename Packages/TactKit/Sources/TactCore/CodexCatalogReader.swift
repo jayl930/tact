@@ -5,7 +5,7 @@ import Foundation
 public enum CodexCatalogReader {
     static let pageLimit = 5
 
-    public static func read(_ install: CLIInstall, timeout: TimeInterval = 20) async -> Result<CLICatalog, PluginFailure> {
+    public static func read(_ install: CLIInstall, timeout: TimeInterval = PluginClient.testTimeout) async -> Result<CLICatalog, PluginFailure> {
         let process: ChildProcess
         do {
             process = try ChildProcess(install.executable, arguments: ["app-server"], environment: install.environment,
@@ -59,7 +59,7 @@ public enum CodexCatalogReader {
         }
         // It ended or was stopped before it answered.
         let said = process.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .failure(said.isEmpty ? .cli(.codex, .timedOut(1)) : CodexClient.failure(said))
+        return .failure(said.isEmpty ? .timedOut : CodexClient.failure(said))
     }
 
     private static func send(_ process: ChildProcess, _ message: [String: Any]) {

@@ -12,7 +12,7 @@ public final class ProcessingQueue {
         public var progress: EngineProgress
     }
 
-    public private(set) var current: Current?
+    public internal(set) var current: Current?
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
     @ObservationIgnored public var appLanguage: AppLanguage = .english
@@ -29,8 +29,11 @@ public final class ProcessingQueue {
     @ObservationIgnored public var onMeetingChange: (@MainActor (Recording.ID, String) -> Void)?
     /// Called when a recording is given up, with the reason: no more tries come by themselves.
     @ObservationIgnored public var onFailure: (@MainActor (Recording.ID, String) -> Void)?
+    /// Called once for a finished transcript that can't be saved for now, on a full disk say. It is kept, and
+    /// tried again until it can be.
+    @ObservationIgnored public var onUnsaved: (@MainActor (Recording.ID) -> Void)?
     @ObservationIgnored public let library: Library
-    @ObservationIgnored private let engine: any Engine
+    @ObservationIgnored let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
     /// Nil while no model is ready: recordings then stay queued until `kick()` is called again.
     @ObservationIgnored let context: @MainActor () -> Context?
@@ -42,6 +45,10 @@ public final class ProcessingQueue {
     /// The recording the worker is on, set as soon as it starts (before `current`).
     @ObservationIgnored var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
+    /// How long to wait, in seconds, before the library is written again when that failed.
+    @ObservationIgnored var saveWait = 30.0
+    /// Recordings the person stopped while the library couldn't be written, see `recoverLeftovers`.
+    @ObservationIgnored var unsavedStops: Set<Recording.ID> = []
     @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
     public init(
@@ -94,12 +101,16 @@ public final class ProcessingQueue {
             worker?.cancel()
             return
         }
-        try? library.update(id) {
-            // Processing without a worker: its end couldn't be saved, say on a full disk.
-            guard $0.status == .queued || $0.status == .processing else {
-                return
+        do {
+            try library.update(id) {
+                // Processing without a worker: its end couldn't be saved, say on a full disk.
+                guard $0.status == .queued || $0.status == .processing else {
+                    return
+                }
+                Self.markStopped(&$0)
             }
-            Self.markStopped(&$0)
+        } catch {
+            unsavedStops.insert(id)
         }
     }
 
@@ -140,7 +151,7 @@ public final class ProcessingQueue {
     }
 
     /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
-    private static func markStopped(_ recording: inout Recording, uncount: Bool = false) {
+    static func markStopped(_ recording: inout Recording, uncount: Bool = false) {
         if uncount {
             recording.attempts = max(0, recording.attempts - 1)
         }
@@ -165,7 +176,14 @@ public final class ProcessingQueue {
 
     /// Starts the worker if it is idle and something is due.
     public func kick() {
-        guard worker == nil, let context = context() else {
+        guard worker == nil else {
+            return
+        }
+        guard recoverLeftovers() else {
+            kick(after: saveWait)
+            return
+        }
+        guard let context = context() else {
             return
         }
         guard let next = QueuePolicy.next(in: library.recordings, now: now()) else {
@@ -178,12 +196,15 @@ public final class ProcessingQueue {
         }
         worker = Task { [weak self] in
             let saved = await self?.process(next.id, context: context) ?? false
-            self?.worker = nil
-            self?.working = nil
+            guard let self else {
+                return
+            }
+            worker = nil
+            working = nil
             if saved {
-                self?.kick()
+                kick()
             } else {
-                self?.kick(after: 30)
+                kick(after: saveWait)
             }
         }
     }
@@ -208,109 +229,6 @@ public final class ProcessingQueue {
         kick(after: max(1, due.timeIntervalSince(now())))
     }
 
-    /// False when the library couldn't be written (a full disk, say): the same recording is still next
-    /// then, so the queue has to wait a little.
-    private func process(_ id: Recording.ID, context: Context) async -> Bool {
-        guard let recording = library.recording(id) else {
-            return true
-        }
-        do {
-            try library.update(id) {
-                $0.status = .processing
-                $0.attempts += 1
-                $0.lastError = nil
-            }
-        } catch {
-            logger.error("Could not mark processing: \(error.localizedDescription, privacy: .public)")
-            return false
-        }
-        current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
-
-        let named = namedVoices(in: recording)
-        let expected = library.expectedPeople(in: recording)
-        let job = EngineJob.transcribeMeeting(MeetingJob(
-            tracks: library.boundedTracks(of: recording),
-            language: recording.languageToHear,
-            fallbackLanguage: recording.languageToHear == SpokenLanguage.auto ? appLanguage.rawValue : nil,
-            modelID: context.modelID,
-            modelDirectory: context.modelDirectory,
-            encoderDirectory: context.encoderDirectory,
-            voiceprints: library.voiceprints + named,
-            expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
-            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : [],
-            sharesEngine: context.isLiveOn
-        ))
-
-        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
-        defer {
-            ProcessInfo.processInfo.endActivity(activity)
-            current = nil
-        }
-
-        do {
-            let result = try await engine.run(job) { [weak self] progress in
-                Task { @MainActor in
-                    self?.current?.progress = progress
-                }
-            }
-            guard case .meeting(var meeting) = result else {
-                throw EngineError.failed("Unexpected engine result.")
-            }
-            for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
-                meeting.speakers[index].named = true
-            }
-            // Its file may have been moved while it wasn't open.
-            await library.findFiles(of: id)
-            meeting = matchMoved(meeting, in: id, expected: expected, named: named)
-            meeting = settleVoices(meeting, of: id, replacing: recording.result)
-            try finish(id, with: context.terms.apply(to: meeting), languageName: context.languageName)
-        } catch is CancellationError, EngineError.cancelled {
-            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
-        } catch where Task.isCancelled {
-            // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
-            try? library.update(id) { Self.markStopped(&$0, uncount: true) }
-        } catch {
-            failed(id, with: error)
-        }
-        return true
-    }
-
-    private func failed(_ id: Recording.ID, with error: any Error) {
-        logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
-        let now = now()
-        if (error as? EngineError) == .crashed, liveExplainsCrash() {
-            // Not this transcription's fault, so it costs no attempt. It lets live text begin again first.
-            try? library.update(id) {
-                $0.status = .queued
-                $0.attempts = max(0, $0.attempts - 1)
-                $0.nextAttemptAt = now.addingTimeInterval(10)
-            }
-            return
-        }
-        let final = (error as? EngineError) == .unreadableAudio
-        var gaveUp = false
-        try? library.update(id) {
-            $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
-            gaveUp = $0.status != .queued
-        }
-        if gaveUp {
-            onFailure?(id, error.localizedDescription)
-        }
-    }
-
-    /// The voices the user named in the transcript being replaced, so transcribing again keeps the names.
-    private func namedVoices(in recording: Recording) -> [Voiceprint] {
-        guard let result = recording.result else {
-            return []
-        }
-        return result.speakers.compactMap { speaker in
-            guard speaker.named == true, let person = speaker.personID, library.person(person) != nil else {
-                return nil
-            }
-            return Voiceprint(personID: person, embedding: speaker.embedding, embeddingModelID: result.embeddingModelID)
-        }
-    }
-
     /// The attendees' names and the glossary's words, so the model spells them right. The unnamed
     /// default "Me" is no help.
     func hotwords(attendees: [Person.ID], words: [String] = []) -> [String] {
@@ -326,31 +244,6 @@ public final class ProcessingQueue {
             all.append(word)
         }
         return all
-    }
-
-    /// Saves the transcript, with the language and the mode it turned out to be in, then its file.
-    private func finish(_ id: Recording.ID, with result: MeetingResult, languageName name: (String) -> String) throws {
-        guard let before = library.recording(id) else {
-            return
-        }
-        let language = SpokenLanguage.settled(before.languageToHear, in: result, fallback: appLanguage)
-        let languageName = name(language)
-        defer { onChange?(id, before.result == nil) }
-        try library.update(id) {
-            $0.result = result
-            $0.language = language
-            $0.detectsLanguage = before.languageToHear == SpokenLanguage.auto
-            $0.mode = before.settledMode(in: result)
-            $0.modelUsed = result.modelID
-            $0.status = .done
-            $0.attempts = 0
-            $0.nextAttemptAt = nil
-            $0.lastError = nil
-        }
-        if !export(id, languageName: languageName) {
-            // Transcribed again over a file that was edited outside Tact: keep theirs, give the new one its own file.
-            try saveAgain(id, languageName: languageName)
-        }
     }
 
     /// Writes (or rewrites) the Markdown for a finished recording. Returns false if the file was edited,

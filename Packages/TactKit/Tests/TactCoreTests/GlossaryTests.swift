@@ -37,6 +37,25 @@ private func result(_ lines: [String]) -> MeetingResult {
         #expect(glossary.words == ["올거나이즈"])
     }
 
+    @Test func aRemovedWordComesBackInItsPlace() {
+        let before = Glossary([.init(word: "올거나이즈", heard: ["올가나이즈"]), .init(word: "RAG", heard: ["라그", "랙"]), .init(word: "LLM")])
+        var glossary = before
+        glossary.remove("RAG")
+        glossary.restore(.init(word: "RAG", heard: ["라그", "랙"]), at: 1)
+        #expect(glossary == before)
+        // Others went meanwhile.
+        glossary = Glossary()
+        glossary.restore(.init(word: "RAG", heard: ["라그"]), at: 1)
+        #expect(glossary.entries == [.init(word: "RAG", heard: ["라그"])])
+    }
+
+    @Test func aRemovedWordThatWasAddedAgainIsThereOnce() {
+        var glossary = Glossary([.init(word: "RAG", heard: ["래그"])])
+        glossary.restore(.init(word: "RAG", heard: ["라그"]), at: 0)
+        #expect(glossary.words == ["RAG"])
+        #expect(Set(glossary.entries.first?.heard ?? []) == ["라그", "래그"])
+    }
+
     @Test func findsASpellingFix() {
         let fix = Transcript.correction(from: "그리고 올가나이즈 API 연동은", to: "그리고 올거나이즈 API 연동은", language: "ko")
         #expect(fix == WordCorrection(heard: "올가나이즈", word: "올거나이즈"))

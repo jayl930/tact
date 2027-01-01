@@ -60,7 +60,8 @@ struct CLIRun: Sendable {
         process.send(Data(text.utf8))
         let timedOut = OSAllocatedUnfairLock(initialState: false)
         let timer = Task {
-            try? await Task.sleep(for: .seconds(timeout))
+            // The tool doesn't work on while the Mac sleeps, so that time doesn't count.
+            try? await Task.sleep(for: .seconds(timeout), clock: SuspendingClock())
             if !Task.isCancelled {
                 timedOut.withLock { $0 = true }
                 process.stop()

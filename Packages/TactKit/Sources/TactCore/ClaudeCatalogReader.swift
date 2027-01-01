@@ -3,7 +3,7 @@ import Foundation
 /// Asks Claude Code whether it is signed in, and for the models it offers: the greeting a program that
 /// runs it gets back before any message is sent. Neither uses any of the user's plan.
 public enum ClaudeCatalogReader {
-    public static func read(_ install: CLIInstall, timeout: TimeInterval = 20) async -> Result<CLICatalog, PluginFailure> {
+    public static func read(_ install: CLIInstall, timeout: TimeInterval = PluginClient.testTimeout) async -> Result<CLICatalog, PluginFailure> {
         let install = ClaudeClient.environment(install)
         let folder = FileManager.default.temporaryDirectory
         do {
@@ -11,7 +11,7 @@ public enum ClaudeCatalogReader {
             async let greeting = CLIRun.run(install, arguments: greetingArguments, folder: folder, text: greetingRequest, timeout: timeout)
             let (account, hello) = try await (status, greeting)
             guard !account.timedOut, !hello.timedOut else {
-                return .failure(.cli(.claude, .timedOut(1)))
+                return .failure(.timedOut)
             }
             guard let models = hello.lines.lazy.compactMap(Self.models(line:)).first else {
                 let said = hello.errorText.trimmingCharacters(in: .whitespacesAndNewlines)

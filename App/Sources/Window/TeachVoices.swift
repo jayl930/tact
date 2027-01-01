@@ -146,7 +146,7 @@ private struct VoiceRow: View {
 
     /// "4 parts · 48 s ⌄": opens the parts to change them.
     private func partsButton(_ kept: [VoicePart]) -> some View {
-        let count = tr("\(kept.count) parts", "\(kept.count)개 구간")
+        let count = tr(kept.count == 1 ? "1 part" : "\(kept.count) parts", "\(kept.count)개 구간")
         let seconds = AppLanguage.current.secondsLength(VoiceParts.seconds(kept))
         return Button {
             open = open == voice.id ? nil : voice.id

@@ -74,7 +74,7 @@ struct MeetingFace: View {
                 label: tr("Meeting name", "회의 이름"),
                 editable: !locked,
                 // Before a recording Return is Record's.
-                endsOnReturn: isRecorded
+                endsOnReturn: model.role != .launching
             )
             // Its line is a little taller than the name's place.
             .frame(height: 24)
@@ -87,19 +87,14 @@ struct MeetingFace: View {
                 .kerning(-0.2)
                 .lineLimit(1)
                 .frame(height: 20)
+                // A long one is cut off.
+                .help(draft.title)
                 .modifier(MeetingSteps())
         }
     }
 
     /// The new meeting's name, empty while it only has the usual one.
     private var givenTitle: String { AppLanguage.isUntitledMeeting(draft.title) ? "" : draft.title }
-
-    private var isRecorded: Bool {
-        if case .recording = model.role {
-            return true
-        }
-        return false
-    }
 
     /// The people, and at the other end the arrow, or Done while they are picked.
     private var peopleLine: some View {

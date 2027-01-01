@@ -22,6 +22,10 @@ struct TranscriptsPage: View {
         get { navigation.transcriptsSaying }
         nonmutating set { navigation.transcriptsSaying = newValue }
     }
+    /// The open note, which a change made to it doesn't take out of the list.
+    @State private var listed: ListedNote?
+    /// The open note while only the line it was found by is left: its text says the search no more.
+    @State private var reworded: UUID?
     /// Whether rows show where the search was found in them.
     private var showsMatches: Bool { !query.isEmpty && !search.isEmpty }
     /// The search the suggestions were put away for, by Return or a pick.
@@ -56,7 +60,8 @@ struct TranscriptsPage: View {
                 navigation.transcript = rowBeside(selected, in: shown.map(\.id), command)
             }
         }
-        .onChange(of: shown.map(\.id)) { old, new in
+        .onChange(of: shown.map(\.id), initial: true) { old, new in
+            navigation.listedTranscripts = new
             if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.recording(navigation.transcript ?? next) == nil {
                 navigation.transcript = next
             }
@@ -70,25 +75,33 @@ struct TranscriptsPage: View {
                 navigation.transcript = selected
             }
         }
+        // Not as its rows change: the open note stays what it was when it was listed.
+        .onChange(of: ListedNote(selected, under: narrowing), initial: true) { _, now in listed = now }
         .task(id: wanted) {
             let text = search.trimmingCharacters(in: .whitespaces)
             var found: [UUID: TextMatch] = [:]
+            var reworded: UUID?
             var heights: [UUID: CGFloat] = [:]
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(150))
                 found = (try? await library.transcripts(saying: text)) ?? [:]
-                // The same search again, since a text changed: a word corrected in the open note doesn't take
-                // the note away from under the reader.
-                if text == query, let open = navigation.transcript, found[open] == nil {
-                    found[open] = said[open]
+                // The same search again, since a text changed: with a word corrected in it, the open note still
+                // shows the line it was found by.
+                if text == query, let open = navigation.transcript, found[open] == nil, let line = said[open] {
+                    found[open] = line
+                    reworded = open
                 }
                 let room = TranscriptRow.textRoom
                 heights = await Task.detached { [found] in
                     found.mapValues { TranscriptRow.height(showing: $0, in: room) }
                 }.value
             }
+            guard !Task.isCancelled else {
+                return
+            }
+            self.reworded = reworded
             // Told the same again, the list would be drawn again for nothing.
-            if !Task.isCancelled, query != text || said != found || navigation.sayingHeights != heights {
+            if query != text || said != found || navigation.sayingHeights != heights {
                 query = text
                 said = found
                 navigation.sayingHeights = heights
@@ -265,11 +278,17 @@ struct TranscriptsPage: View {
     /// The list follows the search once its text search has answered: until then it stays as it was,
     /// so typing never flashes an empty list or "no matching transcripts" for a moment. Emptying the
     /// search shows everything at once.
+    ///
+    /// The open note stays in it when a change to the note itself makes it fit no more.
     private var filtered: [Recording] {
-        let now = search.trimmingCharacters(in: .whitespaces)
-        let typed = now.isEmpty ? now : query
+        let narrowing = self.narrowing
+        let typed = narrowing.query
+        let staying = listed?.staying(open: navigation.transcript, under: narrowing)
         let people = Set(library.people.filter { $0.name.localizedCaseInsensitiveContains(typed) }.map(\.id))
         return library.recordings.filter { recording in
+            guard recording.id != staying else {
+                return true
+            }
             guard navigation.filter.matches(recording) else {
                 return false
             }
@@ -283,9 +302,11 @@ struct TranscriptsPage: View {
             if !people.isDisjoint(with: recording.attendeeIDs + speakers) {
                 return true
             }
-            return !query.isEmpty && said[recording.id] != nil
+            return said[recording.id] != nil && recording.id != reworded
         }
     }
+
+    private var narrowing: ListNarrowing { ListNarrowing(filter: navigation.filter, typed: search, query: query) }
 
     private func rows(_ layout: TranscriptLayout, lit: UUID?, shown: [Recording]) -> some View {
         TranscriptRows(layout: layout, viewport: viewport, lit: lit, matches: showsMatches ? said : [:]) {
@@ -394,7 +415,8 @@ extension Recording {
         switch status {
         // Only one recording runs at a time, so the recorder's pause is this one's.
         case .recording: return paused ? tr("Paused", "일시정지") : tr("Recording", "녹음 중")
-        case .queued: return nextAttemptAt == nil ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
+        // One with a time set that was never tried waits for the user to say what it was.
+        case .queued: return nextAttemptAt == nil || attempts == 0 ? tr("Waiting", "대기 중") : tr("Trying again soon", "곧 다시 시도해요")
         case .waiting:
             return waitReason == .onReturn ? tr("Transcribes on return", "복귀 후 변환") : tr("Not transcribed", "변환 안 됨")
         case .processing:

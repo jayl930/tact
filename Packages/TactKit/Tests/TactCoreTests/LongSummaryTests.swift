@@ -392,8 +392,10 @@ private func values(_ transcript: String, language: String = "한국어") -> [Pl
         let hopeless = FakeModel { step, prompt in
             step == .writing(1, total: 2) ? .failure(.model(.cutOff)) : FakeModel.usual(step, prompt)
         }
-        #expect(await hopeless.make(meeting) == .failure(.model(.cutOff)))
+        let minutes = try await hopeless.make(meeting).get()
         #expect(hopeless.steps.filter { $0 == .writing(1, total: 2) }.count == 2)
+        // Its notes stand in for it.
+        #expect(minutes.contains("\n\n## 1. 앞 이야기\n- 첫 메모다.\n- 둘째 메모다.\n- 셋째 메모다.\n\n## 2. 뒤 이야기\n본문이다."))
     }
 
     @Test func aTopicWithManyNotesGetsGroupsInItsSection() async throws {

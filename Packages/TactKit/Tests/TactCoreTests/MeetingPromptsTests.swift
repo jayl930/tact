@@ -317,6 +317,37 @@ import Testing
         #expect(prompts.prompt == nil)
     }
 
+    /// A mic that gives no sound any more is silent first, and lost when starting it again didn't help.
+    @Test func aLostMicrophoneTakesThePlaceOfASilentOne() {
+        var prompts = recorded()
+        prompts.notice(.micSilent, at: 100)
+        #expect(prompts.prompt == .notice(.micSilent))
+        prompts.notice(.micLost, at: 120)
+        #expect(prompts.prompt == .notice(.micLost))
+        // It gives sound again, which is told before that it is back.
+        prompts.clearNotice([.micSilent], at: 200)
+        #expect(prompts.prompt == .notice(.micLost))
+        prompts.clearNotice([.micLost], at: 200)
+        #expect(prompts.prompt == nil)
+    }
+
+    @Test func aMicrophoneThatIsBackLeavesTheNewerNoticeAlone() {
+        var prompts = recorded()
+        prompts.notice(.micLost, at: 100)
+        prompts.notice(.lowSpace, at: 110)
+        prompts.clearNotice([.micLost], at: 120)
+        #expect(prompts.prompt == .notice(.lowSpace))
+    }
+
+    @Test func aFullDiskIsToldAgainWhenItFillsUpAgain() {
+        var prompts = recorded()
+        prompts.notice(.lowSpace, at: 60)
+        prompts.clearNotice([.lowSpace], at: 120)
+        #expect(prompts.prompt == nil)
+        prompts.notice(.lowSpace, at: 180)
+        #expect(prompts.prompt == .notice(.lowSpace))
+    }
+
     @Test func theEndOfTheRecordingClearsAll() {
         var prompts = recorded()
         prompts.quiet(true, at: 1_000)

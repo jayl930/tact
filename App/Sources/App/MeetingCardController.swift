@@ -38,6 +38,8 @@ final class MeetingCardController {
         hosting.frame = NSRect(x: 0, y: 0, width: Self.width, height: Self.openHeight)
         container.addSubview(hosting)
         panel.contentView = container
+        // It comes while another app is in front.
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         asker.onChange = { [weak self] in self?.follow() }
         followList()
         follow()

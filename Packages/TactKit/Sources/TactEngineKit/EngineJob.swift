@@ -188,6 +188,8 @@ public struct MeetingResult: Codable, Sendable, Hashable {
     public var edited: Bool?
     /// True when the voices couldn't be told apart, so everything is under one speaker per track.
     public var speakersFailed: Bool?
+    /// Set when one of several tracks couldn't be read, so that side of the conversation isn't in here.
+    public var missingTrack: TrackKind?
 
     public init(segments: [Segment], speakers: [Speaker], modelID: String, embeddingModelID: String) {
         self.segments = segments

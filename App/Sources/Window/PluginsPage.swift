@@ -116,9 +116,10 @@ struct PluginsPage: View {
         case .alli, .api: PluginTemplate.standardText(.current)
         }
         // Its key and app are the user's to fill in; until then it sends nowhere.
-        try? library.save(plugin)
-        navigation.plugin = plugin.id
         adding = false
+        if SaveTrouble.telling({ try library.save(plugin) }) != nil {
+            navigation.plugin = plugin.id
+        }
     }
 }
 

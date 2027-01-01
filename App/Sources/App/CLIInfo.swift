@@ -42,6 +42,9 @@ final class CLIInfo {
         }
         work?.cancel()
         finding = true
+        // The one just cancelled can have been reading, and says nothing more.
+        reading = false
+        readFailure = nil
         work = Task {
             let found = await CLILocator.find(tool, preferred: preferred)
             guard !Task.isCancelled else {

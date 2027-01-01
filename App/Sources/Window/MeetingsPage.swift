@@ -203,7 +203,10 @@ struct MeetingsPage: View {
                 showsLive: settings.showsLive,
                 presentation: settings.presentation
             )
-            try? library.save(meeting)
+            // Not saved, its row stays with the name.
+            guard SaveTrouble.telling({ try library.save(meeting) }) != nil else {
+                return
+            }
             withAnimation(Motion.row) { drafting = false }
             selection = meeting.id
             added = meeting.id
@@ -287,7 +290,7 @@ struct MeetingsPage: View {
         selection = selected
         var ids = library.meetings.map(\.id)
         ids.insert(ids.remove(at: from), at: to)
-        try? library.reorderMeetings(ids)
+        SaveTrouble.telling { try library.reorderMeetings(ids) }
     }
 }
 
@@ -460,8 +463,7 @@ struct MeetingEditor: View {
             if count > 0 {
                 ActionButton(countOnly ? "\(count)" : AppLanguage.transcripts(count),
                              systemImage: countOnly ? "doc.text" : nil, kind: .quiet) {
-                    navigation.filter = TranscriptFilter(meetingID: meeting.id)
-                    navigation.page = .transcripts
+                    navigation.open(notes: TranscriptFilter(meetingID: meeting.id))
                 }
                 .help(countOnly ? AppLanguage.transcripts(count) : "")
             }
@@ -476,7 +478,7 @@ struct MeetingEditor: View {
     private func change(_ edit: (inout Meeting) -> Void) {
         var meeting = meeting
         edit(&meeting)
-        try? library.update(meeting)
+        SaveTrouble.telling { try library.update(meeting) }
     }
 
     // MARK: People

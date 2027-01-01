@@ -24,7 +24,8 @@ private struct AlliConnectionSection: View {
     @FocusState private var typingKey: Bool
     /// The apps the key can run, once asked for.
     @State private var apps: [AlliApp]?
-    @State private var loadingApps = false
+    /// Asks for them; nil while nothing is being asked.
+    @State private var loading: Task<Void, Never>?
     @State private var appsFailure: PluginFailure?
     /// The id is typed instead of picked.
     @State private var typingID = false
@@ -35,8 +36,7 @@ private struct AlliConnectionSection: View {
         DetailSection(title: tr("Connection", "연결"), detail: alli.host.map { tr("Sends to: \($0)", "전송 대상: \($0)") }, rule: false) {
             VStack(alignment: .leading, spacing: Space.small) {
                 PluginRow(tr("Server", "서버 주소")) {
-                    PluginField(hint: "https://", text: Binding(
-                        get: { alli.server }, set: { server in change { $0.server = server } }))
+                    PluginField(hint: "https://", text: Binding(get: { alli.server }, set: { setServer($0) }), onEnd: loadIfExpected)
                 }
                 PluginRow(tr("API key", "API 키")) { keyField }
                 PluginRow(tr("Account email", "계정 이메일")) {
@@ -55,6 +55,9 @@ private struct AlliConnectionSection: View {
                         .toggleStyle(PlainSwitch())
                 }
                 .frame(minHeight: Metrics.control)
+                if let appsFailure, !typingID {
+                    PluginListFailure(failure: appsFailure)
+                }
                 if !keySaved {
                     Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
                         .textRole(.small)
@@ -76,22 +79,19 @@ private struct AlliConnectionSection: View {
             key = runner.keys(of: plugin)[AlliConnection.keyHeader] ?? ""
             typingID = !alli.appID.isEmpty && alli.appName.isEmpty
             Task { loaded = true }
-            if !key.isEmpty {
-                loadApps()
-            }
+            loadIfExpected()
         }
         .onChange(of: key) { _, key in
             guard loaded else {
                 return
             }
             keySaved = runner.setKeys([AlliConnection.keyHeader: key], of: plugin)
-            apps = nil
-            appsFailure = nil
+            forgetApps()
         }
         .onChange(of: typingKey) { _, typing in
             // The list is asked for once the key is in, not at every letter.
-            if !typing, !key.isEmpty, apps == nil {
-                loadApps()
+            if !typing {
+                loadIfExpected()
             }
         }
     }
@@ -134,7 +134,7 @@ private struct AlliConnectionSection: View {
                 .layoutPriority(-1)
             if key.isEmpty {
                 PluginRowHint(text: tr("Enter API key to load", "API 키 입력 후 표시"))
-            } else if loadingApps {
+            } else if loading != nil {
                 Spinner()
             } else {
                 ActionButton(tr("Refresh the list", "앱 목록 새로고침"), systemImage: "arrow.clockwise", iconOnly: true) { loadApps() }
@@ -183,24 +183,52 @@ private struct AlliConnectionSection: View {
         }
     }
 
-    /// Asks the server for the apps the key can run. Only the key goes.
-    private func loadApps() {
-        guard !key.isEmpty, !loadingApps else {
+    /// Another server has its own apps.
+    private func setServer(_ server: String) {
+        guard server != alli.server else {
             return
         }
-        loadingApps = true
+        forgetApps()
+        change { $0.server = server }
+    }
+
+    private func forgetApps() {
+        loading?.cancel()
+        loading = nil
+        apps = nil
+        appsFailure = nil
+    }
+
+    /// Asks for the apps without being told to, once there is a key to ask with.
+    private func loadIfExpected() {
+        if apps == nil {
+            loadApps()
+        }
+    }
+
+    /// Asks the server for the apps the key can run. Only the key goes.
+    private func loadApps() {
+        guard !key.isEmpty, loading == nil else {
+            return
+        }
         appsFailure = nil
         let connection = alli
         let key = key
-        Task {
+        loading = Task {
             let result = await AlliClient.apps(connection, key: key)
-            loadingApps = false
+            // Another server or key since: the answer is about one that is no longer there.
+            guard !Task.isCancelled else {
+                return
+            }
+            loading = nil
             switch result {
             case .success(let found):
                 apps = found
                 // A name changed in Alli shows here too.
-                if let app = found.first(where: { $0.id == alli.appID }), app.name != alli.appName {
-                    change { $0.appName = app.name }
+                change { alli in
+                    if let app = found.first(where: { $0.id == alli.appID }) {
+                        alli.appName = app.name
+                    }
                 }
             case .failure(let failure):
                 apps = nil
@@ -210,9 +238,7 @@ private struct AlliConnectionSection: View {
     }
 
     private func change(_ edit: (inout AlliConnection) -> Void) {
-        var changed = plugin
-        edit(&changed.alli)
-        runner.save(changed)
+        runner.change(plugin.id) { edit(&$0.alli) }
     }
 }
 
@@ -258,9 +284,9 @@ private struct AlliVariablesSection: View {
             guard loaded else {
                 return
             }
-            var changed = plugin
-            changed.alli.variables = rows.map { AlliConnection.Variable(name: $0.name.trimmingCharacters(in: .whitespaces), value: $0.value) }
-            runner.save(changed)
+            runner.change(plugin.id) {
+                $0.alli.variables = rows.map { AlliConnection.Variable(name: $0.name.trimmingCharacters(in: .whitespaces), value: $0.value) }
+            }
         }
     }
 
@@ -277,9 +303,7 @@ private struct AlliVariablesSection: View {
                 .foregroundStyle(Palette.secondary)
                 .accessibilityHidden(true)
             AlliValueField(stored: Binding(get: { plugin.alli.message }, set: { message in
-                var changed = plugin
-                changed.alli.message = message
-                runner.save(changed)
+                runner.change(plugin.id) { $0.alli.message = message }
             }), label: tr("Message", "메시지"))
             .frame(maxWidth: .infinity)
             // Lines up with the variables' ×.

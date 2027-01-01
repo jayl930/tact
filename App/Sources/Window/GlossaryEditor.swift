@@ -5,6 +5,8 @@ import TactCore
 /// Settings › Glossary: one row per word, with what transcripts heard it as under it and a × to forget
 /// it. Words mostly come from corrections in a transcript; + in the page's header adds one by hand.
 struct GlossaryEditor: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(Deletions.self) private var deletions
     @Binding var glossary: Glossary
     /// Goes up each time + in the page's header is pressed.
     let addRequest: Int
@@ -70,7 +72,7 @@ struct GlossaryEditor: View {
                 }
             }
             Spacer(minLength: 0)
-            RemoveButton(tr("Remove", "제거")) { glossary.remove(entry.word) }
+            RemoveButton(tr("Remove", "제거")) { deletions.delete(entry, from: settings) }
         }
         .padding(.vertical, Space.tight)
         .frame(minHeight: Metrics.formRow)

@@ -52,12 +52,22 @@ struct CLISettings: View {
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if info.searched, !info.finding, info.install == nil || info.catalog?.signedIn == false {
+                } else if info.searched, !info.finding, info.install == nil {
                     Text(tr("Install \(tool.name), run \(tool.signIn) in Terminal, then click Detect again.",
                             "\(tool.name)를 설치하고 터미널에서 \(tool.signIn)으로 로그인한 뒤 '다시 감지'를 눌러 주세요."))
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if info.install != nil, info.catalog?.signedIn == false {
+                    HStack(spacing: Space.medium) {
+                        Text(tr("Run \(tool.signIn) in Terminal, then click Detect again.",
+                                "터미널에서 \(tool.signIn)으로 로그인한 뒤 '다시 감지'를 눌러 주세요."))
+                            .textRole(.small)
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        detectAgain.disabled(info.finding || info.reading)
+                    }
                 }
             }
         } accessory: {
@@ -109,11 +119,15 @@ struct CLISettings: View {
             if connection.executable != nil {
                 ActionButton(tr("Auto-detect", "자동 감지")) { choose(nil) }
             } else {
-                ActionButton(tr("Detect again", "다시 감지")) {
-                    info.refresh(preferred: nil, force: true)
-                }
+                detectAgain
             }
             ActionButton(tr("Choose…", "직접 선택…"), kind: .quiet) { pickFile() }
+        }
+    }
+
+    private var detectAgain: some View {
+        ActionButton(tr("Detect again", "다시 감지")) {
+            info.refresh(preferred: connection.executable, force: true)
         }
     }
 
@@ -184,6 +198,10 @@ struct CLISettings: View {
                             .transition(Motion.reveal)
                     }
                     SettingRow(title: tr("Reasoning effort", "추론 수준")) { effortMenu }
+                }
+                // Without an older list, the account's row says it.
+                if info.catalog != nil, let failure = info.readFailure {
+                    PluginListFailure(failure: failure)
                 }
                 Text(listNote)
                     .textRole(.small)

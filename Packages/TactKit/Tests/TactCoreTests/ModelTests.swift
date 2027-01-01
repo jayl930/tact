@@ -212,6 +212,9 @@ import Testing
         let answer = #"{"choices":[{"message":{"content":"<think>\n음\n</think>\n\n요약"},"finish_reason":"stop"}]}"#
         #expect(read(.custom, answer) == .success("요약"))
         #expect(ModelClient.withoutThinking("요약 <think>a</think>") == "요약 <think>a</think>")
+        // Some servers leave out where the thinking starts.
+        #expect(read(.custom, #"{"choices":[{"message":{"content":"음\n</think>\n\n요약"}}]}"#) == .success("요약"))
+        #expect(isNoSummary(read(.custom, #"{"choices":[{"message":{"content":"음</think>"}}]}"#)))
         #expect(isNoSummary(read(.custom, #"{"choices":[{"message":{"content":"<think>음"}}]}"#)))
     }
 
@@ -230,15 +233,17 @@ import Testing
             read(.openai, body, status: status)
         }
         #expect(failure(401) == .failure(.refused))
-        #expect(failure(403) == .failure(.refused))
+        #expect(failure(403) == .failure(.forbidden))
         #expect(failure(404) == .failure(.model(.modelMissing)))
         #expect(failure(402) == .failure(.model(.noCredit)))
         #expect(failure(302) == .failure(.redirected))
         for status in [429, 503, 529] {
-            #expect(failure(status, #"{"error":{"message":"Slow down"}}"#) == .failure(.model(.busy)))
+            #expect(failure(status) == .failure(.model(.busy)))
+            #expect(failure(status, #"{"error":{"message":"Slow down"}}"#) == .failure(.said(.model(.busy), "Slow down")))
         }
-        #expect(failure(429, #"{"error":{"message":"Quota","type":"insufficient_quota"}}"#) == .failure(.model(.noCredit)))
-        #expect(failure(429, #"{"error":{"message":"Quota","code":"insufficient_quota"}}"#) == .failure(.model(.noCredit)))
+        let quota = PluginFailure.said(.model(.noCredit), "Quota")
+        #expect(failure(429, #"{"error":{"message":"Quota","type":"insufficient_quota"}}"#) == .failure(quota))
+        #expect(failure(429, #"{"error":{"message":"Quota","code":"insufficient_quota"}}"#) == .failure(quota))
         #expect(failure(500, #"{"error":{"message":"Oops"}}"#) == .failure(.status(500, "Oops")))
         #expect(failure(500, #"{"error":"Oops"}"#) == .failure(.status(500, "Oops")))
         #expect(failure(502, "<html>") == .failure(.status(502, "<html>")))
@@ -246,20 +251,20 @@ import Testing
     }
 
     @Test func readsWhatABadRequestWasAbout() {
-        func claude(_ message: String, _ status: Int = 400) -> Result<String, PluginFailure> {
-            read(.claude, #"{"type":"error","error":{"type":"invalid_request_error","message":"\#(message)"}}"#, status: status)
+        /// Whether this message is taken for that failure, and kept with it.
+        func isAbout(_ failure: ModelFailure, _ message: String, of service: ModelService = .claude, status: Int = 400) -> Bool {
+            read(service, #"{"error":{"type":"invalid_request_error","message":"\#(message)"}}"#, status: status)
+                == .failure(.said(.model(failure), message))
         }
-        #expect(claude("Your credit balance is too low to access the Anthropic API.") == .failure(.model(.noCredit)))
-        #expect(claude("prompt is too long: 1200000 tokens > 1000000 maximum") == .failure(.model(.tooLong)))
-        #expect(claude("prompt is too long", 413) == .failure(.model(.tooLong)))
-        #expect(claude("messages: required") == .failure(.status(400, "messages: required")))
+        #expect(isAbout(.noCredit, "Your credit balance is too low to access the Anthropic API."))
+        #expect(isAbout(.tooLong, "prompt is too long: 1200000 tokens > 1000000 maximum"))
+        #expect(isAbout(.tooLong, "prompt is too long", status: 413))
+        #expect(isAbout(.tooLong, "This model's maximum context length is 131072 tokens.", of: .deepseek))
+        #expect(isAbout(.modelMissing, "Model Not Exist", of: .deepseek))
+        #expect(isAbout(.modelMissing, "a/b is not a valid model ID", of: .openrouter))
+        #expect(read(.claude, #"{"error":{"message":"messages: required"}}"#, status: 400) == .failure(.status(400, "messages: required")))
         let long = #"{"error":{"message":"Too many tokens","code":"context_length_exceeded"}}"#
-        #expect(read(.openai, long, status: 400) == .failure(.model(.tooLong)))
-        let limit = #"{"error":{"message":"This model's maximum context length is 131072 tokens."}}"#
-        #expect(read(.deepseek, limit, status: 400) == .failure(.model(.tooLong)))
-        #expect(read(.deepseek, #"{"error":{"message":"Model Not Exist"}}"#, status: 400) == .failure(.model(.modelMissing)))
-        #expect(read(.openrouter, #"{"error":{"message":"a/b is not a valid model ID","code":400}}"#, status: 400)
-            == .failure(.model(.modelMissing)))
+        #expect(read(.openai, long, status: 400) == .failure(.said(.model(.tooLong), "Too many tokens")))
         // Gemini puts its errors in a list.
         let key = #"[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]"#
         #expect(read(.gemini, key, status: 400) == .failure(.refused))
@@ -269,21 +274,20 @@ import Testing
         func said(_ error: String) -> Result<String, PluginFailure> {
             read(.openrouter, #"{"error":\#(error)}"#)
         }
-        #expect(said(#"{"code":429,"message":"Rate limited"}"#) == .failure(.model(.busy)))
-        #expect(said(#"{"code":402,"message":"Credits"}"#) == .failure(.model(.noCredit)))
+        #expect(said(#"{"code":429,"message":"Rate limited"}"#) == .failure(.said(.model(.busy), "Rate limited")))
+        #expect(said(#"{"code":402,"message":"Credits"}"#) == .failure(.said(.model(.noCredit), "Credits")))
         #expect(said(#"{"code":502,"message":"Provider error"}"#) == .failure(.status(502, "Provider error")))
         #expect(said(#"{"message":"Odd"}"#) == .failure(.status(200, "Odd")))
         let raw = #"{"code":400,"message":"Provider returned error","metadata":{"raw":"prompt is too long"}}"#
-        #expect(said(raw) == .failure(.model(.tooLong)))
+        #expect(said(raw) == .failure(.said(.model(.tooLong), "Provider returned error")))
         let halfway = #"{"choices":[{"message":{"content":"반쪽"},"finish_reason":"error","error":{"code":502,"message":"Gone"}}]}"#
         #expect(read(.openrouter, halfway) == .failure(.status(502, "Gone")))
         #expect(read(.openrouter, #"{"error":null,"choices":[{"message":{"content":"요약"}}]}"#) == .success("요약"))
     }
 
     @Test func saysHowLongItWaited() {
-        #expect(ModelClient.timed(.timedOut, after: 600) == .model(.timedOut(minutes: 10)))
-        #expect(ModelClient.timed(.timedOut, after: 60) == .model(.timedOut(minutes: 1)))
-        #expect(ModelClient.timed(.timedOut, after: 20) == .model(.timedOut(minutes: 1)))
+        #expect(ModelClient.timed(.timedOut, after: 600) == .model(.timedOut(seconds: 600)))
+        #expect(ModelClient.timed(.timedOut, after: 30) == .model(.timedOut(seconds: 30)))
         #expect(ModelClient.timed(.network("x"), after: 600) == .network("x"))
     }
 }
@@ -318,6 +322,16 @@ import Testing
         #expect(try Set(ids(.openai, mixed)) == ["chatgpt-4o-latest", "o4-mini"])
     }
 
+    /// OpenAI has models that write but don't answer a chat. Others with "pro" in their name do.
+    @Test func leavesOutOnlyOpenAIsModelsThatDontChat() throws {
+        let others = ["gpt-5-pro", "gpt-5-pro-2025-10-06", "o1-pro", "gpt-5-codex", "gpt-5.1-codex-mini", "o3-deep-research"]
+        let chats = ["gpt-5", "gpt-5-mini", "o3", "gpt-4o-prototype"]
+        #expect(try Set(ids(.openai, others + chats)) == Set(chats))
+        #expect(try ids(.gemini, ["models/gemini-2.5-pro"]) == ["gemini-2.5-pro"])
+        #expect(try Set(ids(.openrouter, ["openai/gpt-5-pro", "openai/gpt-5-codex"])) == ["openai/gpt-5-pro", "openai/gpt-5-codex"])
+        #expect(try ids(.custom, ["deepseek-pro"]) == ["deepseek-pro"])
+    }
+
     @Test func listsOnlyGeminisTextModels() throws {
         let mixed = ["models/gemini-pro", "models/gemini-embedding-001", "models/gemini-flash-image", "models/gemini-flash-tts",
                      "models/gemini-flash-live", "models/gemini-native-audio", "models/imagen-4", "gemini-flash"]
@@ -327,6 +341,7 @@ import Testing
     @Test func saysWhyThereIsNoList() {
         #expect(list(.custom, "", status: 404) == .failure(.notFound))
         #expect(list(.claude, "", status: 401) == .failure(.refused))
+        #expect(list(.claude, #"{"error":{"message":"No access"}}"#, status: 403) == .failure(.said(.forbidden, "No access")))
         #expect(list(.openrouter, #"{"error":{"code":401,"message":"No key"}}"#) == .failure(.refused))
         #expect(list(.custom, "hello") == .failure(.noSummary("hello")))
         #expect(list(.custom, "{}") == .failure(.noSummary("{}")))

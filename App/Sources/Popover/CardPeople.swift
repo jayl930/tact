@@ -17,7 +17,7 @@ extension PopoverModel {
             let me = meeting.attendeeIDs.filter { app.library.person($0)?.isMe == true }
             meeting.attendeeIDs = newValue + me
             meeting.others = OtherPeople.kept(meeting.others, with: newValue.count)
-            try? app.library.update(meeting)
+            SaveTrouble.telling { try app.library.update(meeting) }
         }
     }
 
@@ -31,7 +31,7 @@ extension PopoverModel {
                 return
             }
             meeting.others = newValue
-            try? app.library.update(meeting)
+            SaveTrouble.telling { try app.library.update(meeting) }
         }
     }
 }

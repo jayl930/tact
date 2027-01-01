@@ -42,25 +42,22 @@ struct GlossaryOffer: Equatable {
         remembered = true
     }
 
-    /// Writes the word at every place in the transcript. Returns false if the file was edited by hand.
-    @MainActor mutating func replace(in queue: ProcessingQueue, languageName: String) -> Bool? {
-        guard let result = queue.library.recording(recordingID)?.result else {
-            return nil
-        }
-        transcriptBefore = result
-        return try? queue.replace(recordingID, places: places, with: correction, languageName: languageName)
+    /// Writes the word at every place in the transcript.
+    @MainActor mutating func replace(in queue: ProcessingQueue, languageName: String) throws {
+        let before = queue.library.recording(recordingID)?.result
+        try queue.replace(recordingID, places: places, with: correction, languageName: languageName)
+        transcriptBefore = before
     }
 
-    /// Takes back what this line did.
-    @MainActor func undo(settings: AppSettings, queue: ProcessingQueue, languageName: String) -> Bool? {
+    /// Takes back what this line did. The transcript first: when that can't be written, all of it stays.
+    @MainActor func undo(settings: AppSettings, queue: ProcessingQueue, languageName: String) throws {
+        if let transcriptBefore {
+            _ = try queue.undoReplace(recordingID, places: places, with: correction, before: transcriptBefore,
+                                      languageName: languageName)
+        }
         if let glossaryBefore {
             settings.glossary = glossaryBefore
         }
-        guard let transcriptBefore else {
-            return nil
-        }
-        return try? queue.undoReplace(recordingID, places: places, with: correction, before: transcriptBefore,
-                                      languageName: languageName)
     }
 
     var replaced: Bool { transcriptBefore != nil }

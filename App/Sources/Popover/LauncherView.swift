@@ -60,9 +60,18 @@ struct LauncherView: View {
             let question = model.question
             ZStack(alignment: .top) {
                 if let question {
-                    MeetingQuestion { model.dropQuestion() }
-                        .environment(question)
-                        .transition(Motion.dissolve)
+                    VStack(spacing: 14) {
+                        MeetingQuestion { model.dropQuestion() }
+                            // Anew when the recording was changed in the window since: a name that was still being typed
+                            // as the popover closed would stay in its field.
+                            .id(ObjectIdentifier(question))
+                            .environment(question)
+                        if let note {
+                            Remark(text: note)
+                                .transition(Motion.reveal)
+                        }
+                    }
+                    .transition(Motion.dissolve)
                 } else {
                     launcher
                         .transition(Motion.dissolve)
@@ -93,7 +102,8 @@ struct LauncherView: View {
                     .transition(Motion.reveal)
             }
             // Comes and goes with the +, so the popover changes height once, as the recorder folds.
-            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recording(id) {
+            // The listed one, which has all the row shows: the whole one is read with its transcript.
+            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recordings.first(where: { $0.id == id }) {
                 SavedRow(recording: saved)
                     .background(Palette.background)
                     .padding(.top, -4)
@@ -106,23 +116,11 @@ struct LauncherView: View {
             // Below the recorder, not inside it: the box keeps its size and the panel grows instead.
             // Not tied to `recording`, which turns false at once: it leaves with the fold instead.
             if folded, let warning {
-                Text(warning.text)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.warning)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, -6)
+                Remark(text: warning.text, color: Palette.warning)
                     .transition(Motion.reveal)
             }
             if let note, !folded {
-                Text(note)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, -6)
+                Remark(text: note)
                     .transition(Motion.reveal)
             }
             bottomRow
@@ -133,6 +131,10 @@ struct LauncherView: View {
             warning = recording ? recorder.warning : nil
             recorded = recorder.active
             phase = recording ? .recording : .ready
+            // Started with the shortcut while the question was here: the recorder is there at once, with no fold to end.
+            if recording {
+                model.recorded?.joinRow()
+            }
         }
         .onChange(of: recording) { _, now in follow(now) }
         // Kept as it is changed, for the way back after Stop.
@@ -173,7 +175,7 @@ struct LauncherView: View {
         shown.mode.capturesSystemAudio && access.systemAudio != .allowed
     }
 
-    /// Under the Record button: why it didn't work.
+    /// Under the Record button, or the question's: why it didn't work, or the recording ended by itself.
     private var note: String? {
         recorder.lastError.map { ErrorText.show($0) }
     }
@@ -321,6 +323,22 @@ struct LauncherView: View {
         // Down through the popover's bottom padding too, so the closing picker never shows below it.
         .background { Palette.background.padding(.bottom, -16) }
         .padding(.top, -2)
+    }
+}
+
+/// A few words under the button or the recorder.
+private struct Remark: View {
+    let text: String
+    var color = Palette.secondary
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(color)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.top, -6)
     }
 }
 

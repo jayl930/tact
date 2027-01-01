@@ -35,8 +35,15 @@ public enum AttendeeLimit {
 extension Library {
     var me: Person.ID? { people.first(where: \.isMe)?.id }
 
+    /// Everyone once, in the order of `ids`: a group that an older version kept can hold someone twice, and
+    /// so can a meeting it was added to.
+    private func everyone(in ids: [Person.ID]) -> [Person] {
+        var seen: Set<Person.ID> = []
+        return ids.filter { seen.insert($0).inserted }.compactMap(person)
+    }
+
     public func members(of group: PersonGroup) -> [Person] {
-        group.memberIDs.compactMap(person)
+        everyone(in: group.memberIDs)
     }
 
     /// The groups a person is in, the oldest first.
@@ -46,7 +53,7 @@ extension Library {
 
     /// The people a saved meeting lists. The user is in every meeting, so they aren't on the list.
     public func attendees(of meeting: Meeting) -> [Person] {
-        meeting.attendeeIDs.compactMap(person).filter { !$0.isMe }
+        everyone(in: meeting.attendeeIDs).filter { !$0.isMe }
     }
 
     /// The largest group that is in these attendees as a whole, and how many others there are.
@@ -106,7 +113,7 @@ extension Library {
     }
 
     func expectedPeople(among attendeeIDs: [Person.ID]) -> [UUID] {
-        let listed = attendeeIDs.filter { person($0) != nil }
+        let listed = everyone(in: attendeeIDs).map(\.id)
         guard !listed.isEmpty, let me, !listed.contains(me) else {
             return listed
         }

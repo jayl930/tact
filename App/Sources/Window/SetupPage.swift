@@ -176,7 +176,7 @@ struct SetupPage: View {
 
     /// A download or the preparing runs, or all is done.
     private var running: Bool {
-        models.speakerProgress != nil || models.downloading[chosen.id] != nil || neuralEngine.isPreparing
+        models.speakerProgress != nil || models.downloading[chosen.id] != nil || neuralEngine.progress(of: chosen.id) != nil
             || models.isReady(modelID: chosen.id)
     }
 
@@ -189,12 +189,12 @@ struct SetupPage: View {
                 .textRole(.body)
                 .foregroundStyle(Palette.secondary)
                 .frame(maxWidth: .infinity, minHeight: 36)
-        } else if neuralEngine.failed, models.isInstalled(chosen.id) {
+        } else if neuralEngine.failed(chosen.id), models.isInstalled(chosen.id) {
             failedMessage
-        } else if neuralEngine.isPreparing || (models.isInstalled(chosen.id) && models.speakerModelsInstalled) {
+        } else if neuralEngine.progress(of: chosen.id) != nil || (models.isInstalled(chosen.id) && models.speakerModelsInstalled) {
             VStack(alignment: .leading, spacing: 8) {
                 progress(tr("Optimizing for this Mac", "이 Mac에 맞게 최적화 중"), tr("Takes a few minutes", "몇 분 소요"),
-                         fraction: neuralEngine.progress ?? 0)
+                         fraction: neuralEngine.progress(of: chosen.id) ?? 0)
                 Text(settings.introSeen
                     ? tr("Only runs once.", "처음 한 번만 진행돼요.")
                     : tr("Only runs once. Feel free to keep reading.", "처음 한 번만 진행돼요. 기다리는 동안 가이드를 계속 읽어도 돼요."))

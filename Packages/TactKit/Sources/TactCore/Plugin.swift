@@ -175,19 +175,22 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         switch kind {
         case .model:
             await ModelClient.summarize(model, key: secrets[model.keyName] ?? "", values: values,
-                                        timeout: run.isTest ? ModelClient.testTimeout : ModelClient.summaryTimeout)
+                                        timeout: run.isTest ? ModelClient.testTimeout(of: model.service) : ModelClient.summaryTimeout,
+                                        waitsForNetwork: run.waitsForNetwork)
         case .ollama:
             await OllamaClient.summarize(ollama, values: values, run: run)
         case .api:
             await PluginClient.summarize(connection, secrets: secrets, values: values,
-                                         timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout)
+                                         timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
+                                         waitsForNetwork: run.waitsForNetwork)
         case .codex:
             await summarize(with: .codex, codex, values: values, test: run.isTest)
         case .claude:
             await summarize(with: .claude, claude, values: values, test: run.isTest)
         case .alli:
             await AlliClient.summarize(alli, key: secrets[AlliConnection.keyHeader] ?? "", values: values,
-                                       timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout)
+                                       timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
+                                       waitsForNetwork: run.waitsForNetwork)
         }
     }
 

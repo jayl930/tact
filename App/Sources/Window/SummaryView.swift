@@ -184,6 +184,11 @@ struct SummaryView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
             }
+            if waitsForOllama(after: failure) {
+                Text(tr("Starts by itself once Ollama is running.", "Ollama를 실행하면 자동으로 요약해요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+            }
         }
         // Trying again on one line, the ways out on the next: in one row they ran into each other in
         // a narrow window.
@@ -194,12 +199,16 @@ struct SummaryView: View {
             }
         }
         HStack(spacing: Space.small) {
-            // The settings of the one that failed, whichever is picked for the next try.
-            if library.plugins.contains(where: { $0.id == asked }) {
+            // The settings of the one that failed, whichever is picked for the next try. They are no help
+            // when its summary came but couldn't be saved.
+            if failure != .notSaved, library.plugins.contains(where: { $0.id == asked }) {
                 ActionButton(tr("Open plugin settings", "플러그인 설정 열기"), kind: .quiet) {
                     navigation.plugin = asked
                     navigation.page = .plugins
                 }
+            }
+            if waitsForOllama(after: failure) {
+                ActionButton(tr("Turn off automatic summary", "자동 요약 끄기"), kind: .quiet) { summarizer.cancel(recording.id) }
             }
             // The summary made before is still there, and says so.
             if recording.summary != nil {
@@ -214,6 +223,11 @@ struct SummaryView: View {
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
         }
+    }
+
+    /// Its rule asked for it while Ollama wasn't running, and asks again once it is.
+    private func waitsForOllama(after failure: PluginFailure) -> Bool {
+        failure == .model(.ollamaNotRunning) && recording.summaryWaiting == true
     }
 
     /// The kind of the plugin that made a summary, while that plugin is still there.

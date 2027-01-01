@@ -69,7 +69,7 @@ struct MeetingCard: View {
 
     /// Nothing to answer, so no button.
     private var onlyTells: Bool {
-        asker.shown == .notice(.systemAudioLost) || asker.shown == .notice(.systemAudioSilent) || asker.shown == .notice(.lowSpace)
+        if case .notice = asker.shown { !offersStop } else { false }
     }
 
     private var title: String {
@@ -77,6 +77,8 @@ struct MeetingCard: View {
         case .ended: tr("Meeting ended", "회의가 끝났어요")
         case .forgotten: tr("Still recording", "아직 녹음 중이에요")
         case .notice(.slept): tr("Your Mac was asleep", "Mac이 잠들었어요")
+        case .notice(.micLost): tr("The microphone stopped", "마이크가 끊겼어요")
+        case .notice(.micSilent): tr("Microphone is silent", "마이크 소리가 들리지 않아요")
         case .notice(.systemAudioLost): tr("System audio stopped", "시스템 오디오가 끊겼어요")
         case .notice(.systemAudioSilent): tr("System audio is silent", "시스템 오디오가 조용해요")
         case .notice(.lowSpace): tr("Disk almost full", "저장 공간이 부족해요")
@@ -88,8 +90,9 @@ struct MeetingCard: View {
         switch asker.shown {
         case .ended, .forgotten: RecordingLine(name: asker.recordingTitle)
         case .notice(.slept): RecordingLine(name: tr("Recording again", "다시 녹음 중"))
+        case .notice(.micLost): NoticeLine(text: tr("Recording system audio only", "시스템 오디오만 녹음하고 있어요"))
         case .notice(.systemAudioLost): NoticeLine(text: tr("Recording the mic only", "마이크만 녹음하고 있어요"))
-        case .notice(.systemAudioSilent): NoticeLine(text: tr("Check that it isn't muted", "음소거되어 있는지 확인해 주세요"))
+        case .notice(.micSilent), .notice(.systemAudioSilent): NoticeLine(text: tr("Check that it isn't muted", "음소거되어 있는지 확인해 주세요"))
         case .notice(.lowSpace): NoticeLine(text: tr("The recording may stop early", "녹음이 멈출 수 있어요"))
         case .started, nil: MeetingCardPick()
         }
@@ -166,11 +169,13 @@ private struct MeetingCardPick: View {
         .animation(Motion.swap, value: name)
         .animation(Motion.swap, value: asker.listShown)
         .padding(.leading, -5)
+        .help(name)
         .accessibilityLabel(tr("Meeting: \(name)", "회의: \(name)"))
         .tactMenu(isPresented: $asker.listShown, width: 180) { height in
             ScrollingMenu(height: height) {
                 ForEach(library.meetings) { meeting in
                     MenuRow(meeting.name, trailing: meeting.id == picked?.id ? "checkmark" : nil) { asker.pick(meeting) }
+                        .help(meeting.name)
                 }
                 if !library.meetings.isEmpty {
                     MenuDivider()

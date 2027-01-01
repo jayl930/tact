@@ -4,16 +4,24 @@ import os
 import TactEngineKit
 
 /// Keeps the Neural Engine version's encoder ready. macOS prepares it for a minute to a few after the
-/// download, and again after an update of Tact or macOS; meetings wait while it does.
+/// download, and again after an update of Tact or macOS; meetings wait while it does. A model picked in
+/// Settings is prepared before it is used, so the one in use goes on until then.
 @MainActor
 @Observable
 final class NeuralEngineStore {
-    /// How far the preparing is, nil when it isn't running.
-    private(set) var progress: Double?
-    /// How often preparing the model in use failed since Tact was opened.
-    private var failures = 0
-    /// The model `failures` counts for.
-    @ObservationIgnored private var triedModel: String?
+    /// One at a time is prepared: the model in use, or the one that was picked to be used next.
+    private struct Run {
+        let modelID: String
+        var progress = 0.0
+    }
+
+    private var running: Run?
+    /// Picked in Settings, and used once it is prepared. Gone when Tact quits before that.
+    @ObservationIgnored private var picked: String?
+    /// How often preparing a model failed in a row, by its id, since another one was last put to use.
+    private var failures: [String: Int] = [:]
+    /// The model that was in use when `failures` began.
+    @ObservationIgnored private var lastUsed: String?
     /// What was prepared last, also in the defaults.
     private var prepared: EncoderStamp?
 
@@ -34,72 +42,110 @@ final class NeuralEngineStore {
     }
 
     /// The encoder of the model in use, which always runs with it; nil for a model without one.
-    var encoderDirectory: String? { stamp?.directory }
+    var encoderDirectory: String? { installed(settings.modelID)?.directory }
 
-    /// Meetings wait while macOS prepares the encoder.
-    var isPreparing: Bool { progress != nil }
+    /// How far macOS is with an encoder, whichever model it is for; nil when it prepares none.
+    var progress: Double? { running?.progress }
 
-    /// The last try failed, and none is running.
-    var failed: Bool { failures > 0 && progress == nil }
+    /// Meetings wait while macOS prepares an encoder, also for a model that isn't in use yet.
+    var isPreparing: Bool { running != nil }
 
-    /// It failed again when it was tried once more: this Mac can't run this version.
-    var needsOtherVersion: Bool { failures > 1 }
-
-    /// This encoder was prepared on this Mac once, so a later update prepares it again in the background
-    /// instead of sending the window back to the setup guide.
-    var wasPrepared: Bool {
-        guard let stamp else {
-            return true
-        }
-        return prepared?.encoder == stamp.encoder
+    /// How far the preparing of this model is, nil when it isn't running.
+    func progress(of id: String) -> Double? {
+        running.flatMap { $0.modelID == id ? $0.progress : nil }
     }
 
-    /// Prepares the encoder when this Mac, this version of Tact and these files need it. Called whenever the
-    /// models may have changed, so it leaves one that failed alone: trying again is up to the person.
+    /// The last try to prepare this model failed, and none is running.
+    func failed(_ id: String) -> Bool {
+        failures[id] != nil && running?.modelID != id
+    }
+
+    /// The model in use failed again when it was tried once more: this Mac can't run this version.
+    var needsOtherVersion: Bool { failures[settings.modelID, default: 0] > 1 }
+
+    /// The encoder of the model in use was prepared on this Mac once, so a later update prepares it again in
+    /// the background instead of sending the window back to the setup guide.
+    var wasPrepared: Bool { !isNew(settings.modelID) }
+
+    /// The encoder of this model was never prepared on this Mac. Without one there is nothing to prepare.
+    private func isNew(_ id: String) -> Bool {
+        installed(id).map { $0.encoder != prepared?.encoder } ?? false
+    }
+
+    /// Prepares the encoder of the model in use when this Mac, this version of Tact and these files need it.
+    /// Called whenever the models may have changed, so it leaves one that failed alone: trying again is up to
+    /// the person.
     func prepare() {
-        if triedModel != settings.modelID {
-            triedModel = settings.modelID
-            failures = 0
+        if lastUsed != settings.modelID {
+            lastUsed = settings.modelID
+            failures = [:]
+            // The latest choice counts.
+            picked = nil
         }
-        if !failed {
+        if !failed(settings.modelID) {
             retry()
         }
     }
 
     /// The same, also after it failed.
     func retry() {
-        guard progress == nil, let stamp, stamp != prepared else {
+        start(settings.modelID)
+    }
+
+    /// Switches to another model. One that has to be prepared first is used as soon as it is, and never when
+    /// that fails; recordings that want transcribing wait meanwhile.
+    func use(_ id: String) {
+        guard isNew(id) else {
+            // One that was picked before and is still being prepared isn't wanted any more.
+            picked = nil
+            settings.modelID = id
             return
         }
-        let modelID = settings.modelID
-        progress = 0
+        picked = id
+        start(id)
+    }
+
+    /// It was deleted: one that is downloaded again is tried like new.
+    func forget(_ id: String) {
+        failures[id] = nil
+    }
+
+    private func start(_ id: String) {
+        guard running == nil, let encoder = installed(id), encoder != prepared else {
+            return
+        }
+        running = Run(modelID: id)
         Task {
             do {
-                _ = try await engine.run(.prepareEncoder(EncoderJob(directory: stamp.directory))) { update in
+                _ = try await engine.run(.prepareEncoder(EncoderJob(directory: encoder.directory))) { update in
                     Task { @MainActor in
-                        if self.progress != nil {
-                            self.progress = update.fraction
-                        }
+                        self.running?.progress = update.fraction
                     }
                 }
-                prepared = stamp
-                defaults.set(stamp.stored, forKey: "encoderPrepared")
-                failures = 0
+                prepared = encoder
+                defaults.set(encoder.stored, forKey: "encoderPrepared")
+                failures[id] = nil
             } catch {
                 logger.error("Preparing failed: \(error.localizedDescription, privacy: .public)")
-                // Another model may be in use by now.
-                if modelID == settings.modelID {
-                    failures += 1
+                // Another model may be in use or picked by now.
+                if id == settings.modelID || id == picked {
+                    failures[id, default: 0] += 1
                 }
             }
-            progress = nil
+            running = nil
+            if id == picked {
+                picked = nil
+                // Not after a failure, nor when it was deleted meanwhile.
+                if encoder == prepared, encoder == installed(id) {
+                    settings.modelID = id
+                }
+            }
             onChange?()
         }
     }
 
-    /// What is installed now; nil without an encoder.
-    private var stamp: EncoderStamp? {
-        let id = settings.modelID
+    /// The encoder this model has now, and for which Tact and macOS; nil without one.
+    private func installed(_ id: String) -> EncoderStamp? {
         guard let encoder = ModelCatalog.info(id).encoder, models.isInstalled(id) else {
             return nil
         }

@@ -120,6 +120,12 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         guard let button = item.button, let window = button.window else {
             return nil
         }
+        // For a moment after Tact starts, macOS has the icon at the screen's lower edge without a height, or below
+        // it. What hangs from it opens at the end of the menu bar then: down there nobody would see it.
+        if let screen = NSScreen.main,
+           window.frame.isEmpty || NSScreen.screens.allSatisfy({ window.frame.midY < $0.frame.minY }) {
+            return (NSPoint(x: screen.visibleFrame.maxX, y: screen.visibleFrame.maxY), screen)
+        }
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         return (NSPoint(x: icon.midX, y: min(window.frame.minY, icon.minY)), window.screen)
     }
@@ -128,6 +134,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         guard panel.isVisible, !panel.isFadingOut else {
             return
         }
+        endTyping()
         stopMonitors()
         closedAt = Date()
         model.recorder.clearError()
@@ -136,6 +143,15 @@ final class StatusItemController: NSObject, NSWindowDelegate {
             self?.onOpenChange?(false)
         }
     }
+
+    /// What is being typed in the popover is kept, with the syllable that isn't finished.
+    func endTyping() {
+        editor?.endComposing()
+        popoverModel.question?.keepPicks()
+    }
+
+    /// The text that is being typed in the popover.
+    private var editor: NSTextView? { panel.firstResponder as? NSTextView }
 
     /// Hangs the panel from the icon, inside the screen. The popover's shadow is drawn inside the
     /// panel, so the panel is wider than the popover by `PopoverRoot.margin` on each side and starts
@@ -211,6 +227,8 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 }
                 if event.type == .leftMouseDown || event.type == .rightMouseDown {
                     guard self.isOutsidePopover(event) else {
+                        // A click on a button doesn't end that by itself.
+                        self.editor?.endComposing()
                         return false
                     }
                     self.closePopover()
@@ -218,7 +236,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 }
                 if event.type == .keyDown, event.keyCode == 53 {
                     // The input method is composing: this Esc ends that, the next one closes.
-                    if (self.panel.firstResponder as? NSTextView)?.hasMarkedText() == true {
+                    if self.editor?.hasMarkedText() == true {
                         return false
                     }
                     let cards = self.popoverModel.frontCards
