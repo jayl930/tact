@@ -38,6 +38,22 @@ struct ValueTextEditor: NSViewRepresentable {
     var focused: Binding<Bool>?
     /// What VoiceOver calls it, where the box is not the text or the JSON to send.
     var label: String?
+    /// As tall as its text, up to this many lines; then it scrolls. Without it the frame decides.
+    var growsTo: Int?
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard let growsTo, let width = proposal.width, width.isFinite, let view = nsView.documentView as? NSTextView,
+              let font = view.font else {
+            return nil
+        }
+        let line = ceil(font.ascender - font.descender + font.leading)
+        let around = 2 * (view.textContainerInset.width + (view.textContainer?.lineFragmentPadding ?? 0))
+        let text = view.string as NSString
+        let room = CGSize(width: max(1, width - around), height: .greatestFiniteMagnitude)
+        let needed = text.boundingRect(with: room, options: [.usesLineFragmentOrigin], attributes: [.font: font]).height
+        let lines = min(max(1, Int((needed / line).rounded())), growsTo)
+        return CGSize(width: width, height: Metrics.control + CGFloat(lines - 1) * line)
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)

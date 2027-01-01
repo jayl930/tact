@@ -89,8 +89,9 @@ Updates are delivered via [Sparkle](https://sparkle-project.org).
 - Network access is only used to download models from
   [Hugging Face](https://huggingface.co/Jayl930/cohere-transcribe-2.0-transcribe2kr-GGUF) and check
   for updates.
-- No summary plugin is set up by default. One you add sends transcript text (never audio) to
-  the configured provider (Codex, Alli, or your own API).
+- No summary plugin is set up by default. One you add sends transcript text (never audio) to the
+  provider you choose (Codex, Claude Code, Alli, an AI model API, or your own API). With Ollama,
+  summaries are made on your Mac and nothing is sent.
 - Voice recognition stores a voice print, not the original audio.
 
 ## For developers

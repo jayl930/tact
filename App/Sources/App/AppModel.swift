@@ -184,6 +184,10 @@ final class AppModel {
         summarizer.appLanguage = settings.appLanguage
         summarizer.languageName = { Languages.name($0) }
         summarizer.glossary = { [settings] in settings.glossary.words }
+        // A model on this Mac takes the memory and the GPU that a recording and its transcript need.
+        summarizer.macIsFree = { [weak recorder, weak queue] in
+            recorder?.isRecording != true && queue?.current == nil
+        }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
         }
