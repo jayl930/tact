@@ -14,7 +14,7 @@ final class TypingPanelController {
     private let pill: TypingPill
     private let drawing = PillDrawing()
     /// Made when the pill first comes up: not everybody types by voice.
-    private lazy var panel: LiveDrawerPanel = makePanel()
+    private lazy var panel: TypingPanel = makePanel()
     private var stage = TypingPill.Stage.away
     /// The next step of a movement, once the one under way is over.
     private var next: Task<Void, Never>?
@@ -34,15 +34,8 @@ final class TypingPanelController {
         follow()
     }
 
-    /// The live text's window is what this takes: on every Space, never with the keyboard, and where it is put.
-    private func makePanel() -> LiveDrawerPanel {
-        let panel = LiveDrawerPanel()
-        // Tact may be hidden, and mostly is behind the app that is typed into.
-        panel.canHide = false
-        panel.animationBehavior = .none
-        // The pill is dark in light mode too, and its buttons light up as on a dark page.
-        panel.appearance = NSAppearance(named: .darkAqua)
-        panel.ignoresMouseEvents = true
+    private func makePanel() -> TypingPanel {
+        let panel = TypingPanel()
         let container = LiveDrawerContainer()
         container.onPointer = { [weak self] in self?.followPointer() }
         let hosting = PillHostingView(rootView: TypingPillView(pill: pill, drawing: drawing))
@@ -219,4 +212,26 @@ final class TypingPanelController {
 /// The first click presses what is under it, instead of only bringing the panel to the front.
 private final class PillHostingView: NSHostingView<TypingPillView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The pill's window. Not the live text's, which keeps every click for dragging it.
+private final class TypingPanel: MenuBarPanel {
+    override init() {
+        super.init()
+        // It stays where it is when Mission Control moves the windows, and isn't one to switch to.
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Tact may be hidden, and mostly is behind the app that is typed into.
+        canHide = false
+        animationBehavior = .none
+        // The pill is dark in light mode too, and its buttons light up as on a dark page.
+        appearance = NSAppearance(named: .darkAqua)
+        ignoresMouseEvents = true
+    }
+
+    override var canBecomeKey: Bool { false }
+
+    /// It may lie over the Dock, where macOS would move it away from.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }

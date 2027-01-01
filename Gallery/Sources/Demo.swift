@@ -21,7 +21,7 @@ enum Demo: CaseIterable, Identifiable {
         case .nextValue: tr("Next value", "다음 값")
         case .cards: tr("Popover cards", "팝오버 카드")
         case .growing: tr("Growing button", "커지는 버튼")
-        case .drawer: tr("Edge drawer", "화면 끝 서랍")
+        case .drawer: tr("Live captions panel", "실시간 자막 패널")
         case .pill: tr("Voice typing", "음성 입력")
         case .symbols: tr("Symbols and numbers", "기호와 숫자")
         case .spinner: tr("Spinner", "스피너")

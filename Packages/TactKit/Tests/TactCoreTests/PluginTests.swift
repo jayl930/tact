@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import TactCore
 
@@ -228,6 +229,67 @@ import Testing
         #expect(read.sentValues == [.transcript])
         plugin[.claude].model = "opus"
         #expect(plugin.needsTest(after: read))
+    }
+
+    @Test func keepsAModelPlugin() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Claude", kind: .model, position: 0,
+                            model: ModelConnection(service: .claude, model: "claude-opus-5-6", modelName: "Opus"))
+        #expect(plugin.sentValues.isEmpty)
+        plugin.text = "{{title}} {{transcript}} {{title}}"
+        try library.save(plugin)
+        let read = try #require(Library(db: db).plugins.first)
+        #expect(read == plugin)
+        #expect(read.model.text == plugin.text)
+        #expect(read.ollama == OllamaConnection())
+        #expect(read.destination == "api.anthropic.com")
+        #expect(read.sentValues == [.title, .transcript])
+        #expect(read.chosenModel == "claude-opus-5-6")
+        #expect(!read.staysOnMac)
+        #expect(read.tool == nil)
+        plugin.text = "{{transcript}}"
+        #expect(!plugin.needsTest(after: read))
+        plugin.model.service = .openai
+        #expect(plugin.needsTest(after: read))
+    }
+
+    @Test func keepsAnOllamaPlugin() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        var plugin = Plugin(name: "Ollama", kind: .ollama, position: 0, ollama: OllamaConnection(model: "gemma4:12b", splits: false))
+        plugin.text = "할 일을 표로 정리해 주세요"
+        try library.save(plugin)
+        let read = try #require(Library(db: db).plugins.first)
+        #expect(read == plugin)
+        #expect(read.ollama.text == plugin.text)
+        #expect(read.model == ModelConnection())
+        #expect(read.staysOnMac)
+        #expect(read.destination == nil)
+        #expect(read.sentValues == [.transcript, .title, .date, .attendees, .meeting, .terms])
+        #expect(read.chosenModel == "gemma4:12b")
+        plugin.ollama.splits = true
+        plugin.text = ""
+        #expect(!plugin.needsTest(after: read))
+        plugin.ollama.model = "gemma4:27b"
+        #expect(plugin.needsTest(after: read))
+    }
+
+    @Test func aPluginFromBeforeModelsGetsNewSettings() throws {
+        let db = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(db, upTo: "v22-others")
+        try db.write { db in
+            try db.execute(sql: "INSERT INTO plugin (id, name, kind, position) VALUES (?, 'Codex', 'codex', 0)", arguments: [UUID()])
+        }
+        try AppDatabase.migrator.migrate(db)
+        let read = try #require(Library(db: db).plugins.first)
+        #expect(read.model == ModelConnection())
+        #expect(read.ollama == OllamaConnection())
+        #expect(read.chosenModel == nil)
+    }
+
+    @Test func theKindsAreOfferedInThisOrder() {
+        #expect(Plugin.Kind.allCases == [.model, .ollama, .codex, .claude, .alli, .api])
     }
 
     @Test func secretsAreKeptApartFromThePlugin() {

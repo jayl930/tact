@@ -88,11 +88,11 @@ struct SummaryView: View {
         }
     }
 
-    /// What leaves the Mac and where to, under every button that sends it.
+    /// What leaves the Mac and where to, or that nothing does, under every button that sends it.
     private func sendingNote(_ plugin: Plugin) -> some View {
-        Label(sendingLine(plugin), systemImage: "cloud")
+        Label(sendingLine(plugin), systemImage: plugin.kind.sendsIcon)
             .textRole(.secondary)
-            .foregroundStyle(Palette.warning)
+            .foregroundStyle(plugin.kind.sendsColor)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 420)
@@ -134,9 +134,28 @@ struct SummaryView: View {
         }
     }
 
+    /// What a summary made in parts is at. The first also stands for another summary on this Mac.
+    private func title(of step: SummaryStep) -> String {
+        switch step {
+        case .waiting: tr("Continues after the current recording, transcription or summary", "진행 중인 녹음, 변환이나 다른 요약이 끝나면 이어서 요약해요")
+        case .notes(let part, total: let count): tr("Taking notes \(part)/\(count)", "메모 정리 \(part)/\(count)")
+        case .outline: tr("Sorting topics", "주제 정리")
+        case .writing(let part, total: let count): tr("Writing \(part)/\(count)", "본문 작성 \(part)/\(count)")
+        case .opening: tr("Finishing up", "마무리")
+        }
+    }
+
     @ViewBuilder
     private func making(_ name: String) -> some View {
         Text(tr("Summarizing with \(name)", "\(name)에서 요약 중")).textRole(.section)
+        if let step = summarizer.steps[recording.id] {
+            Text(title(of: step))
+                .textRole(.secondary)
+                .monospacedDigit()
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         WaitingBar().frame(width: 180)
         // A long meeting can take minutes: the time so far says it is still going.
         if let start = summarizer.startedAt[recording.id] {
@@ -288,7 +307,8 @@ struct SummaryView: View {
             PopUpValue(label: Page.plugins.title, value: plugin.name, width: 260, trailing: false) {
                 // Where each one sends, so two with like names are told apart.
                 ForEach(ready) { other in
-                    MenuRow(other.name, detail: other.destination, trailing: other.id == plugin.id ? "checkmark" : nil) {
+                    MenuRow(other.name, detail: other.staysOnMac ? other.kind.sendsTo : other.destination,
+                            trailing: other.id == plugin.id ? "checkmark" : nil) {
                         pickedID = other.id
                     }
                 }
@@ -324,8 +344,11 @@ struct SummaryView: View {
 
     /// "Sends title, date, and transcript to backend.example.com": what leaves the Mac, and where to.
     private func sendingLine(_ plugin: Plugin) -> String {
+        if plugin.staysOnMac {
+            return tr("Processed on this Mac only; nothing is sent anywhere else", "이 Mac에서만 처리하고 외부로 전송하지 않아요")
+        }
         let host = plugin.destination ?? plugin.name
-        let toHost = host + AppLanguage.directionMarker(after: host)
+        let toHost = host + "\u{2060}" + AppLanguage.directionMarker(after: host)
         let names = plugin.sentValues.map { $0.name(.current) }
         guard !names.isEmpty else {
             return tr("Nothing from this note is sent to \(host)", "\(toHost) 이 기록의 내용은 전송하지 않아요")
@@ -335,7 +358,8 @@ struct SummaryView: View {
         return tr("Sends \(english) to \(host)", "\(korean)\(AppLanguage.objectMarker(after: korean)) \(toHost) 전송해요")
     }
 
-    /// A summary of a real meeting may take up to five minutes, where a test takes thirty seconds.
+    /// A summary of a real meeting may take up to five minutes, where a test takes thirty seconds. Codex,
+    /// Claude Code, the model APIs and Ollama have limits of their own and name them.
     static func reason(_ failure: PluginFailure) -> String {
         failure == .timedOut ? tr("Timed out after 5 minutes", "5분 동안 응답이 없어요") : failure.title
     }

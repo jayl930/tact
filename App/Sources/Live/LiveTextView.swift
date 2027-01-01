@@ -3,12 +3,12 @@ import SwiftUI
 import TactCore
 import TactEngineKit
 
-/// The drawer with the live text in its panel.
+/// The live text in its panel, or the tab it is folded into.
 struct LiveDrawerView: View {
     @Environment(LiveDrawer.self) private var drawer
 
     var body: some View {
-        Drawer(drawer.geometry, state: drawer.state) {
+        Drawer(drawer.state) {
             LiveTextView()
         }
     }
@@ -39,6 +39,7 @@ struct LiveTextView: View {
         var last: LiveLine.ID?
     }
 
+    @Environment(LiveDrawer.self) private var drawer
     @Environment(LiveTranscript.self) private var live
     @Environment(RecorderController.self) private var recorder
     @State private var position = ScrollPosition(edge: .bottom)
@@ -52,6 +53,8 @@ struct LiveTextView: View {
     @State private var isAtEnd = true
     /// The first line drawn, see `LiveLook.start`.
     @State private var start = 0
+    /// Only the last lines are drawn while the panel is resized, see `LiveLook.recent`.
+    @State private var drawsFew = false
     /// It has waited for long enough to show the dots.
     @State private var waited: Wait?
     /// Lines that come from now on are new, and fade in.
@@ -59,7 +62,6 @@ struct LiveTextView: View {
     /// What was shown last, for when the recording ends and takes its text while the panel is still leaving.
     @State private var kept = Said()
 
-    private static let height = DrawerGeometry.panel.height - 26
     /// How far down from the top the text fades.
     private static let fade: CGFloat = 26
 
@@ -69,10 +71,43 @@ struct LiveTextView: View {
         let tail = Tail(
             count: shown.count, last: shown.last?.id, headroom: LiveLook.headroom(shown), hasDots: hasDots, note: note
         )
+        GeometryReader { space in
+            text(shown, tail, height: space.size.height)
+        }
+        // Old lines fade away under the top.
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                Color.black
+            }
+        }
+        .padding(.top, 12)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tr("Live captions", "실시간 자막"))
+        .onAppear {
+            start = LiveLook.start(of: said.lines.count, from: 0)
+            keep()
+            hasAppeared = true
+        }
+        .onChange(of: said) { keep() }
+        .onChange(of: tail) {
+            if follows, !drawer.isResizing {
+                roll()
+            }
+        }
+        .onChange(of: drawer.isResizing) { resizingChanged() }
+        .task(id: wait) { await waitForText() }
+        .task(id: shown.count) { await letGoOfOldLines() }
+    }
+
+    /// The lines and what is under them, in a box of this height.
+    private func text(_ shown: [LiveRow], _ tail: Tail, height: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(shown) { row in
-                    LiveLineView(row: row, isNew: hasAppeared)
+                    LiveLineView(row: row, isNew: hasAppeared && row.isRecent)
                         .padding(.top, CGFloat(row.gap))
                         // It fades in by itself, and one that goes is gone.
                         .transition(.identity)
@@ -96,49 +131,29 @@ struct LiveTextView: View {
             }
             // Scrolled back to the start, the first line is clear of the fade.
             .padding(.top, Self.fade)
-            .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .bottomLeading)
-            .animation(Motion.roll, value: tail)
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .bottomLeading)
+            .animation(drawer.isResizing ? nil : Motion.roll, value: tail)
         }
         .scrollIndicators(.never)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // Held at its end while its box changes, in the same frame. Otherwise a new line rolls in.
+        .defaultScrollAnchor(follows && drawer.isResizing ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: LiveSight.self) { geometry in
-            LiveSight(top: geometry.visibleRect.minY, height: geometry.visibleRect.height, length: geometry.contentSize.height)
+            LiveSight(top: geometry.visibleRect.minY, height: geometry.visibleRect.height,
+                      length: geometry.contentSize.height, width: geometry.visibleRect.width)
         } action: { old, new in
             follows = LiveSight.follows(follows, from: old, to: new, isRolling: isRolling)
             isAtEnd = new.isAtEnd
+            if follows, !isAtEnd, !new.hasSize(of: old) {
+                atOnce { position.scrollTo(edge: .bottom) }
+            }
         }
         .onScrollPhaseChange { _, phase in
             if phase == .tracking || phase == .interacting {
                 isTouched = true
             }
         }
-        .frame(height: Self.height)
-        // Old lines fade away under the top.
-        .mask {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
-                Color.black
-            }
-        }
-        .padding(.top, 12)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(tr("Live captions", "실시간 자막"))
-        .onAppear {
-            start = LiveLook.start(of: said.lines.count, from: 0)
-            keep()
-            hasAppeared = true
-        }
-        .onChange(of: said) { keep() }
-        .onChange(of: tail) {
-            if follows {
-                roll()
-            }
-        }
-        .task(id: wait) { await waitForText() }
-        .task(id: shown.count) { await letGoOfOldLines() }
     }
 
     // MARK: Lines
@@ -150,7 +165,10 @@ struct LiveTextView: View {
     }
 
     private func rows(of said: Said) -> [LiveRow] {
-        let first = hasAppeared ? start : LiveLook.start(of: said.lines.count, from: 0)
+        var first = hasAppeared ? start : LiveLook.start(of: said.lines.count, from: 0)
+        if drawsFew {
+            first = LiveLook.recent(of: said.lines.count, from: first)
+        }
         return LiveLook.rows(said.lines, from: first, names: said.names, knowsSides: said.knowsSides)
     }
 
@@ -194,12 +212,32 @@ struct LiveTextView: View {
         guard !Task.isCancelled, follows else {
             return
         }
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) {
+        atOnce {
             start = LiveLook.start(of: said.lines.count, from: start)
             position.scrollTo(edge: .bottom)
         }
+    }
+
+    /// While it follows, the lines out of sight are left out of a resize: they would be laid out again at
+    /// every step. Scrolled back, all of them stay, because any of them may be what is being read.
+    private func resizingChanged() {
+        let draws = drawer.isResizing && follows
+        if drawsFew != draws {
+            atOnce {
+                drawsFew = draws
+                position.scrollTo(edge: .bottom)
+            }
+        }
+        // For what came meanwhile, and to be sure of the end.
+        if follows, !drawer.isResizing {
+            roll()
+        }
+    }
+
+    private func atOnce(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     // MARK: While there is no text

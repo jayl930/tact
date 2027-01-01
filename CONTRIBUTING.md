@@ -60,7 +60,7 @@ SwiftLint stops it if it does (the `motion_` rules in `.swiftlint.yml`).
   the only transition written out in screen code.
 - **Parts** that move by themselves: `tracksHover`, `PressStyle` and `pressed`, `Highlight` with
   `selectionHost`, `fadesIn`, `PageArrival`, `SlidingText`, `FadingText`, `GrowingBox`, `Spinner`,
-  `symbolSwap`, `numberRoll` and `Drawer`, the live text's handle with its panel. One part stops
+  `symbolSwap`, `numberRoll` and `Drawer`, the live text's panel with its tab. One part stops
   movement: a view that is swapped for another and can change as it goes is marked `stillOnceReplaced`,
   or it stays over the new one until its own animation has ended.
 - **Hover** has three forms, because an animation only reaches what is inside the view it is put on.

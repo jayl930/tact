@@ -92,12 +92,15 @@ public final class Summarizer {
     }
 
     /// Asks a plugin, with its keys, for the summary of these values.
-    public typealias Send = @Sendable (Plugin, [String: String], [PluginValue: String]) async -> Result<String, PluginFailure>
+    public typealias Send = @Sendable (Plugin, [String: String], [PluginValue: String], SummaryRun) async
+        -> Result<String, PluginFailure>
 
     /// Summaries being made, and ones that failed since Tact opened.
     public private(set) var states: [Recording.ID: State] = [:]
     /// When each summary being made was asked for, to say how long it has taken so far.
     public private(set) var startedAt: [Recording.ID: Date] = [:]
+    /// What each summary being made is doing, where its plugin says so.
+    public private(set) var steps: [Recording.ID: SummaryStep] = [:]
     /// Summaries whose file couldn't be written, and why. They are kept in Tact either way.
     public private(set) var fileErrors: [Recording.ID: String] = [:]
 
@@ -110,6 +113,8 @@ public final class Summarizer {
     @ObservationIgnored public var transcriptFolderID: @MainActor () -> Folder.ID? = { nil }
     /// False while plugins are switched off: no rule asks for anything then.
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
+    /// False while Tact records or transcribes: a summary by a model on this Mac waits for that.
+    @ObservationIgnored public var macIsFree: @MainActor () -> Bool = { true }
     /// The glossary's words, as the user wants them written.
     @ObservationIgnored public var glossary: @MainActor () -> [String] = { [] }
     /// The name of a recording's language, from its code.
@@ -125,6 +130,8 @@ public final class Summarizer {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let removeFile: @Sendable (URL) throws -> URL?
     @ObservationIgnored private var running: [Recording.ID: Task<Void, Never>] = [:]
+    /// Which of its summaries each one being made is: a step told by an earlier one is not its own.
+    @ObservationIgnored private var runs: [Recording.ID: UUID] = [:]
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Summary")
 
     public init(
@@ -133,7 +140,7 @@ public final class Summarizer {
         exporter: TranscriptExporter = TranscriptExporter(),
         now: @escaping @Sendable () -> Date = { Date() },
         removeFile: @escaping @Sendable (URL) throws -> URL? = ProcessingQueue.trash,
-        send: @escaping Send = { await $0.summarize(secrets: $1, values: $2) }
+        send: @escaping Send = { await $0.summarize(secrets: $1, values: $2, run: $3) }
     ) {
         self.library = library
         self.secrets = secrets
@@ -162,8 +169,19 @@ public final class Summarizer {
         }
         states[id] = .making(plugin.name)
         startedAt[id] = now()
+        let current = UUID()
+        runs[id] = current
+        // Through a stream, so steps are shown in the order they were told.
+        let (told, progress) = AsyncStream.makeStream(of: SummaryStep?.self)
+        let run = SummaryRun(progress: { progress.yield($0) }, macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
+        Task {
+            for await step in told where runs[id] == current {
+                steps[id] = step
+            }
+        }
         running[id] = Task { [send] in
-            let answer = await send(plugin, keys, values)
+            let answer = await send(plugin, keys, values, run)
+            progress.finish()
             // Its files may have been moved while it wasn't open.
             await library.findFiles(of: id)
             if !Task.isCancelled {
@@ -175,8 +193,7 @@ public final class Summarizer {
     /// Stops waiting for the plugin. What it already received can't be taken back.
     public func cancel(_ id: Recording.ID) {
         running[id]?.cancel()
-        running[id] = nil
-        startedAt[id] = nil
+        clear(id)
         states[id] = nil
         stopWaiting(id)
     }
@@ -188,9 +205,16 @@ public final class Summarizer {
         }
     }
 
-    private func finish(_ id: Recording.ID, plugin: Plugin, _ answer: Result<String, PluginFailure>, languageName: String) {
+    /// It is no longer being made.
+    private func clear(_ id: Recording.ID) {
         running[id] = nil
+        runs[id] = nil
         startedAt[id] = nil
+        steps[id] = nil
+    }
+
+    private func finish(_ id: Recording.ID, plugin: Plugin, _ answer: Result<String, PluginFailure>, languageName: String) {
+        clear(id)
         switch answer {
         case .failure(let failure):
             states[id] = .failed(failure, plugin: plugin.id)

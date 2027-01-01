@@ -9,6 +9,8 @@ public struct LiveRow: Equatable, Sendable, Identifiable {
     /// Points above it.
     public var gap: Double
     public var strength: Double
+    /// One of the last few, see `LiveLook.mostInSight`.
+    public var isRecent: Bool
 
     public var id: LiveLine.ID { line.id }
 }
@@ -27,7 +29,8 @@ public enum LiveLook {
                 label: label,
                 showsLabel: label != nil && label != previous?.label,
                 gap: gap(from: previous, to: line, label),
-                strength: strength(of: line.track, isNewest: index == lines.count - 1, knowsSides: knowsSides)
+                strength: strength(of: line.track, isNewest: index == lines.count - 1, knowsSides: knowsSides),
+                isRecent: index >= lines.count - mostInSight
             ))
         }
         return rows
@@ -76,6 +79,15 @@ public enum LiveLook {
     public static func start(of count: Int, from start: Int) -> Int {
         count - start > most ? count - kept : min(start, count)
     }
+
+    /// No panel shows more lines than this at its end: at its tallest it has room for 22.
+    public static let mostInSight = 30
+
+    /// The first line drawn while the panel is resized at its end: only what can be in sight, because every
+    /// new width lays out all lines again.
+    public static func recent(of count: Int, from start: Int) -> Int {
+        max(start, count - mostInSight)
+    }
 }
 
 /// What of the live text is in sight, in points from its top.
@@ -83,20 +95,29 @@ public struct LiveSight: Equatable, Sendable {
     public var top: Double
     public var height: Double
     public var length: Double
+    /// The panel's width: the lines break anew with it.
+    public var width: Double
 
-    public init(top: Double, height: Double, length: Double) {
+    public init(top: Double, height: Double, length: Double, width: Double) {
         self.top = top
         self.height = height
         self.length = length
+        self.width = width
     }
 
     /// At the newest line, or as good as.
     public var isAtEnd: Bool { top + height >= length - 2 }
 
+    /// The panel is as large as it was in `other`.
+    public func hasSize(of other: LiveSight) -> Bool {
+        height == other.height && width == other.width
+    }
+
     /// Whether the text goes on following what is said, after it went from one sight to another. Only the
     /// user ever moves it back up, and that holds it there until they return to the end. Text that grew or
-    /// was shortened moves things too, and says nothing. Nor does anything while it rolls up for a new line
-    /// (`isRolling`): when another line comes meanwhile, the way there starts again from a little further up.
+    /// was shortened moves things too, and so does a panel of another size: that says nothing. Nor does
+    /// anything while it rolls up for a new line (`isRolling`): when another line comes meanwhile, the way
+    /// there starts again from a little further up.
     public static func follows(_ follows: Bool, from old: LiveSight, to new: LiveSight, isRolling: Bool = false) -> Bool {
         if new.isAtEnd {
             return true
@@ -104,7 +125,6 @@ public struct LiveSight: Equatable, Sendable {
         guard !isRolling else {
             return follows
         }
-        let isSameText = old.length == new.length && old.height == new.height
-        return isSameText && new.top < old.top - 0.5 ? false : follows
+        return new.hasSize(of: old) && old.length == new.length && new.top < old.top - 0.5 ? false : follows
     }
 }

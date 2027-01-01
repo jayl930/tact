@@ -56,7 +56,7 @@ import TactEngineKit
         try library.save(recording)
         let remove: @Sendable (URL) throws -> URL? = { try FileManager.default.removeItem(at: $0); return nil }
         let queue = ProcessingQueue(library: library, engine: NoEngine(), removeFile: remove, context: { nil })
-        let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), removeFile: remove) { _, _, _ in .success("- Ship.") }
+        let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), removeFile: remove) { _, _, _, _ in .success("- Ship.") }
         summarizer.transcriptFileName = { [weak queue] in queue?.fileName(for: $0, languageName: $1) ?? "" }
         queue.onExport = { [weak summarizer] in summarizer?.follow($0, languageName: $1) }
         return World(library: library, queue: queue, summarizer: summarizer, notes: folders[0], clients: folders[1], id: recording.id)

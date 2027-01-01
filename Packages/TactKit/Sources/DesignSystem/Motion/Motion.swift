@@ -104,18 +104,18 @@ public enum Motion {
     /// How long one way of `waiting` takes, for a wait that is drawn by the clock: the wave through the bars
     /// of voice typing's pill.
     public static var waitingSeconds: TimeInterval { Timing.waiting.playedSeconds }
-    /// The live text's drawer sliding out of the screen's edge and back into it, its handle and its panel
-    /// as one piece, and the handle going to the edge it was dropped near.
+    /// The live text's panel sliding in from the screen's edge and past it again, its tab doing the same,
+    /// and either going to its place after a drag.
     @MainActor public static var drawer: Animation? { Timing.drawer.movement }
-    /// How long `drawer` takes and its curve, for the panel around it, which AppKit moves.
+    /// How long `drawer` takes and its curve, for the window around it, which AppKit moves.
     public static var drawerSeconds: TimeInterval { Timing.drawer.playedSeconds }
     public static var drawerCurve: CAMediaTimingFunction? { Timing.drawer.curve.mediaTimingFunction }
-    /// The drawer's panel fading in as it starts to slide out, and fading once it is nearly back in. With
-    /// Reduce Motion the panel only fades, in and out by `drawerIn`.
+    /// The panel or its tab fading in as it starts to slide in, and fading once it is nearly past the edge.
+    /// With Reduce Motion they only fade, in and out by `drawerIn`.
     public static var drawerIn: Animation { Timing.drawerIn.animation }
     public static var drawerOut: Animation { Timing.drawerOut.animation }
     public static var drawerInSeconds: TimeInterval { Timing.drawerIn.playedSeconds }
-    /// The drawer's handle growing under the pointer.
+    /// The bar beside the panel growing under the pointer.
     @MainActor public static var grip: Animation? { Timing.grip.movement }
     /// Live text rolling up for a new line.
     @MainActor public static var roll: Animation? { Timing.roll.movement }

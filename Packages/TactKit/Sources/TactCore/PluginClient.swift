@@ -100,6 +100,8 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case invalidInputs(String)
     /// The user's own Codex or Claude Code gave no summary.
     case cli(CLITool, CLIFailure)
+    /// A model, asked directly, gave no summary.
+    case model(ModelFailure)
 }
 
 /// Asks an API connection for a summary. It talks to the one server the user named and no other.
@@ -176,6 +178,10 @@ public enum PluginClient {
         let configuration = URLSessionConfiguration.ephemeral
         // The whole answer has this long, not only each part of it.
         configuration.timeoutIntervalForResource = request.timeoutInterval
+        // What is for this Mac never goes through a proxy, which would take it off the Mac.
+        if let host = request.url?.host?.lowercased(), isThisMac(host) {
+            configuration.connectionProxyDictionary = [:]
+        }
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         do {
