@@ -148,17 +148,14 @@ final class LiveDrawerController {
         geometry = current
         present()
         window.orderFrontRegardless()
-        BackgroundCursor.allow(true)
     }
 
     private func hide() {
         next?.cancel()
         let isLoose = drag?.hasMoved == true || isGliding
         endDrag()
-        // While Tact may still set it: over another app the resize cursor would stay.
         showCursor(nil)
         guard window.isVisible else {
-            BackgroundCursor.allow(false)
             return
         }
         guard Motion.drawer != nil, !isLoose, drawer.state.isOut else {
@@ -176,7 +173,6 @@ final class LiveDrawerController {
         stopGliding()
         stopMonitors()
         showCursor(nil)
-        BackgroundCursor.allow(false)
         still { drawer.state = DrawerState() }
     }
 
@@ -290,6 +286,8 @@ final class LiveDrawerController {
         }
         switch drag.spot {
         case let .edges(edges):
+            // A quick drag is ahead of the window for a moment, over the app in front, which sets its own.
+            edges.cursor.set()
             let resized = geometry.resized(drag.frame, edges, x: x, y: y)
             guard resized != frame else {
                 return
@@ -530,7 +528,7 @@ extension LiveDrawerController {
         if drawer.state.isOnBar != (spot == .bar) {
             drawer.state.isOnBar = spot == .bar
         }
-        showCursor(spot)
+        showCursor(spot, isOutside: spot == nil)
         let goesThrough = spot == nil && window.frame.contains(pointer)
         if window.ignoresMouseEvents != goesThrough {
             window.ignoresMouseEvents = goesThrough
@@ -545,13 +543,22 @@ extension LiveDrawerController {
     }
 
     /// Set again at every move on an edge: the app in front may have set its own meanwhile.
-    private func showCursor(_ spot: Spot?) {
+    ///
+    /// Tact may set it from the background only while it is on an edge. AppKit sets the arrow when the pointer
+    /// leaves the window, and over the text of the app in front that arrow would stay.
+    private func showCursor(_ spot: Spot?, isOutside: Bool = false) {
         if case let .edges(edges)? = spot {
+            BackgroundCursor.allow(true)
             edges.cursor.set()
             hasEdgeCursor = true
         } else if hasEdgeCursor {
-            NSCursor.arrow.set()
             hasEdgeCursor = false
+            if isOutside {
+                // The app in front may have set its own by now, and the arrow must not replace it.
+                BackgroundCursor.allow(false)
+            }
+            NSCursor.arrow.set()
+            BackgroundCursor.allow(false)
         }
     }
 
