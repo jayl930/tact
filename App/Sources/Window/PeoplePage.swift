@@ -63,11 +63,15 @@ struct PeoplePage: View {
         .transaction(value: teaching) { $0.animation = nil }
         .onAppear { shown = true }
         .onRequest([.previous, .next, .new]) { command in
+            // Teach voices has the lists' place: a new one's row would only be there after it.
+            guard !teaching else {
+                return
+            }
             if command == .new, tab == .people {
                 addPerson()
             } else if command == .new {
                 addGroup()
-            } else if !teaching, let id = rowBeside(shownID, in: tab == .people ? people.map(\.id) : groups.map(\.id), command) {
+            } else if let id = rowBeside(shownID, in: tab == .people ? people.map(\.id) : groups.map(\.id), command) {
                 select(id)
             }
         }
@@ -317,10 +321,10 @@ struct PeoplePage: View {
 
     private var personDraft: some View {
         DraftRow(prompt: tr("Name", "이름 입력")) { name in
-            guard let person = try? library.addPerson(named: name) else {
-                return
+            // Not saved, its row stays with the name.
+            if let person = SaveTrouble.telling({ try library.addPerson(named: name) }) {
+                made(person.id)
             }
-            made(person.id)
         } problem: { name in
             library.person(named: name) == nil ? nil : tr("Someone already has this name.", "이미 있는 이름이에요.")
         } cancel: {
@@ -333,8 +337,9 @@ struct PeoplePage: View {
     private var groupDraft: some View {
         DraftRow(prompt: tr("Group name", "그룹 이름")) { name in
             let group = PersonGroup(name: name, memberIDs: drafting?.members ?? [])
-            try? library.save(group)
-            made(group.id)
+            if SaveTrouble.telling({ try library.save(group) }) != nil {
+                made(group.id)
+            }
         } cancel: {
             withAnimation(Motion.row) { drafting = nil }
         } leading: {
@@ -436,8 +441,10 @@ private struct PersonDetail: View {
                 do {
                     try library.rename(person, to: name)
                     queue.rewriteFiles(naming: person.id) { Languages.name($0) }
+                } catch is Library.NameTaken {
+                    nameTaken = true
                 } catch {
-                    nameTaken = error is Library.NameTaken
+                    SaveTrouble.tell(error)
                 }
             })
             .layoutPriority(1)
@@ -501,7 +508,7 @@ private struct PersonDetail: View {
         if member {
             group.memberIDs.append(person.id)
         }
-        try? library.update(group)
+        SaveTrouble.telling { try library.update(group) }
     }
 
     /// The samples their voice was learned from. Removing one rebuilds the voice without it.

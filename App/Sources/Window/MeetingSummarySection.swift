@@ -100,7 +100,8 @@ struct MeetingSummarySection: View {
         var rule = rule
         edit(&rule)
         meeting.summaryRule = rule
-        try? library.update(meeting)
-        summarizer.checkWaiting()
+        if SaveTrouble.telling({ try library.update(meeting) }) != nil {
+            summarizer.checkWaiting()
+        }
     }
 }

@@ -78,14 +78,7 @@ final class Deletions {
 
     /// Returns its Markdown file when it couldn't go to the Trash.
     func delete(_ recording: Recording) -> URL? {
-        let removed: ProcessingQueue.DeletedRecording
-        do {
-            guard let gone = try queue.delete(recording.id) else {
-                return nil
-            }
-            removed = gone
-        } catch {
-            SaveTrouble.tell(error)
+        guard let gone = SaveTrouble.telling({ try queue.delete(recording.id) }), let removed = gone else {
             return nil
         }
         // Only now: what comes back with an undo was read while it still waited for its summary, so that is asked
@@ -175,11 +168,7 @@ final class Deletions {
     }
 
     private func delete<Record: LibraryRecord>(_ record: Record, _ kind: Kind, restored: @escaping () -> Void) {
-        let deleted: Deleted
-        do {
-            deleted = try library.delete(record)
-        } catch {
-            SaveTrouble.tell(error)
+        guard let deleted = SaveTrouble.telling({ try library.delete(record) }) else {
             return
         }
         undoable(kind) { [self] in
@@ -243,13 +232,7 @@ extension Deletions {
     /// it says.
     @discardableResult
     func change(_ id: Recording.ID, _ kind: Kind, _ make: () throws -> Void) -> Bool {
-        do {
-            try undoable(kind, in: id, make)
-            return true
-        } catch {
-            SaveTrouble.tell(error)
-            return false
-        }
+        SaveTrouble.telling { try undoable(kind, in: id, make) } != nil
     }
 
     /// Undoing it goes through here too: registered meanwhile, that is what ⇧⌘Z does, and the other way round.

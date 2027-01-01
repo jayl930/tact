@@ -310,11 +310,9 @@ private struct FolderDetail: View {
         var moved = folder
         moved.path = url.path
         moved.name = url.lastPathComponent
-        do {
+        SaveTrouble.telling {
             try library.update(moved)
             try library.filesMoved(from: folder.path, to: moved.path)
-        } catch {
-            SaveTrouble.tell(error)
         }
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.saveMissingFiles()
@@ -324,7 +322,7 @@ private struct FolderDetail: View {
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
-    /// The folder that was added, or the one on the list already.
+    /// The folder that was added, or the one on the list already. Nil when none was picked or it couldn't be saved.
     static func choose(for queue: ProcessingQueue) -> Folder? {
         let library = queue.library
         let panel = NSOpenPanel()
@@ -341,7 +339,7 @@ enum FolderChooser {
         }
         let last = library.folders.map(\.position).max() ?? -1
         let folder = Folder(name: url.lastPathComponent, path: url.path, position: last + 1)
-        try? library.save(folder)
+        SaveTrouble.telling { try library.save(folder) }
         return library.folder(folder.id)
     }
 }

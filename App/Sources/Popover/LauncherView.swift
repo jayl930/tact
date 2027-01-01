@@ -62,6 +62,9 @@ struct LauncherView: View {
                 if let question {
                     VStack(spacing: 14) {
                         MeetingQuestion { model.dropQuestion() }
+                            // Anew when the recording was changed in the window since: a name that was still being typed
+                            // as the popover closed would stay in its field.
+                            .id(ObjectIdentifier(question))
                             .environment(question)
                         if let note {
                             Remark(text: note)

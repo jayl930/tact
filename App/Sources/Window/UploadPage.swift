@@ -97,14 +97,14 @@ struct UploadPage: View {
         } else if let error = uploader.error {
             message(ErrorText.show(error))
         } else if uploader.leftOthers {
-            message(tr("Tact transcribes one file at a time.", "한 번에 한 파일씩 변환할 수 있어요."))
+            message(tr("Tact transcribes one file at a time.", "한 번에 한 파일씩 변환할 수 있어요."), color: Palette.secondary)
         }
     }
 
-    private func message(_ text: String) -> some View {
+    private func message(_ text: String, color: Color = Palette.failed) -> some View {
         Text(text)
             .textRole(.secondary)
-            .foregroundStyle(Palette.failed)
+            .foregroundStyle(color)
             .multilineTextAlignment(.center)
             .frame(maxWidth: Self.card)
             .padding(.top, 12)

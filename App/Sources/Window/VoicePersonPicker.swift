@@ -175,7 +175,7 @@ struct VoicePersonPicker: View {
             focused = true
             return
         }
-        if let person = library.person(named: typed) ?? (try? library.addPerson(named: typed)) {
+        if let person = library.person(named: typed) ?? SaveTrouble.telling({ try library.addPerson(named: typed) }) {
             pick(person.id)
         }
     }

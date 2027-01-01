@@ -54,7 +54,7 @@ private actor WritingOllama {
             if paths.filter({ $0 == path }).count == 1 {
                 mac.set(isFree: false)
             }
-            let answer = ##"{"message":{"content":"## Venue\n- The hall is free."},"done_reason":"stop"}"##
+            let answer = ###"{"message":{"content":"## Venue\n- The hall is free."},"done_reason":"stop"}"###
             return .success((status: 200, data: Data(answer.utf8)))
         default:
             return .success((status: 200, data: Data("{}".utf8)))

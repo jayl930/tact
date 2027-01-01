@@ -191,11 +191,7 @@ struct PlaceChip: View {
     private func saveBesideIt() {
         switch kind {
         case .transcript:
-            do {
-                try queue.saveAgain(recording.id, languageName: languageName)
-            } catch {
-                SaveTrouble.tell(error)
-            }
+            SaveTrouble.telling { try queue.saveAgain(recording.id, languageName: languageName) }
         case .summary:
             summarizer.saveAgain(recording.id, languageName: languageName)
         }
@@ -251,8 +247,9 @@ struct MeetingPlaces: View {
             VStack(spacing: 0) {
                 SettingRow(title: tr("Transcript", "대화"), first: true) {
                     PlacePopUp(label: tr("Save transcripts to", "대화 저장 위치"), folderID: transcripts?.id) { place in
-                        change { $0.folderID = place.folderID }
-                        earlierTranscripts = earlier(.transcript, in: place)
+                        if change({ $0.folderID = place.folderID }) {
+                            earlierTranscripts = earlier(.transcript, in: place)
+                        }
                     }
                 }
                 // Right under its row, where the user is looking: further down could be out of view.
@@ -268,12 +265,14 @@ struct MeetingPlaces: View {
                 if hasSummaries {
                     SettingRow(title: tr("Summary", "요약")) {
                         PlacePopUp(label: tr("Save summaries to", "요약 저장 위치"), folderID: summaries?.id) { place in
-                            change { meeting in
+                            let isSaved = change { meeting in
                                 var rule = meeting.summaryRule ?? SummaryRule()
                                 rule.folderID = place.folderID
                                 meeting.summaryRule = rule
                             }
-                            earlierSummaries = earlier(.summary, in: place)
+                            if isSaved {
+                                earlierSummaries = earlier(.summary, in: place)
+                            }
                         }
                     }
                 }
@@ -336,13 +335,15 @@ struct MeetingPlaces: View {
         .transition(Motion.reveal)
     }
 
-    private func change(_ edit: (inout Meeting) -> Void) {
+    /// False when it couldn't be saved.
+    @discardableResult
+    private func change(_ edit: (inout Meeting) -> Void) -> Bool {
         // As it is now: choosing a folder in Finder takes a while.
         guard var meeting = library.meetings.first(where: { $0.id == meeting.id }) else {
-            return
+            return false
         }
         edit(&meeting)
-        try? library.update(meeting)
+        return SaveTrouble.telling { try library.update(meeting) } != nil
     }
 
     private func fileName(ofSummary: Bool) -> some View {

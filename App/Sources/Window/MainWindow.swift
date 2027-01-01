@@ -138,6 +138,9 @@ final class Navigation {
         }
     }
 
+    /// The page showing makes something for ⌘N. People doesn't while voices are taught.
+    var makesNew: Bool { page != .settings && !(page == .people && teaching) }
+
     /// The page showing has a search field for ⌘F. People has none while voices are taught.
     var searches: Bool { page == .transcripts || page == .meetings || page == .people && !teaching }
 
@@ -499,10 +502,9 @@ private struct FavoriteRow: View {
         guard !renaming else {
             return
         }
-        navigation.filter = favorite.filter
+        navigation.open(notes: favorite.filter)
         navigation.choosingFilter = false
         navigation.addingFavorite = false
-        navigation.page = .transcripts
     }
 
     private func startRenaming() {
@@ -524,7 +526,7 @@ private struct FavoriteRow: View {
         }
         var renamed = favorite
         renamed.name = name
-        try? library.update(renamed)
+        SaveTrouble.telling { try library.update(renamed) }
     }
 }
 

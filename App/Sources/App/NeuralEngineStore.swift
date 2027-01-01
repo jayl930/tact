@@ -96,6 +96,8 @@ final class NeuralEngineStore {
     /// that fails; recordings that want transcribing wait meanwhile.
     func use(_ id: String) {
         guard isNew(id) else {
+            // One that was picked before and is still being prepared isn't wanted any more.
+            picked = nil
             settings.modelID = id
             return
         }

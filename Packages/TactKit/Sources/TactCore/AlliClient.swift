@@ -238,7 +238,8 @@ public enum AlliClient {
     }
 
     /// Why an answer that isn't a success has no summary. Alli says what was wrong with a code: 7001 a
-    /// wrong key, 7003 a variable the app doesn't take.
+    /// wrong key, 7003 a variable the app doesn't take. A 403 without a code is no word on the key: something before
+    /// Alli may have sent it.
     static func failure(status: Int, answer: Data) -> PluginFailure {
         let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
         let code = said?["code"] as? Int
@@ -246,11 +247,11 @@ public enum AlliClient {
         // backend-ja says a wrong variable as 400 {"errors": "x isn't valid variable name"}, with no code.
         let aboutVariable = status == 400 && message.lowercased().contains("variable")
         switch (status, code) {
-        case (_, 7001), (401, _), (403, nil): return .refused
+        case (_, 7001), (401, _): return .refused
         case (_, 7003): return .invalidInputs(message)
         case (400, _) where aboutVariable: return .invalidInputs(message)
         case (300..<400, _): return .redirected
-        case (403, _): return .status(403, message)
+        case (403, nil): return message.isEmpty ? .forbidden : .said(.forbidden, message)
         case (404, _): return .notFound
         default: return .status(status, message)
         }

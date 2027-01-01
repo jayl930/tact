@@ -20,11 +20,12 @@ extension ProcessingQueue {
     }
 
     /// Goes back to `state`, from `left`, which is how the change left the note. Only what the change touched, its
-    /// title or its text and speakers, goes back and has to be as it was left. Its files follow.
+    /// title or its text and speakers, goes back and has to be as it was left, and a text isn't put back while a new
+    /// one is on its way. Its files follow.
     public func put(back state: NoteState, from left: NoteState, languageName: String) throws {
         let (changesTitle, changesResult) = (state.title != left.title, state.result != left.result)
-        guard let recording = library.recording(state.id), recording.status != .queued, recording.status != .processing,
-              !changesTitle || recording.title == left.title, !changesResult || recording.result == left.result else {
+        guard let recording = library.recording(state.id), !changesTitle || recording.title == left.title,
+              !changesResult || recording.result == left.result && recording.status != .queued && recording.status != .processing else {
             throw NoteChanged()
         }
         if changesTitle {

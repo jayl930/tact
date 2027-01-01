@@ -36,7 +36,7 @@ final class MeetingSwitches {
     func setShowsLive(_ isOn: Bool, in id: Meeting.ID?) {
         if var meeting = meeting(id) {
             meeting.showsLive = isOn
-            try? library.update(meeting)
+            SaveTrouble.telling { try library.update(meeting) }
         } else {
             settings.showsLive = isOn
         }
@@ -46,7 +46,7 @@ final class MeetingSwitches {
     func setPresentation(_ isOn: Bool, in id: Meeting.ID?) {
         if var meeting = meeting(id) {
             meeting.presentation = isOn
-            try? library.update(meeting)
+            SaveTrouble.telling { try library.update(meeting) }
         } else {
             settings.presentation = isOn
         }

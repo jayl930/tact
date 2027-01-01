@@ -80,7 +80,8 @@ struct FavoritePanel: View {
         guard !filter.isEmpty, !alreadyThere else {
             return
         }
-        try? library.addFavorite(named: typed ?? "", filter: filter, colors: Palette.favorites.count)
-        close()
+        if SaveTrouble.telling({ try library.addFavorite(named: typed ?? "", filter: filter, colors: Palette.favorites.count) }) != nil {
+            close()
+        }
     }
 }

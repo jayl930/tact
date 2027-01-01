@@ -135,6 +135,18 @@ private struct ListeningEngine: Engine {
         #expect(recording?.attendeeIDs == [minho.id])
     }
 
+    /// Cards start anew for a change from elsewhere, never for a letter typed on them.
+    @Test func whatACardPutsInIsNoChangeFromElsewhere() throws {
+        let other = try ask()
+        var typing = other
+        for picks in [card("ㅇ"), card("예"), card("예산", people: [minho.id]), card(people: [minho.id], mode: .auto), card("예", mode: .hybrid)] {
+            typing = try queue.keepPicks(picks, of: typing)
+            let now = try #require(recording)
+            #expect(!typing.isBehind(now))
+            #expect(other.isBehind(now))
+        }
+    }
+
     @Test func anEmptiedNameIsTheUsualOneAgain() throws {
         let kept = try queue.keepPicks(card("예산"), of: ask())
         _ = try queue.keepPicks(card(), of: kept)

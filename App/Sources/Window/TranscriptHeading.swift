@@ -167,7 +167,9 @@ struct MeetingChip: View {
         .accessibilityHint(tr("Change meeting", "회의 변경"))
         .tactMenu(isPresented: $open, width: 240) { _ in
             MeetingMenu(current: meeting?.id) { picked in
-                try? queue.changeMeeting(recording.id, to: picked, languageName: Languages.name(recording.language))
+                SaveTrouble.telling {
+                    try queue.changeMeeting(recording.id, to: picked, languageName: Languages.name(recording.language))
+                }
             }
         }
     }
@@ -249,8 +251,7 @@ struct UnfinishedTranscript: View {
             if queue.canAnswer(recording) {
                 VStack(spacing: Space.standard) {
                     PageQuestion(app: app, recording: recording)
-                        // Moved, renamed or saved elsewhere from the header: the card starts from that.
-                        .id([recording.id.uuidString, recording.title, recording.meetingID?.uuidString, recording.folderID?.uuidString])
+                        .id(recording.id)
                     if let error = recording.lastError {
                         errorText(error)
                     }

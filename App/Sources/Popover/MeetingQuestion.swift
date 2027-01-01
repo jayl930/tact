@@ -62,10 +62,7 @@ struct MeetingQuestion: View {
         // Someone who is reading or typing here has not left it unanswered.
         .onChange(of: model.draft) {
             model.use()
-            // The page makes its card anew when the recording's name changes, so there only the ✓ counts.
-            if !onPage {
-                model.keepPicks()
-            }
+            model.keepPicks()
         }
         .onChange(of: model.pickerShown) { _, shown in
             if shown {
@@ -105,12 +102,15 @@ struct PageQuestion: View {
 
     var body: some View {
         MeetingQuestion(onPage: true)
+            // Other cards are drawn anew: the name that was being typed here goes with the ones it was typed on.
+            .id(ObjectIdentifier(model))
             .environment(model)
             .environment(\.appActions, actionsHere)
             .animation(Motion.fold, value: model.pickerShown)
             .animation(Motion.fold, value: model.showsSettings)
-            // Filled in on the popover's question meanwhile: the card starts from that.
-            .onChange(of: MeetingAnswer(recording)) { model = PopoverModel(app: app, asking: recording) }
+            // Moved, renamed or saved elsewhere from the header, or filled in on the popover's question: the card
+            // starts from that. What is typed here comes back from the recording too, and changes nothing.
+            .onChange(of: MeetingAnswer(recording)) { model = model.caughtUp() }
     }
 
     /// A folder added from the card is picked on this card, not in the popover.
@@ -311,14 +311,18 @@ extension PopoverModel {
         }
         closePicker()
         let draft = draft
-        try? app.queue.answer(asking, with: draft.answer, after: askedRecording, languageName: Languages.name(draft.language))
+        // One that couldn't be saved isn't transcribed, so the question stays.
+        SaveTrouble.telling {
+            try app.queue.answer(asking, with: draft.answer, after: askedRecording, languageName: Languages.name(draft.language))
+        }
     }
 
     /// What is typed and picked for a new meeting is kept in the recording as it changes, as while it was
-    /// recorded: leaving the question loses nothing. That it was a saved meeting takes the ✓.
+    /// recorded: leaving the question loses nothing. That it was a saved meeting takes the ✓. Put away with the
+    /// popover, these cards may be behind what was typed on the note's page, and keep nothing.
     func keepPicks() {
         // One that can't be written is tried again at the next change, and with the ✓.
-        if meeting == nil, let askedRecording, let kept = try? app.queue.keepPicks(draft.answer, of: askedRecording) {
+        if isOpen, meeting == nil, let askedRecording, let kept = try? app.queue.keepPicks(draft.answer, of: askedRecording) {
             self.askedRecording = kept
         }
     }
@@ -338,13 +342,20 @@ extension PopoverModel {
     /// The popover opens over the question. A recording that was changed in the window since is asked about as it
     /// is now.
     func openQuestion() {
-        guard let id = question?.asking, let recording = app.library.recordings.first(where: { $0.id == id }) else {
+        guard let question else {
             return
         }
-        if asked?.askedRecording?.isBehind(recording) == true {
-            asked = PopoverModel(app: app, asking: recording)
-        }
+        asked = question.caughtUp()
         asked?.opened()
+    }
+
+    /// These cards, or new ones when their recording was changed elsewhere since: they start as it is now.
+    func caughtUp() -> PopoverModel {
+        guard let asking, let recording = app.library.recordings.first(where: { $0.id == asking }),
+              askedRecording?.isBehind(recording) == true else {
+            return self
+        }
+        return PopoverModel(app: app, asking: recording)
     }
 
     /// The shortcut: Stop, or a new meeting, whichever one the popover was left on. Which it was is asked

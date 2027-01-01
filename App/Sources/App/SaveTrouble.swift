@@ -7,6 +7,17 @@ enum SaveTrouble {
     private static let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")
     private static var isTelling = false
 
+    /// Makes a change, and tells when it couldn't be saved: nil then.
+    @discardableResult
+    static func telling<Value>(_ change: () throws -> Value) -> Value? {
+        do {
+            return try change()
+        } catch {
+            tell(error)
+            return nil
+        }
+    }
+
     /// A turn later, once the click or the update that wanted the change is over. Several that fail together, or
     /// while it is being read, are told once.
     static func tell(_ error: any Error) {

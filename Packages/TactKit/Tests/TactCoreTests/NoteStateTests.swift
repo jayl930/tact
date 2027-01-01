@@ -224,6 +224,18 @@ private struct ListeningEngine: Engine {
         #expect(queue.noteState(before.id) == after)
     }
 
+    @Test(arguments: [Recording.Status.queued, .processing])
+    func aTitleGoesBackWhileTheNoteIsTranscribed(status: Recording.Status) throws {
+        let id = try note([1, 1])
+        let before = try state(id)
+        try queue.rename(id, to: "예산", languageName: "")
+        let after = try state(id)
+        try library.update(id) { $0.status = status }
+        try queue.put(back: before, from: after, languageName: "")
+        #expect(queue.noteState(id) == before)
+        #expect(library.recording(id)?.status == status)
+    }
+
     @Test func aNoteThatIsGoneStaysGone() throws {
         let (before, after) = try edited()
         try library.delete(#require(library.recording(before.id)))

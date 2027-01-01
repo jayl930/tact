@@ -359,12 +359,13 @@ final class RecorderController {
         try library.save(Recording(
             id: id,
             title: draft.title,
-            meetingID: draft.meetingID,
+            // It and the folder may have been deleted while the devices started.
+            meetingID: library.meetings.first { $0.id == draft.meetingID }?.id,
             // When the audio starts, before Record waited for the mic's first sound.
             startedAt: Date(timeIntervalSinceNow: session.startedAtHostSeconds - HostClock.now),
             mode: draft.mode,
             language: draft.language,
-            folderID: draft.folderID,
+            folderID: library.folder(draft.folderID)?.id,
             attendeeIDs: draft.attendeeIDs,
             others: draft.others,
             audioDirectory: directory.path,

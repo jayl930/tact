@@ -159,14 +159,8 @@ struct SpeakerPeople: View {
 
     /// A name someone already has picks that person: two people never share a name.
     private func addPerson() {
-        if let existing = library.person(named: typed) {
-            pick(.person(existing.id))
-            return
-        }
-        do {
-            pick(.person(try library.addPerson(named: typed).id))
-        } catch {
-            SaveTrouble.tell(error)
+        if let person = library.person(named: typed) ?? SaveTrouble.telling({ try library.addPerson(named: typed) }) {
+            pick(.person(person.id))
         }
     }
 

@@ -20,7 +20,7 @@ struct TactApp: App {
                 // Named after what it makes on the page showing: a meeting, a person, a folder.
                 Button(delegate.navigation.newTitle) { delegate.send(.new) }
                     .keyboardShortcut("n")
-                    .disabled(delegate.navigation.page == .settings)
+                    .disabled(!delegate.navigation.makesNew)
                 Button(tr("Upload File…", "파일 업로드…")) { delegate.send(.upload) }
                     .keyboardShortcut("o")
             }

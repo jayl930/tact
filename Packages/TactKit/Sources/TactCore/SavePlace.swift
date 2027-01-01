@@ -45,6 +45,11 @@ extension ProcessingQueue {
             return
         }
         do {
+            // Only in iCloud it can't be told whether it is still Tact's. Taken for someone else's, it would get a second file.
+            if recording.exportHash != nil, let path = recording.exportPath, FileFinder.isOnlyInCloud(path) {
+                FileFinder.download(path)
+                throw TranscriptExporter.Failure.onlyInCloud
+            }
             if let folder = library.folder(folderID) {
                 try move(recording, to: folder, languageName: languageName)
                 export(id, languageName: languageName)

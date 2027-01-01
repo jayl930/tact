@@ -140,15 +140,15 @@ final class Uploader {
         }
     }
 
-    /// Stops and takes the recording out of the library again. The picked file stays, ready for another try.
+    /// Stops and takes the recording out of the library again. The picked file stays, ready for another try. One that
+    /// can't be taken out goes on, and can be cancelled again.
     func cancel() {
-        guard let id = recordingID else {
+        guard let id = recordingID, SaveTrouble.telling({ try queue.delete(id) }) != nil else {
             return
         }
         recordingID = nil
         copying?.cancel()
         copying = nil
-        _ = try? queue.delete(id)
     }
 
     /// Call when the recording's status changes. Returns its id once, when the transcript is done.

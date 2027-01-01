@@ -94,12 +94,14 @@ extension PopoverModel {
     var frontCards: PopoverModel { question ?? recorded ?? self }
 
     /// What the recording is put away as. The people of its meeting may have been changed in the window
-    /// since. One whose meeting was deleted keeps its name and people, as any recording does.
+    /// since. One whose meeting was deleted keeps its name and people, as any recording does, and its folder unless
+    /// that is gone too.
     var finalDraft: LaunchDraft {
         guard meeting == nil, var last = app.recorder.active, last.meetingID != nil else {
             return draft
         }
         last.meetingID = nil
+        last.folderID = app.library.folder(last.folderID)?.id
         return last
     }
 }

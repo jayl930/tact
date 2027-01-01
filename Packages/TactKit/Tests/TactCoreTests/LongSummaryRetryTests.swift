@@ -126,7 +126,8 @@ private final class MoodyModel: Sendable {
         let model = MoodyModel { step, times in
             switch step {
             case .notes(let number, _): .success("## 장소 \(number)\n" + Self.notes(number))
-            case .outline: times == 0 ? .success("1. 장소: C1-1, C2-1") : .failure(.noSummary(""))
+            case .outline where times == 0: .success("1. 장소: C1-1, C2-1")
+            case .outline: .failure(.noSummary(""))
             default: nil
             }
         }
