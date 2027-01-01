@@ -141,9 +141,9 @@ struct PluginDetail: View {
 
     // MARK: What is sent
 
-    private func textEditor(label: String? = nil) -> some View {
-        ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), language: .current,
-                        inserter: inserter, focused: $typingText, label: label)
+    private func textEditor(label: String? = nil, hasValues: Bool = true) -> some View {
+        ValueTextEditor(stored: Binding(get: { plugin.text }, set: { text in change { $0.text = text } }), hasValues: hasValues,
+                        language: .current, inserter: inserter, focused: $typingText, label: label)
             .frame(height: 132)
             .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
             .focusRing(typingText)
@@ -153,7 +153,7 @@ struct PluginDetail: View {
     private var extraRequests: some View {
         DetailSection(title: tr("Extra requests", "추가 요청")) {
             VStack(alignment: .leading, spacing: Space.small) {
-                textEditor(label: tr("Extra requests", "추가 요청"))
+                textEditor(label: tr("Extra requests", "추가 요청"), hasValues: false)
                 Text(tr("Tact uses its own built-in prompt. If you want something more, add it here.",
                         "Tact에 내장된 프롬프트로 요약해요. 더 원하는 점이 있으면 여기에 적어 주세요."))
                     .textRole(.small)
@@ -284,14 +284,15 @@ struct PluginRow<Content: View>: View {
     }
 }
 
-/// What a list in a row waits for, at the row's end. On two lines where the row is narrow.
+/// What a list in a row waits for, or why there can't be one, at the row's end. On two lines where the row is narrow.
 struct PluginRowHint: View {
     let text: String
+    var warning = false
 
     var body: some View {
         Text(text)
             .textRole(.small)
-            .foregroundStyle(Palette.secondary)
+            .foregroundStyle(warning ? Palette.warning : Palette.secondary)
             .multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
     }

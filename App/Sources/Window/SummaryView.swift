@@ -184,6 +184,11 @@ struct SummaryView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
             }
+            if waitsForOllama(after: failure) {
+                Text(tr("Starts by itself once Ollama is running.", "Ollama를 실행하면 자동으로 요약해요."))
+                    .textRole(.small)
+                    .foregroundStyle(Palette.secondary)
+            }
         }
         // Trying again on one line, the ways out on the next: in one row they ran into each other in
         // a narrow window.
@@ -202,6 +207,9 @@ struct SummaryView: View {
                     navigation.page = .plugins
                 }
             }
+            if waitsForOllama(after: failure) {
+                ActionButton(tr("Turn off automatic summary", "자동 요약 끄기"), kind: .quiet) { summarizer.cancel(recording.id) }
+            }
             // The summary made before is still there, and says so.
             if recording.summary != nil {
                 ActionButton(tr("Show the last summary", "이전 요약 보기"), kind: .quiet) { summarizer.dismiss(recording.id) }
@@ -215,6 +223,11 @@ struct SummaryView: View {
                 .textRole(.small)
                 .foregroundStyle(Palette.secondary)
         }
+    }
+
+    /// Its rule asked for it while Ollama wasn't running, and asks again once it is.
+    private func waitsForOllama(after failure: PluginFailure) -> Bool {
+        failure == .model(.ollamaNotRunning) && recording.summaryWaiting == true
     }
 
     /// The kind of the plugin that made a summary, while that plugin is still there.

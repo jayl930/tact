@@ -173,6 +173,7 @@ extension PluginFailure {
         case .invalidBody: tr("Request body isn't valid JSON", "요청 본문이 올바른 JSON 형식이 아니에요")
         case .invalidResultPath: tr("Invalid response path", "지정한 응답 경로를 읽을 수 없어요")
         case .refused: tr("API key was rejected", "API 키가 올바르지 않아요")
+        case .forbidden: tr("Access was refused. Check the key's permissions.", "접근이 거부됐어요. API 키의 권한을 확인해 주세요.")
         case .notFound: tr("URL not found (404)", "URL을 찾을 수 없어요 (404)")
         case .status(let code, _): tr("Server returned an error (\(code))", "서버 오류가 발생했어요 (\(code))")
         case .redirected: tr("Blocked redirect to another server", "다른 서버로 리디렉션되어 중단했어요")
@@ -185,6 +186,7 @@ extension PluginFailure {
         case .cli(let tool, let failure): failure.title(tool)
         case .model(let failure): failure.title
         case .notSaved: tr("Couldn’t save the summary. Check your free space.", "요약을 저장하지 못했어요. 저장 공간을 확인해 주세요.")
+        case .said(let failure, _): failure.title
         }
     }
 
@@ -192,7 +194,7 @@ extension PluginFailure {
     @MainActor var detail: String? {
         switch self {
         case .network(let message): message
-        case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer): answer.isEmpty ? nil : answer
+        case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer), .said(_, let answer): answer.isEmpty ? nil : answer
         case .cli(let tool, let failure): failure.detail(tool)
         default: nil
         }
@@ -209,8 +211,10 @@ extension ModelFailure {
         case .declined: tr("The model declined to summarize", "모델이 요약을 거절했어요")
         case .busy: tr("Too many requests. Try again in a moment", "요청이 많아 처리하지 못했어요. 잠시 후 다시 시도해 주세요")
         case .noCredit: tr("Check your API usage limit or credit balance", "API 사용 한도나 잔액을 확인해 주세요")
-        case .timedOut(let minutes):
-            tr(minutes == 1 ? "Timed out after 1 minute" : "Timed out after \(minutes) minutes", "\(minutes)분 동안 응답이 없어요")
+        case .timedOut(let seconds) where seconds < 60: tr("Timed out after \(seconds) seconds", "\(seconds)초 동안 응답이 없어요")
+        case .timedOut(let seconds):
+            tr(seconds < 120 ? "Timed out after 1 minute" : "Timed out after \(seconds / 60) minutes", "\(seconds / 60)분 동안 응답이 없어요")
+        case .ollamaServer: tr("Use the Ollama plugin for Ollama.", "Ollama는 Ollama 플러그인으로 연결해 주세요.")
         case .ollamaNotRunning: tr("Ollama isn't running", "Ollama가 실행 중이 아니에요")
         case .ollamaOutdated(let version): tr("Update Ollama (current: \(version))", "Ollama를 업데이트해 주세요 (현재 \(version))")
         }

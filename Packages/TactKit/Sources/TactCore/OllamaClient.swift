@@ -4,7 +4,8 @@ import os
 /// Asks the user's own Ollama for a summary. It talks to this Mac and nowhere else, and never to a model
 /// that Ollama would run in its cloud: a meeting summarized this way doesn't leave the Mac.
 public enum OllamaClient {
-    static let server = "http://127.0.0.1:11434"
+    static let port = 11434
+    static let server = "http://127.0.0.1:\(port)"
     /// The first Ollama that refuses a text that is too long when asked to, instead of cutting it without a word.
     static let oldestVersion = "0.12.6"
     /// For one request. The first one also waits for the model to load.
@@ -21,6 +22,14 @@ public enum OllamaClient {
     /// The models on this Mac that can write, by name. Never ones that run in Ollama's cloud.
     public static func models() async -> Result<[ModelChoice], PluginFailure> {
         await OllamaServer().models()
+    }
+
+    /// Whether an Ollama answers, also one that is too old: that is told when it is asked for a summary.
+    static func isRunning(_ server: OllamaServer = OllamaServer()) async -> Bool {
+        switch await server.problem() {
+        case nil, .model(.ollamaOutdated)?: true
+        default: false
+        }
     }
 
     /// Writes the summary with the user's model: a long meeting in parts, any other in one pass. One
@@ -74,7 +83,8 @@ public enum OllamaClient {
             // Too long is an error, not a summary of what was left of the meeting.
             "truncate": false,
             "shift": false,
-            "keep_alive": chat.isTest ? "5m" : "30m",
+            // Long enough from one question of a summary to the next, and not for long once Tact has quit in between.
+            "keep_alive": "5m",
             "options": options,
         ]
         if chat.thinks {
@@ -83,7 +93,7 @@ public enum OllamaClient {
         return request("/api/chat", body: body, timeout: chat.isTest ? testTimeout : summaryTimeout)
     }
 
-    /// Frees the memory a model takes, instead of holding it for the rest of its half hour.
+    /// Frees the memory a model takes, instead of holding it for the rest of its five minutes.
     static func unloadRequest(_ model: String) -> Result<URLRequest, PluginFailure> {
         request("/api/generate", body: ["model": model, "keep_alive": 0])
     }
@@ -238,15 +248,12 @@ struct OllamaServer: Sendable {
         case .success(let made): ready = made
         case .failure(let failure): return .failure(failure)
         }
-        let answer = await fetch(ready)
-        switch answer {
-        case .failure(.network):
+        return await fetch(ready).mapError { failure in
             // No network is needed to reach this Mac: Ollama isn't there, or quit while it was asked.
-            return .failure(.model(.ollamaNotRunning))
-        case .failure(.timedOut) where ready.timeoutInterval >= 60:
-            return .failure(.model(.timedOut(minutes: Int(ready.timeoutInterval / 60))))
-        case .success, .failure:
-            return answer
+            if case .network = failure {
+                return .model(.ollamaNotRunning)
+            }
+            return ModelClient.timed(failure, after: ready.timeoutInterval)
         }
     }
 
@@ -426,6 +433,8 @@ struct OllamaSummary: Sendable {
             if !waited {
                 waited = true
                 run.progress(.waiting)
+                // The recording or the transcription needs it, for as long as it takes.
+                await freeMemory()
             }
             try? await Task.sleep(for: pause)
         }

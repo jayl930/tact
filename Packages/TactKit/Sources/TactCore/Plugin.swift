@@ -175,7 +175,7 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         switch kind {
         case .model:
             await ModelClient.summarize(model, key: secrets[model.keyName] ?? "", values: values,
-                                        timeout: run.isTest ? ModelClient.testTimeout : ModelClient.summaryTimeout,
+                                        timeout: run.isTest ? ModelClient.testTimeout(of: model.service) : ModelClient.summaryTimeout,
                                         waitsForNetwork: !run.isTest)
         case .ollama:
             await OllamaClient.summarize(ollama, values: values, run: run)

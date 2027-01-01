@@ -189,6 +189,7 @@ final class AppModel {
         summarizer.macIsFree = { [weak recorder, weak queue] in
             recorder?.isRecording != true && queue?.current == nil
         }
+        summarizer.isTranscribing = { [weak queue] in queue?.current?.recordingID == $0 }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in
             queue?.fileName(for: recording, languageName: languageName) ?? "\(recording.title).md"
         }

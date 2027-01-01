@@ -32,6 +32,8 @@ struct ValueTextEditor: NSViewRepresentable {
     @Binding var stored: String
     /// The JSON to send: it also knows `[Text to send]`, and is set in a fixed-width font.
     var json = false
+    /// False where nothing fills values in: `[Title]` is a word like any other then.
+    var hasValues = true
     let language: AppLanguage
     var inserter: ValueInserter?
     /// The cursor is in the box: it gets the ring a field gets.
@@ -40,6 +42,14 @@ struct ValueTextEditor: NSViewRepresentable {
     var label: String?
     /// As tall as its text, up to this many lines; then it scrolls. Without it the frame decides.
     var growsTo: Int?
+
+    /// The text as the box shows it.
+    private var shown: String { hasValues ? PluginTemplate.shown(stored, in: language, body: json) : stored }
+
+    /// What the box shows, as it is kept.
+    private func kept(_ shown: String) -> String {
+        hasValues ? PluginTemplate.stored(shown, body: json) : shown
+    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         guard let growsTo, let width = proposal.width, width.isFinite, let view = nsView.documentView as? NSTextView,
@@ -86,7 +96,7 @@ struct ValueTextEditor: NSViewRepresentable {
         view.isAutomaticSpellingCorrectionEnabled = false
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
-        view.string = PluginTemplate.shown(stored, in: language, body: json)
+        view.string = shown
         view.setAccessibilityLabel(label ?? (json ? tr("Request body", "요청 본문") : PluginTemplate.textName(language)))
         context.coordinator.style(view)
         inserter?.view = view
@@ -101,8 +111,8 @@ struct ValueTextEditor: NSViewRepresentable {
         }
         inserter?.view = view
         // Only a change from outside replaces what is in the box: while typing, the box is ahead.
-        if !view.hasMarkedText(), languageChanged || PluginTemplate.stored(view.string, body: json) != stored {
-            view.string = PluginTemplate.shown(stored, in: language, body: json)
+        if !view.hasMarkedText(), languageChanged || kept(view.string) != stored {
+            view.string = shown
             context.coordinator.style(view)
         }
     }
@@ -123,7 +133,7 @@ struct ValueTextEditor: NSViewRepresentable {
             if !view.hasMarkedText() {
                 style(view)
             }
-            let stored = PluginTemplate.stored(view.string, body: parent.json)
+            let stored = parent.kept(view.string)
             if stored != parent.stored {
                 parent.stored = stored
             }
@@ -140,7 +150,8 @@ struct ValueTextEditor: NSViewRepresentable {
             let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(Palette.text)]
             storage.beginEditing()
             storage.setAttributes(plain, range: NSRange(location: 0, length: (text as NSString).length))
-            for range in PluginTemplate.valueRanges(in: text, language: parent.language, body: parent.json) {
+            let values = parent.hasValues ? PluginTemplate.valueRanges(in: text, language: parent.language, body: parent.json) : []
+            for range in values {
                 storage.addAttribute(.backgroundColor, value: NSColor(Palette.control), range: NSRange(range, in: text))
             }
             storage.endEditing()

@@ -24,12 +24,13 @@ import Testing
     @Test func onlyTheNetworkALimitOrTheTimeKeepAPluginThatWorked() {
         let temporary: [PluginFailure] = [
             .network("The network connection was lost."), .timedOut, .status(429, ""), .cli(.codex, .limit), .cli(.claude, .timedOut(3)),
-            .model(.busy), .model(.noCredit), .model(.timedOut(minutes: 1)), .model(.ollamaNotRunning),
+            .model(.busy), .model(.noCredit), .model(.timedOut(seconds: 60)), .model(.ollamaNotRunning),
+            .said(.model(.busy), "Slow down"),
         ]
         #expect(temporary.allSatisfy(\.isTemporary))
         let others: [PluginFailure] = [
             .refused, .notFound, .status(500, ""), .invalidAddress, .noSummary(""), .cli(.codex, .signedOut), .cli(.claude, .missing),
-            .model(.modelMissing), .model(.ollamaOutdated("0.1.0")),
+            .model(.modelMissing), .model(.ollamaOutdated("0.1.0")), .forbidden, .said(.forbidden, "No access"),
         ]
         #expect(!others.contains(where: \.isTemporary))
     }

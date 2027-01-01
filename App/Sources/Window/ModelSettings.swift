@@ -183,7 +183,9 @@ struct ModelSettings: View {
         .layoutPriority(1)
         Spacer(minLength: 0)
             .layoutPriority(-1)
-        if !canLoad {
+        if let refused = connection.addressFailure {
+            PluginRowHint(text: refused.title, warning: true)
+        } else if !canLoad {
             PluginRowHint(text: connection.service == .custom ? tr("Enter URL to load", "서버 주소 입력 후 표시")
                 : tr("Enter API key to load", "API 키 입력 후 표시"))
         } else if loading != nil {
