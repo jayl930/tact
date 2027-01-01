@@ -226,8 +226,7 @@ struct SettingsPage: View {
             row(tr("Don’t ask for", "묻지 않는 앱")) { UnaskedApps(apps: $settings.unaskedApps) }
         }
         row(tr("Hide meeting question after", "회의 질문 표시 시간"),
-            note: tr("Tact asks which meeting it was after you stop. Without an answer, the question goes away.",
-                     "정지 후 어떤 회의였는지 묻는 질문이에요. 이 시간 동안 답하지 않으면 사라져요.")) {
+            note: tr("Tact asks “Which meeting was this?” after you stop.", "“어떤 회의였나요?”에 답하지 않으면 사라져요.")) {
             SegmentedOrMenu(selection: $settings.questionTime, options: AppSettings.QuestionTime.allCases,
                             label: tr("Hide meeting question after", "회의 질문 표시 시간"),
                             compact: rowIsNarrow(keepRowWidth, english: 560, korean: 420), menuWidth: 140) { $0.title }
