@@ -84,8 +84,6 @@ final class PopoverModel {
     @ObservationIgnored var reopen: (() -> Void)?
     /// The recording these cards ask about, with what they have put in it. See `MeetingQuestion.swift`.
     @ObservationIgnored var askedRecording: AskedRecording?
-    /// When something was last done at the question.
-    @ObservationIgnored var lastUsed = Date()
     @ObservationIgnored var lastSwipe = Date.distantPast
 
     init(app: AppModel, role: Role, loop: MeetingLoop, startedAt: Date? = nil) {

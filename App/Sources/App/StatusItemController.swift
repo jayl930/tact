@@ -225,6 +225,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
                 guard let self, self.panel.isVisible, event.window === self.panel else {
                     return false
                 }
+                self.popoverModel.question?.use()
                 if event.type == .leftMouseDown || event.type == .rightMouseDown {
                     guard self.isOutsidePopover(event) else {
                         // A click on a button doesn't end that by itself.

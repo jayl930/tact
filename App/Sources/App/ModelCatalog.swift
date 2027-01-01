@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import Observation
 import os
-import Synchronization
 import TactCore
 import TactEngineKit
 
@@ -97,6 +96,7 @@ final class ModelStore {
         fileprivate var started: (at: Date, received: Int64)?
 
         var fraction: Double { total > 0 ? Double(received) / Double(total) : 0 }
+        var isComplete: Bool { total > 0 && received >= total }
 
         /// Nil until there is enough to go by.
         var secondsLeft: Double? {
@@ -126,6 +126,8 @@ final class ModelStore {
     /// The last download didn't start or failed because the disk is too full, not because of the connection.
     private(set) var shortage: ModelShortage?
     var outOfSpace: Bool { shortage != nil }
+    /// The downloads under way, by model id, to cancel them.
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     /// Bumped whenever files change, so views re-read what is installed.
     private var changes = 0
 
@@ -370,7 +372,7 @@ final class ModelStore {
             Download(received: $0.received, total: $0.total)
         } ?? Download(received: before, total: whole)
         let partial = partial(file)
-        Task {
+        tasks[key] = Task {
             // Keeps the Mac awake until all of it is in place.
             let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a model")
             defer { ProcessInfo.processInfo.endActivity(activity) }
@@ -385,9 +387,17 @@ final class ModelStore {
                     try? FileManager.default.removeItem(at: temp)
                     throw EngineError.failed("The downloaded file was damaged.")
                 }
+                try Task.checkCancellation()
                 try await Task.detached(priority: .utility) { try install(temp) }.value
                 try? FileManager.default.removeItem(at: temp)
+                // Its next part isn't started either.
+                if !isInstalled(key) {
+                    try Task.checkCancellation()
+                }
                 installed = true
+            } catch where Task.isCancelled {
+                // What is gone on with at the next launch goes by what has arrived, so none of it stays.
+                discard(key)
             } catch {
                 logger.error("Download failed: \(error.localizedDescription, privacy: .public)")
                 // Unpacking needs room too, after all has arrived. With enough, what the speaker models found stays.
@@ -395,11 +405,30 @@ final class ModelStore {
                 stopped[key] = downloading[key] ?? Download()
             }
             downloading[key] = nil
+            tasks[key] = nil
             changes += 1
             onChange?()
             if installed {
                 then?()
             }
+        }
+    }
+
+    /// Ends a download as if it had never been started. Not once all has arrived: it is put in place then.
+    func cancel(_ id: String) {
+        if downloading[id]?.isComplete == false {
+            tasks[id]?.cancel()
+        }
+    }
+
+    /// Removes what has arrived of a model, but never one that works, as while only its own file was on the way.
+    private func discard(_ id: String) {
+        guard isInstalled(id) else {
+            delete(id)
+            return
+        }
+        for file in ModelCatalog.info(id).files {
+            try? FileManager.default.removeItem(at: partial(file))
         }
     }
 
@@ -449,121 +478,16 @@ final class ModelStore {
     }
 
     private nonisolated static func sha256(of file: URL) async throws -> String {
-        try await Task.detached(priority: .utility) {
+        let hashing = Task.detached(priority: .utility) {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             var hasher = SHA256()
             while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty {
+                try Task.checkCancellation()
                 hasher.update(data: chunk)
             }
             return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        }.value
-    }
-}
-
-/// One download into a file that may hold its start already, reporting as it goes.
-private final class FileDownload: NSObject, URLSessionDataDelegate, Sendable {
-    private struct State {
-        var continuation: CheckedContinuation<Void, any Error>?
-        var handle: FileHandle?
-        var received: Int64 = 0
-        var total: Int64 = 0
-        var failure: (any Error)?
-        var lastReport: ContinuousClock.Instant?
-    }
-
-    private let state = Mutex(State())
-    private let file: URL
-    private let have: Int64
-    private let progress: @Sendable (_ received: Int64, _ total: Int64) -> Void
-
-    init(file: URL, have: Int64, progress: @escaping @Sendable (_ received: Int64, _ total: Int64) -> Void) {
-        self.file = file
-        self.have = have
-        self.progress = progress
-    }
-
-    func run(_ task: URLSessionDataTask) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            state.withLock { $0.continuation = continuation }
-            task.delegate = self
-            task.resume()
         }
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        dataTask: URLSessionDataTask,
-        didReceive response: URLResponse
-    ) async -> URLSession.ResponseDisposition {
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let expected = max(response.expectedContentLength, 0)
-        do {
-            switch status {
-            case 206:
-                // The rest of the file, after what is in it.
-                let handle = try FileHandle(forWritingTo: file)
-                try handle.seekToEnd()
-                state.withLock { $0.handle = handle; $0.received = have; $0.total = have + expected }
-            case 200:
-                // The whole file: the server ignored the range, or there was nothing yet.
-                let handle = try FileHandle(forWritingTo: file)
-                try handle.truncate(atOffset: 0)
-                state.withLock { $0.handle = handle; $0.received = 0; $0.total = expected }
-            case 416:
-                // Asked for bytes past the end: the file is all there. The checksum decides.
-                return .cancel
-            default:
-                throw EngineError.failed("The server refused the download.")
-            }
-        } catch {
-            state.withLock { $0.failure = error }
-            return .cancel
-        }
-        return .allow
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let now = ContinuousClock.now
-        let report: (Int64, Int64)? = state.withLock { state in
-            guard let handle = state.handle, state.failure == nil else {
-                return nil
-            }
-            do {
-                try handle.write(contentsOf: data)
-            } catch {
-                state.failure = error
-                dataTask.cancel()
-                return nil
-            }
-            state.received += Int64(data.count)
-            // Data comes every few kilobytes; ten updates a second are plenty for the bar.
-            guard state.lastReport.map({ now - $0 >= .milliseconds(100) }) ?? true || state.received == state.total else {
-                return nil
-            }
-            state.lastReport = now
-            return state.total > 0 ? (state.received, state.total) : nil
-        }
-        if let report {
-            progress(report.0, report.1)
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let state = state.withLock { state in
-            try? state.handle?.close()
-            state.handle = nil
-            return state
-        }
-        let status = (task.response as? HTTPURLResponse)?.statusCode
-        if let failure = state.failure {
-            state.continuation?.resume(throwing: failure)
-        } else if status == 416 {
-            state.continuation?.resume()
-        } else if let error {
-            state.continuation?.resume(throwing: error)
-        } else {
-            state.continuation?.resume()
-        }
+        return try await withTaskCancellationHandler { try await hashing.value } onCancel: { hashing.cancel() }
     }
 }

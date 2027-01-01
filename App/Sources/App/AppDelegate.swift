@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let statusItem = StatusItemController(model: model, popover: popover, updates: updates, actions: actions)
         self.statusItem = statusItem
+        model.queue.onNoAnswer = { [weak statusItem] in statusItem?.endTyping() }
         makeCards(model: model, popover: popover, statusItem: statusItem)
         window = MainWindowController(model: model, updates: updates, actions: actions, navigation: navigation)
         openClickedNotes(model: model, actions: actions)

@@ -31,7 +31,18 @@ struct ModelControl: View {
                 }
             }
         } else if let download = models.downloading[model.id], !used || !models.isInstalled(model.id) {
-            bar(amount(download), fraction: download.fraction)
+            HStack(spacing: 10) {
+                bar(amount(download), fraction: download.fraction)
+                // The one in use is needed.
+                if !used {
+                    CancelButton {
+                        SecondClick.ignore()
+                        models.cancel(model.id)
+                    }
+                    .disabled(download.isComplete)
+                    .opacity(download.isComplete ? 0.5 : 1)
+                }
+            }
         } else if used {
             Text(tr("In use", "사용 중"))
                 .textRole(.secondary)

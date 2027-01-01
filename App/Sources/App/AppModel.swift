@@ -102,7 +102,7 @@ final class AppModel {
             language: { .current }, copyAudio: FileCopy.copy
         )
         self.fileTeaching = TeachingSession(teacher: voices)
-        connectFileNames()
+        connectQueue()
         connectSummaries()
         tellFailures()
         connectModels()
@@ -193,10 +193,12 @@ final class AppModel {
         presentation.apply(hides: recording && switches.presentation(in: meetingID), for: meetingID)
     }
 
-    /// Files are named in the app's language and the way Settings says.
-    private func connectFileNames() {
+    /// Files are named in the app's language and the way Settings says, and it says how long is asked about a recording.
+    private func connectQueue() {
         queue.appLanguage = settings.appLanguage
         queue.defaultFileName = settings.fileName
+        queue.answerTime = settings.questionTime.seconds
+        settings.onQuestionTimeChange = { [weak queue] in queue?.answerTime = $0.seconds }
         settings.onFileNameChange = { [weak queue] template in
             queue?.defaultFileName = template
         }

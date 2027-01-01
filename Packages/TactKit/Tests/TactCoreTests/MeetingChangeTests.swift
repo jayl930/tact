@@ -119,7 +119,7 @@ private struct NoEngine: Engine {
         world.queue.hold(world.id)
         #expect(world.queue.held == world.id)
         let held = try #require(world.library.recordings.first)
-        #expect((held.nextAttemptAt ?? .distantPast) > Date().addingTimeInterval(100))
+        #expect((held.nextAttemptAt ?? .distantPast) > Date().addingTimeInterval(170))
         #expect(world.queue.canAnswer(held))
 
         try world.queue.answer(world.id, with: MeetingAnswer(meetingID: world.design.id, title: "Design", mode: .online, language: "en",
@@ -145,8 +145,8 @@ private struct NoEngine: Engine {
         #expect(world.recording?.meetingID == world.weekly.id)
     }
 
-    /// Waiting on its own, it needs no holding, and can be answered whenever.
-    @Test func aWaitingRecordingIsNotHeld() throws {
+    /// Waiting on its own, it is asked about all the same, and can be answered on its page ever after.
+    @Test func aWaitingRecordingIsAskedAboutAndGoesOnWaiting() throws {
         let world = try make()
         try world.library.update(world.id) {
             $0.result = nil
@@ -154,7 +154,9 @@ private struct NoEngine: Engine {
             $0.status = .waiting
         }
         world.queue.hold(world.id)
-        #expect(world.queue.held == nil)
+        #expect(world.queue.held == world.id && world.recording?.nextAttemptAt == nil)
+        world.queue.letGo(world.id)
+        #expect(world.queue.held == nil && world.recording?.status == .waiting)
         #expect(try world.queue.canAnswer(#require(world.library.recordings.first)))
     }
 

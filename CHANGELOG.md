@@ -26,7 +26,7 @@ The notes of a version are also what people see when Tact offers the update.
 - A microphone or system audio that stops during a pause is started again before you resume.
 - When a recording can't start or ends by itself, the menu bar window opens and says why. Nothing opens in Presentation Mode.
 - If you stop before any sound came in, the card keeps the name, people and settings you picked.
-- The name and people you enter after a recording stay with the note even if you don't press ✓. That question waits at most five minutes after you last used it.
+- The name and people you enter after a recording stay with the note even if you don't press ✓. Without an answer, the question goes away after three minutes, and the recording is transcribed when it would have been. In Settings under Recording you can choose 1, 5 or 10 minutes instead.
 
 ### Transcription
 
@@ -72,6 +72,7 @@ The notes of a version are also what people see when Tact offers the update.
 - Choose your own record shortcut in General. It is ⌥⇧R until you change it.
 - Send feedback in About opens a new issue on GitHub.
 - Switching to a model that has to be optimized first no longer locks Tact. The current one stays in use until the new one is ready.
+- Cancel a model download in Settings. What arrived is removed.
 - Model downloads go on by themselves after a short loss of the connection, and keep the Mac awake.
 - Locate on the Folders page takes the folder's files along. A folder you add in the intro is where notes are saved from then on.
 
