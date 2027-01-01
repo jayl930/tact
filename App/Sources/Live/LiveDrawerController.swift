@@ -148,13 +148,17 @@ final class LiveDrawerController {
         geometry = current
         present()
         window.orderFrontRegardless()
+        BackgroundCursor.allow(true)
     }
 
     private func hide() {
         next?.cancel()
         let isLoose = drag?.hasMoved == true || isGliding
         endDrag()
+        // While Tact may still set it: over another app the resize cursor would stay.
+        showCursor(nil)
         guard window.isVisible else {
+            BackgroundCursor.allow(false)
             return
         }
         guard Motion.drawer != nil, !isLoose, drawer.state.isOut else {
@@ -172,6 +176,7 @@ final class LiveDrawerController {
         stopGliding()
         stopMonitors()
         showCursor(nil)
+        BackgroundCursor.allow(false)
         still { drawer.state = DrawerState() }
     }
 
@@ -509,7 +514,11 @@ extension LiveDrawerController {
 
     /// Shows what the pointer can take hold of, and lets it through where the window is empty.
     private func followPointer() {
-        guard window.isVisible, !window.isFadingOut, drag == nil else {
+        guard drag == nil else {
+            return
+        }
+        guard window.isVisible, !window.isFadingOut else {
+            showCursor(nil)
             return
         }
         let pointer = NSEvent.mouseLocation
