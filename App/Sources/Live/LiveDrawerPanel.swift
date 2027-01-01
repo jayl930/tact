@@ -15,6 +15,9 @@ final class LiveDrawerPanel: MenuBarPanel {
         super.init()
         // It stays where it is when Mission Control moves the windows, and isn't one to switch to.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // It slides out by itself. With macOS's own on top, one that is shown again right after stayed unseen for
+        // a quarter of a second.
+        animationBehavior = .none
         // Said outright, though it is so already: until then macOS lets clicks through a see-through window
         // by what is drawn in it, and one on the bar went to the app below.
         ignoresMouseEvents = false

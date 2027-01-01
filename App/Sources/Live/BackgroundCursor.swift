@@ -13,15 +13,22 @@ enum BackgroundCursor {
     private typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
 
     private static let functions = findFunctions()
-    /// What was asked for last.
-    private static var isOn = false
 
-    /// Lets Tact set the cursor while another app is in front, or stops that.
-    static func allow(_ isAllowed: Bool) {
-        guard isAllowed != isOn, let functions else {
+    /// Sets the cursor, also while another app is in front.
+    ///
+    /// The switch is on for this one call only. AppKit sets the arrow by itself when the pointer leaves the
+    /// window, before it tells the window so, and with the switch still on that arrow would stay over the text
+    /// of the app in front.
+    static func set(_ cursor: NSCursor) {
+        allow(true)
+        cursor.set()
+        allow(false)
+    }
+
+    private static func allow(_ isAllowed: Bool) {
+        guard let functions else {
             return
         }
-        isOn = isAllowed
         let connection = functions.connection()
         // A refusal changes nothing: the arrow stays, as without the switch.
         _ = functions.set(connection, connection, "SetsCursorInBackground" as CFString, NSNumber(value: isAllowed))

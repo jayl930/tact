@@ -208,6 +208,160 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(mic?.start == 13)
     }
 
+    // MARK: The other side heard through the speakers
+
+    private var remote: LiveLine { line(.system, 10, 14, "다음 주 화요일까지 파출소에 보고서를 보내 드리겠습니다") }
+    /// The same sound, with a word the mic heard wrong.
+    private var echo: LiveLine { line(.mic, 10.1, 14.1, "다음 주 화요일까지 탈출소에 보고서를 보내드리겠습니다") }
+
+    @Test func anEchoThatIsTranscribedFirstIsNeverShown() {
+        // The other side is over already, or its last batch of sound is still on its way.
+        for end in [14.2, nil] {
+            var lines = LiveLines()
+            let (remote, echo) = (remote, echo)
+            lines.expect(from: 9.8, to: nil)
+            lines.expect(from: 9.8, to: end)
+            lines.add(echo)
+            #expect(lines.isWaiting(echo.id))
+            #expect(lines.lines.isEmpty)
+            lines.expect(from: 9.8, to: 14.2)
+            #expect(lines.lines.isEmpty)
+            lines.add(remote)
+            #expect(lines.lines.map(\.id) == [remote.id])
+            #expect(!lines.isWaiting(echo.id))
+        }
+    }
+
+    @Test func anEchoThatIsTranscribedLastIsNeverShown() {
+        var lines = LiveLines()
+        let (remote, echo) = (remote, echo)
+        lines.expect(from: 9.8, to: 14.2)
+        lines.add(remote)
+        // The other side goes on.
+        lines.expect(from: 14.7, to: nil)
+        lines.add(echo)
+        #expect(!lines.isWaiting(echo.id))
+        #expect(lines.lines.map(\.id) == [remote.id])
+    }
+
+    @Test func nothingWaitsWhileTheOtherSideIsSilent() {
+        var lines = LiveLines()
+        lines.add(line(.mic, 1, 3, "아직 아무도 말하지 않았어요"))
+        #expect(lines.lines.count == 1)
+        // Right after the other side, whose line is still to come, and right before it goes on.
+        lines.expect(from: 4, to: 8)
+        lines.expect(from: 9.6, to: nil)
+        lines.add(line(.mic, 7.6, 10, "네 그렇게 하시죠"))
+        #expect(lines.lines.count == 2)
+        // A noise became no line.
+        lines.expect(from: 9.6, to: 12)
+        lines.expect(from: 20, to: nil)
+        lines.expect(from: 20, to: 20)
+        lines.add(line(.mic, 20, 22, "이제 시작할까요"))
+        #expect(lines.lines.count == 3)
+    }
+
+    @Test func aLineShowsAtOnceWhenTheOtherSideBecomesNone() {
+        var lines = LiveLines()
+        lines.expect(from: 10, to: 14)
+        lines.add(line(.mic, 10, 13, "저는 반대합니다"))
+        #expect(lines.lines.isEmpty)
+        lines.expect(from: 10, to: 10)
+        #expect(lines.lines.count == 1)
+    }
+
+    @Test func soundThatBrokeOffHoldsNothingUpForLong() {
+        var lines = LiveLines()
+        lines.expect(from: 10, to: nil)
+        lines.add(line(.mic, 21, 24, "소리가 안 들려요"))
+        #expect(lines.lines.isEmpty)
+        lines.add(line(.mic, 24, 26, "제 말 들리세요"))
+        #expect(lines.lines.count == 1)
+    }
+
+    @Test func bothShowWhenTheySayDifferentThingsAtOnce() {
+        var lines = LiveLines()
+        let remote = remote
+        let mine = line(.mic, 9.5, 13, "잠깐만요 그건 제가 먼저 말씀드릴게요")
+        let short = line(.mic, 13.3, 13.9, "네")
+        lines.expect(from: 9.8, to: nil)
+        lines.add(mine)
+        lines.add(short)
+        #expect(lines.lines.isEmpty)
+        lines.add(remote)
+        #expect(lines.lines.map(\.id) == [mine.id, remote.id, short.id])
+    }
+
+    @Test func aWaitingLineComesWithWhoSaidItAndWithoutTheEchoInIt() {
+        var lines = LiveLines()
+        let speaker = LiveSpeaker(session: UUID(), track: .mic, index: 0)
+        var mixed = line(.mic, 10, 16, "보고서를 보내 드리겠습니다 저희는 내일 확인할게요")
+        mixed.wordStarts = [10, 11, 11.5, 13, 14, 15]
+        lines.expect(from: 9.8, to: 12.7)
+        lines.add(mixed)
+        lines.tell(speaker, line: mixed.id)
+        #expect(lines.lines.isEmpty)
+        lines.add(line(.system, 9.8, 12.5, "보고서를 보내 드리겠습니다"))
+        #expect(lines.lines.last?.text == "저희는 내일 확인할게요")
+        #expect(lines.lines.last?.speaker == speaker)
+    }
+
+    @Test func aLineWaitsOnlySoLongForTheOtherSide() async {
+        let live = LiveTranscript(engine: engine, patience: 0.2)
+        live.begin(job, mode: .online)
+        let tell = engine.sessions[0].onEvent
+        let (remote, echo) = (remote, echo)
+        let told = ContinuousClock.now
+        tell(.coming(start: 9.8, end: nil))
+        tell(.line(echo))
+        await until { live.lines.map(\.id) == [echo.id] }
+        #expect(ContinuousClock.now - told >= .milliseconds(200))
+        // Late, the other side's line still takes the place of its echo.
+        tell(.line(remote))
+        await until { live.lines.map(\.id) == [remote.id] }
+    }
+
+    @Test func aWaitingLineIsKeptWhenTheTextStops() async {
+        // Captions are switched off, the Mac is too warm, or the helper went away.
+        let stops: [(LiveTranscript, (LiveEvent) -> Void) -> Void] = [
+            { live, _ in live.setResting(true) },
+            { live, _ in live.setTooWarm(true) },
+            { _, tell in tell(.crashed) },
+            { _, tell in tell(.failed("x")) }
+        ]
+        for stop in stops {
+            let live = LiveTranscript(engine: engine, restartDelay: 60, patience: 60)
+            live.begin(job, mode: .online)
+            guard let tell = engine.sessions.last?.onEvent else {
+                return
+            }
+            tell(.coming(start: 9.8, end: nil))
+            tell(.line(echo))
+            tell(.ready)
+            await until { live.state == .listening }
+            #expect(live.lines.isEmpty)
+            stop(live, tell)
+            await until { live.lines.count == 1 }
+            live.end()
+            #expect(live.lines.isEmpty)
+        }
+    }
+
+    @Test func aPauseLeavesAWaitingLineItsTime() async {
+        let live = LiveTranscript(engine: engine, patience: 0.2)
+        live.begin(job, mode: .online)
+        let tell = engine.sessions[0].onEvent
+        let told = ContinuousClock.now
+        tell(.coming(start: 9.8, end: nil))
+        tell(.line(echo))
+        tell(.ready)
+        // The line is in by now, and waits.
+        await until { live.state == .listening }
+        live.pause()
+        await until { live.lines.count == 1 }
+        #expect(ContinuousClock.now - told >= .milliseconds(200))
+    }
+
     @Test func whoSpeaksComesInWithItsSession() async {
         let minsu = Person(name: "김민수", colorIndex: 0)
         let live = LiveTranscript(engine: engine, restartDelay: 0, person: { $0 == minsu.id ? minsu : nil })

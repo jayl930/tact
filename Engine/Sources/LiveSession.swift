@@ -19,6 +19,7 @@ final class LiveSession: @unchecked Sendable {
         var state: OpaquePointer
         var cutter: LivePieceCutter
         var isSpeaking = false
+        var outlook = LiveOutlook()
     }
 
     /// Audio that starts this much away from where the last ended, in seconds, isn't its continuation.
@@ -168,7 +169,7 @@ final class LiveSession: @unchecked Sendable {
         }
         let probabilities = Array(UnsafeBufferPointer(start: found, count: Int(count)))
         let pieces = ear.cutter.add(audio.samples, probabilities: probabilities)
-        note(&ear, on: audio.track)
+        note(&ear, pieces, on: audio.track)
         ears[audio.track] = ear
         pieces.forEach { queue(LiveBacklog.Entry(track: audio.track, piece: $0)) }
     }
@@ -187,17 +188,22 @@ final class LiveSession: @unchecked Sendable {
         }
         let piece = ear.cutter.finish(nextStart: nextStart)
         t2_silero_state_reset(ear.state)
-        note(&ear, on: track)
+        note(&ear, piece.map { [$0] } ?? [], on: track)
         ears[track] = ear
         if let piece {
             queue(LiveBacklog.Entry(track: track, piece: piece))
         }
     }
 
-    private func note(_ ear: inout Ear, on track: TrackKind) {
+    /// Before the pieces are queued, so a line never comes ahead of the word that it is to come.
+    private func note(_ ear: inout Ear, _ pieces: [LivePiece], on track: TrackKind) {
         if ear.cutter.isSpeaking != ear.isSpeaking {
             ear.isSpeaking = ear.cutter.isSpeaking
             send(.speaking(track, ear.isSpeaking))
+        }
+        // The mic may hear it from the speakers too. A dictation has no other side.
+        if track == .system, !isTyping {
+            ear.outlook.note(pieces, speakingSince: ear.cutter.speakingSince).forEach(send)
         }
     }
 
@@ -206,7 +212,7 @@ final class LiveSession: @unchecked Sendable {
         // Also for pieces that become no text: they too tell how someone sounds.
         voices?.hear(entry)
         let dropped = backlog.withLock { $0.add(entry) }
-        dropped.forEach { voices?.leaveOut($0) }
+        dropped.forEach { leaveOut($0) }
         if !dropped.isEmpty {
             logger.warning("Live text can't keep up: \(dropped.count) pieces left out")
         }
@@ -240,7 +246,7 @@ final class LiveSession: @unchecked Sendable {
             let heard = try T2Runtime.shared.transcribeLive(request, cancel: ended)
             failures = 0
             guard var said = heard else {
-                voices?.leaveOut(next.id)
+                leaveOut(next)
                 return
             }
             if let another = language.secondTry(for: said.text, seconds: seconds),
@@ -265,13 +271,21 @@ final class LiveSession: @unchecked Sendable {
         } catch is CancellationError {
             return
         } catch {
-            voices?.leaveOut(next.id)
+            leaveOut(next)
             logger.error("A piece of live text failed: \(error.localizedDescription, privacy: .public)")
             failures += 1
             // A dictation would have a hole in it.
             if isTyping || failures == Self.failuresBeforeGivingUp {
                 fail(error.localizedDescription)
             }
+        }
+    }
+
+    /// The piece becomes no line, so nothing waits for it.
+    private func leaveOut(_ entry: LiveBacklog.Entry) {
+        voices?.leaveOut(entry.id)
+        if entry.track == .system, !isTyping {
+            send(.coming(start: entry.piece.start, end: entry.piece.start))
         }
     }
 

@@ -205,15 +205,60 @@ import Testing
             LiveBacklog.Entry(track: track, piece: LivePiece(start: start, samples: [Float](repeating: 0, count: seconds * 16_000)))
         }
         let first = entry(0, seconds: 10, .mic)
+        let second = entry(5, seconds: 10, .system)
         #expect(backlog.add(first).isEmpty)
-        #expect(backlog.add(entry(5, seconds: 10, .system)).isEmpty)
-        #expect(backlog.add(entry(10, seconds: 5, .mic)) == [first.id])
-        #expect(backlog.next()?.piece.start == 5)
+        #expect(backlog.add(second).isEmpty)
+        #expect(backlog.add(entry(10, seconds: 5, .mic)) == [first])
+        // With its track and its start: a line that was told to come has to be taken back.
+        #expect(backlog.add(entry(15, seconds: 10, .mic)) == [second])
         #expect(backlog.next()?.piece.start == 10)
+        #expect(backlog.next()?.piece.start == 15)
         #expect(backlog.next() == nil)
         // One alone is always worth trying.
         #expect(backlog.add(entry(20, seconds: 30, .mic)).isEmpty)
         #expect(backlog.next()?.piece.start == 20)
+    }
+
+    /// What is told about the lines to come, window by window.
+    private func outlook(_ cutter: inout LivePieceCutter, _ parts: [(Float, Double)]) -> [LiveEvent] {
+        var outlook = LiveOutlook()
+        return parts.flatMap { part in
+            (0..<windows(part.1)).flatMap { _ -> [LiveEvent] in
+                let pieces = cutter.add([Float](repeating: 0, count: Self.window), probabilities: [part.0])
+                return outlook.note(pieces, speakingSince: cutter.speakingSince)
+            }
+        }
+    }
+
+    @Test func aLineToComeIsToldAsItsSpeechBeginsAndEnds() {
+        var cutter = LivePieceCutter()
+        let events = outlook(&cutter, [(0, 1.6), (0.9, 3.2), (0, 0.8)])
+        #expect(events == [.coming(start: 1.35, end: nil), .coming(start: 1.35, end: 1.35 + 3.7)])
+    }
+
+    @Test func aNoiseIsTakenBack() {
+        var cutter = LivePieceCutter()
+        let events = outlook(&cutter, [(0, 1.6), (0.9, 0.16), (0, 2)])
+        #expect(events == [.coming(start: 1.35, end: nil), .coming(start: 1.35, end: 1.35)])
+    }
+
+    @Test func nonstopSpeechTellsEachOfItsLines() {
+        var cutter = LivePieceCutter()
+        let events = outlook(&cutter, [(0.9, 11.2), (0.4, 0.032), (0.9, 4), (0, 0.8)])
+        #expect(events.count == 4)
+        guard case .coming(0, nil) = events[0], case .coming(0, let cut?) = events[1] else {
+            Issue.record("\(events)")
+            return
+        }
+        // The rest goes on right where the first was cut.
+        #expect(events[2] == .coming(start: cut, end: nil))
+    }
+
+    @Test func aPieceThatBeganAndEndedInOneBatchIsToldToo() {
+        var outlook = LiveOutlook()
+        let piece = LivePiece(start: 2, samples: [Float](repeating: 0, count: 16_000))
+        #expect(outlook.note([piece], speakingSince: 4) == [.coming(start: 2, end: 3), .coming(start: 4, end: nil)])
+        #expect(outlook.note([], speakingSince: 4).isEmpty)
     }
 
     @Test func audioAndEventsSurviveTheTrip() throws {
@@ -221,7 +266,8 @@ import Testing
         #expect(LiveAudio(track: .system, start: 1.5, data: audio.data) == audio)
         #expect(LiveAudio(track: .mic, start: 0, data: Data()).samples.isEmpty)
         let line = LiveLine(track: .mic, start: 1, end: 2, text: "네 그럼요", wordStarts: [1, 1.5])
-        for event in [LiveEvent.ready, .speaking(.system, true), .line(line), .failed("x")] {
+        for event in [LiveEvent.ready, .speaking(.system, true), .coming(start: 1.35, end: nil),
+                      .coming(start: 1.35, end: 5.05), .line(line), .failed("x")] {
             #expect(try EngineCoding.decode(LiveEvent.self, from: EngineCoding.encode(event)) == event)
         }
     }

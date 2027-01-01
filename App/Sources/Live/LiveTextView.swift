@@ -34,6 +34,13 @@ struct LiveTextView: View {
         var note: String?
     }
 
+    /// All that the text's length comes from, in a panel of one size.
+    private struct Words: Equatable {
+        var said: Said
+        var hasDots: Bool
+        var note: String?
+    }
+
     /// Someone talks, and nothing new came since this line.
     private struct Wait: Equatable {
         var last: LiveLine.ID?
@@ -55,6 +62,8 @@ struct LiveTextView: View {
     @State private var start = 0
     /// Only the last lines are drawn while the panel is resized, see `LiveLook.recent`.
     @State private var drawsFew = false
+    /// The text when the last resize ended, see `isHeld`.
+    @State private var resized: Words?
     /// It has waited for long enough to show the dots.
     @State private var waited: Wait?
     /// Lines that come from now on are new, and fade in.
@@ -64,6 +73,9 @@ struct LiveTextView: View {
 
     /// How far down from the top the text fades.
     private static let fade: CGFloat = 26
+    /// How far up from the bottom it fades while it is scrolled back. The lowest panel still has a whole line
+    /// between the two.
+    private static let lowerFade: CGFloat = 16
 
     var body: some View {
         let said = said
@@ -74,11 +86,16 @@ struct LiveTextView: View {
         GeometryReader { space in
             text(shown, tail, height: space.size.height)
         }
-        // Old lines fade away under the top.
+        // Old lines fade away under the top, and scrolled back, the next ones at the bottom.
         .mask {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
-                Color.black
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.lowerFade)
+                }
+                // Not `isAtEnd`: that is false for a moment whenever a new line rolls in.
+                .overlay { Color.black.opacity(follows ? 1 : 0).animation(Motion.swap, value: follows) }
             }
         }
         .padding(.top, 12)
@@ -131,14 +148,16 @@ struct LiveTextView: View {
             }
             // Scrolled back to the start, the first line is clear of the fade.
             .padding(.top, Self.fade)
-            .frame(maxWidth: .infinity, minHeight: height, alignment: .bottomLeading)
+            // As tall as its box during a resize that follows: lines that don't fit are out at the top, and the
+            // end is in its place in the same frame, with nothing to scroll there.
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: drawsFew ? height : nil, alignment: .bottomLeading)
             .animation(drawer.isResizing ? nil : Motion.roll, value: tail)
         }
         .scrollIndicators(.never)
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         // Held at its end while its box changes, in the same frame. Otherwise a new line rolls in.
-        .defaultScrollAnchor(follows && drawer.isResizing ? .bottom : nil, for: .sizeChanges)
+        .defaultScrollAnchor(isHeld ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: LiveSight.self) { geometry in
             LiveSight(top: geometry.visibleRect.minY, height: geometry.visibleRect.height,
                       length: geometry.contentSize.height, width: geometry.visibleRect.width)
@@ -225,6 +244,7 @@ struct LiveTextView: View {
         if drawsFew != draws {
             atOnce {
                 drawsFew = draws
+                resized = draws ? nil : words
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -232,6 +252,14 @@ struct LiveTextView: View {
         if follows, !drawer.isResizing {
             roll()
         }
+    }
+
+    private var words: Words { Words(said: said, hasDots: hasDots, note: note) }
+
+    /// Held at its end: during a resize, and after it until something new comes, because the lines that were
+    /// left out come back then.
+    private var isHeld: Bool {
+        follows && (drawer.isResizing || drawsFew || resized == words)
     }
 
     private func atOnce(_ change: () -> Void) {
@@ -318,8 +346,8 @@ private struct LiveLineView: View {
                 .padding(.vertical, 2)
                 .foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-                .opacity(isIn ? row.strength : 0)
-                .animation(Motion.line, value: isIn ? row.strength : 0)
+                // Only this: in a resize its words went to their new places slowly, over the next line.
+                .animation(Motion.line) { $0.opacity(isIn ? row.strength : 0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { isIn = true }
@@ -349,8 +377,7 @@ private struct LiveNameView: View {
             // The last point is under it.
             .frame(height: CGFloat(LiveLook.labelHeight) - 1)
             .padding(.bottom, 1)
-            .opacity(isIn ? 0.55 : 0)
-            .animation(Motion.line, value: isIn)
+            .animation(Motion.line) { $0.opacity(isIn ? 0.55 : 0) }
             .onAppear { isIn = true }
     }
 }

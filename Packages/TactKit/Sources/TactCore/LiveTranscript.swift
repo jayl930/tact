@@ -23,8 +23,9 @@ public final class LiveTranscript {
         case unavailable
     }
 
-    /// Every line so far, in the order it was said. A line can still be shortened or go when it turns out
-    /// to be the other side heard through the speakers.
+    /// Every line so far, in the order it was said. A mic line said while the Mac played speech waits a moment
+    /// for the text of that: it may be the same words, heard through the speakers. When that takes longer, a
+    /// line can still be shortened or go.
     public var lines: [LiveLine] { store.lines }
     /// Where someone is talking right now: their line comes when they pause.
     public private(set) var speaking: Set<TrackKind> = []
@@ -49,19 +50,24 @@ public final class LiveTranscript {
     @ObservationIgnored private var lastCrash: Date?
     @ObservationIgnored private let engine: any LiveEngine
     @ObservationIgnored private let restartDelay: Double
+    @ObservationIgnored private let patience: Double
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let person: @MainActor (Person.ID) -> Person?
     @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "LiveTranscript")
 
+    /// `patience`: how long a mic line waits for the other side's, in seconds. Both are over at about the same
+    /// time, but are heard in batches of half a second and transcribed one after the other.
     /// `person` looks someone up in the library.
     public init(
         engine: any LiveEngine,
         restartDelay: Double = 2,
+        patience: Double = 1,
         now: @escaping @Sendable () -> Date = { Date() },
         person: @escaping @MainActor (Person.ID) -> Person? = { _ in nil }
     ) {
         self.engine = engine
         self.restartDelay = restartDelay
+        self.patience = patience
         self.now = now
         self.person = person
     }
@@ -171,6 +177,8 @@ public final class LiveTranscript {
         events = nil
         isReady = false
         speaking = []
+        // The lines they wait for don't come any more.
+        store.change(person) { $0.stopWaiting() }
     }
 
     private func handle(_ event: LiveEvent, from id: UUID) {
@@ -187,6 +195,11 @@ public final class LiveTranscript {
             speaking.remove(track)
         case .line(let line):
             store.change(person) { $0.add(line) }
+            if store.isWaiting(line.id) {
+                stopWaiting(for: line.id)
+            }
+        case .coming(let start, let end):
+            store.change(person) { $0.expect(from: start, to: end) }
         case .speaker(let speaker, let line):
             store.change(person) { $0.tell(speaker, line: line) }
         case .person(let personID, let speaker):
@@ -196,6 +209,17 @@ public final class LiveTranscript {
             lost("the helper went away")
         case .failed(let reason):
             lost(reason)
+        }
+    }
+
+    /// Shows a mic line once it has waited long enough, if it still does.
+    private func stopWaiting(for id: LiveLine.ID) {
+        Task { [weak self, patience] in
+            try? await Task.sleep(for: .seconds(patience))
+            guard let self, store.isWaiting(id) else {
+                return
+            }
+            store.change(person) { $0.stopWaiting(for: id) }
         }
     }
 
@@ -235,10 +259,20 @@ struct LiveLines {
     /// As they came, by track: a mic line is looked at again when the other side's line arrives after it.
     private var mic: [LiveLine] = []
     private var system: [LiveLine] = []
+    /// Mic lines that aren't shown yet: the other side spoke meanwhile, and its line is still to come.
+    private var waiting: Set<LiveLine.ID> = []
+    /// Where the other side's lines still to come are, in seconds into the recording: the ends by the starts.
+    private var coming: [Double: Double] = [:]
     /// Something the Mac played became a line: there is another side.
     var knowsSides: Bool { LiveLook.knowsSides(mode: mode, hasOtherSide: !system.isEmpty) }
     /// How far apart two lines can be and still be the same sound, in seconds. More than `EchoFilter` allows.
     private static let near = 5.0
+    /// A piece has up to this much silence around it, in seconds. An overlap no longer than that is someone
+    /// speaking right after someone else, not at the same time.
+    private static let silence = 0.5
+    /// A piece is never longer, in seconds. So when the other side's sound breaks off in the middle of one, what
+    /// is said later doesn't wait for it.
+    private static let longest = LivePieceCutter.Rules().longest
 
     init(mode: MeetingMode = .auto) {
         self.mode = mode
@@ -277,15 +311,59 @@ struct LiveLines {
         switch line.track {
         case .mic:
             mic.append(line)
-            show(line)
+            if isAwaiting(line) {
+                waiting.insert(line.id)
+            } else {
+                show(line)
+            }
         case .system:
             system.append(line)
+            // They come in the order they were said, so nothing before this one is to come.
+            coming = coming.filter { $0.key > line.start }
             place(line)
-            for heard in mic where Self.isNear(heard, line) {
+            for heard in mic where Self.isNear(heard, line) && !waiting.contains(heard.id) {
                 show(heard)
             }
+            showAnswered()
         }
     }
+
+    // MARK: Waiting for the other side
+
+    /// See `LiveEvent.coming`.
+    mutating func expect(from start: Double, to end: Double?) {
+        let end = end ?? start + Self.longest
+        coming[start] = end > start ? end : nil
+        showAnswered()
+    }
+
+    func isWaiting(_ id: LiveLine.ID) -> Bool { waiting.contains(id) }
+
+    /// The line has waited long enough. If it was the other side after all, it goes when that line comes.
+    mutating func stopWaiting(for id: LiveLine.ID) {
+        if waiting.remove(id) != nil, let line = mic.last(where: { $0.id == id }) {
+            show(line)
+        }
+    }
+
+    /// Nothing more comes.
+    mutating func stopWaiting() {
+        coming = [:]
+        showAnswered()
+    }
+
+    private mutating func showAnswered() {
+        for line in mic where waiting.contains(line.id) && !isAwaiting(line) {
+            stopWaiting(for: line.id)
+        }
+    }
+
+    private func isAwaiting(_ line: LiveLine) -> Bool {
+        let overlap = min(Self.silence, (line.end - line.start) / 2)
+        return coming.contains { min(line.end, $0.value) - max(line.start, $0.key) > overlap }
+    }
+
+    // MARK: Lines
 
     /// Puts a mic line in with what is left of it, or takes it out.
     private mutating func show(_ line: LiveLine) {
