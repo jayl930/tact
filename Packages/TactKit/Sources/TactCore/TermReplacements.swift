@@ -16,27 +16,45 @@ public struct TermReplacements: Sendable, Equatable {
 
     /// Longest `from` first, so "엘엘엠 모델" wins over "엘엘엠".
     public let rules: [Rule]
+    /// The rules by the character they begin with, so a place in a text only looks at those that can begin there.
+    /// Under each character they keep the order of `rules`.
+    private let keys: [Character: [Key]]
+
+    /// A rule as `apply` looks for it.
+    private struct Key: Sendable, Equatable {
+        /// `from` in lowercase.
+        var letters: [Character]
+        var to: String
+        /// Whether `from` begins and ends with a Latin letter or digit, where only a whole word counts.
+        var beginsLatin: Bool
+        var endsLatin: Bool
+    }
 
     public init(_ text: String = "") {
-        var rules: [Rule] = []
-        for line in text.split(whereSeparator: \.isNewline) {
-            guard let rule = Self.parse(String(line)) else {
-                continue
-            }
-            rules.removeAll { $0.from.lowercased() == rule.from.lowercased() }
-            rules.append(rule)
-        }
-        self.rules = rules.sorted { $0.from.count > $1.from.count }
+        self.init(rules: text.split(whereSeparator: \.isNewline).compactMap { Self.parse(String($0)) })
     }
 
     /// Rules already split, such as a glossary's: a later one for the same word wins.
     public init(rules list: [Rule]) {
-        var rules: [Rule] = []
-        for rule in list where !rule.from.isEmpty && rule.from != rule.to {
-            rules.removeAll { $0.from.lowercased() == rule.from.lowercased() }
-            rules.append(rule)
+        var seen: Set<String> = []
+        var kept: [Rule] = []
+        // From the last one back, so the first seen of a word is the one that wins.
+        for rule in list.reversed() where !rule.from.isEmpty && rule.from != rule.to {
+            if seen.insert(rule.from.lowercased()).inserted {
+                kept.append(rule)
+            }
         }
-        self.rules = rules.sorted { $0.from.count > $1.from.count }
+        let rules = kept.reversed().sorted { $0.from.count > $1.from.count }
+        var keys: [Character: [Key]] = [:]
+        for rule in rules {
+            let letters = Array(rule.from.lowercased())
+            if let first = letters.first, let last = letters.last {
+                let key = Key(letters: letters, to: rule.to, beginsLatin: Self.isLatinWord(first), endsLatin: Self.isLatinWord(last))
+                keys[first, default: []].append(key)
+            }
+        }
+        self.rules = rules
+        self.keys = keys
     }
 
     public var isEmpty: Bool { rules.isEmpty }
@@ -64,17 +82,19 @@ public struct TermReplacements: Sendable, Equatable {
             return text
         }
         let chars = Array(text)
-        let keys = rules.map { Array($0.from.lowercased()) }
+        // One for one with `chars`: a character in lowercase is one character, "İ" too. Should one ever be more, its
+        // first stands for it.
+        let folded = chars.map { $0.lowercased().first ?? $0 }
         var out = ""
         var i = 0
-        scan: while i < chars.count {
-            for (rule, key) in zip(rules, keys) where matches(key, in: chars, at: i) {
-                out += rule.to
-                i += key.count
-                continue scan
+        while i < chars.count {
+            if let key = keys[folded[i]]?.first(where: { matches($0, in: chars, folded: folded, at: i) }) {
+                out += key.to
+                i += key.letters.count
+            } else {
+                out.append(chars[i])
+                i += 1
             }
-            out.append(chars[i])
-            i += 1
         }
         return out
     }
@@ -87,20 +107,15 @@ public struct TermReplacements: Sendable, Equatable {
         return result
     }
 
-    private func matches(_ key: [Character], in chars: [Character], at i: Int) -> Bool {
-        guard i + key.count <= chars.count, let first = key.first, let last = key.last else {
+    private func matches(_ key: Key, in chars: [Character], folded: [Character], at i: Int) -> Bool {
+        let end = i + key.letters.count
+        guard end <= chars.count, folded[i..<end].elementsEqual(key.letters) else {
             return false
         }
-        for (offset, wanted) in key.enumerated() where Character(chars[i + offset].lowercased()) != wanted {
+        if key.beginsLatin, i > 0, Self.isLatinWord(chars[i - 1]) {
             return false
         }
-        if Self.isLatinWord(first), i > 0, Self.isLatinWord(chars[i - 1]) {
-            return false
-        }
-        if Self.isLatinWord(last), i + key.count < chars.count, Self.isLatinWord(chars[i + key.count]) {
-            return false
-        }
-        return true
+        return !(key.endsLatin && end < chars.count && Self.isLatinWord(chars[end]))
     }
 
     private static func isLatinWord(_ char: Character) -> Bool {

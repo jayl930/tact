@@ -92,6 +92,17 @@ private func result(_ lines: [String]) -> MeetingResult {
         #expect(replaced.edited == true)
     }
 
+    /// What follows the word stays, also an ending that is no particle. A word that is right already is left alone
+    /// with such an ending, as it is with a particle.
+    @Test func replaceAllKeepsAnEndingThatIsNoParticle() {
+        let transcript = result(["올가나이즈씨 오셨어요", "올거나이즈님은 안 해요", "올거나이즈들, 얼거나이즈씨가"])
+        let fix = WordCorrection(heard: "올가나이즈", word: "올거나이즈")
+        let places = Transcript.places(of: fix, in: transcript, language: "ko")
+        #expect(places == [WordPlace(line: 0, word: 0), WordPlace(line: 2, word: 1)])
+        let replaced = Transcript.replacing(places, with: fix, in: transcript)
+        #expect(replaced.segments.map(\.text) == ["올거나이즈씨 오셨어요", "올거나이즈님은 안 해요", "올거나이즈들, 올거나이즈씨가"])
+    }
+
     /// Undo takes back the words alone: a speaker named after Replace all keeps the name.
     @Test func undoKeepsWhatWasDoneSince() {
         let before = result(["올가나이즈 쪽 일정", "올가나이즈가 해요", "가나다 회의록"])

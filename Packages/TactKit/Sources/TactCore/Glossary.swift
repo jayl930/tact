@@ -179,10 +179,11 @@ extension Transcript {
         guard !Transcript.separator(language: language).isEmpty else {
             return []
         }
+        let target = Spelling.Target(correction)
         var places: [WordPlace] = []
         for (line, segment) in result.segments.enumerated() {
             for (index, token) in segment.text.split(whereSeparator: \.isWhitespace).enumerated()
-            where Spelling.match(String(token), correction) != nil {
+            where target.match(String(token)) != nil {
                 places.append(WordPlace(line: line, word: index))
             }
         }
@@ -191,6 +192,7 @@ extension Transcript {
 
     /// Writes `word` at those places, keeping what follows it ("올가나이즈가" → "올거나이즈가").
     public static func replacing(_ places: [WordPlace], with correction: WordCorrection, in result: MeetingResult) -> MeetingResult {
+        let target = Spelling.Target(correction)
         var copy = result
         for (line, places) in Dictionary(grouping: places, by: \.line) where copy.segments.indices.contains(line) {
             let indexes = Set(places.map(\.word))
@@ -200,7 +202,7 @@ extension Transcript {
             var token = ""
             func flush() {
                 if !token.isEmpty {
-                    if indexes.contains(index), let rest = Spelling.match(token, correction) {
+                    if indexes.contains(index), let rest = target.match(token) {
                         out += correction.word + rest
                     } else {
                         out += token
@@ -248,6 +250,9 @@ enum Spelling {
                             "하고", "라는", "이나", "이고", "이에요", "예요", "입니다", "은", "는", "이", "가", "을", "를", "의", "에",
                             "로", "와", "과", "도", "만", "랑", "나", "고", "께", "쪽", "측"]
 
+    /// The same by the character they end with, in the same order: a word can only end in those under its last one.
+    private static let particlesByEnd = Dictionary(grouping: particles, by: \.last)
+
     static func particle(ending word: String) -> String? {
         particles.first { word.hasSuffix($0) && word.count > $0.count }
     }
@@ -261,44 +266,99 @@ enum Spelling {
         text.unicodeScalars.contains { (0xAC00...0xD7A3).contains($0.value) }
     }
 
-    /// Whether a word of a transcript is the correction's `heard`, or sounds close to its `word` (only for
-    /// words long enough that a near miss is not another word). Returns what follows the matched part:
-    /// a particle, punctuation, or nothing.
-    static func match(_ token: String, _ correction: WordCorrection) -> String? {
-        let core = token.prefix { !$0.isPunctuation || $0 == "-" }
-        guard !core.isEmpty else {
-            return nil
+    /// A correction as the words of a transcript are compared with it, worked out once for all of them.
+    struct Target {
+        private let word: String
+        private let heard: String
+        private let jamo: [UInt32]
+        private let tolerance: Int
+
+        init(_ correction: WordCorrection) {
+            word = correction.word.lowercased()
+            heard = correction.heard.lowercased()
+            jamo = Spelling.jamo(correction.word)
+            tolerance = max(1, Int(0.34 * Double(jamo.count)))
         }
-        let punctuation = String(token.dropFirst(core.count))
-        var candidates = [(String(core), "")]
-        for particle in particles where core.hasSuffix(particle) && core.count > particle.count {
-            candidates.append((String(core.dropLast(particle.count)), particle))
-        }
-        if candidates.contains(where: { $0.0.lowercased() == correction.word.lowercased() }) {
-            return nil
-        }
-        if let found = candidates.first(where: { $0.0.lowercased() == correction.heard.lowercased() }) {
-            return found.1 + punctuation
-        }
-        let word = jamo(correction.word)
-        guard word.count >= 6 else {
-            return nil
-        }
-        // The closest reading wins, so "올가나이즈가" is "올가나이즈" and "가", not one word.
-        let tolerance = max(1, Int(0.34 * Double(word.count)))
-        let readings: [(particle: String, distance: Int)] = candidates.map { candidate in
-            (particle: candidate.1, distance: distance(jamo(candidate.0), word))
-        }
-        let best = readings.min { first, second in
-            if first.distance != second.distance {
-                return first.distance < second.distance
+
+        /// Whether a word of a transcript is the correction's `heard`, or sounds close to its `word` (only for
+        /// words long enough that a near miss is not another word). Returns what follows the matched part:
+        /// an ending, a particle, punctuation, or nothing.
+        func match(_ token: String) -> String? {
+            let core = token.prefix { !$0.isPunctuation || $0 == "-" }
+            guard let end = core.last else {
+                return nil
             }
-            return first.particle.count > second.particle.count
+            let length = core.count
+            var readings = [Reading(text: String(core), particle: "")]
+            for particle in Spelling.particlesByEnd[end] ?? [] where length > particle.count && core.hasSuffix(particle) {
+                readings.append(Reading(text: String(core.dropLast(particle.count)), particle: particle))
+            }
+            let lowercased = readings.map { $0.text.lowercased() }
+            guard !lowercased.contains(word) else {
+                return nil
+            }
+            if let same = lowercased.firstIndex(of: heard) {
+                return readings[same].particle + token.dropFirst(length)
+            }
+            guard let close = closest(of: readings), let ending = ending(of: close.text) else {
+                return nil
+            }
+            return ending + close.particle + token.dropFirst(length)
         }
-        guard let best, best.distance <= tolerance else {
-            return nil
+
+        /// What comes after the word in a reading that sounds close to it: "올가나이즈님" is the word and "님", which
+        /// no list of particles has, and which stays. Nil when the reading begins with the word as it is written:
+        /// then nothing is wrong with it.
+        private func ending(of text: String) -> String? {
+            let letters = Array(text)
+            var length = letters.count
+            var least = Spelling.distance(Spelling.jamo(text), jamo)
+            for shorter in stride(from: letters.count - 1, to: 0, by: -1) {
+                let beginning = Spelling.jamo(String(letters[..<shorter]))
+                // As in `closest`: the distance is never less than the difference in length, and `least` is within
+                // the tolerance.
+                guard abs(beginning.count - jamo.count) <= tolerance else {
+                    continue
+                }
+                let distance = Spelling.distance(beginning, jamo)
+                if distance < least {
+                    least = distance
+                    length = shorter
+                }
+            }
+            return String(letters[..<length]).lowercased() == word ? nil : String(letters[length...])
         }
-        return best.particle + punctuation
+
+        /// The closest reading wins, so "올가나이즈가" is "올가나이즈" and "가", not one word.
+        private func closest(of readings: [Reading]) -> Reading? {
+            guard jamo.count >= 6 else {
+                return nil
+            }
+            var best: (reading: Reading, distance: Int)?
+            for reading in readings {
+                let other = Spelling.jamo(reading.text)
+                // Each change adds or takes away one jamo at most, so the distance is never less than the
+                // difference in length.
+                guard abs(other.count - jamo.count) <= tolerance else {
+                    continue
+                }
+                let distance = Spelling.distance(other, jamo)
+                guard distance <= tolerance else {
+                    continue
+                }
+                if let best, (best.distance, -best.reading.particle.count) <= (distance, -reading.particle.count) {
+                    continue
+                }
+                best = (reading, distance)
+            }
+            return best?.reading
+        }
+    }
+
+    /// A word of a transcript read as a word and the particle behind it, or as all one word.
+    private struct Reading {
+        var text: String
+        var particle: String
     }
 
     /// Hangul syllables as jamo, Latin letters and digits lowercased, everything else dropped.
@@ -314,8 +374,14 @@ enum Spelling {
                     out.append(0x11A7 + index % 28)
                 }
             } else if scalar.isASCII {
-                if CharacterSet.alphanumerics.contains(scalar) {
-                    out.append(Character(scalar).lowercased().unicodeScalars.first?.value ?? value)
+                switch scalar {
+                case "A"..."Z":
+                    // The small letters stand 32 behind the capitals.
+                    out.append(value + 32)
+                case "a"..."z", "0"..."9":
+                    out.append(value)
+                default:
+                    break
                 }
             } else if CharacterSet.letters.contains(scalar) {
                 out.append(value)

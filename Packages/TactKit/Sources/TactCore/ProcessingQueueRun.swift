@@ -116,12 +116,14 @@ extension ProcessingQueue {
     private func save(_ meeting: MeetingResult, of recording: Recording, expected: [UUID], named: [Voiceprint],
                       context: Context) async throws -> String? {
         let id = recording.id
+        // Once: the words are the same at every try, and only the voices are settled anew.
+        let spelled = context.terms.apply(to: meeting)
         var told = false
         while true {
             // Each time anew: its meeting or the people can be others by then.
-            let moved = matchMoved(meeting, in: id, expected: expected, named: named)
+            let moved = matchMoved(spelled, in: id, expected: expected, named: named)
             let settled = settleVoices(moved, of: id, replacing: recording.result)
-            switch attempt({ try finish(id, with: context.terms.apply(to: settled)) }) {
+            switch attempt({ try finish(id, with: settled) }) {
             case .done:
                 return nil
             case .refused(let reason):

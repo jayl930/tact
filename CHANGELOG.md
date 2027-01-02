@@ -64,6 +64,12 @@ The notes of a version are also what people see when Tact offers the update.
 - A folder on a drive that doesn't respond no longer holds up Tact, and one that is back can be used right away.
 - When ⌘Z can't be saved, the note stays as it was and you can undo again.
 - A person with many voice samples opens faster.
+- Tact stays quick while it saves a long transcript, adds notes to the search index or searches: the list and the open note no longer wait for that.
+- Search starts as you type, without a short wait first.
+- Looking for a note's file that was moved outside Tact reads only the files that are new or changed since the last look, and a file that came back is found right away.
+- When a folder is chosen again at its new place, it and its notes' files are saved together, and a failure says so instead of leaving half of them.
+- Replace all keeps what follows the word: correcting 올가나이즈 to 올거나이즈 no longer turns 올거나이즈님 into 올거나이즈.
+- Saving a long transcript with many glossary words, and finding a corrected word elsewhere in it, is much faster.
 
 ### Summaries
 
