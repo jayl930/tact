@@ -43,7 +43,7 @@ import Testing
         #expect(timeline.place(frames: 100, atHostSeconds: 2) == .drop)
         timeline.resume(atHostSeconds: 61)
         #expect(timeline.place(frames: 100, atHostSeconds: 61) == .write(silence: 0))
-        #expect(timeline.finalPadding(atHostSeconds: 62) == 900)
+        #expect(timeline.fill(toHostSeconds: 62) == 900)
     }
 
     @Test func aBufferFromBeforeThePauseThatComesDuringItIsDropped() {
@@ -80,7 +80,40 @@ import Testing
         timeline.start(atHostSeconds: 0)
         _ = timeline.place(frames: 1_000, atHostSeconds: 0)
         timeline.pause(atHostSeconds: 2)
-        #expect(timeline.finalPadding(atHostSeconds: 500) == 1_000)
+        #expect(timeline.fill(toHostSeconds: 500) == 1_000)
         #expect(timeline.secondsWritten == 2)
+    }
+
+    /// The watchdog fills it once a second. What comes then is where it would be without that.
+    @Test func whatComesAfterFillingIsInItsPlace() {
+        var timeline = TrackTimeline(sampleRate: rate)
+        timeline.start(atHostSeconds: 0)
+        _ = timeline.place(frames: 1_000, atHostSeconds: 0)
+        let filled = [2.0, 3, 4].map { timeline.fill(toHostSeconds: $0) }
+        #expect(filled == [1_000, 1_000, 1_000])
+        #expect(timeline.place(frames: 100, atHostSeconds: 9) == .write(silence: 5_000))
+        #expect(timeline.secondsWritten == 9.1)
+    }
+
+    @Test func aTrackThatGoesOnHasNothingToFill() {
+        var timeline = TrackTimeline(sampleRate: rate)
+        timeline.start(atHostSeconds: 0)
+        _ = timeline.place(frames: 10_000, atHostSeconds: 0)
+        #expect(timeline.fill(toHostSeconds: 5) == 0)
+        #expect(timeline.place(frames: 100, atHostSeconds: 10) == .write(silence: 0))
+    }
+
+    /// Filling looks a few seconds back, so it can be about a time before a pause that is over by now.
+    @Test func aPauseIsNeverFilled() {
+        var timeline = TrackTimeline(sampleRate: rate)
+        timeline.start(atHostSeconds: 0)
+        _ = timeline.place(frames: 1_000, atHostSeconds: 0)
+        timeline.pause(atHostSeconds: 3)
+        let during = [2.0, 10, 60].map { timeline.fill(toHostSeconds: $0) }
+        #expect(during == [1_000, 1_000, 0])
+        timeline.resume(atHostSeconds: 63)
+        let after = [2.0, 58, 64].map { timeline.fill(toHostSeconds: $0) }
+        #expect(after == [0, 0, 1_000])
+        #expect(timeline.secondsWritten == 4)
     }
 }

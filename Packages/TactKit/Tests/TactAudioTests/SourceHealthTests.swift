@@ -70,4 +70,45 @@ import Testing
         #expect(lost.isEmpty)
         #expect(health.isLost)
     }
+
+    /// It tells that it ended, unlike one that just stops giving audio.
+    @Test func oneThatEndedIsStartedAgainWithoutWaitingForAStall() {
+        var health = SourceHealth()
+        #expect(health.step(lastAudio: 99.9, isPaused: false, at: 100) == .fine)
+        health.ended(at: 100.1)
+        #expect(health.step(lastAudio: 99.9, isPaused: false, at: 100.1) == .restart(isLost: false))
+        health.restarted(at: 100.1)
+        #expect(health.step(lastAudio: 99.9, isPaused: false, at: 101) == .wait)
+        #expect(health.step(lastAudio: 100.6, isPaused: false, at: 102) == .fine)
+        #expect(health == SourceHealth())
+    }
+
+    /// The display is gone for good, say: it waits longer each time, as after a stall.
+    @Test func oneThatEndsAgainBeforeItGivesAudioIsLostInTheEnd() {
+        var health = SourceHealth()
+        var (restarts, lost) = ([Int](), [Int]())
+        for second in 0...60 {
+            // It ends as soon as it was started.
+            health.ended(at: Double(second))
+            guard case .restart(let isLost) = health.step(lastAudio: 0, isPaused: false, at: Double(second)) else {
+                continue
+            }
+            restarts.append(second)
+            if isLost {
+                lost.append(second)
+            }
+            health.restarted(at: Double(second))
+        }
+        #expect(restarts == [0, 3, 9, 18, 30, 45])
+        #expect(lost == [18])
+    }
+
+    /// After a pause it has as long to give audio as any other.
+    @Test func anEndBeforeAPauseDoesNotCountAfterIt() {
+        var health = SourceHealth()
+        health.ended(at: 10)
+        #expect(health.step(lastAudio: 9, isPaused: true, at: 10) == .restart(isLost: false))
+        health.restarted(at: 10)
+        #expect(health.step(lastAudio: 12, isPaused: false, at: 12) == .fine)
+    }
 }
