@@ -32,6 +32,7 @@ extension ProcessingQueue {
         if working == id {
             worker?.cancel()
         }
+        unsaved.removeAll { $0.id == id }
         // An empty path would mean the folder Tact happens to run in.
         if !recording.audioDirectory.isEmpty {
             try? remove(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true), from: &removed)

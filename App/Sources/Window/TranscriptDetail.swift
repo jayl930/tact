@@ -121,7 +121,7 @@ struct TranscriptDetail: View {
         .animation(Motion.expand, value: confirmingDelete)
         .onRequest([.rename, .delete, .playPause, .back, .forward], perform: command)
         .confirmationDialog(tr("Transcribe again?", "다시 변환할까요?"), isPresented: $confirmingAgain) {
-            Button(tr("Transcribe again", "다시 변환")) { queue.transcribeNow(recording.id) }
+            Button(tr("Transcribe again", "다시 변환")) { transcribeAgain() }
             Button(tr("Cancel", "취소"), role: .cancel) {}
         } message: {
             Text(tr("Any edits you made to this transcript will be replaced.", "직접 수정한 대화 내용은 덮어씌워져요."))
@@ -229,7 +229,7 @@ struct TranscriptDetail: View {
                     if recording.result?.edited == true {
                         confirmingAgain = true
                     } else {
-                        queue.transcribeNow(recording.id)
+                        transcribeAgain()
                     }
                 }
             }
@@ -238,6 +238,10 @@ struct TranscriptDetail: View {
                 MenuRow(tr("Delete", "삭제"), danger: true) { confirmingDelete = true }
             }
         }
+    }
+
+    private func transcribeAgain() {
+        SaveTrouble.telling { try queue.transcribeNow(recording.id) }
     }
 
     /// The transcript as it is in its Markdown file, for pasting elsewhere.
