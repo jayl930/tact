@@ -14,6 +14,7 @@ import TactEngineKit
     }
 
     @MainActor private struct World {
+        let db: DatabaseQueue
         let library: Library
         let queue: ProcessingQueue
         let summarizer: Summarizer
@@ -29,7 +30,8 @@ import TactEngineKit
 
     /// Two empty folders, and a finished transcript, with a summary unless the test makes it, both only in Tact.
     private func make(meeting: Meeting? = nil, summarized: Bool = true) throws -> World {
-        let library = try Library(db: AppDatabase.inMemory())
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
         let temp = try #require(FileManager.default.temporaryDirectory.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
         let base = URL(fileURLWithPath: temp).appendingPathComponent(UUID().uuidString)
         let folders = ["Notes", "Clients"].enumerated().map { index, name in
@@ -59,7 +61,7 @@ import TactEngineKit
         let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets(), removeFile: remove) { _, _, _, _ in .success("- Ship.") }
         summarizer.transcriptFileName = { [weak queue] in queue?.fileName(for: $0, languageName: $1) ?? "" }
         queue.onExport = { [weak summarizer] in summarizer?.follow($0, languageName: $1) }
-        return World(library: library, queue: queue, summarizer: summarizer, notes: folders[0], clients: folders[1], id: recording.id)
+        return World(db: db, library: library, queue: queue, summarizer: summarizer, notes: folders[0], clients: folders[1], id: recording.id)
     }
 
     @Test func onlyInTactIsNoError() throws {
@@ -288,6 +290,59 @@ import TactEngineKit
         #expect(world.library.onlyInTact(.transcript, of: meeting.id) == [world.id])
         #expect(world.library.onlyInTact(.summary, of: meeting.id).isEmpty)
         #expect(world.library.onlyInTact(.transcript, of: UUID()).isEmpty)
+    }
+
+    /// A meeting with three notes, all of them only in Tact.
+    private func makeEarlier() throws -> (world: World, ids: [Recording.ID]) {
+        let meeting = Meeting(name: "Weekly", colorIndex: 0, mode: .inPerson, language: "en", folderID: nil, position: 0)
+        let world = try make(meeting: meeting)
+        for title in ["Second", "Third"] {
+            var another = try #require(world.recording)
+            another.id = UUID()
+            another.title = title
+            try world.library.save(another)
+        }
+        let ids = world.library.onlyInTact(.transcript, of: meeting.id)
+        #expect(ids.count == 3)
+        return (world, ids)
+    }
+
+    /// Tact quits before the first of their files is written: opened again, it writes every one.
+    @Test func earlierOnesAreAllSavedWhenTactQuitsMeanwhile() throws {
+        let (world, ids) = try makeEarlier()
+        try world.library.keep(ids, in: world.notes.id, kind: .transcript)
+        try world.library.keep(ids, in: world.clients.id, kind: .summary)
+        #expect(ids.allSatisfy { world.library.row($0)?.folderIDs == [world.notes.id, world.clients.id] })
+        #expect(try world.files(in: world.notes).isEmpty && world.files(in: world.clients).isEmpty)
+
+        let library = Library(db: world.db)
+        ProcessingQueue(library: library, engine: NoEngine()) { nil }.saveMissingFiles { _ in "English" }
+        Summarizer(library: library, secrets: MemoryPluginSecrets()).saveMissingFiles()
+        #expect(try world.files(in: world.notes).count == 3 && world.files(in: world.clients).count == 3)
+        #expect(library.recordings.allSatisfy { world.notes.holds($0.exportPath) && world.clients.holds($0.summaryPath) })
+    }
+
+    /// The disk is full halfway: none of them goes to the folder, so they can be asked about again.
+    @Test func earlierOnesGoTogetherOrNotAtAll() throws {
+        let (world, ids) = try makeEarlier()
+        try world.db.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER noRoom BEFORE UPDATE ON recording WHEN NEW.title = 'Third'
+                BEGIN SELECT RAISE(ABORT, 'full'); END
+                """)
+        }
+        #expect(throws: DatabaseError.self) { try world.library.keep(ids, in: world.notes.id, kind: .transcript) }
+        #expect(world.library.recordings.allSatisfy { $0.folderID == nil })
+        #expect(Library(db: world.db).recordings.allSatisfy { $0.folderID == nil })
+    }
+
+    /// One the user put somewhere else meanwhile isn't moved by an answer about those that are only in Tact.
+    @Test func anEarlierOneWithAPlaceByNowKeepsIt() throws {
+        let (world, ids) = try makeEarlier()
+        world.saveTranscript(in: world.clients)
+        try world.library.keep(ids, in: world.notes.id, kind: .transcript)
+        #expect(world.recording?.folderID == world.clients.id && world.clients.holds(world.recording?.exportPath))
+        #expect(world.library.recordings.count { $0.folderID == world.notes.id } == 2)
     }
 
     // MARK: Libraries from before

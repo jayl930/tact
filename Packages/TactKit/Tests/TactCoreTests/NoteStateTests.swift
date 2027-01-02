@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import TactCore
 @testable import TactEngineKit
@@ -17,6 +18,7 @@ private struct ListeningEngine: Engine {
 /// Undoing a change to a note and making it again: what it says, its name, its file and the voices learned from it.
 @MainActor
 @Suite struct NoteStateTests {
+    private let db: DatabaseQueue
     private let library: Library
     private let teacher: VoiceTeacher
     private let queue: ProcessingQueue
@@ -25,7 +27,8 @@ private struct ListeningEngine: Engine {
     private let lee = Person(name: "서윤", colorIndex: 1)
 
     init() throws {
-        let library = try Library(db: AppDatabase.inMemory())
+        db = try AppDatabase.inMemory()
+        let library = Library(db: db)
         self.library = library
         teacher = VoiceTeacher(library: library, engine: ListeningEngine(),
                                sourcesDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
@@ -195,6 +198,29 @@ private struct ListeningEngine: Engine {
         try queue.put(back: before, from: after, languageName: "")
         #expect(library.recording(id)?.result == before.result)
         #expect(library.voiceClips.isEmpty)
+    }
+
+    /// The disk is full as the voices follow: the text stays too, and ⌘Z can be pressed again once there is room.
+    @Test(arguments: ["INSERT", "DELETE"])
+    func theTextAndTheVoicesGoBackTogetherOrNotAtAll(refused: String) async throws {
+        let id = try note([3, 1])
+        try await name(0, in: id, as: kim)
+        let before = try state(id)
+        try await name(0, in: id, as: lee, insteadOf: kim)
+        let after = try state(id)
+        let oldFile = try file(of: id)
+        try await db.write { db in
+            try db.execute(sql: "CREATE TRIGGER noRoom BEFORE \(refused) ON voiceClip BEGIN SELECT RAISE(ABORT, 'full'); END")
+        }
+        #expect(throws: DatabaseError.self) { try queue.put(back: before, from: after, languageName: "") }
+        #expect(queue.noteState(id) == after)
+        let stored = Library(db: db)
+        #expect(stored.recording(id)?.result == after.result && stored.voiceClips == after.clips)
+        #expect(try file(of: id) == oldFile)
+
+        try await db.write { try $0.execute(sql: "DROP TRIGGER noRoom") }
+        try queue.put(back: before, from: after, languageName: "")
+        #expect(queue.noteState(id) == before)
     }
 
     // MARK: Changed since

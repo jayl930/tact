@@ -9,7 +9,7 @@ struct ProcessingCard: View {
     @Environment(Library.self) private var library
 
     var body: some View {
-        if let current = queue.current, let recording = library.recording(current.recordingID) {
+        if let current = queue.current, let recording = library.row(current.recordingID) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text(tr("Processing", "처리 중"))

@@ -61,6 +61,85 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(library.recordings.first?.result == nil)
     }
 
+    /// A view asks for a row while it draws, so that reads nothing: here there is nothing left to read from.
+    @Test func aRowIsFoundWithoutReading() throws {
+        let db = try AppDatabase.inMemory()
+        var recording = makeRecording(title: "주간 회의")
+        recording.result = transcript(["하나"])
+        try Library(db: db).save(recording)
+
+        let library = Library(db: db)
+        try db.close()
+        #expect(library.recording(recording.id)?.result == nil)
+        #expect(library.row(recording.id)?.title == "주간 회의")
+        #expect(library.row(recording.id) == library.recordings.first)
+        #expect(library.row(UUID()) == nil)
+    }
+
+    /// Whatever moves the rows, each is found as it is now.
+    @Test func everyRowIsFoundAfterEveryChange() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let all = [30.0, 10, 40, 20].map { makeRecording(title: "\($0)", startedAt: Date(timeIntervalSince1970: $0)) }
+        func follows(_ seconds: [Double]) -> Bool {
+            library.recordings.map(\.startedAt.timeIntervalSince1970) == seconds
+                && library.recordings.allSatisfy { library.row($0.id) == $0 }
+        }
+        for recording in all {
+            try library.save(recording)
+        }
+        #expect(follows([40, 30, 20, 10]))
+        try library.update(all[3].id) { $0.title = "새 제목" }
+        #expect(follows([40, 30, 20, 10]) && library.row(all[3].id)?.title == "새 제목")
+        let deleted = try library.delete(all[0])
+        #expect(follows([40, 20, 10]) && library.row(all[0].id) == nil)
+        try library.restore(deleted)
+        #expect(follows([40, 30, 20, 10]))
+        try library.delete(all[1])
+        #expect(follows([40, 30, 20]) && library.row(all[1].id) == nil)
+    }
+
+    /// The numbers beside favorites and folders follow each change, and are what counting them anew gives.
+    @Test func countsFollowEveryChange() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        let jisoo = Person(name: "지수", colorIndex: 0), folder = Folder(name: "회의록", path: "/tmp/notes", position: 0)
+        let favorite = Favorite(name: "지수", colorIndex: 0, filter: TranscriptFilter(personIDs: [jisoo.id]), position: 0)
+        try library.save(jisoo)
+        try library.save(folder)
+        try library.save(favorite)
+        func counts(_ shown: Int?, _ files: Int) -> Bool {
+            let anew = Library(db: db)
+            return library.favoriteCounts[favorite.id] == shown && library.fileCounts[folder.id] == files
+                && anew.favoriteCounts == library.favoriteCounts && anew.fileCounts == library.fileCounts
+        }
+        let first = makeRecording(), second = makeRecording()
+        try library.save(first)
+        #expect(counts(0, 0))
+        try library.update(first.id) {
+            $0.attendeeIDs = [jisoo.id]
+            $0.exportPath = "/tmp/notes/a.md"
+            $0.summaryPath = "/tmp/notes/a summary.md"
+        }
+        #expect(counts(1, 2))
+        try library.save(second)
+        try library.update(second.id) { $0.result = transcript(["네"], people: [jisoo.id]) }
+        #expect(counts(2, 2))
+        try library.update(first.id) { $0.exportPath = "/tmp/elsewhere/a.md" }
+        #expect(counts(2, 1))
+        let deleted = try library.delete(first)
+        #expect(counts(1, 0))
+        try library.restore(deleted)
+        #expect(counts(2, 1))
+        var moved = folder
+        moved.path = "/tmp/elsewhere"
+        try library.update(moved)
+        try library.update(second.id) { $0.exportPath = "/tmp/elsewhere/b.md" }
+        #expect(counts(2, 2))
+        // A favorite that filters by nobody any more goes, with its number.
+        try library.delete(jisoo)
+        #expect(counts(nil, 2))
+    }
+
     /// A changed transcript is searched as it is now; a deleted one isn't searched at all.
     @Test func searchFollowsTheTranscript() async throws {
         let library = try Library(db: AppDatabase.inMemory())

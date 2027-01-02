@@ -513,7 +513,7 @@ private struct PersonDetail: View {
 
     /// The samples their voice was learned from. Removing one rebuilds the voice without it.
     private var voice: some View {
-        let clips = library.clips(of: person.id).sorted { date($0) > date($1) }
+        let clips = library.clips(of: person.id).map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
         return DetailSection(title: tr("Voice", "목소리"), detail: clips.isEmpty ? nil : AppLanguage.clips(clips.count)) {
             ForEach(clips) { clip in
                 HStack(spacing: 12) {
@@ -540,7 +540,7 @@ private struct PersonDetail: View {
     /// The meeting a clip came from and when: "주간 회의 · 12월 8일 (월)". The date is left out when
     /// the name already has one, as untitled meetings do.
     private func label(_ clip: VoiceClip) -> String {
-        let name = clip.recordingID.flatMap(library.recording)?.title ?? clip.source
+        let name = clip.recordingID.flatMap(library.row)?.title ?? clip.source
         if name.range(of: #"\d{1,2}월 \d{1,2}일|\d{4}-\d{2}-\d{2}"#, options: .regularExpression) != nil {
             return name
         }
@@ -549,6 +549,6 @@ private struct PersonDetail: View {
 
     /// When the meeting was, or when the sample was added if it came from a file.
     private func date(_ clip: VoiceClip) -> Date {
-        clip.recordingID.flatMap(library.recording)?.startedAt ?? clip.createdAt
+        clip.recordingID.flatMap(library.row)?.startedAt ?? clip.createdAt
     }
 }

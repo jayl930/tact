@@ -7,7 +7,7 @@ import TactEngineKit
 /// The app's single store. Every write goes through here on the main actor, then the table it touched
 /// reloads, which keeps it simple for small tables. Recordings change one at a time, and `recordings`
 /// holds them without their transcripts and summaries (`Recording.isListed`), which are most of a
-/// library's size: `recording(_:)` reads those for the one that needs them.
+/// library's size: `recording(_:)` reads those for the one that needs them, and `row(_:)` is for the rest.
 @MainActor
 @Observable
 public final class Library {
@@ -19,7 +19,14 @@ public final class Library {
     public private(set) var favorites: [Favorite] = []
     public private(set) var plugins: [Plugin] = []
     /// Newest first, without transcripts and summaries.
-    public private(set) var recordings: [Recording] = []
+    public var recordings: [Recording] { rows.all }
+    private var rows = RecordingRows()
+    /// Whoever was in a meeting most recently first, then by name. The user is last.
+    public internal(set) var peopleByRecentMeeting: [Person] = []
+    /// How many recordings each favorite shows.
+    public internal(set) var favoriteCounts: [Favorite.ID: Int] = [:]
+    /// How many of Tact's files are in each folder, or were when it last saw them.
+    public internal(set) var fileCounts: [Folder.ID: Int] = [:]
     /// False when they couldn't be read: then what isn't in `recordings` may still exist.
     @ObservationIgnored public private(set) var hasReadRecordings = false
     /// Counts every transcript that was saved, new or changed: a search through their text is out of date.
@@ -44,11 +51,23 @@ public final class Library {
         for table in [Folder.databaseTableName, Person.databaseTableName, PersonGroup.databaseTableName,
                       Meeting.databaseTableName, VoiceClip.databaseTableName, Favorite.databaseTableName,
                       Plugin.databaseTableName, Recording.databaseTableName] {
-            reload(table)
+            read(table)
         }
+        workOutTotals()
     }
 
     private func reload(_ table: String) {
+        read(table)
+        switch table {
+        case Person.databaseTableName: orderPeople()
+        case Favorite.databaseTableName: countFavorites()
+        case Folder.databaseTableName: countFiles()
+        case Recording.databaseTableName: workOutTotals()
+        default: break
+        }
+    }
+
+    private func read(_ table: String) {
         do {
             try db.read { db in
                 switch table {
@@ -70,7 +89,7 @@ public final class Library {
                 case Recording.databaseTableName:
                     whole = [:]
                     hasReadRecordings = false
-                    recordings = try Recording.order(Column("startedAt").desc).fetchAll(db)
+                    rows = RecordingRows(try Recording.order(Column("startedAt").desc).fetchAll(db))
                     hasReadRecordings = true
                 default:
                     break
@@ -157,7 +176,7 @@ public final class Library {
         }
         reload(Favorite.databaseTableName)
         if let recording = record as? Recording {
-            recordings.removeAll { $0.id == recording.id }
+            followRow(from: rows.remove(recording.id), to: nil)
             whole[recording.id] = nil
             // Voices learned from it stay, without the link to it.
             reload(VoiceClip.databaseTableName)
@@ -199,8 +218,10 @@ public final class Library {
     }
 
     /// Changes a recording. `change` gets it without its transcript and summary, which take time to read;
-    /// it may set new ones.
-    public func update(_ id: Recording.ID, _ change: (inout Recording) -> Void) throws {
+    /// it may set new ones. Samples of voices learned from it can go and come with the change: all of it is saved, or
+    /// none.
+    public func update(_ id: Recording.ID, removing gone: [VoiceClip] = [], adding new: [VoiceClip] = [],
+                       _ change: (inout Recording) -> Void) throws {
         var hasNewText = false
         let changed = try db.write { db -> Recording? in
             guard var recording = try Recording.fetchOne(db, key: id) else {
@@ -216,14 +237,39 @@ public final class Library {
                 recording.summary = recording.summary ?? stored?.summary
                 try recording.saveBody(in: db)
             }
+            for clip in gone {
+                _ = try clip.delete(db)
+            }
+            for clip in new {
+                try clip.save(db)
+            }
             return recording
         }
         if let changed {
             show(changed)
         }
+        if !gone.isEmpty || !new.isEmpty {
+            reload(VoiceClip.databaseTableName)
+        }
         if hasNewText {
             textChanges += 1
         }
+    }
+
+    /// Gives transcripts that are only in Tact, or their summaries, a folder: all of them at once, or none. Their files
+    /// can take a while, and whichever isn't written when Tact quits is by `saveMissingFiles` when it opens again.
+    /// One that was put somewhere since stays there.
+    public func keep(_ ids: [Recording.ID], in folder: Folder.ID, kind: FileKind) throws {
+        let kept = try db.write { db in
+            try ids.compactMap { id -> Recording? in
+                guard var recording = try Recording.fetchOne(db, key: id), recording.keep(kind, in: folder) else {
+                    return nil
+                }
+                try recording.update(db)
+                return recording
+            }
+        }
+        kept.forEach(show)
     }
 
     /// Saves a recording, or updates it if `inserting` is false (nothing happens once it was deleted).
@@ -272,12 +318,7 @@ public final class Library {
                 keep(recording)
             }
         }
-        if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
-            recordings[index] = row
-        } else {
-            let index = recordings.firstIndex { $0.startedAt < recording.startedAt } ?? recordings.endIndex
-            recordings.insert(row, at: index)
-        }
+        followRow(from: rows.put(row), to: row)
     }
 
     /// A few only: a long meeting's transcript is large.
@@ -309,9 +350,15 @@ public final class Library {
 
     // MARK: Lookups
 
-    /// The recording whole, with its transcript and summary.
+    /// The recording as the list has it: its name, when it was and how far it is. Reads nothing, so a view can ask
+    /// while it draws.
+    public func row(_ id: Recording.ID) -> Recording? {
+        rows[id]
+    }
+
+    /// The recording whole, with its transcript and summary, which are read for it: `row(_:)` when neither is needed.
     public func recording(_ id: Recording.ID) -> Recording? {
-        guard let row = recordings.first(where: { $0.id == id }) else {
+        guard let row = rows[id] else {
             return nil
         }
         guard row.isListed else {
@@ -406,5 +453,28 @@ public final class Library {
             }
             return Voiceprint(personID: first.personID, embedding: mean, embeddingModelID: first.embeddingModelID)
         }
+    }
+}
+
+private extension Recording {
+    /// False when it has a place already.
+    mutating func keep(_ kind: FileKind, in folder: Folder.ID) -> Bool {
+        switch kind {
+        case .transcript:
+            guard folderID == nil, exportPath == nil else {
+                return false
+            }
+            folderID = folder
+            // A summary that isn't made yet goes where its rule says then.
+            if !hasSummary {
+                summaryFolderID = nil
+            }
+        case .summary:
+            guard summaryFolderID == nil, summaryPath == nil else {
+                return false
+            }
+            summaryFolderID = folder
+        }
+        return true
     }
 }

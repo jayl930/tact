@@ -109,7 +109,7 @@ struct MainWindow: View {
                 finishing = false
             }
         }
-        .onChange(of: uploader.recordingID.flatMap(library.recording)?.status, initial: true) {
+        .onChange(of: uploader.recordingID.flatMap(library.row)?.status, initial: true) {
             // The finished transcript opens by itself, unless the user has gone to another page.
             if let done = uploader.follow(), navigation.page == .upload, !navigation.showsIntro {
                 navigation.open(transcript: done)
@@ -212,7 +212,7 @@ struct Sidebar: View {
                     ForEach(quiet ? [] : library.favorites) { favorite in
                         FavoriteRow(
                             favorite: favorite,
-                            count: library.recordings.count(where: favorite.filter.matches),
+                            count: library.favoriteCounts[favorite.id] ?? 0,
                             selected: lit == .favorite(favorite.id)
                         )
                     }

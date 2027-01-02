@@ -237,18 +237,18 @@ final class AppModel {
     /// What goes wrong while nobody is looking is a notification, which opens the note.
     private func tellFailures() {
         summarizer.onFailure = { [library] id, plugin, failure in
-            let title = library.recording(id)?.title ?? plugin.name
+            let title = library.row(id)?.title ?? plugin.name
             Notifier.post(title: tr("Couldn't make a summary", "요약을 만들지 못했어요"),
                           body: "\(title) · \(plugin.name): \(SummaryView.reason(failure))", note: id)
         }
         queue.onFailure = { [library] id, reason in
-            guard let title = library.recording(id)?.title else {
+            guard let title = library.row(id)?.title else {
                 return
             }
             Notifier.post(title: tr("Couldn’t transcribe", "변환하지 못했어요"), body: "\(title): \(ErrorText.show(reason))", note: id)
         }
         queue.onUnsaved = { [library] id in
-            guard let title = library.recording(id)?.title else {
+            guard let title = library.row(id)?.title else {
                 return
             }
             Notifier.post(title: tr("Couldn’t save the transcript", "변환한 대화를 저장하지 못했어요"),

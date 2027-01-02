@@ -62,7 +62,7 @@ struct TranscriptsPage: View {
         }
         .onChange(of: shown.map(\.id), initial: true) { old, new in
             navigation.listedTranscripts = new
-            if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.recording(navigation.transcript ?? next) == nil {
+            if let next = rowAfterDeleting(navigation.transcript, from: old, to: new), library.row(navigation.transcript ?? next) == nil {
                 navigation.transcript = next
             }
         }
