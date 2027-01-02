@@ -5,9 +5,9 @@ public enum CLIClient {
     public static let testTimeout: TimeInterval = 180
     public static let summaryTimeout: TimeInterval = 600
     /// How long a tool that says what it does all along may be quiet once its time is over. Nothing else tells one that
-    /// hangs from one that still writes. Not before that: Claude Code waits minutes for a server that says nothing, then asks
-    /// it again by itself, and a model can think for long without a word.
-    static let silenceTimeout: TimeInterval = 120
+    /// hangs from one that still writes. Claude Code itself gives a server that says nothing 300 seconds
+    /// (`CLAUDE_STREAM_IDLE_TIMEOUT_MS`, which can't be less), then asks it again and says so: it must get to that.
+    static let silenceTimeout: TimeInterval = 330
 
     /// Said to the tool before the user's text: it is asked for writing, not for work on a computer.
     static let instructions = """

@@ -34,6 +34,8 @@ public final class Summarizer {
     /// An answer on its way into the library.
     struct Answer {
         var summary: MeetingSummary
+        /// The plugin as it was when it was asked.
+        var plugin: Plugin
         /// The name of the recording's language, for the first lines of the file.
         var languageName: String
     }
@@ -63,8 +65,10 @@ public final class Summarizer {
     /// False while Tact records or transcribes: a summary by a model on this Mac waits for that.
     @ObservationIgnored public var macIsFree: @MainActor () -> Bool = { true }
     /// Whether this Mac has a way to the network. While it has none, what a rule wants of a plugin that needs one waits.
-    /// The app calls `checkWaiting` once it has one again.
+    /// The app calls `lookAgain` once it has one again.
     @ObservationIgnored public var isOnline: @MainActor () -> Bool = { true }
+    /// How often this Mac has lost its way to the network since Tact opened.
+    @ObservationIgnored public var networkLosses: @MainActor () -> Int = { 0 }
     /// Whether this recording is the one being transcribed, until its new transcript is saved and told.
     @ObservationIgnored public var isTranscribing: @MainActor (Recording.ID) -> Bool = { _ in false }
     /// The glossary's words, as the user wants them written.
@@ -87,10 +91,20 @@ public final class Summarizer {
     /// The plugin each one being made was asked of.
     @ObservationIgnored private(set) var asked: [Recording.ID: Plugin.ID] = [:]
     /// Answers the library couldn't take, because the disk is full, say. Each is kept until it is saved, and its
-    /// plugin isn't asked again meanwhile. Quitting Tact loses them.
+    /// plugin isn't asked again meanwhile. Quitting tries once more, and loses what still can't be saved.
     @ObservationIgnored private(set) var unsaved: [Recording.ID: Answer] = [:]
-    /// Recordings whose rule asked once more, after the connection broke though the Mac had a way to the network.
+    /// Recordings whose rule asked once more at once, after the connection broke though the Mac had a way to the network.
     @ObservationIgnored var askedOnceMore: Set<Recording.ID> = []
+    /// Recordings whose rule asked in vain for a reason that passes by itself, and the plugin it asked. That one isn't
+    /// asked again until something happens that can have changed it: see `lookAgain`.
+    @ObservationIgnored var held: [Recording.ID: Plugin.ID] = [:]
+    /// The ones of them the user was told about, for as long as the rule wants their summary.
+    @ObservationIgnored var toldHeld: Set<Recording.ID> = []
+    /// How often something happened that can have changed why a plugin was asked in vain.
+    @ObservationIgnored var changes = 0
+    /// Recordings whose summary's file is still to be written, in this order, and what writes them.
+    @ObservationIgnored var filesToWrite: [Recording.ID] = []
+    @ObservationIgnored var fileWriting: Task<Void, Never>?
     /// How often the rule of each recording asked Ollama in vain, while it waits for Ollama to run.
     @ObservationIgnored var ollamaTries: [Recording.ID: Int] = [:]
     /// Looks whether Ollama runs by now; nil while no recording waits for that.
@@ -120,9 +134,10 @@ public final class Summarizer {
     }
 
     /// Sends the recording to the plugin. Only a plugin that passed its test and is on gets anything. One whose
-    /// answer is here and only couldn't be saved isn't asked for another: that one is saved now.
+    /// answer is here and only couldn't be saved isn't asked for another, unless it was changed since: that one is
+    /// saved now.
     public func summarize(_ id: Recording.ID, with plugin: Plugin, languageName: String) {
-        if running[id] == nil, unsaved[id]?.summary.pluginID == plugin.id {
+        if running[id] == nil, let kept = unsaved[id], kept.plugin.asksAsBefore(plugin) {
             if !saveAnswer(of: id), unsaved[id] != nil {
                 notSaved(id, plugin)
             }
@@ -142,6 +157,8 @@ public final class Summarizer {
         if !byRule {
             stopWaiting(id)
         }
+        held[id] = nil
+        let start = AskStart(byRule: byRule, changes: changes, losses: networkLosses())
         states[id] = .making(plugin.name)
         asked[id] = plugin.id
         startedAt[id] = now()
@@ -174,9 +191,9 @@ public final class Summarizer {
             switch answer {
             case .success(let text):
                 let summary = MeetingSummary(text: text, pluginID: plugin.id, pluginName: plugin.name, createdAt: now())
-                await finish(id, plugin, Answer(summary: summary, languageName: languageName))
+                await finish(id, plugin, Answer(summary: summary, plugin: plugin, languageName: languageName))
             case .failure(let failure):
-                fail(id, plugin, failure, byRule: byRule)
+                fail(id, plugin, failure, since: start)
             }
         }
         stayAwake()
@@ -225,15 +242,25 @@ public final class Summarizer {
         stayAwake()
     }
 
-    private func fail(_ id: Recording.ID, _ plugin: Plugin, _ failure: PluginFailure, byRule: Bool) {
+    private func fail(_ id: Recording.ID, _ plugin: Plugin, _ failure: PluginFailure, since start: AskStart) {
         // Deleted meanwhile: there is nothing to say about it.
         guard let recording = library.recording(id) else {
             return
         }
-        if byRule, outlastsNetwork(failure, of: plugin, for: recording) {
+        switch outlook(after: failure, of: plugin, for: recording, since: start) {
+        case .looksAgain:
             // Nothing is told: it is made by itself, and there is nothing for the user to do.
             check(id)
             return
+        case .isHeld:
+            held[id] = plugin.id
+            states[id] = .failed(failure, plugin: plugin.id)
+            if toldHeld.insert(id).inserted {
+                onFailure?(id, plugin, failure)
+            }
+            return
+        case .isOver:
+            break
         }
         states[id] = .failed(failure, plugin: plugin.id)
         let tries = failure == .model(.ollamaNotRunning) ? waitForOllama(recording) : 0
@@ -293,6 +320,17 @@ public final class Summarizer {
     /// Transcribed again: an answer that isn't saved yet is about the transcript before.
     func forgetAnswer(of id: Recording.ID) {
         unsaved[id] = nil
+        if case .failed(.notSaved, _) = states[id] {
+            states[id] = nil
+        }
+    }
+
+    /// Tact quits, which loses the answers that still aren't saved. Their files are written here and now: nothing that is
+    /// left for later gets its turn any more.
+    public func saveBeforeQuitting() {
+        for (id, answer) in unsaved where saveAnswer(of: id) {
+            export(id, languageName: answer.languageName)
+        }
     }
 
     /// Puts an answer in the library. False when that can't be written.
@@ -310,8 +348,7 @@ public final class Summarizer {
             return false
         }
         unsaved[id] = nil
-        ollamaTries[id] = nil
-        askedOnceMore.remove(id)
+        forgetTries(of: id)
         return true
     }
 
@@ -416,31 +453,6 @@ public final class Summarizer {
         export(id, languageName: languageName)
     }
 
-    /// After its transcript moved to another meeting: the summary's file goes to the folder of the new
-    /// meeting's rule, if it has one, under the transcript's new name, unless it was edited, renamed or
-    /// moved outside Tact or that folder is away. A recording without a summary follows the new meeting's rule from now on.
-    public func moved(_ id: Recording.ID, languageName: String) {
-        guard let recording = library.recording(id) else {
-            return
-        }
-        guard recording.summary != nil else {
-            try? library.update(id) { $0.summaryFolderID = nil }
-            if recording.summaryWaiting == true {
-                check(id)
-            } else {
-                transcribed(id)
-            }
-            return
-        }
-        let isOurs = recording.summaryPath == nil || TranscriptExporter.owns(recording.summaryPath, hash: recording.summaryHash)
-        // Without a meeting nobody asked for it to go anywhere: like the transcript, it stays.
-        if isOurs, recording.meetingID != nil, let folder = library.folder(rule(for: recording).folderID),
-           FileManager.default.fileExists(atPath: folder.path) {
-            save(id, in: folder.id, languageName: languageName)
-        }
-        follow(id, languageName: languageName)
-    }
-
     /// Saves the summary in another folder, or only in Tact (nil). The file goes along, or to the Trash;
     /// one that was edited, renamed or moved outside Tact stays, and the folder gets a new one.
     public func save(_ id: Recording.ID, in folderID: Folder.ID?, languageName: String) {
@@ -475,14 +487,6 @@ public final class Summarizer {
         } catch {
             logger.error("Could not save the summary elsewhere: \(error.localizedDescription, privacy: .private)")
             fileErrors[id] = error.localizedDescription
-        }
-    }
-
-    /// Writes what couldn't be written before, as `ProcessingQueue.saveMissingFiles` does: answers, then files.
-    public func saveMissingFiles() {
-        saveAnswers()
-        for recording in library.recordings where recording.hasSummary && recording.summaryFolderID != nil && recording.summaryPath == nil {
-            export(recording.id, languageName: languageName(recording.language))
         }
     }
 
@@ -531,5 +535,12 @@ public final class Summarizer {
         var files = Set(library.recordings.compactMap(\.exportPath))
         files.formUnion(library.recordings.lazy.filter { $0.id != id }.compactMap(\.summaryPath))
         return files
+    }
+}
+
+private extension Plugin {
+    /// Whether `other` is this plugin and would be asked for the same in the same way.
+    func asksAsBefore(_ other: Plugin) -> Bool {
+        id == other.id && text == other.text && !other.needsTest(after: self) && alli == other.alli
     }
 }

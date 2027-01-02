@@ -150,7 +150,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).count == 1)
 
         inCloud.withLock { $0 = false }
-        queue.saveMissingFiles { $0 }
+        await queue.saveMissingFiles { $0 }.value
         #expect(library.recording(id)?.lastError == nil)
         #expect(try text(at: path).contains("새로 들은 말"))
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).count == 1)

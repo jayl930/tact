@@ -234,6 +234,27 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(!live.knowsSides)
     }
 
+    /// The model was changed meanwhile, and the one of then may be deleted.
+    @Test func afterARestItGoesOnWithTheModelOfNow() async {
+        let live = LiveTranscript(engine: engine)
+        let other = LiveJob(language: "ko", modelDirectory: "/other")
+        // Nothing to go on with.
+        live.goOn(with: other)
+        #expect(engine.sessions.isEmpty)
+        live.begin(job, mode: .auto)
+        engine.sessions[0].onEvent(.line(line(.system, 0, 1, "첫 줄")))
+        await until { live.lines.count == 1 }
+        live.setResting(true)
+        live.goOn(with: other)
+        #expect(live.state == .starting)
+        #expect(engine.sessions.map(\.job.modelDirectory) == ["/m", "/other"])
+        #expect(live.lines.count == 1)
+        // Also when it begins again after a failure.
+        engine.sessions[1].onEvent(.crashed)
+        await until { engine.sessions.count == 3 }
+        #expect(engine.sessions[2].job.modelDirectory == "/other")
+    }
+
     @Test func linesStandInTheOrderTheyWereSaid() {
         var lines = LiveLines()
         lines.add(line(.mic, 5, 6, "둘째"))

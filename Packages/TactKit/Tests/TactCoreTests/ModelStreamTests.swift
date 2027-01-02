@@ -106,6 +106,10 @@ import Testing
     @Test func doneIsAnEndWhereNoOtherCame() {
         #expect(read(.custom, wrote("요약"), "[DONE]") == .success("요약"))
         #expect(read(.custom, wrote("반쪽"), ended("length"), "[DONE]") == .failure(.model(.cutOff)))
+        // The services always say how.
+        for service in [ModelService.openai, .gemini, .deepseek, .openrouter] {
+            #expect(read(service, wrote("반쪽"), "[DONE]") == .failure(.interrupted("")))
+        }
     }
 
     /// An answer that came whole without a word on its end: a service is expected to say one.
@@ -128,20 +132,50 @@ import Testing
         #expect(read(.openai, wrote("반쪽"), server) == .failure(.status(500, "Sorry")))
     }
 
-    /// The model can still be thinking while lines without text come.
-    @Test func onlyALineWithTextIsText() {
-        func isText(_ line: String, _ service: ModelService) -> Bool {
-            ModelClient.isText(Data((line + "\n").utf8), from: service)
+    /// A custom server's own words, before the end that it says all the same.
+    @Test func anErrorInWordsOnlyIsOneToo() {
+        let words = #"{"error":"out of memory"}"#
+        #expect(read(.custom, wrote("반쪽"), words, "[DONE]") == .failure(.status(200, "out of memory")))
+        #expect(read(.custom, wrote("요약"), #"{"error":"","choices":[]}"#, "[DONE]") == .success("요약"))
+    }
+
+    private func line(_ line: String, _ service: ModelService) -> AnswerLine {
+        ModelAnswer.line(Data((line + "\n").utf8), from: service)
+    }
+
+    @Test func aLineWithSomeOfTheSummaryIsText() {
+        #expect(line("data: " + claudeWrote("요"), .claude) == .text)
+        #expect(line("data:" + wrote("요") + "\r", .gemini) == .text)
+    }
+
+    /// A model that thinks is at work, however its service calls that.
+    @Test func aThoughtIsNoTextButAStep() {
+        for thought in [#""reasoning_content":"음""#, #""reasoning":"음""#, #""content":"","reasoning_details":[{"type":"reasoning.encrypted"}]"#] {
+            #expect(line(#"data: {"choices":[{"delta":{\#(thought)}}]}"#, .openrouter) == .thought)
         }
-        #expect(isText("data: " + claudeWrote("요"), .claude))
-        #expect(isText("data: " + wrote("요"), .gemini))
-        #expect(!isText("data: " + wrote(""), .gemini))
-        #expect(!isText(#"data: {"choices":[{"delta":{"reasoning_content":"음"}}]}"#, .deepseek))
-        #expect(!isText(#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"음"}}"#, .claude))
-        for line in ["", "event: ping", #"data: {"type":"ping"}"#, ": keep-alive", "data: [DONE]", "data: " + claudeEnded("end_turn")] {
-            #expect(!isText(line, .claude))
-            #expect(!isText(line, .custom))
+        #expect(line("data: " + ended("stop"), .openai) == .thought)
+        #expect(line(#"data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"음"}}"#, .claude) == .thought)
+        #expect(line("data: " + claudeEnded("end_turn"), .claude) == .thought)
+    }
+
+    @Test func aSignOfLifeIsNothing() {
+        for service in ModelService.allCases {
+            for sign in ["", ": keep-alive", "event: ping", #"data: {"type":"ping"}"#, #"data: {"choices":[]}"#] {
+                #expect(line(sign, service) == .nothing)
+            }
         }
+        #expect(line(#"data: {"choices":[{"delta":{"role":"assistant","content":"","reasoning":null}}]}"#, .openai) == .nothing)
+        // What is no event is the answer of a server that gives it whole.
+        #expect(line(#"{"choices":[{"message":{"content":"요약"}}]}"#, .custom) == .nothing)
+    }
+
+    @Test func everyServiceHasALastEvent() {
+        #expect(line("data: [DONE]", .openai) == .end)
+        #expect(line("data: [DONE]\r", .custom) == .end)
+        #expect(line(#"data: {"type":"message_stop"}"#, .claude) == .end)
+        // Nothing comes after an error either.
+        #expect(line(#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#, .claude) == .end)
+        #expect(line(#"data: {"error":"out of memory"}"#, .custom) == .end)
     }
 }
 

@@ -13,6 +13,9 @@ struct PluginDetail: View {
     @State private var confirmingDelete = false
     /// What would be sent shows under the body.
     @State private var previewing = false
+    /// The headers of an API connection and their keys, as its fields show them.
+    @State private var headers: [PluginAddress.Row] = []
+    @State private var keysRead = true
     /// Too narrow for a name beside its field.
     @State private var narrow = false
     @State private var inserter = ValueInserter()
@@ -43,7 +46,7 @@ struct PluginDetail: View {
                         OllamaSettings(plugin: plugin)
                         extraRequests
                     case .api:
-                        PluginAddress(plugin: plugin)
+                        PluginAddress(plugin: plugin, rows: $headers, keysRead: $keysRead)
                         text
                         shape
                     case .codex:
@@ -221,10 +224,11 @@ struct PluginDetail: View {
     }
 
     private var previewText: String {
-        guard let keys = runner.keys(of: plugin) else {
+        let keys = PluginAddress.keys(headers)
+        guard keysRead || keys.values.contains(where: { !$0.isEmpty }) else {
             return PluginFailure.keysUnreadable.title
         }
-        let hidden = keys.mapValues { _ in "••••••••" }
+        let hidden = keys.mapValues { $0.isEmpty ? "" : "••••••••" }
         switch PluginClient.request(plugin.connection, secrets: hidden, values: PluginSample.values(.current), timeout: PluginClient.testTimeout) {
         case .failure(let failure):
             return failure.title
@@ -301,45 +305,15 @@ struct PluginRowHint: View {
     }
 }
 
-/// An API key: typed hidden, with a mark that it is kept in the Keychain.
-struct PluginKeyField: View {
-    let hint: String
-    @Binding var key: String
-    let focused: FocusState<Bool>.Binding
-    let onSubmit: () -> Void
-
-    var body: some View {
-        HStack(spacing: Space.small) {
-            SecureField("", text: $key, prompt: Text(hint).foregroundStyle(Palette.secondary))
-                .textFieldStyle(.plain)
-                .textRole(.secondary)
-                .focused(focused)
-                .onSubmit(onSubmit)
-                .accessibilityLabel(tr("API key", "API 키"))
-            HStack(spacing: 4) {
-                Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
-                Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
-            }
-            .foregroundStyle(Palette.secondary)
-        }
-        .padding(.horizontal, Space.small)
-        .frame(height: Metrics.control)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
-        .focusRing(focused.wrappedValue)
-    }
-}
-
 /// Where a plugin sends: the method, the whole address, and its headers. A header's value is a key,
 /// so it is typed hidden and kept in the Keychain.
 private struct PluginAddress: View {
     @Environment(PluginRunner.self) private var runner
     let plugin: Plugin
-    @State private var rows: [Row] = []
-    @State private var loaded = false
+    @Binding var rows: [Row]
     /// The fields show what the Keychain has.
-    @State private var keysRead = true
-    /// The Keychain took the keys.
-    @State private var keysSaved = true
+    @Binding var keysRead: Bool
+    @State private var loaded = false
     /// The header whose key is being typed.
     @FocusState private var typingKey: UUID?
 
@@ -369,27 +343,25 @@ private struct PluginAddress: View {
                     line(row.id)
                         .transition(Motion.reveal)
                 }
-                if !keysSaved {
-                    Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
-                        .textRole(.small)
-                        .foregroundStyle(Palette.warning)
-                }
+                PluginKeyTrouble(plugin: plugin, keysRead: keysRead)
             }
         } accessory: {
             ActionButton(tr("Add header", "헤더 추가"), systemImage: "plus") { rows.append(Row(name: "", value: "")) }
         }
         .animation(Motion.row, value: rows.map(\.id))
         .onAppear(perform: load)
-        .onChange(of: rows) { _, rows in
+        .onChange(of: rows) { old, rows in
             if loaded {
-                write(rows)
+                take(rows, from: old)
             }
         }
+        .onChange(of: typingKey) { _, _ in saveKeys() }
+        .onLeave(saveKeys)
     }
 
     private func line(_ id: UUID) -> some View {
         HStack(spacing: Space.small) {
-            PluginField(hint: tr("Header name", "헤더 이름"), text: side(\.name, of: id))
+            PluginField(hint: tr("Header name", "헤더 이름"), text: side(\.name, of: id), onEnd: saveKeys)
                 // Half the row in a narrow window, so the value's mark keeps its room.
                 .frame(maxWidth: 180)
             HStack(spacing: Space.small) {
@@ -439,15 +411,34 @@ private struct PluginAddress: View {
         Task { loaded = true }
     }
 
-    /// The names go with the plugin; the values go to the Keychain, by name.
-    private func write(_ rows: [Row]) {
+    /// The names go with the plugin at once; the values go to the Keychain, by name, once the typing ends.
+    private func take(_ rows: [Row], from old: [Row]) {
         let names = rows.map(\.name)
         if names != plugin.connection.headers {
             change { $0.headers = names }
         }
-        let keys = Dictionary(rows.map { ($0.name.trimmingCharacters(in: .whitespaces), $0.value) }, uniquingKeysWith: { _, last in last })
-        // Values that couldn't be read show as empty fields, and saving those would delete them.
-        keysSaved = keysRead && runner.setKeys(keys.filter { !$0.key.isEmpty }, of: plugin)
+        runner.type(TypedKeys.changes(from: Self.keys(old), to: Self.keys(rows)), of: plugin)
+        if rows.count < old.count {
+            // Removed with a click: no typing ends after that.
+            saveKeys()
+        }
+    }
+
+    /// Saves what was typed. If the Keychain can be read by then, the empty fields show what else it has.
+    private func saveKeys() {
+        guard runner.saveKeys(of: plugin.id), !keysRead, let keys = runner.keys(of: plugin) else {
+            return
+        }
+        keysRead = true
+        for index in rows.indices where rows[index].value.isEmpty {
+            rows[index].value = keys[rows[index].name.trimmingCharacters(in: .whitespaces)] ?? ""
+        }
+    }
+
+    /// The values of these rows by header name.
+    static func keys(_ rows: [Row]) -> [String: String] {
+        let pairs = rows.map { ($0.name.trimmingCharacters(in: .whitespaces), $0.value) }
+        return Dictionary(pairs, uniquingKeysWith: { _, last in last }).filter { !$0.key.isEmpty }
     }
 }
 

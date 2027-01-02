@@ -29,7 +29,7 @@ extension KeyWatch {
 
     // MARK: The key
 
-    @Test(arguments: [option, function]) func tellsWhenTheKeyGoesDownAndUp(key: KeyWatch.Key) {
+    @Test(arguments: [option, function] as [KeyWatch.Key]) func tellsWhenTheKeyGoesDownAndUp(key: KeyWatch.Key) {
         var watch = KeyWatch(key)
         #expect(!watch.needsKeys)
         #expect(watch.modifier(code: key.code, flags: key.flag) == KeyWatch.Answer(isKept: key.isKept, signal: .pressed(1)))
@@ -50,7 +50,7 @@ extension KeyWatch {
     }
 
     /// ⌘ first, then the key: that is a part of a shortcut, and so is letting it go.
-    @Test(arguments: [option, function]) func behindAnotherModifierItIsNoPress(key: KeyWatch.Key) {
+    @Test(arguments: [option, function] as [KeyWatch.Key]) func behindAnotherModifierItIsNoPress(key: KeyWatch.Key) {
         var watch = KeyWatch(key)
         _ = watch.modifier(code: 55, flags: Self.command)
         #expect(watch.modifier(code: key.code, flags: Self.command | key.flag) == KeyWatch.Answer())
@@ -135,6 +135,83 @@ extension KeyWatch {
         var watch = pressed()
         #expect(watch.press(9, isOwn: true) == KeyWatch.Answer())
         #expect(watch.press(9) == KeyWatch.Answer(signal: .otherKey))
+    }
+
+    // MARK: Waiting for the modifiers
+
+    @Test func tellsOnceThatTheModifiersAreUp() {
+        let both = Self.shift | Self.command
+        var watch = KeyWatch(Self.option)
+        #expect(!watch.awaitRelease(of: both, now: both))
+        #expect(watch.modifier(code: 56, flags: Self.command) == KeyWatch.Answer())
+        #expect(watch.modifier(code: 55, flags: 0) == KeyWatch.Answer(isReleased: true))
+        _ = watch.modifier(code: 55, flags: Self.command)
+        #expect(watch.modifier(code: 55, flags: 0) == KeyWatch.Answer())
+    }
+
+    @Test func modifiersThatAreUpAreNotWaitedFor() {
+        var watch = KeyWatch(Self.option)
+        #expect(watch.awaitRelease(of: Self.shift, now: Self.command))
+        #expect(watch.modifier(code: 55, flags: 0) == KeyWatch.Answer())
+    }
+
+    /// The key that is let go may be the one that is held to talk: both are told.
+    @Test func theKeyItselfCanBeWaitedFor() {
+        var watch = pressed()
+        #expect(!watch.awaitRelease(of: Self.option.flag, now: Self.option.flag))
+        #expect(watch.modifier(code: 61, flags: 0) == KeyWatch.Answer(signal: .letGo, isReleased: true))
+    }
+
+    /// Pressed for the next dictation meanwhile, the key isn't waited for any more.
+    @Test func theLastQuestionCounts() {
+        var watch = pressed()
+        let down = Self.option.flag | Self.shift
+        #expect(!watch.awaitRelease(of: down, now: down))
+        #expect(!watch.awaitRelease(of: Self.shift, now: down))
+        #expect(watch.modifier(code: 56, flags: Self.option.flag).isReleased)
+    }
+
+    // MARK: The permission
+
+    @Test func whatWasSaidIsTypedWhenThePermissionGoes() {
+        #expect(KeyWatch.ending(wasWatching: true, isOn: true, mayListen: false) == .finished)
+    }
+
+    @Test func switchingOffOrTakingAnotherKeyDropsIt() {
+        #expect(KeyWatch.ending(wasWatching: true, isOn: false, mayListen: true) == .dropped)
+        #expect(KeyWatch.ending(wasWatching: true, isOn: false, mayListen: false) == .dropped)
+        #expect(KeyWatch.ending(wasWatching: true, isOn: true, mayListen: true) == .dropped)
+    }
+
+    /// The permission went, what was said is still being typed, and now the key is watched again.
+    @Test func watchingAgainEndsNothing() {
+        #expect(KeyWatch.ending(wasWatching: false, isOn: true, mayListen: true) == .untouched)
+    }
+
+    @Test func systemSettingsIsLeftForAnotherApp() {
+        var settings = SettingsWatch(isInFront: false)
+        #expect(!settings.cameToFront(isSettings: false, isApp: true))
+        #expect(settings.cameToFront(isSettings: true, isApp: true))
+        #expect(settings.isInFront)
+        #expect(settings.cameToFront(isSettings: false, isApp: true))
+        #expect(!settings.isInFront)
+    }
+
+    /// It asks for the password first, and the permission goes only then.
+    @Test func aPasswordPromptDoesntLeaveSystemSettings() {
+        var settings = SettingsWatch(isInFront: true)
+        #expect(!settings.cameToFront(isSettings: false, isApp: false))
+        #expect(settings.isInFront)
+        // Back from it.
+        #expect(!settings.cameToFront(isSettings: true, isApp: true))
+        #expect(settings.isInFront)
+    }
+
+    @Test func systemSettingsCanBeQuit() {
+        var settings = SettingsWatch(isInFront: true)
+        #expect(settings.left())
+        #expect(!settings.isInFront)
+        #expect(!settings.left())
     }
 
     // MARK: The end

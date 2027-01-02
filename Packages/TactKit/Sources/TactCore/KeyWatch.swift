@@ -36,6 +36,30 @@ public struct KeyWatch: Equatable, Sendable {
         /// Everyone else doesn't get it.
         public var isKept = false
         public var signal: Signal?
+        /// None of the modifiers that `awaitRelease` was asked about is down any more. Told once.
+        public var isReleased = false
+    }
+
+    /// What becomes of a dictation when the key that is watched changes.
+    public enum Ending: Equatable, Sendable {
+        /// Nothing ends: no key was watched, and what is still to be typed goes on.
+        case untouched
+        /// What was said until now is typed.
+        case finished
+        case dropped
+    }
+
+    /// - Parameters:
+    ///   - wasWatching: a key was watched until now.
+    ///   - isOn: voice typing is switched on.
+    ///   - mayListen: macOS allows it, and the taps may exist right now.
+    public static func ending(wasWatching: Bool, isOn: Bool, mayListen: Bool) -> Ending {
+        guard wasWatching else {
+            return .untouched
+        }
+        // Nobody chose to throw away what they said only because Tact may not listen any more. Who switches voice
+        // typing off, or takes another key, is done with it.
+        return isOn && !mayListen ? .finished : .dropped
     }
 
     private static let escape: Int64 = 53
@@ -49,6 +73,8 @@ public struct KeyWatch: Equatable, Sendable {
     private var isDictating = false
     /// An Esc that was kept from the app in front hasn't been let go.
     private var escapeIsDown = false
+    /// The modifiers somebody waits for, until none of them is down. 0: nobody waits.
+    private var awaited: UInt64 = 0
 
     public init(_ key: Key) {
         self.key = key
@@ -60,6 +86,23 @@ public struct KeyWatch: Equatable, Sendable {
 
     /// A modifier key went down or up. `flags` are those after it.
     public mutating func modifier(code: Int64, flags: UInt64) -> Answer {
+        var answer = keyChanged(code: code, flags: flags)
+        if awaited != 0, flags & awaited == 0 {
+            awaited = 0
+            answer.isReleased = true
+        }
+        return answer
+    }
+
+    /// Somebody waits until none of these modifiers is down, in place of whoever waited before. `now`: those that are
+    /// down. True when there is nothing to wait for; else an answer says `isReleased` once.
+    public mutating func awaitRelease(of flags: UInt64, now: UInt64) -> Bool {
+        let isReleased = flags & now == 0
+        awaited = isReleased ? 0 : flags
+        return isReleased
+    }
+
+    private mutating func keyChanged(code: Int64, flags: UInt64) -> Answer {
         let down = flags & key.flag != 0
         let withOthers = flags & key.otherFlags != 0
         guard code == key.code else {
@@ -139,5 +182,37 @@ public struct KeyWatch: Equatable, Sendable {
         isDown = false
         isDictating = false
         escapeIsDown = false
+        awaited = 0
+    }
+}
+
+/// Whether System Settings is where the person works right now. Only there can they take the permission for the
+/// keyboard away, and with a tap that keeps events the whole Mac's keyboard and mouse may freeze at that moment. So no
+/// tap exists while it is in front.
+public struct SettingsWatch: Equatable, Sendable {
+    public private(set) var isInFront: Bool
+
+    public init(isInFront: Bool) {
+        self.isInFront = isInFront
+    }
+
+    /// An app came to the front. `isApp`: one with a Dock icon. What has none may be macOS asking for the password in
+    /// the middle of a change, and that change is made only after it: System Settings isn't left by that.
+    /// Returns whether anything is another way now.
+    public mutating func cameToFront(isSettings: Bool, isApp: Bool) -> Bool {
+        guard isSettings || isApp else {
+            return false
+        }
+        return set(isSettings)
+    }
+
+    /// System Settings was quit, or Tact itself is in front. Returns whether anything is another way now.
+    public mutating func left() -> Bool {
+        set(false)
+    }
+
+    private mutating func set(_ isInFront: Bool) -> Bool {
+        defer { self.isInFront = isInFront }
+        return isInFront != self.isInFront
     }
 }

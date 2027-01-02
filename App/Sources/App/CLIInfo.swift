@@ -33,9 +33,6 @@ final class CLIInfo {
         if let data = defaults.data(forKey: catalogKey) {
             catalog = try? JSONDecoder().decode(CLICatalog.self, from: data)
         }
-        if let kept = catalog {
-            Task { await CLIInstalls.shared.note(kept, of: tool, isNew: false) }
-        }
     }
 
     /// Finds it and reads its models: once a launch for the same file, or again when `force`.
@@ -80,7 +77,7 @@ final class CLIInfo {
                 if let data = try? JSONEncoder().encode(read) {
                     defaults.set(data, forKey: catalogKey)
                 }
-                await CLIInstalls.shared.note(read, of: tool, isNew: true)
+                await CLIInstalls.shared.note(read, of: tool)
             case .failure(let failure):
                 readFailure = failure
             }

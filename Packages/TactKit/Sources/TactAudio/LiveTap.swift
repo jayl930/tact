@@ -86,8 +86,7 @@ public final class LiveTap: Sendable {
 
     private func add(_ samples: [Float], start: Double, from source: RecordingSession.Source) {
         let batches = batchers.withLock { $0[source, default: LiveBatcher()].add(samples, start: start) }
-        send(batches, from: source)
-        takenIn(samples.count, from: source)
+        send(batches, from: source, madeOf: samples.count)
     }
 
     private func pause(_ source: RecordingSession.Source) {
@@ -98,13 +97,16 @@ public final class LiveTap: Sendable {
         }
     }
 
-    private func send(_ batches: [LiveBatcher.Batch], from source: RecordingSession.Source) {
+    /// `frames`: what was handed over for them, and waits as batches from now on. Counted in one step, so nothing
+    /// counts twice meanwhile.
+    private func send(_ batches: [LiveBatcher.Batch], from source: RecordingSession.Source, madeOf frames: Int = 0) {
         guard !isClosed.withLock({ $0 }) else {
             return
         }
+        let samples = batches.reduce(0) { $0 + $1.samples.count }
+        takenIn(frames - samples * LiveBatcher.factor, from: source)
         for batch in batches {
             let frames = batch.samples.count * LiveBatcher.factor
-            waiting.withLock { $0[source, default: Waiting()].frames += frames }
             onBatch(Batch(source: source, start: batch.start, samples: batch.samples)) { [weak self] in
                 self?.takenIn(frames, from: source)
             }

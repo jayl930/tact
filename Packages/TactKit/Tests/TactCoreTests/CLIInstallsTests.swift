@@ -77,8 +77,19 @@ import Testing
         #expect(searches.count == 2)
     }
 
+    private typealias Found = Result<CLIInstall, CLIFailure>
+
+    /// Says that it is here and asks in one go: who gets to the actor after that finds it waiting.
+    private func ask(_ installs: isolated CLIInstalls, here: AsyncStream<Void>.Continuation) async -> Found {
+        here.yield()
+        return await installs.install(of: .codex, preferred: nil)
+    }
+
+    /// Comes back once nobody else is at work in there.
+    private func pass(_ installs: isolated CLIInstalls) {}
+
     /// Two summaries at once: the second waits for the search of the first.
-    @Test func aSearchUnderWayIsJoined() async throws {
+    @Test(.timeLimit(.minutes(1))) func aSearchUnderWayIsJoined() async throws {
         let install = try program()
         let searches = Searches([found(install)])
         let (gate, open) = AsyncStream<Void>.makeStream()
@@ -87,14 +98,39 @@ import Testing
             for await _ in gate {}
             return answer
         }
-        async let first = installs.install(of: .codex, preferred: nil)
-        async let second = installs.install(of: .codex, preferred: nil)
-        while searches.count == 0 {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        let (arrivals, here) = AsyncStream<Void>.makeStream()
+        let first = Task { await ask(installs, here: here) }
+        let second = Task { await ask(installs, here: here) }
+        var arrived = arrivals.makeAsyncIterator()
+        _ = await arrived.next()
+        _ = await arrived.next()
+        await pass(installs)
+        // Both wait now: nothing was found yet that the later one could have been given.
         open.finish()
-        let results = await [first, second]
-        #expect(results == [.success(install), .success(install)])
+        #expect(await first.value == .success(install))
+        #expect(await second.value == .success(install))
+        #expect(searches.count == 1)
+    }
+
+    /// It doesn't hold up the one behind it in line for as long as a shell takes. The search goes on for the next.
+    @Test(.timeLimit(.minutes(1))) func whoIsCancelledStopsWaitingAtOnce() async throws {
+        let install = try program()
+        let searches = Searches([found(install)])
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let installs = CLIInstalls { _, _ in
+            let answer = searches.next()
+            for await _ in gate {}
+            return answer
+        }
+        let (arrivals, here) = AsyncStream<Void>.makeStream()
+        let stopped = Task { await ask(installs, here: here) }
+        var arrived = arrivals.makeAsyncIterator()
+        _ = await arrived.next()
+        await pass(installs)
+        stopped.cancel()
+        #expect(await stopped.value == .failure(.failed("")))
+        open.finish()
+        #expect(await installs.install(of: .codex, preferred: nil) == .success(install))
         #expect(searches.count == 1)
     }
 
@@ -116,6 +152,30 @@ import Testing
             #expect(await installs.install(of: .codex, preferred: nil) == .success(install))
         }
         #expect(searches.count == 3)
+    }
+
+    // MARK: The login shell
+
+    private func shell(_ script: String) throws -> String {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("TactFakeShell-\(UUID().uuidString)")
+        try ("#!/bin/sh\n" + script + "\n").write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file.path
+    }
+
+    /// One that says no was heard; only one that says nothing leaves it open where the tool is.
+    @Test(.timeLimit(.minutes(1))) func aShellThatRefusesIsNotOneThatIsSilent() async throws {
+        let answers = try shell(#"PATH=/a:/b; for question; do :; done; echo Hello; eval "$question""#)
+        #expect(await CLILocator.shellPath(of: answers, timeout: 1_000) == .path(["/a", "/b"]))
+        #expect(await CLILocator.shellPath(of: try shell("echo 'Unknown option' >&2; exit 1"), timeout: 1_000) == .refused)
+        #expect(await CLILocator.shellPath(of: try shell("echo Hello"), timeout: 1_000) == .refused)
+        #expect(await CLILocator.shellPath(of: try shell("exec sleep 1000"), timeout: 0.3) == .silent)
+    }
+
+    @Test func cshIsAskedInItsOwnWay() {
+        #expect(CLILocator.shellFlags("/bin/zsh") == ["-l", "-i", "-c"])
+        #expect(CLILocator.shellFlags("/bin/csh") == ["-i", "-c"])
+        #expect(CLILocator.shellFlags("/opt/homebrew/bin/tcsh") == ["-i", "-c"])
     }
 
     /// Without asking the shell: the user said where it is.

@@ -8,9 +8,9 @@ public enum OllamaClient {
     static let server = "http://127.0.0.1:\(port)"
     /// The first Ollama that refuses a text that is too long when asked to, instead of cutting it without a word.
     static let oldestVersion = "0.12.6"
-    /// How long nothing may come before the first of an answer: the model is loaded and reads the whole prompt by then, and
-    /// Ollama says nothing of either. From then on it is `AnswerStream.longestPause`, and a model that goes on writing has
-    /// no limit, however slow the Mac.
+    /// How long a model may take to get to the first of an answer: it is loaded and reads the whole prompt by then, and
+    /// Ollama says nothing of either, so it bounds one that hangs. From then on that is `AnswerStream.longestPause`, and a
+    /// model that goes on writing has no limit, however slow the Mac.
     static let summaryTimeout: TimeInterval = 900
     static let testTimeout: TimeInterval = 180
     /// For a question Ollama answers without a model.
@@ -221,15 +221,24 @@ public enum OllamaClient {
         let text = ModelClient.withoutThinking(content).trimmingCharacters(in: .whitespacesAndNewlines)
         switch ending {
         case "stop" where !text.isEmpty: return .success(text)
-        case "stop", "" where text.isEmpty: return .failure(.noSummary(PluginClient.start(of: answer)))
+        case "stop",
+             "" where text.isEmpty: return .failure(.noSummary(PluginClient.start(of: answer)))
         case "length": return .failure(.model(.cutOff))
         default: return .failure(.interrupted(ending))
         }
     }
 
-    /// Whether a line of an answer has some of what the model writes.
-    static func isText(_ line: Data) -> Bool {
-        !written(in: json(line)).isEmpty
+    /// What one line of an answer says of how far the model is. The last one is marked as done, or has an error.
+    static func line(_ line: Data) -> AnswerLine {
+        let said = json(line)
+        if said["done"] as? Bool == true || said["error"] is String {
+            return .end
+        }
+        if !written(in: said).isEmpty {
+            return .text
+        }
+        let thought = (said["message"] as? [String: Any])?["thinking"] as? String ?? ""
+        return thought.isEmpty ? .nothing : .thought
     }
 
     private static func written(in line: [String: Any]) -> String {
@@ -259,8 +268,8 @@ public enum OllamaClient {
 struct OllamaServer: Sendable {
     typealias Fetch = @Sendable (URLRequest) async -> Result<(status: Int, data: Data), PluginFailure>
 
-    /// Nothing a model writes is in an answer to a question without one, so that has the request's own limit throughout.
-    var fetch: Fetch = { await PluginClient.stream($0, isText: OllamaClient.isText) }
+    /// An answer to a question without a model has nothing in it that one writes, so it has to come within the request's limit.
+    var fetch: Fetch = { await PluginClient.stream($0) { OllamaClient.line($0) } }
 
     func ask(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
         let ready: URLRequest

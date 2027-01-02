@@ -301,6 +301,8 @@ private struct FolderDetail: View {
         guard panel.runModal() == .OK, let url = panel.url else {
             return
         }
+        // Once the list has its new path, which may be the one it had.
+        defer { NotificationCenter.default.post(name: FolderChooser.picked, object: nil) }
         isListed = library.folders.contains { $0.id != folder.id && $0.path == url.path }
         guard !isListed else {
             return
@@ -320,6 +322,9 @@ private struct FolderDetail: View {
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
+    /// A folder on the list was picked in Finder's panel, so it is there now: `FolderWatch` looks again.
+    static let picked = Notification.Name("TactFolderPicked")
+
     /// The folder that was added, or the one on the list already. Nil when none was picked or it couldn't be saved.
     static func choose(for queue: ProcessingQueue) -> Folder? {
         let library = queue.library
@@ -333,6 +338,7 @@ enum FolderChooser {
             return nil
         }
         if let known = library.folders.first(where: { $0.path == url.path }) {
+            NotificationCenter.default.post(name: picked, object: nil)
             return known
         }
         let last = library.folders.map(\.position).max() ?? -1

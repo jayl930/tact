@@ -27,21 +27,27 @@ extension ProcessingQueue {
         let id: Recording.ID
         let change: (inout Recording) -> Void
         let saved: () -> Void
+        /// The library can be written again, and doesn't take it: why, in plain words.
+        let refused: (String) -> Void
     }
 
     /// Saves how a recording ended, and calls `saved` once it is. False when that isn't at once: `onUnsavedEnd` was
-    /// told why.
+    /// told why. It is told once more if the library refuses in the end what it couldn't take yet.
     public func end(_ id: Recording.ID, as end: RecordingEnd, saved: @escaping () -> Void) -> Bool {
-        let written = write(id, { $0 = end.applied(to: $0) }, saved: saved)
-        if written != .done {
-            onUnsavedEnd?(written)
+        let written = write(id, { [library] in $0 = end.applied(to: $0, in: library) }, saved: saved, refused: { [weak self] reason in
+            self?.onUnsavedEnd?(.refused(reason))
+        })
+        if written == .waits {
+            onUnsavedEnd?(.waits)
         }
         return written == .done
     }
 
-    /// Changes a recording, now or as soon as the library can be written. Only quitting loses a change that waits.
+    /// Changes a recording, now or as soon as the library can be written. One of `saved` and `refused` is called, now or
+    /// then. Only quitting loses a change that waits.
     @discardableResult
-    func write(_ id: Recording.ID, _ change: @escaping (inout Recording) -> Void, saved: @escaping () -> Void = {}) -> Writing {
+    func write(_ id: Recording.ID, _ change: @escaping (inout Recording) -> Void, saved: @escaping () -> Void = {},
+               refused: @escaping (String) -> Void = { _ in }) -> Writing {
         var written = Writing.waits
         // In the order it happened: what is kept may be about the same recording.
         if saveUnsaved() {
@@ -51,10 +57,10 @@ extension ProcessingQueue {
         case .done:
             saved()
         case .waits:
-            unsaved.append(Unsaved(id: id, change: change, saved: saved))
+            unsaved.append(Unsaved(id: id, change: change, saved: saved, refused: refused))
             kick(after: saveWait)
-        case .refused:
-            break
+        case .refused(let reason):
+            refused(reason)
         }
         return written
     }
@@ -67,11 +73,22 @@ extension ProcessingQueue {
                 return false
             }
             unsaved.removeFirst()
-            if written == .done {
+            if case .refused(let reason) = written {
+                first.refused(reason)
+            } else {
                 first.saved()
             }
         }
         return true
+    }
+
+    /// The recording as it will be once what is kept of it is saved.
+    func upcoming(_ recording: Recording) -> Recording {
+        var recording = recording
+        for kept in unsaved where kept.id == recording.id {
+            kept.change(&recording)
+        }
+        return recording
     }
 
     /// Whether the library took a change, or might later.

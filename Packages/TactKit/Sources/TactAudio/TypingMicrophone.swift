@@ -50,15 +50,18 @@ public final class TypingMicrophone: @unchecked Sendable {
     private let control = DispatchQueue(label: "Kryptic.Tact.typing.control", qos: .userInitiated)
     /// Where what is heard is worked on and handed over, in order.
     private let hearing = DispatchQueue(label: "Kryptic.Tact.typing.hearing", qos: .userInitiated)
+    private let patience: Double
     private let makeSource: @Sendable () -> any TypingSource
     /// Only touched on `control`.
     private var running: (mic: any TypingSource, ear: TypingEar)?
 
     public convenience init() {
-        self.init { MicCapture() }
+        self.init(source: { MicCapture() })
     }
 
-    init(source: @escaping @Sendable () -> any TypingSource) {
+    /// `patience`: tests give one that is over at once, or never.
+    init(patience: Double = TypingMicrophone.patience, source: @escaping @Sendable () -> any TypingSource) {
+        self.patience = patience
         makeSource = source
     }
 
@@ -92,16 +95,17 @@ public final class TypingMicrophone: @unchecked Sendable {
 
     /// Goes on until all that was said up to `time`, on `HostClock`, has arrived: sound takes a moment to get here.
     /// Then it stops. `done` is called once all of it has been handed over, and nothing comes after it. A `start` or
-    /// `stop` in the meantime ends it at once, with what there is.
-    public func finish(at time: Double, done: @escaping @Sendable () -> Void) {
+    /// `stop` in the meantime ends it at once, with what there is. `done` gets true when the microphone had given sound
+    /// and stopped that before `time`: what was said since is missing.
+    public func finish(at time: Double, done: @escaping @Sendable (_ isCutShort: Bool) -> Void) {
         control.async { [self] in
             guard let ear = running?.ear else {
-                done()
+                done(false)
                 return
             }
             hearing.async { [self] in
-                ear.finish(at: time) { [self] in
-                    done()
+                ear.finish(at: time) { [self] isCutShort in
+                    done(isCutShort)
                     // Not here: ending it waits for this queue.
                     control.async { [self] in
                         if running?.ear === ear {
@@ -111,8 +115,8 @@ public final class TypingMicrophone: @unchecked Sendable {
                 }
             }
             // It may have begun only now.
-            let wait = max(0, time - HostClock.now) + Self.patience
-            hearing.asyncAfter(deadline: .now() + wait) { _ = ear.close() }
+            let wait = max(0, time - HostClock.now) + patience
+            hearing.asyncAfter(deadline: .now() + wait) { ear.giveUp() }
         }
     }
 
@@ -137,9 +141,9 @@ final class TypingEar: @unchecked Sendable {
     private var meter = TypingMeter()
     private var isClosed = false
     /// Everything up to here was heard, on `HostClock`.
-    private var end = -Double.infinity
+    private var heardUntil = -Double.infinity
     /// When it may close, and who waits for that.
-    private var finishing: (time: Double, done: @Sendable () -> Void)?
+    private var finishing: (time: Double, done: @Sendable (_ isCutShort: Bool) -> Void)?
     private let onAudio: @Sendable ([Float], Double) -> Void
     private let onLevels: @Sendable ([Float]) -> Void
 
@@ -154,14 +158,15 @@ final class TypingEar: @unchecked Sendable {
             return
         }
         tell(sound.add(chunk.buffer))
-        end = chunk.hostSeconds + Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate
+        heardUntil = chunk.hostSeconds + Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate
         closeWhenDone()
     }
 
-    /// Closes once it has heard everything up to `time`, or is closed, and calls `done` then.
-    func finish(at time: Double, done: @escaping @Sendable () -> Void) {
+    /// Closes once it has heard everything up to `time`, or is closed, and calls `done` then. That gets true after
+    /// `giveUp`, if there was sound before.
+    func finish(at time: Double, done: @escaping @Sendable (_ isCutShort: Bool) -> Void) {
         guard !isClosed else {
-            done()
+            done(false)
             return
         }
         finishing = (time, done)
@@ -169,19 +174,29 @@ final class TypingEar: @unchecked Sendable {
     }
 
     private func closeWhenDone() {
-        if let finishing, end >= finishing.time {
+        if let finishing, heardUntil >= finishing.time {
             _ = close()
         }
     }
 
     /// Hands over the last few milliseconds, which wait in the converter. False when it was closed already.
     func close() -> Bool {
+        end(isCutShort: false)
+    }
+
+    /// The sound that should be there by now never came.
+    func giveUp() {
+        // Without any sound at all there is nothing that is cut short.
+        _ = end(isCutShort: heardUntil > -Double.infinity)
+    }
+
+    private func end(isCutShort: Bool) -> Bool {
         guard !isClosed else {
             return false
         }
         isClosed = true
         tell(sound.finish())
-        finishing?.done()
+        finishing?.done(isCutShort)
         finishing = nil
         return true
     }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The user's own Codex or Claude Code, as Tact found it: where it is and what it needs to run.
 public struct CLIInstall: Sendable, Equatable {
@@ -50,20 +51,22 @@ public enum CLILocator {
             return CLISearch(install: nil, isCertain: true)
         }
         let shell = await shellPath()
+        // One that refused was asked in vain and always will be: then the usual places are all there is.
+        let isCertain = shell != .silent
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var base = ProcessInfo.processInfo.environment
-        let path = searchPath(shell: shell ?? [], inherited: base["PATH"], home: home)
+        let path = searchPath(shell: shell.folders, inherited: base["PATH"], home: home)
         base["PATH"] = path.joined(separator: ":")
         let candidates = chosen.map { [$0] } ?? path.map { ($0 as NSString).appendingPathComponent(tool.command) }
         guard let found = candidates.first(where: { fileManager.isExecutableFile(atPath: $0) }) else {
-            return CLISearch(install: nil, isCertain: shell != nil)
+            return CLISearch(install: nil, isCertain: isCertain)
         }
         let executable = URL(fileURLWithPath: found)
         // One from npm can be a node script: node is beside it, so its folder goes first.
         let folder = executable.resolvingSymlinksInPath().deletingLastPathComponent().path
         let ownFolder = executable.deletingLastPathComponent().path
         base["PATH"] = ([ownFolder, folder] + path).uniqued().joined(separator: ":")
-        return CLISearch(install: CLIInstall(executable: executable, environment: base), isCertain: shell != nil)
+        return CLISearch(install: CLIInstall(executable: executable, environment: base), isCertain: isCertain)
     }
 
     /// The shell's PATH first, then what Tact was given, then the usual places, each once.
@@ -72,17 +75,42 @@ public enum CLILocator {
         return (shell + given + usualFolders(home: home) + ["/usr/bin", "/bin"]).filter { !$0.isEmpty }.uniqued()
     }
 
-    /// The PATH of the user's login shell. A shell set up to print things on start is fine: the answer
-    /// is read between two marks. Nil if it didn't say: it failed, or took longer than a few seconds. A shell that
-    /// waits for something at its start gives no other sign of that.
-    static func shellPath(timeout: TimeInterval = 5) async -> [String]? {
-        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-        let mark = "__TACT_PATH__"
-        guard let output = await run(URL(fileURLWithPath: shell), ["-l", "-i", "-c", "printf '\(mark)%s\(mark)' \"$PATH\""],
-                                     environment: ProcessInfo.processInfo.environment, timeout: timeout) else {
-            return nil
+    /// What the user's login shell said when it was asked for its PATH.
+    enum ShellAnswer: Equatable {
+        case path([String])
+        /// It ended without saying it: it doesn't take the question.
+        case refused
+        /// It didn't end in time.
+        case silent
+
+        var folders: [String] {
+            if case .path(let folders) = self { folders } else { [] }
         }
-        return parseMarked(output, mark: mark)?.split(separator: ":").map(String.init)
+    }
+
+    /// The PATH of the user's login shell. A shell set up to print things on start is fine: the answer
+    /// is read between two marks. It gets a few seconds: a shell that waits for something at its start gives no
+    /// other sign of that.
+    static func shellPath(of shell: String? = ProcessInfo.processInfo.environment["SHELL"], timeout: TimeInterval = 5) async -> ShellAnswer {
+        let shell = shell.flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        let mark = "__TACT_PATH__"
+        let question = "printf '\(mark)%s\(mark)' \"$PATH\""
+        switch await run(URL(fileURLWithPath: shell), shellFlags(shell) + [question],
+                         environment: ProcessInfo.processInfo.environment, timeout: timeout) {
+        case .printed(let output):
+            guard let path = parseMarked(output, mark: mark) else {
+                return .refused
+            }
+            return .path(path.split(separator: ":").map(String.init))
+        case .failed: return .refused
+        case .silent: return .silent
+        }
+    }
+
+    /// As a login shell, so it reads all of its startup files. csh and tcsh take `-l` only when it is their only flag.
+    static func shellFlags(_ shell: String) -> [String] {
+        let name = (shell as NSString).lastPathComponent
+        return ["csh", "tcsh"].contains(name) ? ["-i", "-c"] : ["-l", "-i", "-c"]
     }
 
     static func parseMarked(_ output: String, mark: String) -> String? {
@@ -97,18 +125,31 @@ public enum CLILocator {
 
     /// What `--version` says. Only people read it: a summary doesn't need it.
     public static func version(of install: CLIInstall) async -> String? {
-        await run(install.executable, ["--version"], environment: install.environment, timeout: 10).flatMap(parseVersion)
-    }
-
-    /// Runs a short command and gives what it printed, or nil if it failed or took too long.
-    static func run(_ executable: URL, _ arguments: [String], environment: [String: String], timeout: TimeInterval) async -> String? {
-        guard let process = try? ChildProcess(executable, arguments: arguments, environment: environment) else {
+        guard case .printed(let output) = await run(install.executable, ["--version"], environment: install.environment, timeout: 10) else {
             return nil
         }
+        return parseVersion(output)
+    }
+
+    /// How a short command ended.
+    private enum Ending {
+        case printed(String)
+        case failed
+        /// It took too long, and was stopped.
+        case silent
+    }
+
+    /// Runs a short command to its end, or for as long as it may take.
+    private static func run(_ executable: URL, _ arguments: [String], environment: [String: String], timeout: TimeInterval) async -> Ending {
+        guard let process = try? ChildProcess(executable, arguments: arguments, environment: environment) else {
+            return .failed
+        }
         process.closeInput()
+        let timedOut = OSAllocatedUnfairLock(initialState: false)
         let timer = Task {
             try? await Task.sleep(for: .seconds(timeout))
             if !Task.isCancelled {
+                timedOut.withLock { $0 = true }
                 process.stop(grace: 1)
             }
         }
@@ -118,7 +159,10 @@ public enum CLILocator {
         }
         let exit = await process.exit()
         timer.cancel()
-        return exit.succeeded ? output.joined(separator: "\n") : nil
+        if exit.succeeded {
+            return .printed(output.joined(separator: "\n"))
+        }
+        return timedOut.withLock { $0 } ? .silent : .failed
     }
 }
 

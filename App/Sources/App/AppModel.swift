@@ -90,6 +90,8 @@ final class AppModel {
         self.uploader = Uploader(library: library, queue: queue, audioDirectory: audio)
         let liveCapture = LiveCapture(engine: liveEngine, library: library, queue: queue) { [settings, neuralEngine, switches] meetingID in
             Self.makesText(settings, neuralEngine, isShown: switches.showsLive(in: meetingID))
+        } typingExplainsCrash: {
+            typingEngine.explainsCrash
         }
         self.liveCapture = liveCapture
         self.live = liveCapture.transcript
@@ -274,7 +276,8 @@ final class AppModel {
         summarizer.isEnabled = { [settings] in settings.pluginsEnabled }
         // What a rule asks for waits while the Mac has no way to the network.
         summarizer.isOnline = { [network] in network.isOnline }
-        network.onReturn = { [weak summarizer] in summarizer?.checkWaiting() }
+        summarizer.networkLosses = { [network] in network.losses }
+        network.onPath = { [weak summarizer] in summarizer?.lookAgain() }
         settings.onSummaryRuleChange = { [weak summarizer] in
             summarizer?.checkWaiting()
         }
@@ -308,14 +311,17 @@ final class AppModel {
         }
         typing.follow()
         moveOldEncoder()
-        // As they were left: the queue gives those that never got their stop a mode for now.
-        let automatic = library.recordings.filter { $0.status == .recording && $0.mode == .auto && $0.hasSystemTrack }
+        measureRecoveredAudio()
+        // As it was left: the queue gives one that never got its Stop a mode for now. On a full disk it comes later.
+        queue.onRecovered = { [weak self] recording in
+            self?.settleRecovered(recording)
+            self?.measure(recording)
+        }
         // Cut short, the last one never got its Stop: it is under Record all the same, with its Transcribe button.
         if let cutShort = library.recordings.first(where: { $0.status == .recording }) {
             settings.lastRecording.saved(cutShort.id)
         }
         queue.start()
-        settleRecovered(automatic)
         neuralEngine.prepare()
         models.finishNeuralEngine(modelID: settings.modelID)
         models.resumeUnfinished()
@@ -327,7 +333,6 @@ final class AppModel {
             await library.addMissingBookmarks()
             await library.indexTexts()
         }
-        measureRecoveredAudio()
         deleteVoiceAudio()
         deleteUnusedAudio()
         Task {
@@ -351,7 +356,7 @@ final class AppModel {
                 self?.queue.userIsBack()
                 self?.queue.saveMissingFiles { Languages.name($0) }
                 self?.summarizer.saveMissingFiles()
-                self?.summarizer.checkWaiting()
+                self?.summarizer.lookAgain()
                 self?.deleteExpiredAudio()
             }
         }
@@ -362,7 +367,10 @@ final class AppModel {
         ]
         for (center, name) in others {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.queue.userIsBack() }
+                MainActor.assumeIsolated {
+                    self?.queue.userIsBack()
+                    self?.summarizer.lookAgain()
+                }
             }
         }
     }
@@ -382,48 +390,53 @@ final class AppModel {
     /// which stays readable up to the crash, so the list shows it and it can be transcribed.
     private func measureRecoveredAudio() {
         for recording in library.recordings where recording.duration == 0 && !recording.transcribed && recording.status == .waiting {
-            let url = recording.micURL
-            Task {
-                let seconds = await Task.detached(priority: .utility) {
-                    AVAudioFile.duration(of: url)
-                }.value
-                guard seconds > 0 else {
-                    return
-                }
-                try? library.update(recording.id) { $0.duration = seconds }
+            measure(recording)
+        }
+    }
+
+    private func measure(_ recording: Recording) {
+        let url = recording.micURL
+        Task {
+            let seconds = await Task.detached(priority: .utility) {
+                AVAudioFile.duration(of: url)
+            }.value
+            guard seconds > 0 else {
+                return
             }
+            try? library.update(recording.id) { $0.duration = seconds }
         }
     }
 
     /// An automatic recording that was cut short is kept as online, since what the Mac played wasn't
     /// counted. Counts it now, by the same rule as Stop: a silent system track goes.
-    private func settleRecovered(_ recordings: [Recording]) {
-        for recording in recordings {
-            let url = recording.systemURL
-            Task {
-                let sound = await Task.detached(priority: .utility) {
-                    TrackWriter.sound(in: url, enough: MeetingMode.onlineSeconds)
-                }.value
-                guard let sound else {
-                    return
-                }
-                var isSilent = false
-                do {
-                    try library.update(recording.id) {
-                        // Being transcribed already: its tracks stay as they are.
-                        guard $0.status == .waiting, !$0.transcribed else {
-                            return
-                        }
-                        $0.mode = .auto
-                        $0.settleMode(long: sound.long, all: sound.all)
-                        isSilent = !$0.hasSystemTrack
+    private func settleRecovered(_ recording: Recording) {
+        guard recording.mode == .auto, recording.hasSystemTrack else {
+            return
+        }
+        let url = recording.systemURL
+        Task {
+            let sound = await Task.detached(priority: .utility) {
+                TrackWriter.sound(in: url, enough: MeetingMode.onlineSeconds)
+            }.value
+            guard let sound else {
+                return
+            }
+            var isSilent = false
+            do {
+                try library.update(recording.id) {
+                    // Being transcribed already: its tracks stay as they are.
+                    guard $0.status == .waiting, !$0.transcribed else {
+                        return
                     }
-                } catch {
-                    return
+                    $0.mode = .auto
+                    $0.settleMode(long: sound.long, all: sound.all)
+                    isSilent = !$0.hasSystemTrack
                 }
-                if isSilent {
-                    try? FileManager.default.removeItem(at: url)
-                }
+            } catch {
+                return
+            }
+            if isSilent {
+                try? FileManager.default.removeItem(at: url)
             }
         }
     }

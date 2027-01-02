@@ -5,13 +5,17 @@ import os
 extension RecordingSession {
     func startWatchdog() {
         let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
-        // Nothing is overdue before.
-        timer.schedule(deadline: .now() + SourceHealth.stall, repeating: 1)
         timer.setEventHandler { [weak self] in
             self?.check()
         }
-        timer.resume()
-        watchdog = timer
+        watchdogQueue.sync {
+            // System audio that ended while Record still waited for the mic is due to be started again sooner.
+            let hasEnded = health[.systemAudio]?.hasEnded == true
+            let first: Double = hasEnded ? 1 : waits.firstLook
+            timer.schedule(deadline: .now() + first, repeating: 1)
+            timer.resume()
+            watchdog = timer
+        }
     }
 
     /// A running engine can stop calling back after Bluetooth churn without reporting an error. During a pause
@@ -126,7 +130,7 @@ extension RecordingSession {
     /// started again at once; if that doesn't help, the next checks go on from there.
     func systemAudioStopped(byUser: Bool) {
         watchdogQueue.async { [weak self] in
-            guard let self, recordsSystemAudio, !stopped.withLock({ $0 }) else {
+            guard let self, recordsSystemAudio, !systemStoppedByUser, !stopped.withLock({ $0 }) else {
                 return
             }
             if byUser {
@@ -137,6 +141,9 @@ extension RecordingSession {
             let now = HostClock.now
             health[.systemAudio, default: SourceHealth()].ended(at: now)
             checkSystemAudio(pausing.withLock { $0 }, now: now)
+            // The first look may be seconds away yet, and the next try is due before. It did start, so looking
+            // sooner counts no try against a start that is still on its way.
+            watchdog?.schedule(deadline: .now() + 1, repeating: 1)
         }
     }
 }

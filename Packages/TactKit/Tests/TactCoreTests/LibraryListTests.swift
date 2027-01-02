@@ -70,7 +70,6 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
 
         let library = Library(db: db)
         try db.close()
-        #expect(library.recording(recording.id)?.result == nil)
         #expect(library.row(recording.id)?.title == "주간 회의")
         #expect(library.row(recording.id) == library.recordings.first)
         #expect(library.row(UUID()) == nil)

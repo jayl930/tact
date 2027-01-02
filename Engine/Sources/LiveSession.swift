@@ -221,7 +221,13 @@ final class LiveSession: @unchecked Sendable {
         if !dropped.isEmpty {
             logger.warning("Live text can't keep up: \(dropped.count) pieces left out")
         }
-        transcribing.async { self.transcribeNext() }
+        // One block for each piece, and it always runs: also for a piece that was dropped or whose session has ended,
+        // where it finds nothing to do. So a turn that is kept for a piece is never kept for good.
+        T2Runtime.shared.expectPiece(turn)
+        transcribing.async {
+            self.transcribeNext()
+            T2Runtime.shared.pieceIsOver(self.turn)
+        }
     }
 
     // MARK: Transcribing

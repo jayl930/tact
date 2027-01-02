@@ -89,6 +89,9 @@ struct PlaceChip: View {
     @State private var hovering = false
     /// The file was edited outside Tact, as found when the menu was opened.
     @State private var edited = false
+    /// The file couldn't be found when the menu was opened. The open menu goes by that: its rows would change under
+    /// the pointer when a drive comes back.
+    @State private var wasMissing = false
 
     private var path: String? { kind == .transcript ? recording.exportPath : recording.summaryPath }
     private var hash: String? { kind == .transcript ? recording.exportHash : recording.summaryHash }
@@ -132,7 +135,7 @@ struct PlaceChip: View {
         .tactMenu(isPresented: $open, width: 200) { height in
             ScrollingMenu(height: height) {
                 if let path {
-                    if !missing {
+                    if !wasMissing {
                         MenuRow(tr("Show in Finder", "Finder에서 보기")) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                         }
@@ -175,6 +178,7 @@ struct PlaceChip: View {
         }
         Task {
             edited = await isEdited()
+            wasMissing = missing
             open = true
         }
     }
@@ -314,10 +318,12 @@ struct MeetingPlaces: View {
         // One by one, so the app stays smooth.
         Task { [library, queue, summarizer] in
             for id in earlier.ids {
-                if let language = library.row(id)?.language {
+                // `saveMissingFiles` may have come by meanwhile: nothing is written twice.
+                if let note = library.row(id), (kind == .transcript ? note.exportPath : note.summaryPath) == nil {
+                    let languageName = Languages.name(note.language)
                     switch kind {
-                    case .transcript: queue.export(id, languageName: Languages.name(language))
-                    case .summary: summarizer.export(id, languageName: Languages.name(language))
+                    case .transcript: queue.export(id, languageName: languageName)
+                    case .summary: summarizer.export(id, languageName: languageName)
                     }
                 }
                 await Task.yield()

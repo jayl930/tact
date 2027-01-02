@@ -58,6 +58,9 @@ public final class ChildProcess: @unchecked Sendable {
         var leftSomething = false
         var waiting: [CheckedContinuation<Exit, Never>] = []
         var errorTail = Data()
+        /// All it wrote to its standard error is in `errorTail`.
+        var errorsEnded = false
+        var waitingForErrors: [CheckedContinuation<Void, Never>] = []
         var inputClosed = false
     }
 
@@ -68,13 +71,14 @@ public final class ChildProcess: @unchecked Sendable {
     /// Tact's own file descriptors reaches it. It is one of `running` until it has ended.
     public init(_ executable: URL, arguments: [String], environment: [String: String], directory: URL? = nil,
                 running: Running = ChildProcess.running) throws {
-        let pipes = try (Self.pipe(), Self.pipe(), Self.pipe())
+        let pipes = try Self.pipes(3)
+        let (stdin, stdout, stderr) = (pipes[0], pipes[1], pipes[2])
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_adddup2(&actions, pipes.0.read, 0)
-        posix_spawn_file_actions_adddup2(&actions, pipes.1.write, 1)
-        posix_spawn_file_actions_adddup2(&actions, pipes.2.write, 2)
+        posix_spawn_file_actions_adddup2(&actions, stdin.read, 0)
+        posix_spawn_file_actions_adddup2(&actions, stdout.write, 1)
+        posix_spawn_file_actions_adddup2(&actions, stderr.write, 2)
         if let directory {
             posix_spawn_file_actions_addchdir_np(&actions, directory.path)
         }
@@ -101,31 +105,43 @@ public final class ChildProcess: @unchecked Sendable {
         var pid: pid_t = 0
         let spawned = posix_spawn(&pid, executable.path, &actions, &attributes, argv, envp)
         // The child has its ends now.
-        close(pipes.0.read)
-        close(pipes.1.write)
-        close(pipes.2.write)
+        close(stdin.read)
+        close(stdout.write)
+        close(stderr.write)
         guard spawned == 0 else {
-            close(pipes.0.write)
-            close(pipes.1.read)
-            close(pipes.2.read)
+            close(stdin.write)
+            close(stdout.read)
+            close(stderr.read)
             throw StartError.failed(spawned)
         }
         running.add(pid)
         self.pid = pid
         self.running = running
-        input = pipes.0.write
+        input = stdin.write
         // A write after it quit must not stop Tact with SIGPIPE.
         _ = fcntl(input, F_SETNOSIGPIPE, 1)
         let (lines, continuation) = AsyncStream<String>.makeStream()
         self.lines = lines
-        readLines(pipes.1.read, into: continuation)
-        readErrors(pipes.2.read)
+        readLines(stdout.read, into: continuation)
+        readErrors(stderr.read)
         waitForExit()
     }
 
-    /// What it wrote to its standard error, its last part.
-    public var errorText: String {
-        Self.text(state.withLock { $0.errorTail })
+    /// What it wrote to its standard error, its last part. Waits until it has ended and all of that is read: it can
+    /// say why and quit at once, before anyone has looked.
+    public func errorText() async -> String {
+        await withCheckedContinuation { continuation in
+            let ended = state.withLock { state -> Bool in
+                if !state.errorsEnded {
+                    state.waitingForErrors.append(continuation)
+                }
+                return state.errorsEnded
+            }
+            if ended {
+                continuation.resume()
+            }
+        }
+        return Self.text(state.withLock { $0.errorTail })
     }
 
     /// Gives it `data` on its standard input, and then closes that if `last`. Writes happen in order,
@@ -222,7 +238,24 @@ public final class ChildProcess: @unchecked Sendable {
 
     // MARK: Pipes
 
-    private static func pipe() throws -> (read: Int32, write: Int32) {
+    /// As many pipes as asked for, or none: those that were made are closed again when one can't be.
+    static func pipes(_ count: Int, make: () throws -> (read: Int32, write: Int32) = ChildProcess.pipe) throws -> [(read: Int32, write: Int32)] {
+        var pipes: [(read: Int32, write: Int32)] = []
+        do {
+            for _ in 0..<count {
+                pipes.append(try make())
+            }
+        } catch {
+            for pipe in pipes {
+                close(pipe.read)
+                close(pipe.write)
+            }
+            throw error
+        }
+        return pipes
+    }
+
+    static func pipe() throws -> (read: Int32, write: Int32) {
         var ends: [Int32] = [0, 0]
         guard Darwin.pipe(&ends) == 0 else {
             throw StartError.failed(errno)
@@ -234,15 +267,16 @@ public final class ChildProcess: @unchecked Sendable {
     }
 
     /// Reads all there is and closes the pipe. Its end only comes once everything that has it has quit, and
-    /// a shell's startup files can leave something running with it: when the program itself has exited, a
-    /// second without anything new is the end too.
-    private static func readAll(_ pipeEnd: Int32, size: Int, state: OSAllocatedUnfairLock<State>, give: (ArraySlice<UInt8>) -> Void) {
+    /// a shell's startup files can leave something running with it: when the program itself has exited, `quiet`
+    /// milliseconds without anything new are the end too.
+    private static func readAll(_ pipeEnd: Int32, quiet: Int32, state: OSAllocatedUnfairLock<State>, give: (ArraySlice<UInt8>) -> Void) {
+        let size = 65_536
         var buffer = [UInt8](repeating: 0, count: size)
         while true {
             // Asked before looking: all it wrote is in the pipe by then.
             let hasExited = state.withLock { $0.exit != nil }
             var wanted = pollfd(fd: pipeEnd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&wanted, 1, 1_000)
+            let ready = poll(&wanted, 1, hasExited ? quiet : 1_000)
             if ready == 0 {
                 if hasExited {
                     break
@@ -265,7 +299,7 @@ public final class ChildProcess: @unchecked Sendable {
     private func readLines(_ pipeEnd: Int32, into continuation: AsyncStream<String>.Continuation) {
         DispatchQueue.global(qos: .userInitiated).async { [state] in
             var pending = Data()
-            Self.readAll(pipeEnd, size: 65_536, state: state) { chunk in
+            Self.readAll(pipeEnd, quiet: 1_000, state: state) { chunk in
                 pending.append(contentsOf: chunk)
                 while let newline = pending.firstIndex(of: 0x0A) {
                     continuation.yield(Self.text(pending[pending.startIndex..<newline]))
@@ -281,7 +315,9 @@ public final class ChildProcess: @unchecked Sendable {
 
     private func readErrors(_ pipeEnd: Int32) {
         DispatchQueue.global(qos: .utility).async { [state] in
-            Self.readAll(pipeEnd, size: 16_384, state: state) { chunk in
+            // No wait for more once it has exited: its own words are in the pipe by then, and something it left
+            // running could go on writing for as long as it likes.
+            Self.readAll(pipeEnd, quiet: 0, state: state) { chunk in
                 state.withLock { state in
                     state.errorTail.append(contentsOf: chunk)
                     if state.errorTail.count > Self.errorLimit {
@@ -289,6 +325,12 @@ public final class ChildProcess: @unchecked Sendable {
                     }
                 }
             }
+            let waiting = state.withLock { state in
+                state.errorsEnded = true
+                defer { state.waitingForErrors = [] }
+                return state.waitingForErrors
+            }
+            waiting.forEach { $0.resume() }
         }
     }
 

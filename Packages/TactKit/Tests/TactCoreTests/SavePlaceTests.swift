@@ -159,7 +159,7 @@ import TactEngineKit
         #expect(FileManager.default.fileExists(atPath: path) && world.recording?.exportPath == path)
     }
 
-    @Test func aRemovedFolderKeepsItsFilesAndGetsNewOnesWhenItIsBack() throws {
+    @Test(.timeLimit(.minutes(1))) func aRemovedFolderKeepsItsFilesAndGetsNewOnesWhenItIsBack() async throws {
         let world = try make()
         world.saveSummary(in: world.notes)
         try world.library.update(world.id) { $0.folderID = world.notes.id }
@@ -169,6 +169,9 @@ import TactEngineKit
         #expect(try world.files(in: world.notes).count == 1 && world.recording?.lastError == nil)
         try world.library.restore(removed)
         world.queue.saveMissingFiles { _ in "English" }
+        while world.recording?.exportPath == nil {
+            await Task.yield()
+        }
         #expect(try world.files(in: world.notes).count == 2)
 
         // Put in Tact while the folder was gone: undoing that doesn't take it back.
@@ -308,7 +311,7 @@ import TactEngineKit
     }
 
     /// Tact quits before the first of their files is written: opened again, it writes every one.
-    @Test func earlierOnesAreAllSavedWhenTactQuitsMeanwhile() throws {
+    @Test(.timeLimit(.minutes(1))) func earlierOnesAreAllSavedWhenTactQuitsMeanwhile() async throws {
         let (world, ids) = try makeEarlier()
         try world.library.keep(ids, in: world.notes.id, kind: .transcript)
         try world.library.keep(ids, in: world.clients.id, kind: .summary)
@@ -316,8 +319,14 @@ import TactEngineKit
         #expect(try world.files(in: world.notes).isEmpty && world.files(in: world.clients).isEmpty)
 
         let library = Library(db: world.db)
-        ProcessingQueue(library: library, engine: NoEngine()) { nil }.saveMissingFiles { _ in "English" }
-        Summarizer(library: library, secrets: MemoryPluginSecrets()).saveMissingFiles()
+        let queue = ProcessingQueue(library: library, engine: NoEngine()) { nil }
+        let summarizer = Summarizer(library: library, secrets: MemoryPluginSecrets())
+        queue.saveMissingFiles { _ in "English" }
+        summarizer.saveMissingFiles()
+        // One at a time, so the last of them may come after this turn.
+        while library.recordings.contains(where: { $0.exportPath == nil || $0.summaryPath == nil }) {
+            await Task.yield()
+        }
         #expect(try world.files(in: world.notes).count == 3 && world.files(in: world.clients).count == 3)
         #expect(library.recordings.allSatisfy { world.notes.holds($0.exportPath) && world.clients.holds($0.summaryPath) })
     }

@@ -33,8 +33,11 @@ public final class ProcessingQueue {
     /// tried again until it can be.
     @ObservationIgnored public var onUnsaved: (@MainActor (Recording.ID) -> Void)?
     /// Called when a recording was stopped and the library didn't take how it ended: that waits until it can, or is
-    /// refused.
+    /// refused, perhaps only after it waited.
     @ObservationIgnored public var onUnsavedEnd: (@MainActor (Writing) -> Void)?
+    /// Called once a recording that was cut short, as Tact quit in the middle of it, is saved as one that is over, with
+    /// what it was before. On a full disk that isn't at launch.
+    @ObservationIgnored public var onRecovered: (@MainActor (Recording) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -62,6 +65,9 @@ public final class ProcessingQueue {
     /// Recordings the library takes no change of, and another try wouldn't help: that was told, and they are left
     /// alone until they are asked for again.
     @ObservationIgnored var refused: Set<Recording.ID> = []
+    /// What `saveMissingFiles` still has to write, and the task that does.
+    @ObservationIgnored private var filesToSave: [Recording.ID] = []
+    @ObservationIgnored private var savingFiles: Task<Void, Never>?
     @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
     public init(
@@ -94,16 +100,21 @@ public final class ProcessingQueue {
                 if let recovered = QueuePolicy.recoverAfterLaunch($0) {
                     $0 = recovered
                 }
+            } saved: { [weak self] in
+                if recording.status == .recording {
+                    self?.onRecovered?(recording)
+                }
             }
         }
         userIsBack()
     }
 
     /// The Mac woke, its display did, or it was unlocked: run everything that waited for "On return". One that is
-    /// asked about right now waits for that too, as any other does.
+    /// asked about right now waits for that too, as any other does. One whose end isn't saved yet has waited all the same.
     public func userIsBack() {
-        for recording in library.recordings where recording.waitsForReturn && !unsaved.contains(where: { $0.id == recording.id }) {
-            write(recording.id) {
+        let waiting = library.recordings.filter { upcoming($0).waitsForReturn }.map(\.id)
+        for id in waiting {
+            write(id) {
                 if $0.waitsForReturn {
                     $0.enqueue()
                 }
@@ -338,31 +349,6 @@ public final class ProcessingQueue {
         return export(id, languageName: languageName)
     }
 
-    /// Writes the files that couldn't be written before: the drive may be back, or a folder that was
-    /// taken off the list.
-    public func saveMissingFiles(languageName: (String) -> String) {
-        for recording in library.recordings where recording.fileNotSaved
-            || recording.status == .done && recording.transcribed && recording.folderID != nil && recording.exportPath == nil {
-            export(recording.id, languageName: languageName(recording.language))
-        }
-    }
-
-    /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
-    /// the app stays smooth. Files edited, moved or removed outside Tact are left alone.
-    public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
-        let ids = library.recordings.filter { recording in
-            recording.namedSpeakers.contains(person)
-        }.map(\.id)
-        Task {
-            for id in ids {
-                if let recording = library.recording(id) {
-                    export(id, languageName: languageName(recording.language))
-                }
-                await Task.yield()
-            }
-        }
-    }
-
     /// Names a speaker in one transcript, with all their voices, and rewrites its file.
     @discardableResult
     public func relabel(_ id: Recording.ID, speaker index: Int, as person: Person.ID?, languageName: String) throws -> Bool {
@@ -397,6 +383,11 @@ public final class ProcessingQueue {
 extension Recording {
     /// It is transcribed when the user is back.
     fileprivate var waitsForReturn: Bool { status == .waiting && waitReason == .onReturn }
+
+    /// It has a transcript and a folder, and no file there, or one that is out of date.
+    fileprivate var lacksFile: Bool {
+        fileNotSaved || status == .done && transcribed && folderID != nil && exportPath == nil
+    }
 
     /// To be transcribed as soon as its turn comes.
     fileprivate mutating func enqueue() {
@@ -478,6 +469,48 @@ extension ProcessingQueue {
             self.terms = terms
             self.words = words
             self.usesHotwords = usesHotwords
+        }
+    }
+}
+
+extension ProcessingQueue {
+    /// Writes the files that couldn't be written before: the drive may be back, or a folder that was taken off the
+    /// list. One by one, so the app stays smooth. Called again meanwhile, the same run goes on with what is missing by
+    /// then: one that failed is tried again, and none is written twice. The task ends with the last of them.
+    @discardableResult
+    public func saveMissingFiles(languageName: @escaping @MainActor (String) -> String) -> Task<Void, Never> {
+        filesToSave = library.recordings.filter(\.lacksFile).map(\.id)
+        if let savingFiles {
+            return savingFiles
+        }
+        let task = Task {
+            while !filesToSave.isEmpty {
+                let id = filesToSave.removeFirst()
+                // It may have got its file meanwhile.
+                if let recording = library.row(id), recording.lacksFile {
+                    export(id, languageName: languageName(recording.language))
+                }
+                await Task.yield()
+            }
+            savingFiles = nil
+        }
+        savingFiles = task
+        return task
+    }
+
+    /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
+    /// the app stays smooth. Files edited, moved or removed outside Tact are left alone.
+    public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
+        let ids = library.recordings.filter { recording in
+            recording.namedSpeakers.contains(person)
+        }.map(\.id)
+        Task {
+            for id in ids {
+                if let recording = library.recording(id) {
+                    export(id, languageName: languageName(recording.language))
+                }
+                await Task.yield()
+            }
         }
     }
 }

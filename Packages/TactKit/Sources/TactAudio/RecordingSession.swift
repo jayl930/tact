@@ -63,6 +63,7 @@ public final class RecordingSession: @unchecked Sendable {
     public var onEvent: (@Sendable (Event) -> Void)?
 
     private let options: Options
+    let waits: Waits
     let mic: any MicSource
     /// Nil when only the mic records.
     let system: (any SystemSource)?
@@ -72,6 +73,7 @@ public final class RecordingSession: @unchecked Sendable {
     /// Ends with the mic's first sound.
     private let firstSound = AsyncStream<Void>.makeStream()
     let watchdogQueue = DispatchQueue(label: "Kryptic.Tact.watchdog")
+    /// Only touched on `watchdogQueue`, too.
     var watchdog: DispatchSourceTimer?
     private(set) var startHost: Double = 0
     let pausing = OSAllocatedUnfairLock(initialState: Pause())
@@ -103,8 +105,9 @@ public final class RecordingSession: @unchecked Sendable {
         try self.init(options: options, mic: MicCapture(), system: options.capturesSystemAudio ? SystemAudioCapture() : nil)
     }
 
-    init(options: Options, mic: any MicSource, system: (any SystemSource)?) throws {
+    init(options: Options, mic: any MicSource, system: (any SystemSource)?, waits: Waits = Waits()) throws {
         self.options = options
+        self.waits = waits
         self.mic = mic
         self.system = system
         try FileManager.default.createDirectory(at: options.directory, withIntermediateDirectories: true)
@@ -201,12 +204,14 @@ public final class RecordingSession: @unchecked Sendable {
         systemWriter?.listen { onAudio($0, .systemAudio) }
     }
 
-    /// How long Record waits for what may never come, in seconds.
-    private enum Wait {
-        /// For the mic's first sound: a muted one gives none, and nothing tells that it is muted.
-        static let firstSound = 2.0
-        /// For system audio to start: macOS's capture service can be stuck, and then never answers.
-        static let systemAudio = 5.0
+    /// How long a recording waits for what may never come, in seconds. Tests give their own.
+    struct Waits: Sendable {
+        /// Record, for the mic's first sound: a muted one gives none, and nothing tells that it is muted.
+        var firstSound = 2.0
+        /// Record, for system audio to start: macOS's capture service can be stuck, and then never answers.
+        var systemAudio = 5.0
+        /// The watchdog, before its first look: nothing is overdue sooner.
+        var firstLook = SourceHealth.stall
     }
 
     /// Starts the devices, and waits a few seconds for the mic's first sound and for system audio. Cancelled, it
@@ -240,8 +245,8 @@ public final class RecordingSession: @unchecked Sendable {
     /// only once it hears something keeps the first words someone says after pressing Record. A mic
     /// that stays silent is reported by the watchdog.
     private func untilMicHearsSomething() async {
-        let limit = Task { [firstSound] in
-            try await Task.sleep(for: .seconds(Wait.firstSound))
+        let limit = Task { [firstSound, waits] in
+            try await Task.sleep(for: .seconds(waits.firstSound))
             firstSound.continuation.finish()
         }
         // Ends when this is cancelled, too.
@@ -294,10 +299,11 @@ public final class RecordingSession: @unchecked Sendable {
         }
         let micStats = micWriter.finish(atHostSeconds: end)
         let systemStats = recordsSystemAudio ? systemWriter?.finish(atHostSeconds: end) : nil
-        watchdog?.cancel()
-        watchdog = nil
-        // Cancelling doesn't wait for a check that is already running; let it finish first.
-        watchdogQueue.sync {}
+        // After a check that is already running.
+        watchdogQueue.sync {
+            watchdog?.cancel()
+            watchdog = nil
+        }
         mic.stop()
         if let system {
             // Nobody waits for it: the files are closed, and macOS's capture service never answers while it is stuck.
@@ -334,7 +340,7 @@ extension RecordingSession {
             self?.systemAudioStopped(byUser: byUser)
         }
         do {
-            try await Patience.wait(Wait.systemAudio) { [self] in
+            try await Patience.wait(waits.systemAudio) { [self] in
                 try await startSystemAudio()
             } late: { [self] in
                 await dropUnwantedSystemAudio()

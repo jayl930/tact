@@ -34,8 +34,19 @@ public struct RecordingEnd: Equatable, Sendable {
         refiling = Refiling(answer: answer, lastTitle: lastTitle)
     }
 
-    /// What the recording is from now on.
-    public func applied(to recording: Recording) -> Recording {
+    /// What the recording is from now on. The meeting or the folder it was given may have been deleted since: then it
+    /// has none, and the library takes it all the same.
+    @MainActor
+    public func applied(to recording: Recording, in library: Library) -> Recording {
+        var end = self
+        if let answer = refiling?.answer {
+            end.refiling?.answer.meetingID = library.meetings.first { $0.id == answer.meetingID }?.id
+            end.refiling?.answer.folderID = library.folder(answer.folderID)?.id
+        }
+        return end.applied(to: recording)
+    }
+
+    func applied(to recording: Recording) -> Recording {
         var recording = recording
         if let refiling {
             recording.refile(as: refiling.answer, lastTitle: refiling.lastTitle)

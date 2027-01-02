@@ -20,7 +20,8 @@ private struct AlliConnectionSection: View {
     let plugin: Plugin
     @State private var key = ""
     @State private var loaded = false
-    @State private var keySaved = true
+    /// The Keychain gave it out.
+    @State private var keyRead = true
     @FocusState private var typingKey: Bool
     /// The apps the key can run, once asked for.
     @State private var apps: [AlliApp]?
@@ -58,11 +59,7 @@ private struct AlliConnectionSection: View {
                 if let appsFailure, !typingID {
                     PluginListFailure(failure: appsFailure)
                 }
-                if !keySaved {
-                    Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
-                        .textRole(.small)
-                        .foregroundStyle(Palette.warning)
-                }
+                PluginKeyTrouble(plugin: plugin, keysRead: keyRead)
                 if !alli.agentEmail.trimmingCharacters(in: .whitespaces).isEmpty, alli.email == nil {
                     Text(tr("Enter a valid email address.", "올바른 이메일 주소가 아니에요."))
                         .textRole(.small)
@@ -76,7 +73,7 @@ private struct AlliConnectionSection: View {
             }
         }
         .onAppear {
-            key = runner.keys(of: plugin)?[AlliConnection.keyHeader] ?? ""
+            readKey()
             typingID = !alli.appID.isEmpty && alli.appName.isEmpty
             Task { loaded = true }
             loadIfExpected()
@@ -85,14 +82,29 @@ private struct AlliConnectionSection: View {
             guard loaded else {
                 return
             }
-            keySaved = runner.setKeys([AlliConnection.keyHeader: key], of: plugin)
+            runner.type([AlliConnection.keyHeader: key], of: plugin)
             forgetApps()
         }
         .onChange(of: typingKey) { _, typing in
-            // The list is asked for once the key is in, not at every letter.
+            // The key is saved and the list asked for once it is in, not at every letter.
             if !typing {
+                saveKey()
                 loadIfExpected()
             }
+        }
+        .onLeave(saveKey)
+    }
+
+    private func readKey() {
+        let keys = runner.keys(of: plugin)
+        keyRead = keys != nil
+        key = keys?[AlliConnection.keyHeader] ?? ""
+    }
+
+    /// Saves what was typed.
+    private func saveKey() {
+        if runner.saveKeys(of: plugin.id) {
+            keyRead = true
         }
     }
 
@@ -132,7 +144,10 @@ private struct AlliConnectionSection: View {
             }
             Spacer(minLength: 0)
                 .layoutPriority(-1)
-            if key.isEmpty {
+            if key.isEmpty, !keyRead {
+                // The key may be there: asking for it would be wrong.
+                EmptyView()
+            } else if key.isEmpty {
                 PluginRowHint(text: tr("Enter API key to load", "API 키 입력 후 표시"))
             } else if loading != nil {
                 Spinner()

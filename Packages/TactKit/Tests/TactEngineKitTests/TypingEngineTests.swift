@@ -121,7 +121,7 @@ private final class Told: Sendable {
 
 @Suite(.timeLimit(.minutes(1))) struct TypingEngineTests {
     private let job = LiveJob(language: "ko", modelDirectory: "/m", purpose: .typing)
-    private let lines = [
+    private let lines: [LiveLine] = [
         LiveLine(track: .mic, start: 0.5, end: 2, text: "안녕하세요."),
         LiveLine(track: .mic, start: 3, end: 5, text: "반갑습니다.", wordStarts: [3]),
     ]
@@ -130,8 +130,16 @@ private final class Told: Sendable {
         TypingEngineClient { NSXPCConnection(listenerEndpoint: helper.listener.endpoint) }
     }
 
+    /// The same once more, as a session of its own.
+    private func another() -> LiveJob {
+        var next = job
+        next.id = UUID()
+        return next
+    }
+
+    /// For as long as it takes: the time limit of the suite ends it.
     private func until(_ condition: () -> Bool) async {
-        for _ in 0..<500 where !condition() {
+        while !condition(), !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(condition())
@@ -142,37 +150,59 @@ private final class Told: Sendable {
         let client = client(helper)
         client.start(job) { _ in }
         #expect(client.isRunning)
-        client.send([0, 0.5], start: 0)
-        client.send([0.5, 0], start: 0.1)
-        let said = try await client.finish()
+        let (first, second): ([Float], [Float]) = ([0, 0.5], [0.5, 0])
+        client.send(first, start: 0)
+        client.send(second, start: 0.1)
+        let said = try await client.finish(job.id)
         #expect(said == lines)
         #expect(!client.isRunning)
         // All of the audio was there before the end of it.
-        #expect(helper.seen.heard == [0, 0.1])
-        #expect(helper.seen.jobs.map(\.purpose) == [.typing])
+        let seen = helper.seen
+        let starts: [Double] = [0, 0.1]
+        #expect(seen.heard == starts)
+        #expect(seen.jobs.count == 1)
+        #expect(seen.jobs.first?.purpose == .typing)
     }
 
     @Test func theNextDictationIsAnotherSession() async throws {
         let helper = FakeHelper(.said(lines))
         let client = client(helper)
         client.start(job) { _ in }
-        _ = try await client.finish()
-        helper.answer.withLock { $0 = .said([]) }
-        client.start(job) { _ in }
+        _ = try await client.finish(job.id)
+        helper.answer.withLock { $0 = FakeHelper.Answer.said([]) }
+        let next = another()
+        client.start(next) { _ in }
         // The end of the first one isn't taken for the end of this one.
         #expect(client.isRunning)
-        let said = try await client.finish()
+        let said = try await client.finish(next.id)
         #expect(said.isEmpty)
-        let ids = helper.seen.jobs.map(\.id)
-        #expect(ids.count == 2)
-        #expect(Set(ids).count == 2)
+        let ids: [UUID] = helper.seen.jobs.map(\.id)
+        let started: [UUID] = [job.id, next.id]
+        #expect(ids == started)
+    }
+
+    /// Cancelled just as its text was asked for, and somebody speaks again: that one isn't ended by it.
+    @Test func askingLateForADictationLeavesTheNextOneAlone() async throws {
+        let helper = FakeHelper(.said(lines))
+        let client = client(helper)
+        client.start(job) { _ in }
+        client.cancel()
+        let next = another()
+        client.start(next) { _ in }
+        await #expect(throws: EngineError.cancelled) {
+            try await client.finish(job.id)
+        }
+        #expect(client.isRunning)
+        let said = try await client.finish(next.id)
+        #expect(said == lines)
+        #expect(helper.seen.finished == 1)
     }
 
     @Test func anErrorOfTheHelperIsThrown() async {
         let client = client(FakeHelper(.error("no model")))
         client.start(job) { _ in }
         await #expect(throws: EngineError.failed("no model")) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         #expect(!client.isRunning)
     }
@@ -181,7 +211,7 @@ private final class Told: Sendable {
         let client = client(FakeHelper(.crash))
         client.start(job) { _ in }
         await #expect(throws: EngineError.crashed) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         #expect(!client.isRunning)
     }
@@ -190,18 +220,18 @@ private final class Told: Sendable {
         let client = TypingEngineClient { NSXPCConnection(serviceName: "Kryptic.Tact.NoSuchHelper") }
         client.start(job) { _ in }
         await #expect(throws: EngineError.crashed) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
     }
 
-    @Test(arguments: [true, false]) func aSessionThatEndedByItselfSaysWhy(before: Bool) async {
+    @Test(arguments: [true, false] as [Bool]) func aSessionThatEndedByItselfSaysWhy(before: Bool) async {
         let client = client(FakeHelper(.failure("broken", atOnce: before)))
         client.start(job) { _ in }
         if before {
             await until { !client.isRunning }
         }
         await #expect(throws: EngineError.failed("broken")) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         #expect(!client.isRunning)
     }
@@ -209,13 +239,15 @@ private final class Told: Sendable {
     /// The rest is for captions.
     @Test func tellsWhetherSomebodyTalksAndNothingElse() async throws {
         let line = LiveLine(track: .mic, start: 0, end: 1, text: "안녕하세요.")
-        let client = client(FakeHelper(.said(lines), tells: [.ready, .speaking(.mic, true), .line(line), .speaking(.mic, false)]))
+        let events: [LiveEvent] = [.ready, .speaking(.mic, true), .line(line), .speaking(.mic, false)]
+        let client = client(FakeHelper(.said(lines), tells: events))
         let told = Told()
         client.start(job) { told.add($0) }
         await until { told.events.count == 2 }
-        _ = try await client.finish()
+        _ = try await client.finish(job.id)
         // What `finish` gives isn't told as an end.
-        #expect(told.events == [.speaking(true), .speaking(false)])
+        let speaking: [TypingEvent] = [.speaking(true), .speaking(false)]
+        #expect(told.events == speaking)
     }
 
     @Test func tellsThatTheSessionFailed() async {
@@ -223,7 +255,8 @@ private final class Told: Sendable {
         let told = Told()
         client.start(job) { told.add($0) }
         await until { !told.events.isEmpty }
-        #expect(told.events == [.ended(.failed("broken"))])
+        let failed: [TypingEvent] = [.ended(EngineError.failed("broken"))]
+        #expect(told.events == failed)
     }
 
     /// Whoever waits for the text and whoever listens both hear of it, once each.
@@ -232,10 +265,11 @@ private final class Told: Sendable {
         let told = Told()
         client.start(job) { told.add($0) }
         await #expect(throws: EngineError.crashed) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         await until { !told.events.isEmpty }
-        #expect(told.events == [.ended(.crashed)])
+        let crashed: [TypingEvent] = [.ended(EngineError.crashed)]
+        #expect(told.events == crashed)
     }
 
     @Test func cancellingTellsNothing() async {
@@ -253,12 +287,12 @@ private final class Told: Sendable {
         let helper = FakeHelper(.nothing)
         let client = client(helper)
         client.start(job) { _ in }
-        let waiting = Task { try await client.finish() }
+        let waiting = Task { try await client.finish(job.id) }
         await until { helper.seen.finished == 1 }
         #expect(client.isRunning)
         // Someone else can't take the answer away from who waits for it.
         await #expect(throws: EngineError.cancelled) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         client.cancel()
         await #expect(throws: EngineError.cancelled) {
@@ -272,34 +306,41 @@ private final class Told: Sendable {
     @Test func withoutADictationThereIsNothingToWaitFor() async {
         let client = client(FakeHelper(.nothing))
         await #expect(throws: EngineError.cancelled) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
         client.start(job) { _ in }
         client.cancel()
         await #expect(throws: EngineError.cancelled) {
-            try await client.finish()
+            try await client.finish(job.id)
         }
     }
 
     /// So its sender can be told that it can't be read.
     @Test func aJobThatCannotBeReadStillHasItsID() throws {
         let id = UUID()
-        let other = Data("{\"id\":\"\(id.uuidString)\",\"tongue\":\"ko\"}".utf8)
+        let text = "{\"id\":\"\(id.uuidString)\",\"tongue\":\"ko\"}"
+        let other = Data(text.utf8)
         #expect(throws: DecodingError.self) {
             try EngineCoding.decode(LiveJob.self, from: other)
         }
         #expect(LiveJob.id(in: other) == id)
         let whole = try EngineCoding.encode(job)
         #expect(LiveJob.id(in: whole) == job.id)
-        #expect(LiveJob.id(in: Data("{}".utf8)) == nil)
+        let nothing = Data("{}".utf8)
+        #expect(LiveJob.id(in: nothing) == nil)
     }
 
     @Test func aJobThatDoesntSayWhatItIsForMakesCaptions() throws {
+        let id = UUID().uuidString
         let old = """
-        {"id":"\(UUID().uuidString)","language":"ko","modelDirectory":"/m","hotwords":[]}
+        {"id":"\(id)","language":"ko","modelDirectory":"/m","hotwords":[]}
         """
-        #expect(try EngineCoding.decode(LiveJob.self, from: Data(old.utf8)).purpose == .captions)
-        #expect(LiveJob(language: "ko", modelDirectory: "/m").purpose == .captions)
-        #expect(try EngineCoding.decode(LiveJob.self, from: EngineCoding.encode(job)) == job)
+        let read = try EngineCoding.decode(LiveJob.self, from: Data(old.utf8))
+        #expect(read.purpose == .captions)
+        let made = LiveJob(language: "ko", modelDirectory: "/m")
+        #expect(made.purpose == .captions)
+        let written = try EngineCoding.encode(job)
+        let again = try EngineCoding.decode(LiveJob.self, from: written)
+        #expect(again == job)
     }
 }

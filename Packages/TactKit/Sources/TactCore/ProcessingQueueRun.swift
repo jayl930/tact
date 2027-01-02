@@ -194,7 +194,7 @@ extension ProcessingQueue {
         let isLiveTextsDoing = (error as? EngineError) == .crashed && liveExplainsCrash()
         let final = final || (error as? EngineError) == .unreadableAudio
         var gaveUp = false
-        let written = write(id) {
+        write(id) {
             if isLiveTextsDoing {
                 // Not this transcription's fault, so it costs no attempt. It lets live text begin again first.
                 $0.status = .queued
@@ -208,9 +208,8 @@ extension ProcessingQueue {
             if gaveUp {
                 self?.onFailure?(id, error.localizedDescription)
             }
-        }
-        if case .refused(let reason) = written {
-            onFailure?(id, reason)
+        } refused: { [weak self] reason in
+            self?.onFailure?(id, reason)
         }
     }
 }

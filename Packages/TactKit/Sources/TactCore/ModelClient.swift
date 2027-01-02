@@ -4,8 +4,9 @@ import Foundation
 /// its own format (Messages); every other service takes OpenAI's (Chat Completions). It talks to the
 /// one service the user chose and no other, with the rules of `PluginClient`.
 public enum ModelClient {
-    /// How long nothing may come before the first of a real meeting's summary: a model that thinks first needs minutes for
-    /// a long one. From then on it is `AnswerStream.longestPause`, and a summary that keeps coming has no limit.
+    /// How long a model may take to get to the first of a real meeting's summary, or from one thought to the next where the
+    /// service sends them: one that thinks first needs minutes for a long meeting. It bounds a service whose model hangs.
+    /// Once the summary comes that is `AnswerStream.longestPause`, and one that keeps coming has no limit.
     public static let summaryTimeout: TimeInterval = 600
     /// The same for a test. The whole list of models has this long.
     public static let testTimeout: TimeInterval = 60
@@ -42,7 +43,7 @@ public enum ModelClient {
             guard streams else {
                 return await exchange(request)
             }
-            return await PluginClient.stream(request) { isText($0, from: service) }.mapError { timed($0, after: request.timeoutInterval) }
+            return await PluginClient.stream(request) { ModelAnswer.line($0, from: service) }.mapError { timed($0, after: request.timeoutInterval) }
         }
     }
 
@@ -156,11 +157,6 @@ public enum ModelClient {
     }
 
     // MARK: - Reading answers
-
-    /// Whether a line of an answer that comes while it is written has some of the summary.
-    static func isText(_ line: Data, from service: ModelService) -> Bool {
-        ModelAnswer(line, from: service)?.text.isEmpty == false
-    }
 
     /// What an answer means, whole or in pieces: the summary, or why there is none.
     static func summary(_ service: ModelService, status: Int, answer: Data) -> Result<String, PluginFailure> {

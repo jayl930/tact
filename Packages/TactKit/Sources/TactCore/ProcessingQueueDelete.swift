@@ -33,6 +33,8 @@ extension ProcessingQueue {
             worker?.cancel()
         }
         unsaved.removeAll { $0.id == id }
+        // Undone, it is a new try.
+        refused.remove(id)
         // An empty path would mean the folder Tact happens to run in.
         if !recording.audioDirectory.isEmpty {
             try? remove(URL(fileURLWithPath: recording.audioDirectory, isDirectory: true), from: &removed)

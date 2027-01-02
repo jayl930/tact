@@ -32,11 +32,14 @@ public final class LiveEngineClient: LiveEngine {
         var session: Session?
         /// Why the last session is over, for a `finish` that comes after that.
         var ending = EngineError.cancelled
+        /// When the helper last went away during a session.
+        var lostAt: Date?
     }
 
     /// Unchecked for the connection, which any thread may use.
     private let state = OSAllocatedUnfairLock<State>(uncheckedState: State())
     private let connect: @Sendable () -> NSXPCConnection
+    private let now: @Sendable () -> Date
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "LiveEngineClient")
 
     public convenience init() {
@@ -44,12 +47,31 @@ public final class LiveEngineClient: LiveEngine {
     }
 
     /// `connect`: a new connection to the helper. Tests give one of their own.
-    init(connect: @escaping @Sendable () -> NSXPCConnection) {
+    init(
+        connect: @escaping @Sendable () -> NSXPCConnection,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.connect = connect
+        self.now = now
     }
 
     /// A session is running, so the helper is needed.
     public var isRunning: Bool { state.withLockUnchecked { $0.session != nil } }
+
+    /// Whether a session can be why the helper crashed just now: it was running in it then.
+    public var explainsCrash: Bool {
+        let now = now()
+        return state.withLockUnchecked { state in
+            if state.session != nil {
+                return true
+            }
+            // Each connection to the helper hears of a crash by itself, at about the same time and in any order.
+            guard let lostAt = state.lostAt else {
+                return false
+            }
+            return now.timeIntervalSince(lostAt) < 5
+        }
+    }
 
     public func start(_ job: LiveJob, onEvent: @escaping @Sendable (LiveEvent) -> Void) {
         end()
@@ -140,6 +162,7 @@ public final class LiveEngineClient: LiveEngine {
     /// Takes the session away, so nothing more is sent to it or heard from it. `id`: only if it is this one.
     /// Every session is over by this, and only once, so here whoever waits for `finish` gets their answer.
     private func take(_ id: String?, _ said: Said) -> Session? {
+        let now = now()
         let taken = state.withLockUnchecked { state -> Session? in
             guard let running = state.session, id == nil || running.id == id else {
                 return nil
@@ -147,6 +170,9 @@ public final class LiveEngineClient: LiveEngine {
             state.session = nil
             if case .failure(let error) = said {
                 state.ending = error
+                if error == .crashed {
+                    state.lostAt = now
+                }
             }
             return running
         }

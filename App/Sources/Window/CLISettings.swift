@@ -204,8 +204,8 @@ struct CLISettings: View {
                     }
                     SettingRow(title: tr("Reasoning effort", "추론 수준")) { effortMenu }
                 }
-                // Without an older list, the account's row says it.
-                if info.catalog != nil, let failure = info.readFailure {
+                // Without an older list, the account's row says it, and without the program, the line under its place.
+                if info.catalog != nil, info.install != nil, let failure = info.readFailure {
                     PluginListFailure(failure: failure)
                 }
                 Text(listNote)

@@ -14,15 +14,21 @@ struct CLILimit: Sendable, Equatable {
         self.silence = silence.map { .seconds($0) }
     }
 
-    /// When it is stopped if it says nothing more.
-    func deadline(started: SuspendingClock.Instant, lastLine: SuspendingClock.Instant) -> SuspendingClock.Instant {
+    /// When it is stopped if it says nothing more. Without a word so far (`lastLine` is nil) it has its time and no more.
+    func deadline(started: SuspendingClock.Instant, lastLine: SuspendingClock.Instant?) -> SuspendingClock.Instant {
         let end = started.advanced(by: total)
-        return silence.map { max(end, lastLine.advanced(by: $0)) } ?? end
+        guard let silence, let lastLine else {
+            return end
+        }
+        return max(end, lastLine.advanced(by: silence))
     }
 
     /// How long nothing came when it is stopped at `now`, in whole minutes: of a tool that says nothing, its whole time.
-    func minutes(started: SuspendingClock.Instant, lastLine: SuspendingClock.Instant, now: SuspendingClock.Instant) -> Int {
-        let waited = silence == nil ? total : lastLine.duration(to: now)
+    func minutes(started: SuspendingClock.Instant, lastLine: SuspendingClock.Instant?, now: SuspendingClock.Instant) -> Int {
+        var waited = total
+        if silence != nil, let lastLine {
+            waited = lastLine.duration(to: now)
+        }
         return max(1, Int((waited / .seconds(60)).rounded()))
     }
 }
@@ -43,10 +49,10 @@ struct CLIRun: Sendable {
         // The tool doesn't work on while the Mac sleeps, so that time doesn't count.
         let clock = SuspendingClock()
         let started = clock.now
-        let lastLine = OSAllocatedUnfairLock(initialState: started)
+        let lastLine = OSAllocatedUnfairLock<SuspendingClock.Instant?>(initialState: nil)
         let timedOut = OSAllocatedUnfairLock<Int?>(initialState: nil)
         let timer = Task {
-            var deadline = limit.deadline(started: started, lastLine: started)
+            var deadline = limit.deadline(started: started, lastLine: nil)
             while clock.now < deadline {
                 do {
                     try await Task.sleep(until: deadline, clock: clock)
@@ -68,7 +74,8 @@ struct CLIRun: Sendable {
                 lines.append(line)
             }
             let exit = await process.exit()
-            return CLIRun(lines: lines, exit: exit, errorText: process.errorText, timedOut: timedOut.withLock { $0 })
+            let errorText = await process.errorText()
+            return CLIRun(lines: lines, exit: exit, errorText: errorText, timedOut: timedOut.withLock { $0 })
         } onCancel: {
             process.stop()
         }

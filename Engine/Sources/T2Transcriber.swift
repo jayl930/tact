@@ -130,6 +130,16 @@ final class T2Runtime: @unchecked Sendable {
         return Transcription(utterances: utterances, language: heard.language, guess: heard.guess)
     }
 
+    /// A piece of live text is queued: no part of a transcript begins before it. See `EngineTurns.expectPiece`.
+    func expectPiece(_ kind: EngineTurns.Kind) {
+        turns.expectPiece(kind)
+    }
+
+    /// Once for each `expectPiece`, however it went.
+    func pieceIsOver(_ kind: EngineTurns.Kind) {
+        turns.pieceIsOver(kind)
+    }
+
     /// Loads the model for captions or a dictation, so the first words don't wait for it.
     func prepareLive(_ request: Request, as kind: EngineTurns.Kind) throws {
         try turns.take(kind) {

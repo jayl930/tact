@@ -194,11 +194,13 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
         }
     }
 
-    @Test func onlyALineWithTextIsText() {
-        #expect(OllamaClient.isText(lines(["- Ship."], then: "")))
-        #expect(!OllamaClient.isText(lines([""], then: "")))
-        #expect(!OllamaClient.isText(data(#"{"message":{"content":"","thinking":"Well."},"done":false}"#)))
-        #expect(!OllamaClient.isText(data(#"{"models":[]}"#)))
+    @Test func aLineSaysHowFarTheModelIs() {
+        #expect(OllamaClient.line(data(#"{"message":{"content":"- Ship."},"done":false}"#)) == .text)
+        #expect(OllamaClient.line(data(#"{"message":{"content":"","thinking":"Well."},"done":false}"#)) == .thought)
+        #expect(OllamaClient.line(data(#"{"message":{"content":""},"done":false}"#)) == .nothing)
+        #expect(OllamaClient.line(data(#"{"models":[]}"#)) == .nothing)
+        #expect(OllamaClient.line(data(#"{"message":{"content":"."},"done":true,"done_reason":"stop"}"#)) == .end)
+        #expect(OllamaClient.line(data(#"{"error":"llama runner process no longer running"}"#)) == .end)
     }
 
     @Test func saysWhyThereIsNone() {

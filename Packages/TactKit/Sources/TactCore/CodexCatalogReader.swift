@@ -64,7 +64,7 @@ public enum CodexCatalogReader {
         guard !timedOut.withLock({ $0 }) else {
             return .failure(.timedOut)
         }
-        let said = process.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = await process.errorText().trimmingCharacters(in: .whitespacesAndNewlines)
         return .failure(CodexClient.failure(said.isEmpty ? .message("\(exit)") : .errorText(said)))
     }
 

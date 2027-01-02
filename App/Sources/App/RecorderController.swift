@@ -398,7 +398,7 @@ final class RecorderController {
             end.refile(as: active.answer, lastTitle: filed.title)
         }
         // What it is from now on, whether the library can take that at once or not.
-        let ended = library.recordings.first { $0.id == id }.map(end.applied)
+        let ended = library.row(id).map { end.applied(to: $0, in: library) }
         let asks = ended.map { asksAbout?($0) == true } ?? false
         let ask: () -> Void = { [weak self] in
             // Saved later than at Stop, the next one may be under way: that isn't talked over.
@@ -411,12 +411,15 @@ final class RecorderController {
         // Under Record from here on, saved or not: it isn't a Stop before the mic gave any sound.
         settings.lastRecording.saved(id)
         let systemTrack = RecordingSession.systemURL(in: directory(id))
-        let isSaved = queue.end(id, as: end) {
+        let isSaved = queue.end(id, as: end) { [weak queue] in
             // Automatic turned out to be in person, and the Mac played next to nothing.
             if ended?.hasSystemTrack == false {
                 try? FileManager.default.removeItem(at: systemTrack)
             }
-            ask()
+            // Two can be saved in one go. The older one's question stays, and this one is transcribed when Settings say.
+            if queue?.held == nil {
+                ask()
+            }
         }
         warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
         if ended?.mode.capturesSystemAudio != false, let seconds = summary.systemSeconds {

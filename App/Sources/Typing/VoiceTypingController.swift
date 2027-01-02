@@ -70,6 +70,8 @@ final class VoiceTypingController {
         watcher.onKeyUp = { [weak self] in self?.send(.keyUp, at: $0) }
         watcher.onOtherKey = { [weak self] in self?.send(.otherKey, at: $0) }
         watcher.onEscape = { [weak self] in self?.giveUp(.escape) }
+        watcher.onRelease = { [weak self] in self?.paster.modifiersAreUp() }
+        paster.awaitRelease = { [weak self] in self?.watcher.awaitRelease(of: $0) ?? false }
         watcher.onLost = { [weak self] in
             // No key can end it any more. What was said until now isn't lost: it ends up on the clipboard.
             self?.send(.finishRequested)
@@ -83,19 +85,29 @@ final class VoiceTypingController {
     }
 
     /// Watches the key, or stops that, as the settings and macOS allow it. Call it whenever they may have changed:
-    /// it does nothing when all is as it should be, and tries again when watching didn't work.
+    /// it does nothing when all is as it should be, and tries again when watching didn't work. While System Settings is
+    /// in front no key is watched, and pressing it does nothing.
     func follow() {
-        let key = settings.typesByVoice && access.isAllowed ? settings.typingKey : nil
+        let (isOn, mayListen) = (settings.typesByVoice, access.mayListen)
+        let key = isOn && mayListen ? settings.typingKey : nil
         guard key != watcher.key else {
             return
         }
-        cancelAll()
+        switch KeyWatch.ending(wasWatching: watcher.key != nil, isOn: isOn, mayListen: mayListen) {
+        case .untouched: break
+        case .finished: send(.finishRequested)
+        case .dropped: cancelAll()
+        }
         guard let key else {
             watcher.stop()
             return
         }
         if !watcher.start(key) {
             logger.error("Can't watch the key for voice typing")
+        }
+        if !finished.isEmpty {
+            // Said before the key was watched again. Esc can stop that too.
+            watcher.goesOn()
         }
     }
 
@@ -374,7 +386,9 @@ final class VoiceTypingController {
         if dictation.problem == nil {
             dictation.length = time - dictation.begunAt
             dictation.ending = Task { [microphone] in
-                await microphone.finish(dictation.speech, at: time + Self.tail)
+                if await microphone.finish(dictation.speech, at: time + Self.tail) {
+                    dictation.isCutShort = true
+                }
                 dictation.speech.close()
             }
             finished.append(dictation)
@@ -461,20 +475,25 @@ final class VoiceTypingController {
         // Begun before the note about the last one could be seen: neither may push the other off the clipboard.
         let earlier = copied.flatMap { dictation.begunAt < $0.at ? $0.text + "\n" : nil } ?? ""
         let spaced = TypedText.spaced(text, after: before, sinceLast: sinceLast, language: language)
-        let isIn = await paster.paste(spaced, orLeave: earlier + text)
-        if isIn, let app {
+        let outcome = await paster.paste(spaced, orLeave: earlier + text)
+        if outcome == .taken, let app {
             lastTyped = (app, HostClock.now)
         }
         // Cancelled, it isn't on the clipboard either.
         guard dictation === finished.first else {
             return
         }
-        guard isIn else {
+        switch outcome {
+        case .taken:
+            over(with: dictation.isCutShort ? .silent : nil)
+        case .left:
             copied = (earlier + text, HostClock.now)
             over(with: .copied)
-            return
+        case .notPlaced:
+            // The clipboard is the person's own now. The note offers to try again, with all that was said.
+            failed.append(dictation)
+            over()
         }
-        over(with: dictation.isCutShort ? .silent : nil)
     }
 }
 

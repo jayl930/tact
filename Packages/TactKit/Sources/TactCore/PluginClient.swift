@@ -248,29 +248,33 @@ public enum PluginClient {
         }
     }
 
-    /// As `exchange`, for an answer that comes line by line while it is written. It may take as long as it needs, if
-    /// only something comes: the request's time limit is for a silence, and once `isText` has found the first of the
-    /// summary in a line, `AnswerStream.longestPause` is.
-    static func stream(_ request: URLRequest,
-                       isText: @escaping @Sendable (Data) -> Bool) async -> Result<(status: Int, data: Data), PluginFailure> {
-        let session = URLSession(configuration: configuration(for: request, streams: true))
+    /// As `exchange`, for an answer that comes line by line while it is written. It may take as long as it needs, if only
+    /// the model gets on with it: the request's time limit is for the way to its first thought or text, counted from now,
+    /// and `pause` for the time from one bit of the text to the next. `line` tells what a line is. The answer is over at
+    /// its own last event. Tests give a `setup` that has no network.
+    static func stream(_ request: URLRequest, pause: TimeInterval = AnswerStream.longestPause, over setup: URLSessionConfiguration? = nil,
+                       line: @escaping @Sendable (Data) -> AnswerLine) async -> Result<(status: Int, data: Data), PluginFailure> {
+        let silence = Silence(request.timeoutInterval)
+        let session = URLSession(configuration: setup ?? configuration(for: request, streams: true))
         defer { session.finishTasksAndInvalidate() }
         do {
+            // Until it begins to answer, the session keeps the request's time limit by itself.
             let (bytes, response) = try await session.bytes(for: request, delegate: SameServer())
             let task = bytes.task
+            // Not every server hangs up after the last event.
+            defer { task.cancel() }
             guard let status = (response as? HTTPURLResponse)?.statusCode else {
-                task.cancel()
                 return .failure(.network("No HTTP answer"))
             }
             let answer = try await withTaskCancellationHandler {
-                try await AnswerStream(isText: isText).read(bytes) { task.cancel() }
+                try await AnswerStream(pause: pause, line: line).read(bytes, silence: silence) { task.cancel() }
             } onCancel: {
                 // A model on this Mac stops writing once nobody listens.
                 task.cancel()
             }
             return .success((status: status, data: answer))
-        } catch is AnswerStream.FellSilent {
-            return .failure(.model(.timedOut(seconds: Int(AnswerStream.longestPause))))
+        } catch let silent as AnswerStream.FellSilent {
+            return .failure(silent.isHalfway ? .model(.timedOut(seconds: Int(pause))) : .timedOut)
         } catch {
             return .failure(failure(error, of: request))
         }

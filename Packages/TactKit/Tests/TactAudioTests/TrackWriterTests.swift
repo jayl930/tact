@@ -63,21 +63,29 @@ import Testing
     }
 
     /// The other side stopped for an hour, say: its silence isn't all left for when it is back or for Stop.
-    @Test func whatIsMissingIsWrittenMeanwhile() async throws {
+    @Test func whatIsMissingIsWrittenMeanwhile() throws {
         let url = temporaryURL()
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try TrackWriter(url: url, name: "test")
         writer.start(atHostSeconds: 0)
+        // A pause is told in its turn, so right after the filling and before what comes then.
+        let atPause = OSAllocatedUnfairLock<TrackWriter.Stats?>(initialState: nil)
+        writer.listen { [weak writer] written in
+            guard case .paused = written else {
+                return
+            }
+            let stats = writer?.currentStats
+            atPause.withLock { $0 = stats }
+        }
         writer.append(try AudioChunk.steady(at: 0))
         writer.fill(toHostSeconds: 10)
-        for _ in 0..<500 where writer.currentStats.secondsWritten < 9 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let meanwhile = writer.currentStats
-        #expect(abs(meanwhile.secondsWritten - 10) < 0.001)
-        #expect(abs(meanwhile.silencePadded - 9.9) < 0.001)
+        writer.pause(atHostSeconds: 10)
+        writer.resume(atHostSeconds: 10)
         writer.append(try AudioChunk.steady(at: 11))
         let stats = writer.finish(atHostSeconds: 12)
+        let meanwhile = try #require(atPause.withLock { $0 })
+        #expect(abs(meanwhile.secondsWritten - 10) < 0.001)
+        #expect(abs(meanwhile.silencePadded - 9.9) < 0.001)
         #expect(abs(stats.secondsWritten - 12) < 0.001)
         #expect(abs(stats.silencePadded - 11.8) < 0.001)
     }
@@ -88,20 +96,21 @@ import Testing
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try TrackWriter(url: url, name: "test")
         let (writing, goOn) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        let wasReadMeanwhile = OSAllocatedUnfairLock(initialState: false)
         writer.start(atHostSeconds: 0)
         writer.listen { _ in
             writing.signal()
-            _ = goOn.wait(timeout: .now() + 5)
+            // Whoever waited for this writer would never let it go on. The bound only ends the test then.
+            let isReleased = goOn.wait(timeout: .now() + 50) == .success
+            wasReadMeanwhile.withLock { $0 = isReleased }
         }
         writer.append(try AudioChunk.steady(at: 0))
         writing.wait()
-        let asked = HostClock.now
         let stats = writer.currentStats
-        let waited = HostClock.now - asked
         goOn.signal()
-        #expect(waited < 2)
-        #expect(stats.lastChunkHostSeconds == 0)
         _ = writer.finish(atHostSeconds: 0.1)
+        #expect(wasReadMeanwhile.withLock { $0 })
+        #expect(stats.lastChunkHostSeconds == 0)
     }
 
     /// A chunk comes once it is full. A headset's mic at 16 kHz gives one every quarter of a second.

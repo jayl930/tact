@@ -37,6 +37,7 @@ private final class Heard: Sendable {
         /// At 16 kHz.
         var samples = 0
         var isDone = false
+        var isCutShort = false
         var isLost = false
     }
 
@@ -47,8 +48,11 @@ private final class Heard: Sendable {
         state.withLock { $0.samples += samples.count }
     }
 
-    func done() {
-        state.withLock { $0.isDone = true }
+    func done(_ isCutShort: Bool) {
+        state.withLock { log in
+            log.isDone = true
+            log.isCutShort = isCutShort
+        }
     }
 
     func lost() {
@@ -86,7 +90,7 @@ private final class Heard: Sendable {
         return (samples, isInOrder)
     }
 
-    @Test(arguments: [48_000.0, 44_100, 24_000, 16_000, 8_000])
+    @Test(arguments: [48_000, 44_100, 24_000, 16_000, 8_000] as [Double])
     func anyRateBecomesOneStream(rate: Double) throws {
         let heard = hear(try tone(rate: rate, seconds: 2))
         #expect(heard.isInOrder)
@@ -124,7 +128,7 @@ private final class Heard: Sendable {
         #expect(meter.add([Float](repeating: 0.1, count: 3_200)).count == 10)
     }
 
-    @Test(arguments: [(-90.0, 0.0), (-50, 0), (-31, 0.5), (-12, 1), (-3, 1)])
+    @Test(arguments: [(-90, 0), (-50, 0), (-31, 0.5), (-12, 1), (-3, 1)] as [(Double, Double)])
     func loudnessGoesFromAQuietRoomToALoudVoice(decibels: Double, level: Double) throws {
         var meter = TypingMeter()
         let sample = Float(pow(10, decibels / 20))
@@ -158,7 +162,7 @@ private final class Heard: Sendable {
         let heard = Heard()
         let ear = ear(of: heard)
         ear.hear(try chunk(at: 10))
-        ear.finish(at: 10.15) { heard.done() }
+        ear.finish(at: 10.15) { heard.done($0) }
         #expect(!heard.log.isDone)
         ear.hear(try chunk(at: 10.1))
         #expect(heard.log.isDone)
@@ -171,39 +175,59 @@ private final class Heard: Sendable {
         let heard = Heard()
         let ear = ear(of: heard)
         ear.hear(try chunk(at: 10))
-        ear.finish(at: 10.05) { heard.done() }
+        ear.finish(at: 10.05) { heard.done($0) }
         #expect(heard.log.isDone)
         #expect(heard.log.samples == 1_600)
+    }
+
+    /// It runs and gives no more sound: what was said since is missing.
+    @Test func soundThatStoppedIsCutShort() throws {
+        let heard = Heard()
+        let ear = ear(of: heard)
+        ear.hear(try chunk(at: 10))
+        ear.finish(at: 11) { heard.done($0) }
+        ear.giveUp()
+        #expect(heard.log.isDone)
+        #expect(heard.log.isCutShort)
+        // Without any sound there is nothing to cut.
+        let nothing = Heard()
+        let silent = self.ear(of: nothing)
+        silent.finish(at: 11) { nothing.done($0) }
+        silent.giveUp()
+        #expect(nothing.log.isDone)
+        #expect(!nothing.log.isCutShort)
     }
 
     @Test func closingEndsTheWait() throws {
         let heard = Heard()
         let ear = ear(of: heard)
         ear.hear(try chunk(at: 10))
-        ear.finish(at: 11) { heard.done() }
+        ear.finish(at: 11) { heard.done($0) }
         #expect(!heard.log.isDone)
         #expect(ear.close())
         #expect(heard.log.isDone)
         #expect(!ear.close())
         // Closed before anybody waits: there is nothing to wait for.
         let late = Heard()
-        ear.finish(at: 11) { late.done() }
+        ear.finish(at: 11) { late.done($0) }
         #expect(late.log.isDone)
     }
 
     @Test func aFinishedDictationHasAllThatWasSaid() async throws {
         let source = FakeSource()
-        let microphone = TypingMicrophone { source }
+        // Only the sound can end the wait.
+        let microphone = TypingMicrophone(patience: 1_000) { source }
         let heard = Heard()
         try microphone.start(microphoneID: nil, for: listener(of: heard))
         #expect(source.isListening)
         let now = HostClock.now
         source.onChunk?(try chunk(at: now))
         let last = try chunk(at: now + 0.1)
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            microphone.finish(at: now + 0.15) { continuation.resume() }
+        let isCutShort = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            microphone.finish(at: now + 0.15) { continuation.resume(returning: $0) }
             source.onChunk?(last)
         }
+        #expect(!isCutShort)
         #expect(heard.log.samples == 3_200)
         microphone.stop()
         #expect(!source.isListening)
@@ -212,14 +236,30 @@ private final class Heard: Sendable {
     /// It doesn't say that it gives no more sound, and the text may not wait for that for ever.
     @Test func aMicrophoneThatGivesNothingHoldsNothingUp() async throws {
         let source = FakeSource()
-        let microphone = TypingMicrophone { source }
+        let microphone = TypingMicrophone(patience: 0) { source }
         let heard = Heard()
         try microphone.start(microphoneID: nil, for: listener(of: heard))
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            microphone.finish(at: HostClock.now) { continuation.resume() }
+        let isCutShort = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            microphone.finish(at: HostClock.now) { continuation.resume(returning: $0) }
         }
+        #expect(!isCutShort)
         #expect(heard.log.samples == 0)
         #expect(!heard.log.isLost)
+    }
+
+    /// The sound stopped while somebody talked. That is told, and what came before is kept.
+    @Test func aMicrophoneThatStopsGivingSoundIsTold() async throws {
+        let source = FakeSource()
+        let microphone = TypingMicrophone(patience: 0) { source }
+        let heard = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: heard))
+        let now = HostClock.now
+        source.onChunk?(try chunk(at: now - 5))
+        let isCutShort = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            microphone.finish(at: now) { continuation.resume(returning: $0) }
+        }
+        #expect(isCutShort)
+        #expect(heard.log.samples == 1_600)
     }
 
     @Test func aNewDictationEndsTheLastOne() throws {
@@ -230,10 +270,12 @@ private final class Heard: Sendable {
         let heard = Heard()
         try microphone.start(microphoneID: nil, for: listener(of: heard))
         first.onChunk?(try chunk(at: 10))
-        microphone.finish(at: HostClock.now + 1_000) { heard.done() }
+        microphone.finish(at: HostClock.now + 1_000) { heard.done($0) }
         let next = Heard()
         try microphone.start(microphoneID: nil, for: listener(of: next))
         #expect(heard.log.isDone)
+        // Somebody spoke again at once. That is no fault of the microphone.
+        #expect(!heard.log.isCutShort)
         #expect(heard.log.samples == 1_600)
         #expect(!first.isListening)
         #expect(second.isListening)
@@ -286,7 +328,7 @@ private final class Heard: Sendable {
             try microphone.start(microphoneID: nil, for: listener(of: heard))
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            microphone.finish(at: HostClock.now + 1_000) { continuation.resume() }
+            microphone.finish(at: HostClock.now + 1_000) { _ in continuation.resume() }
         }
         #expect(heard.log.samples == 0)
     }

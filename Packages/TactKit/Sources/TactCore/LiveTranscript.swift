@@ -134,6 +134,16 @@ public final class LiveTranscript {
         updateState()
     }
 
+    /// Goes on after a rest with what text is made with now: the model of then can be another one, or deleted. The
+    /// lines stay.
+    public func goOn(with job: LiveJob) {
+        guard self.job != nil else {
+            return
+        }
+        self.job = job
+        setResting(false)
+    }
+
     /// Ends the session when the Mac gets too warm, which also gives the model's work back to the Mac, and
     /// begins another once it has cooled down.
     public func setTooWarm(_ tooWarm: Bool) {

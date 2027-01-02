@@ -237,7 +237,8 @@ private struct EchoTable {
         var last: Int?
 
         subscript(_ index: Int) -> Cell? {
-            near.contains(index) && index - near.lowerBound < cells.count ? cells[index - near.lowerBound] : nil
+            let place = index - near.lowerBound
+            return cells.indices.contains(place) ? cells[place] : nil
         }
     }
 
@@ -256,10 +257,14 @@ private struct EchoTable {
         for index in row.near {
             let cell = cell(of: letter, on: index, before: before, left: row[index - 1])
             row.cells.append(cell)
-            if let cell, row.best.map({ cell.worth > $0 }) ?? true {
-                row.best = cell.worth
-                row.last = index
+            guard let worth = cell?.worth else {
+                continue
             }
+            if let best = row.best, best >= worth {
+                continue
+            }
+            row.best = worth
+            row.last = index
         }
         rows.append(row)
     }
@@ -267,19 +272,29 @@ private struct EchoTable {
     /// `left`: the same letter on the one played before.
     private func cell(of letter: SpokenLetters.Letter, on index: Int, before: Row?, left: Cell?) -> Cell? {
         var best: Cell?
-        func offer(_ worth: Int?, _ step: Step) {
-            if let worth, best.map({ worth > $0.worth }) ?? true {
-                best = Cell(worth: worth, step: step)
+        func offer(_ worth: Int, _ step: Step) {
+            if let best, best.worth >= worth {
+                return
             }
+            best = Cell(worth: worth, step: step)
         }
         let isSame = played.letters[index].character == letter.character
-        offer((before?[index - 1]?.worth).map { $0 + (isSame ? letter.worth : -EchoMeasure.miss) }, .both)
-        if isSame {
-            offer((before?.best).map { $0 - EchoMeasure.proofAgain + letter.worth }, .beginsAgain)
-            offer(letter.worth - EchoMeasure.proof, .begins)
+        let gain: Int = isSame ? letter.worth : -EchoMeasure.miss
+        if let last = before?[index - 1] {
+            offer(last.worth + gain, .both)
         }
-        offer((before?[index]?.worth).map { $0 - EchoMeasure.miss }, .heard)
-        offer((left?.worth).map { $0 - EchoMeasure.miss }, .played)
+        if isSame {
+            if let stretch = before?.best {
+                offer(stretch - EchoMeasure.proofAgain + gain, .beginsAgain)
+            }
+            offer(gain - EchoMeasure.proof, .begins)
+        }
+        if let last = before?[index] {
+            offer(last.worth - EchoMeasure.miss, .heard)
+        }
+        if let left {
+            offer(left.worth - EchoMeasure.miss, .played)
+        }
         return best
     }
 

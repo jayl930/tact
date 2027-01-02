@@ -25,6 +25,61 @@ import Testing
         #expect(ClaudeResult(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"- 시안"}]}}"#) == nil)
     }
 
+    private func part(_ text: String) -> [String] {
+        [
+            #"{"type":"stream_event","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}"#,
+            #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(text)"}}}"#,
+            #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"abc"}]}}"#,
+            #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"\#(text)"}]}}"#,
+            #"{"type":"stream_event","event":{"type":"content_block_stop","index":0}}"#,
+        ]
+    }
+
+    private func end(_ reason: String) -> [String] {
+        [
+            #"{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"\#(reason)","stop_sequence":null}}}"#,
+            #"{"type":"stream_event","event":{"type":"message_stop"}}"#,
+        ]
+    }
+
+    private let goOn = #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Output token limit hit. Resume directly"}]}}"#
+
+    private func last(_ text: String) -> String {
+        #"{"type":"result","subtype":"success","is_error":false,"result":"\#(text)"}"#
+    }
+
+    /// Claude Code lets the model go on by itself, and its result is only what came after that.
+    @Test func anAnswerCutAndContinuedIsWhole() {
+        var lines: [String] = part("- one, ") + end("max_tokens")
+        lines.append(goOn)
+        lines += part("two") + end("end_turn")
+        lines.append(last("two"))
+        #expect(ClaudeClient.outcome(lines: lines, exit: succeeded, errorText: "") == .success("- one, two"))
+    }
+
+    @Test func anAnswerThatIsNotCutIsTheResult() {
+        var lines: [String] = part("- draft") + end("end_turn")
+        lines.append(last("- done"))
+        #expect(ClaudeClient.outcome(lines: lines, exit: succeeded, errorText: "") == .success("- done"))
+    }
+
+    @Test func anAnswerThatStaysCutIsNoSummary() {
+        let cut: [String] = part("- one, ") + end("max_tokens") + [last("- one, ")]
+        #expect(ClaudeClient.outcome(lines: cut, exit: succeeded, errorText: "") == .failure(.interrupted("max_tokens")))
+        let empty: [String] = end("max_tokens") + end("end_turn") + [last("")]
+        #expect(ClaudeClient.outcome(lines: empty, exit: succeeded, errorText: "") == .failure(.interrupted("max_tokens")))
+    }
+
+    /// The connection broke in the middle, and the same was asked for anew.
+    @Test func aPartThatIsWrittenAgainCountsOnce() {
+        var lines: [String] = part("- one, ") + end("max_tokens")
+        lines.append(goOn)
+        lines += part("tw")
+        lines += part("two") + end("end_turn")
+        lines.append(last("two"))
+        #expect(ClaudeText(lines: lines).text == "- one, two")
+    }
+
     @Test func theReasonIsAtTheEndOfStandardError() {
         let warnings = String(repeating: "warning: model not found in cache\n", count: 100)
         #expect(ClaudeClient.outcome(result: nil, exit: failed, errorText: warnings + "Not logged in\n") == .failure(.cli(.claude, .signedOut)))
@@ -135,7 +190,7 @@ import Testing
         esac
         echo summary >> "$0.starts"
         case "$FAKE_MODE" in
-          slow) sleep 30 ;;
+          slow) sleep 1000 ;;
           writes)
             for part in 1 2 3 4 5; do
               printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a"}}}'
@@ -153,6 +208,9 @@ import Testing
         esac
         """#
 
+    /// Longer than any of these takes: a busy machine can keep a test waiting for a while.
+    private static let plenty: TimeInterval = 1_000
+
     private func install(mode: String) throws -> CLIInstall {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("TactFakeClaude-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -168,12 +226,12 @@ import Testing
     }
 
     @Test func givesTheAnswer() async throws {
-        let result = await ClaudeClient.run(try install(mode: "ok"), connection: CLIConnection(), text: "회의록 글", timeout: 20)
+        let result = await ClaudeClient.run(try install(mode: "ok"), connection: CLIConnection(), text: "회의록 글", timeout: Self.plenty)
         #expect(result == .success("요약: 회의록 글"))
     }
 
     private func summarize(_ install: CLIInstall, model: String? = nil, _ installs: CLIInstalls) async -> Result<String, PluginFailure> {
-        await CLIClient.summarizeNow(.claude, CLIConnection(model: model, text: "글"), values: [:], timeout: 20, installs: installs)
+        await CLIClient.summarizeNow(.claude, CLIConnection(model: model, text: "글"), values: [:], timeout: Self.plenty, installs: installs)
     }
 
     /// Its list is asked for once; a summary after that starts Claude Code for the summary alone.
@@ -190,9 +248,29 @@ import Testing
     @Test func theDefaultOfAListThatWasReadIsNotAskedForAgain() async throws {
         let install = try install(mode: "model")
         let installs = CLIInstalls { _, _ in CLISearch(install: install, isCertain: true) }
-        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude, isNew: true)
-        // One from an earlier launch doesn't take its place.
-        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "haiku", name: "Haiku", isDefault: true)]), of: .claude, isNew: false)
+        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude)
+        #expect(await summarize(install, installs) == .success("opus"))
+        #expect(try starts(install) == ["summary"])
+    }
+
+    /// It doesn't hold up the one behind it in line until Claude Code has answered.
+    @Test(.timeLimit(.minutes(1))) func aSummaryCancelledWhileItsModelIsAskedForEndsAtOnce() async throws {
+        let install = try install(mode: "model")
+        let (asked, hasAsked) = AsyncStream<Void>.makeStream()
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let installs = CLIInstalls(find: { _, _ in CLISearch(install: install, isCertain: true) }, ask: { _ in
+            hasAsked.yield()
+            for await _ in gate {}
+            return "opus"
+        })
+        let stopped = Task { await summarize(install, installs) }
+        for await _ in asked {
+            break
+        }
+        stopped.cancel()
+        #expect(await stopped.value == .failure(.cli(.claude, .failed(""))))
+        // The answer still counts for the next one.
+        open.finish()
         #expect(await summarize(install, installs) == .success("opus"))
         #expect(try starts(install) == ["summary"])
     }
@@ -201,7 +279,7 @@ import Testing
     @Test func aDefaultThatIsRefusedIsForgotten() async throws {
         let install = try install(mode: "refuse")
         let installs = CLIInstalls { _, _ in CLISearch(install: install, isCertain: true) }
-        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude, isNew: false)
+        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude)
         guard case .failure(.cli(.claude, .settings)) = await summarize(install, installs) else {
             Issue.record("The model wasn't refused")
             return
@@ -216,20 +294,18 @@ import Testing
     }
 
     @Test func saysWhyItFailed() async throws {
-        let result = await ClaudeClient.run(try install(mode: "fail"), connection: CLIConnection(), text: "글", timeout: 20)
+        let result = await ClaudeClient.run(try install(mode: "fail"), connection: CLIConnection(), text: "글", timeout: Self.plenty)
         #expect(result == .failure(.cli(.claude, .limit)))
     }
 
-    @Test func stopsWhenItTakesTooLong() async throws {
-        let started = Date()
+    /// The program never says a word, and would go on for far longer than the test may take.
+    @Test(.timeLimit(.minutes(1))) func stopsWhenItTakesTooLong() async throws {
         let result = await ClaudeClient.run(try install(mode: "slow"), connection: CLIConnection(), text: "글", timeout: 1)
         #expect(result == .failure(.cli(.claude, .timedOut(1))))
-        // The program would take 30 seconds. A busy machine needs some itself.
-        #expect(Date().timeIntervalSince(started) < 25)
     }
 
     @Test func readsTheCatalog() async throws {
-        let catalog = try await ClaudeCatalogReader.read(try install(mode: "ok"), timeout: 10).get()
+        let catalog = try await ClaudeCatalogReader.read(try install(mode: "ok"), timeout: Self.plenty).get()
         #expect(catalog.signedIn)
         #expect(catalog.plan == "pro")
         #expect(catalog.models.map(\.id) == ["sonnet"])
@@ -237,7 +313,7 @@ import Testing
 
     @Test func aClaudeCodeThatIsNotThereIsMissing() async {
         let install = CLIInstall(executable: URL(fileURLWithPath: "/nonexistent/claude"), version: nil, environment: [:])
-        let result = await ClaudeClient.run(install, connection: CLIConnection(), text: "글", timeout: 5)
+        let result = await ClaudeClient.run(install, connection: CLIConnection(), text: "글", timeout: Self.plenty)
         #expect(result == .failure(.cli(.claude, .missing)))
     }
 }

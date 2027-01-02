@@ -10,7 +10,8 @@ import Testing
         var time = start
         for word in text.split(separator: " ") {
             starts.append(time)
-            time += pace * Double(EchoFilter.letters(String(word)).count) + 0.04
+            let letters = Double(EchoFilter.letters(String(word)).count)
+            time += pace * letters + 0.04
         }
         return Utterance(start: start, end: time, text: text, wordStarts: starts)
     }
@@ -18,25 +19,31 @@ import Testing
     /// What the mic makes of a line, a moment later. `wrong`: words by their place that come out as another, or
     /// with "" not at all.
     private func heard(_ line: Utterance, later delay: Double = 0.08, wrong: [Int: String] = [:]) -> Utterance {
-        let words = line.text.split(separator: " ").map(String.init)
-        let starts = line.wordStarts ?? []
-        let kept = words.indices.filter { wrong[$0] != "" }
-        return Utterance(
-            start: line.start + delay,
-            end: line.end + delay,
-            text: kept.map { wrong[$0] ?? words[$0] }.joined(separator: " "),
-            wordStarts: kept.map { starts[$0] + delay }
-        )
+        let starts: [Double] = line.wordStarts ?? []
+        var texts: [String] = []
+        var times: [Double] = []
+        for (index, word) in line.text.split(separator: " ").enumerated() {
+            let text: String = wrong[index] ?? String(word)
+            if !text.isEmpty {
+                texts.append(text)
+                times.append(starts[index] + delay)
+            }
+        }
+        let text: String = texts.joined(separator: " ")
+        return Utterance(start: line.start + delay, end: line.end + delay, text: text, wordStarts: times)
     }
 
     /// Without a pause in between they are one line.
     private func joined(_ lines: [Utterance]) -> Utterance {
-        Utterance(
-            start: lines.first?.start ?? 0,
-            end: lines.last?.end ?? 0,
-            text: lines.map(\.text).joined(separator: " "),
-            wordStarts: lines.flatMap { $0.wordStarts ?? [] }
-        )
+        let start: Double = lines.first?.start ?? 0
+        let end: Double = lines.last?.end ?? 0
+        let texts: [String] = lines.map(\.text)
+        var starts: [Double] = []
+        for line in lines {
+            let own: [Double] = line.wordStarts ?? []
+            starts += own
+        }
+        return Utterance(start: start, end: end, text: texts.joined(separator: " "), wordStarts: starts)
     }
 
     private func left(of line: Utterance, over system: [Utterance]) -> [String] {
@@ -49,10 +56,13 @@ import Testing
 
     @Test(arguments: [0.1, 0.2, 0.3, 0.5])
     func anAnswerRightAfterTheEchoStays(gap: Double) {
-        let remotes = ["이번 주 배포는 목요일 오전에 하고 문제가 있으면 금요일에 다시 확인하겠습니다", "시안 링크 다시 공유해 주세요",
-                       "혹시 자료 화면 보이시나요", "그 일정은 저희가 내부에서 한번 더 검토해 볼게요"]
-        let answers = ["네", "네 알겠습니다", "저는 반대합니다", "아니요 그건 좀 어려울 것 같아요", "그럼 제가 회의실을 잡아 둘게요"]
-        for remote in remotes.map({ said($0, at: 10) }) {
+        let remotes: [String] = [
+            "이번 주 배포는 목요일 오전에 하고 문제가 있으면 금요일에 다시 확인하겠습니다", "시안 링크 다시 공유해 주세요",
+            "혹시 자료 화면 보이시나요", "그 일정은 저희가 내부에서 한번 더 검토해 볼게요",
+        ]
+        let answers: [String] = ["네", "네 알겠습니다", "저는 반대합니다", "아니요 그건 좀 어려울 것 같아요", "그럼 제가 회의실을 잡아 둘게요"]
+        for text in remotes {
+            let remote = said(text, at: 10)
             for answer in answers {
                 let line = joined([heard(remote), said(answer, at: remote.end + gap)])
                 #expect(left(of: line, over: [remote]) == [answer])
@@ -62,9 +72,11 @@ import Testing
 
     @Test(arguments: [0.1, 0.2, 0.3, 0.5])
     func anEnglishAnswerRightAfterTheEchoStays(gap: Double) {
-        let remotes = ["please share the design link with everyone again", "the budget has not changed much since last week"]
-        for remote in remotes.map({ said($0, at: 10, pace: 0.06) }) {
-            for answer in ["yes", "sounds good to me", "wait that is not decided yet"] {
+        let remotes: [String] = ["please share the design link with everyone again", "the budget has not changed much since last week"]
+        let answers: [String] = ["yes", "sounds good to me", "wait that is not decided yet"]
+        for text in remotes {
+            let remote = said(text, at: 10, pace: 0.06)
+            for answer in answers {
                 let line = joined([heard(remote), said(answer, at: remote.end + gap, pace: 0.06)])
                 #expect(left(of: line, over: [remote]) == [answer])
             }
@@ -87,14 +99,13 @@ import Testing
     @Test func wordsSaidOverTheEchoStayAndItsOwnGo() {
         let echo = heard(remote)
         let mine = said("잠깐만요 그건 아직 안 정했어요", at: 11.5)
-        let words = echo.text.split(separator: " ").map(String.init)
+        let words: [Substring] = Array(echo.text.split(separator: " ").prefix(4))
+        let echoStarts: [Double] = echo.wordStarts ?? []
+        let mineStarts: [Double] = mine.wordStarts ?? []
+        let starts: [Double] = Array(echoStarts.prefix(4)) + mineStarts
+        let text: String = words.joined(separator: " ") + " " + mine.text
         // The mic has four of their words, then the nearer voice. They stop first.
-        let line = Utterance(
-            start: echo.start,
-            end: mine.end,
-            text: words.prefix(4).joined(separator: " ") + " " + mine.text,
-            wordStarts: Array((echo.wordStarts ?? []).prefix(4)) + (mine.wordStarts ?? [])
-        )
+        let line = Utterance(start: echo.start, end: mine.end, text: text, wordStarts: starts)
         #expect(EchoFilter.dropEchoes(mic: [line], system: [remote]) == [mine])
     }
 
@@ -105,12 +116,14 @@ import Testing
 
     // MARK: Heard wrong
 
-    @Test(arguments: [
+    private static let wrongWords: [[Int: String]] = [
         // A part of a word, a word, the last one and the first.
         [3: "탈출소에"], [3: "탈춤보다"], [6: "그리웠습니다"], [0: "담"],
         // Left out, also with another one wrong.
         [1: ""], [0: "담", 5: ""],
-    ])
+    ]
+
+    @Test(arguments: wrongWords)
     func anEchoWithWrongWordsGoesWhole(wrong: [Int: String]) {
         #expect(left(of: heard(remote, wrong: wrong), over: [remote]).isEmpty)
     }
@@ -132,7 +145,8 @@ import Testing
     /// "화요일까지요?" has the letters of an echo, but not its time: nobody says it back before they heard it.
     @Test(arguments: ["다음 주 화요일까지요", "화요일까지 보내 드릴게요", "화요일까지 파출소에 보고서를"])
     func theirWordsSaidBackToThemStay(answer: String) {
-        for gap in [0.3, 0.6, 1] {
+        let gaps: [Double] = [0.3, 0.6, 1]
+        for gap in gaps {
             let line = said(answer, at: remote.end + gap)
             #expect(left(of: line, over: [remote]) == [answer])
             #expect(left(of: joined([heard(remote), line]), over: [remote]) == [answer])

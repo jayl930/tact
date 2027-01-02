@@ -166,6 +166,49 @@ private final class HeldPlugins {
         #expect(world.plugins.asked.count == 2)
     }
 
+    /// It was changed for another summary than the one that is kept.
+    @Test func tryingAgainAfterAChangeAsksThePluginAsItIsNow() async throws {
+        let edits: [(inout Plugin) -> Void] = [{ $0.text = "In one line: {{transcript}}" }, { $0.connection.url = "https://example.org/run" }]
+        for edit in edits {
+            let (world, plugin) = try await makeUnsaved()
+            try await makeRoom(in: world)
+            let changed = try change(plugin, in: world, edit)
+            world.plugins.answer = .success("- Anew.")
+            world.summarizer.summarize(world.id, with: changed, languageName: "한국어")
+            await world.summarizer.running[world.id]?.value
+            #expect(world.plugins.asked.count == 2)
+            #expect(world.summary == "- Anew.")
+        }
+    }
+
+    @Test func aNewNameOfThePluginKeepsTheAnswer() async throws {
+        let (world, plugin) = try await makeUnsaved()
+        try await makeRoom(in: world)
+        var renamed = plugin
+        renamed.name = "Minutes"
+        try world.library.update(renamed)
+        world.summarizer.summarize(world.id, with: renamed, languageName: "한국어")
+        #expect(world.summary == "- Ship.")
+        #expect(world.plugins.asked.count == 1)
+    }
+
+    /// Nothing that is left for later gets its turn when Tact quits, so its file is there at once too.
+    @Test func quittingSavesWhatIsKept() async throws {
+        let (world, _) = try await makeUnsaved()
+        world.summarizer.saveBeforeQuitting()
+        #expect(world.summarizer.unsaved.count == 1)
+        try await makeRoom(in: world)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let saved = Folder(name: "Notes", path: folder.path, position: 0)
+        try world.library.save(saved)
+        world.summarizer.defaultRule = { SummaryRule(folderID: saved.id) }
+        world.summarizer.saveBeforeQuitting()
+        #expect(world.summary == "- Ship.")
+        #expect(world.summarizer.unsaved.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+    }
+
     @Test func aChangeToAnyRecordingSavesWhatIsKept() async throws {
         let (world, _) = try await makeUnsaved()
         try await makeRoom(in: world)
@@ -200,6 +243,8 @@ private final class HeldPlugins {
             world.summarizer.checkWaiting()
             #expect(world.summarizer.unsaved.isEmpty)
             #expect(world.summary == nil)
+            // Nothing is left that couldn't be saved.
+            #expect(world.states(nil))
         }
     }
 

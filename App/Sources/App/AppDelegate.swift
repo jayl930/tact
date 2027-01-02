@@ -228,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.presentation.restoreBeforeQuit()
+        model?.summarizer.saveBeforeQuitting()
         ChildProcess.running.stopAll()
     }
 

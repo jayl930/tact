@@ -118,13 +118,15 @@ import Testing
     @Test func aReceiverThatHangsCostsAudioAndNothingElse() {
         let receiver = Receiver()
         let tap = tap(receiver, answers: false)
-        feed(tap, seconds: 0...70)
+        // As much as there is room for, all of it on its way to the receiver before more comes.
+        feed(tap, seconds: 0...Int(LiveTap.limit))
         tap.take(.paused, from: .microphone)
         receiver.paused.wait()
-        let held = receiver.batches.withLock { $0.reduce(0) { $0 + $1.samples.count } }
-        // What waits, and at most the half second being put together.
-        #expect(Double(held) / 16_000 <= LiveTap.limit + 0.5)
-        #expect(Double(held) / 16_000 >= LiveTap.limit - 0.5)
+        feed(tap, seconds: Int(LiveTap.limit)...(Int(LiveTap.limit) + 10))
+        tap.take(.paused, from: .microphone)
+        receiver.paused.wait()
+        let held: Int = receiver.batches.withLock { batches in batches.reduce(0) { $0 + $1.samples.count } }
+        #expect(held == Int(LiveTap.limit) * 16_000)
         // The other track has its own room.
         feed(tap, seconds: 0...6, from: .systemAudio)
         tap.take(.paused, from: .systemAudio)

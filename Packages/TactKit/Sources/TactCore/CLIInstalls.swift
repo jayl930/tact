@@ -31,13 +31,18 @@ public actor CLIInstalls {
     private var defaultModel: String?
     private var asking: Task<String?, Never>?
     private let find: @Sendable (CLITool, String?) async -> CLISearch
+    /// Asks Claude Code for its default model.
+    private let ask: @Sendable (CLIInstall) async -> String?
 
-    init(find: @escaping @Sendable (CLITool, String?) async -> CLISearch = { await CLILocator.find($0, preferred: $1) }) {
+    init(find: @escaping @Sendable (CLITool, String?) async -> CLISearch = { await CLILocator.find($0, preferred: $1) },
+         ask: @escaping @Sendable (CLIInstall) async -> String? = { await ClaudeCatalogReader.defaultModel($0) }) {
         self.find = find
+        self.ask = ask
     }
 
     /// Where `tool` is: at `preferred` if the user chose a file, else where it was found. Who asks while it is being looked
-    /// for waits for that search. `again` is for the user, who can have installed or moved it.
+    /// for waits for that search. `again` is for the user, who can have installed or moved it. A cancelled task stops
+    /// waiting at once; the search goes on for whoever asks next.
     public func install(of tool: CLITool, preferred: String?, again: Bool = false) async -> Result<CLIInstall, CLIFailure> {
         let chosen = preferred?.trimmingCharacters(in: .whitespaces) ?? ""
         let place = Place(tool: tool, preferred: chosen.isEmpty ? nil : chosen)
@@ -49,14 +54,11 @@ public actor CLIInstalls {
         if !again, let underWay = searches[place] {
             search = underWay
         } else {
-            search = Search(id: UUID(), task: Task { [find] in await find(tool, place.preferred) })
+            search = start(place)
             searches[place] = search
         }
-        let result = await search.task.value
-        // The first to hear of it keeps it, unless the user looked again meanwhile.
-        if searches[place]?.id == search.id {
-            searches[place] = nil
-            kept[place] = result.isCertain ? result.install : nil
+        guard let result = await Self.answer(of: search.task) else {
+            return .failure(.failed(""))
         }
         if let install = result.install {
             return .success(install)
@@ -64,28 +66,70 @@ public actor CLIInstalls {
         return .failure(result.isCertain ? .missing : .shellSilent)
     }
 
-    /// The model Claude Code uses when none is named, by the list it gives. It is asked only when no list was read yet.
+    private func start(_ place: Place) -> Search {
+        let id = UUID()
+        let task = Task<CLISearch, Never> {
+            let result = await find(place.tool, place.preferred)
+            // Not if the user looked again meanwhile.
+            if searches[place]?.id == id {
+                searches[place] = nil
+                kept[place] = result.isCertain ? result.install : nil
+            }
+            return result
+        }
+        return Search(id: id, task: task)
+    }
+
+    /// What the task gives, or nil at once when the one who waits for it is cancelled. The task itself goes on.
+    private static func answer<Value: Sendable>(of task: Task<Value, Never>) async -> Value? {
+        let (answers, continuation) = AsyncStream<Value>.makeStream()
+        Task<Void, Never> {
+            continuation.yield(await task.value)
+            continuation.finish()
+        }
+        // A stream ends for a cancelled reader.
+        for await answer in answers {
+            return answer
+        }
+        return nil
+    }
+
+    /// The model Claude Code uses when none is named, by the list it gives. It is asked only when no list was read since
+    /// Tact started. Nil if it didn't say, or when the one who asks is cancelled.
     func defaultModel(of install: CLIInstall) async -> String? {
         if let defaultModel {
             return defaultModel
         }
-        let task = asking ?? Task { await ClaudeCatalogReader.defaultModel(install) }
-        asking = task
-        let model = await task.value
-        asking = nil
-        if defaultModel == nil {
-            defaultModel = model
+        let task: Task<String?, Never>
+        if let asking {
+            task = asking
+        } else {
+            task = startAsking(install)
+            asking = task
         }
-        return defaultModel
+        let answer = await Self.answer(of: task)
+        return answer.flatMap { $0 }
+    }
+
+    private func startAsking(_ install: CLIInstall) -> Task<String?, Never> {
+        Task<String?, Never> {
+            let model = await ask(install)
+            asking = nil
+            if defaultModel == nil {
+                defaultModel = model
+            }
+            return model
+        }
     }
 
     func forgetDefaultModel() {
         defaultModel = nil
     }
 
-    /// Takes the default model from a list that was read. One kept from an earlier launch only counts until there is a newer one.
-    public func note(_ catalog: CLICatalog, of tool: CLITool, isNew: Bool) {
-        guard tool == .claude, isNew || defaultModel == nil, let model = catalog.models.first(where: \.isDefault) else {
+    /// Takes the default model from a list that was just read. One kept from an earlier launch doesn't count: another model
+    /// can be the default by now.
+    public func note(_ catalog: CLICatalog, of tool: CLITool) {
+        guard tool == .claude, let model = catalog.models.first(where: \.isDefault) else {
             return
         }
         defaultModel = model.id

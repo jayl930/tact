@@ -1,4 +1,4 @@
-import Dispatch
+import Foundation
 import TactEngineKit
 
 /// The helper that makes the text. It works for one dictation at a time, and what it tells goes to the one it is of.
@@ -12,8 +12,8 @@ final class DictationEngine {
     private let engine: any TypingEngine
     /// Whom it works for.
     private var served: Dictation?
-    /// Counts how often it began. What is told belongs to one of these.
-    private var session = 0
+    /// What it does for that one: a new one each time it begins. What is told belongs to one of these.
+    private var session = UUID()
 
     init(_ engine: any TypingEngine) {
         self.engine = engine
@@ -41,18 +41,20 @@ final class DictationEngine {
     func everythingSaid(in dictation: Dictation) async throws -> [LiveLine] {
         let session = self.session
         do {
-            return try await engine.finish()
+            return try await engine.finish(session)
         } catch EngineError.crashed where dictation === served {
             // `told` may have heard of it first, and started it already.
             guard session != self.session || beginAgain(for: dictation) else {
                 throw EngineError.crashed
             }
-            return try await engine.finish()
+            return try await engine.finish(self.session)
         }
     }
 
     private func begin(_ job: LiveJob, for dictation: Dictation) {
-        session += 1
+        var job = job
+        job.id = UUID()
+        session = job.id
         dictation.speech.send(to: engine, as: job) { [weak self, session] event in
             // Not a Task: these have to arrive in order.
             DispatchQueue.main.async {
@@ -62,7 +64,7 @@ final class DictationEngine {
         onSpeaking(false, dictation)
     }
 
-    private func told(_ event: TypingEvent, of dictation: Dictation, in session: Int) {
+    private func told(_ event: TypingEvent, of dictation: Dictation, in session: UUID) {
         guard session == self.session, dictation === served else {
             return
         }

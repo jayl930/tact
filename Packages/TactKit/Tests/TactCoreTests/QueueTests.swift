@@ -192,7 +192,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         #expect(library.recording(recording.id)?.fileNotSaved == true)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
         try FileManager.default.moveItem(at: away, to: folder)
-        queue.saveMissingFiles { $0 }
+        await queue.saveMissingFiles { $0 }.value
         #expect(library.recording(recording.id)?.fileNotSaved == false)
         #expect(library.recording(recording.id)?.exportPath?.hasPrefix(folder.path) == true)
     }

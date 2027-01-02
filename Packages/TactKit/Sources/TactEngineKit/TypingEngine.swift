@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// What is told of a dictation while it is heard.
 public enum TypingEvent: Equatable, Sendable {
@@ -11,13 +12,15 @@ public enum TypingEvent: Equatable, Sendable {
 /// What voice typing depends on. Tests inject a fake.
 public protocol TypingEngine: Sendable {
     /// Begins listening, in place of a session that is running. The model loads meanwhile. `onEvent` is called in
-    /// order, from any thread, and no more after `cancel` or the answer of `finish`.
+    /// order, from any thread. The id of the job names the session, so it has to be a new one each time: another try
+    /// isn't taken for the one that went wrong. Nothing is told any more after `cancel` or the answer of `finish`.
     func start(_ job: LiveJob, onEvent: @escaping @Sendable (TypingEvent) -> Void)
     /// 16 kHz mono, `start` seconds after the first sample.
     func send(_ samples: [Float], start: Double)
-    /// Everything said, once the last of it is transcribed. Throws `EngineError` when it can't be: nothing is
-    /// left out without a word. `cancel` ends the wait, with `EngineError.cancelled`.
-    func finish() async throws -> [LiveLine]
+    /// Everything said in this session, once the last of it is transcribed. Throws `EngineError` when it can't be:
+    /// nothing is left out without a word. `cancel` ends the wait, with `EngineError.cancelled`, which is also thrown
+    /// when another session has begun since: that one goes on.
+    func finish(_ session: UUID) async throws -> [LiveLine]
     func cancel()
     var isRunning: Bool { get }
 }
@@ -26,6 +29,8 @@ public protocol TypingEngine: Sendable {
 /// of its own, so the live text of a recording goes on beside it.
 public final class TypingEngineClient: TypingEngine {
     private let live: LiveEngineClient
+    /// The id of the last session that began.
+    private let latest = Mutex<UUID?>(nil)
 
     public init() {
         live = LiveEngineClient()
@@ -39,10 +44,12 @@ public final class TypingEngineClient: TypingEngine {
     /// From `start` until `finish` has its answer, or it is over some other way.
     public var isRunning: Bool { live.isRunning }
 
+    /// Whether a dictation can be why the helper crashed just now.
+    public var explainsCrash: Bool { live.explainsCrash }
+
     public func start(_ job: LiveJob, onEvent: @escaping @Sendable (TypingEvent) -> Void) {
-        var job = job
-        // A new one each time: another try with the same job isn't taken for the one that went wrong.
-        job.id = UUID()
+        // Before it begins: a late `finish` of the one before finds itself out of date, or has had its answer.
+        latest.withLock { $0 = job.id }
         live.start(job) { event in
             switch event {
             case .speaking(_, let isSpeaking): onEvent(.speaking(isSpeaking))
@@ -58,9 +65,19 @@ public final class TypingEngineClient: TypingEngine {
         live.send(LiveAudio(track: .mic, start: start, samples: samples)) {}
     }
 
-    public func finish() async throws -> [LiveLine] {
-        try await withCheckedThrowingContinuation { continuation in
-            live.finish { continuation.resume(with: $0) }
+    public func finish(_ session: UUID) async throws -> [LiveLine] {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[LiveLine], any Error>) in
+            let isLatest = latest.withLock { latest -> Bool in
+                guard latest == session else {
+                    return false
+                }
+                // In here: no other one can begin between the question and this.
+                live.finish { continuation.resume(with: $0) }
+                return true
+            }
+            if !isLatest {
+                continuation.resume(throwing: EngineError.cancelled)
+            }
         }
     }
 

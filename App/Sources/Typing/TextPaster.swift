@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import TactAudio
 
 /// Puts text in at the cursor of the app in front, whatever app it is: on the clipboard for a moment, ⌘V, and
 /// back comes what was there before.
@@ -18,15 +17,37 @@ final class TextPaster {
         var isConcealed: Bool
     }
 
+    /// What became of a text.
+    enum Outcome {
+        /// An app asked for it, so it is in.
+        case taken
+        /// Nobody took it. It is on the clipboard, to be pasted by hand.
+        case left
+        /// It is nowhere: cancelled, or the person copied something else meanwhile, and that stays.
+        case notPlaced
+    }
+
     /// The key of a dictation that is being heard right now, for as long as it is down.
-    var heldKey: TypingKey?
+    var heldKey: TypingKey? {
+        didSet {
+            // Pressed for the next one, it isn't waited for any more.
+            if heldKey != oldValue, released != nil {
+                askForRelease()
+            }
+        }
+    }
+    /// Has `modifiersAreUp` called once none of these modifiers is down. False when nobody can tell.
+    var awaitRelease: (UInt64) -> Bool = { _ in false }
 
     private let pasteboard = NSPasteboard.general
     /// The text on offer, and who waits to hear whether it was taken.
     private var promise: PromisedText?
     private var waiting: CheckedContinuation<Bool, Never>?
+    /// Who waits for the modifiers, and which wait that is: what is late from another one changes nothing.
+    private var released: CheckedContinuation<Void, Never>?
+    private var wait = 0
     /// The last one that was asked for, done or not.
-    private var last: Task<Bool, Never>?
+    private var last: Task<Outcome, Never>?
     /// What comes back in a moment, while the clipboard is still at this change.
     private var before: (kept: Kept, change: Int)?
 
@@ -34,7 +55,7 @@ final class TextPaster {
     private static let patience = 1.5
     /// Some apps ask more than once.
     private static let restores = 0.3
-    /// Letting go of the keys that are down takes no longer than this.
+    /// Letting go of the keys that are down takes no longer than this. Who rests on one longer gets the text anyway.
     private static let modifiersWait = 0.5
     /// The most that is kept of the clipboard, in bytes.
     private static let mostKept = 20 << 20
@@ -49,9 +70,9 @@ final class TextPaster {
     /// On another device of the user: reading it would fetch it over the air first.
     private static let remote = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
 
-    /// False when nobody took the text. `rest` is on the clipboard then, to be pasted by hand. When the task is
-    /// cancelled, the clipboard stays or gets back as it was.
-    func paste(_ text: String, orLeave rest: String) async -> Bool {
+    /// When nobody takes the text, `rest` is left on the clipboard. When the task is cancelled, the clipboard stays or
+    /// gets back as it was; what couldn't be kept of it is gone, and it is empty then.
+    func paste(_ text: String, orLeave rest: String) async -> Outcome {
         let paste = Task { [last] in
             // One that was cancelled too late may still wait for its answer, and has the clipboard to put back.
             _ = await last?.value
@@ -65,30 +86,42 @@ final class TextPaster {
         }
     }
 
-    private func put(_ text: String, orLeave rest: String) async -> Bool {
+    private func put(_ text: String, orLeave rest: String) async -> Outcome {
         await waitForModifiers()
         guard !Task.isCancelled else {
-            return false
+            return .notPlaced
         }
         // One right after another: what is on the clipboard now is the last one's text.
         restore()
         let old = kept()
         let taken = await offer(text)
-        let change = pasteboard.changeCount
+        // Something was copied meanwhile, and that is newer than all of this.
+        guard pasteboard.changeCount == offered else {
+            return taken ? .taken : .notPlaced
+        }
         if !taken, !Task.isCancelled {
             leave(rest)
-        } else if let old, change == offered {
-            before = (old, change)
-            // On its own: the text is in, and nothing waits for this.
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.restores))
-                // Not another one's, that came right after.
-                if self?.before?.change == change {
-                    self?.restore()
-                }
+            return .left
+        }
+        // A cancelled one leaves nothing of what was said, also when there is nothing to put in its place.
+        if let old {
+            putBack(old, after: offered)
+        } else if Task.isCancelled {
+            putBack(Kept(items: [], isConcealed: false), after: offered)
+        }
+        return taken ? .taken : .notPlaced
+    }
+
+    /// In a moment, and on its own: nothing waits for this.
+    private func putBack(_ kept: Kept, after change: Int) {
+        before = (kept, change)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.restores))
+            // Not another one's, that came right after.
+            if self?.before?.change == change {
+                self?.restore()
             }
         }
-        return taken
     }
 
     // MARK: The clipboard
@@ -111,6 +144,8 @@ final class TextPaster {
         }
         // On this Mac only: what is said here isn't sent to the user's other devices.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
+        // Also when nothing can be written: what was there is gone by now.
+        offered = pasteboard.changeCount
         guard pasteboard.writeObjects([item]) else {
             return false
         }
@@ -208,13 +243,51 @@ final class TextPaster {
 
     /// The key of the dictation, or one of a shortcut, would turn ⌘V into another one. One that is held for the
     /// next dictation isn't waited for: it stays down, and ⌘V carries flags of its own.
+    /// `KeyWatcher` tells when they are up. While it watches nothing nobody can, and ⌘V goes out at once.
     private func waitForModifiers() async {
-        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
-        let end = HostClock.now + Self.modifiersWait
-        while CGEventSource.flagsState(.hidSystemState).rawValue & (heldKey?.otherFlags ?? modifiers.rawValue) != 0,
-              HostClock.now < end, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(10))
+        guard !Task.isCancelled, CGEventSource.flagsState(.hidSystemState).rawValue & awaited != 0 else {
+            return
         }
+        self.wait += 1
+        let number = self.wait
+        let bound = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.modifiersWait))
+            self?.endWait(number)
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                released = continuation
+                askForRelease()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.endWait(number) }
+        }
+        bound.cancel()
+    }
+
+    /// The modifiers that have to be up before ⌘V.
+    private var awaited: UInt64 {
+        let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand]
+        return heldKey?.otherFlags ?? modifiers.rawValue
+    }
+
+    private func askForRelease() {
+        if !awaitRelease(awaited) {
+            modifiersAreUp()
+        }
+    }
+
+    /// They are, or nobody can tell.
+    func modifiersAreUp() {
+        endWait(wait)
+    }
+
+    private func endWait(_ wait: Int) {
+        guard wait == self.wait else {
+            return
+        }
+        released?.resume()
+        released = nil
     }
 
     /// Only sends it: the app in front takes it in its own time.

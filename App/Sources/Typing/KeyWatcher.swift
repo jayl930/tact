@@ -20,6 +20,8 @@ final class KeyWatcher {
     var onOtherKey: (Double) -> Void = { _ in }
     /// Kept from the app in front.
     var onEscape: () -> Void = {}
+    /// None of the modifiers that `awaitRelease` was asked about is down any more, or nobody can tell from now on.
+    var onRelease: () -> Void = {}
     /// macOS doesn't allow it any more, and nothing is watched.
     var onLost: () -> Void = {}
 
@@ -57,6 +59,7 @@ final class KeyWatcher {
         listener = nil
         key = nil
         beginRound()
+        onRelease()
     }
 
     /// The key counts as up, whatever it did while the screen was locked and nothing was told.
@@ -80,6 +83,12 @@ final class KeyWatcher {
         listener?.goesOn()
     }
 
+    /// Has `onRelease` called once none of these modifiers is down. False when nothing is watched: it never comes then.
+    func awaitRelease(of flags: UInt64) -> Bool {
+        listener?.awaitRelease(of: flags)
+        return listener != nil
+    }
+
     private func heard(_ news: KeyListener.News, in round: Int) {
         guard round == self.round else {
             return
@@ -91,6 +100,7 @@ final class KeyWatcher {
         case .signal(.letGo, let time): onKeyUp(time)
         case .signal(.otherKey, let time): onOtherKey(time)
         case .signal(.escape, _): onEscape()
+        case .released: onRelease()
         case .lost:
             logger.notice("Voice typing isn't allowed any more")
             stop()
@@ -107,6 +117,8 @@ private final class KeyListener: @unchecked Sendable {
     enum News: Sendable {
         /// What a key meant, and when.
         case signal(KeyWatch.Signal, at: Double)
+        /// See `awaitRelease`.
+        case released
         /// macOS doesn't allow it any more. Nothing comes after it.
         case lost
     }
@@ -180,6 +192,15 @@ private final class KeyListener: @unchecked Sendable {
         }
     }
 
+    /// Tells `released` once none of these modifiers is down, which may be now.
+    func awaitRelease(of flags: UInt64) {
+        perform {
+            if $0.watch.awaitRelease(of: flags, now: CGEventSource.flagsState(.hidSystemState).rawValue) {
+                $0.tell(.released, $0.round)
+            }
+        }
+    }
+
     // MARK: On the thread
 
     /// Has this done on the thread, after what it is doing now.
@@ -217,6 +238,9 @@ private final class KeyListener: @unchecked Sendable {
     private func take(_ answer: KeyWatch.Answer) -> Bool {
         if let signal = answer.signal {
             tell(.signal(signal, at: HostClock.now), round)
+        }
+        if answer.isReleased {
+            tell(.released, round)
         }
         followKeys()
         return answer.isKept

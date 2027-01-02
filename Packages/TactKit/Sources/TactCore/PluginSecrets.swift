@@ -46,6 +46,58 @@ extension PluginSecrets {
     }
 }
 
+/// Keys as they are typed in the settings, until they are saved: once the typing ends, not at every letter.
+public struct TypedKeys: Sendable {
+    /// By plugin, then by header name. An empty one was taken out.
+    private var waiting: [UUID: [String: String]] = [:]
+
+    public init() {}
+
+    /// What has to be typed for `old` to become `new`. An empty field is as good as none: it can stand for a key that
+    /// couldn't be read, and taking that field away is no word on the key.
+    public static func changes(from old: [String: String], to new: [String: String]) -> [String: String] {
+        var changes: [String: String] = [:]
+        for name in Set(old.keys).union(new.keys) {
+            let value = new[name] ?? ""
+            if value != old[name] ?? "" {
+                changes[name] = value
+            }
+        }
+        return changes
+    }
+
+    public mutating func type(_ keys: [String: String], of plugin: UUID) {
+        guard !keys.isEmpty else {
+            return
+        }
+        waiting[plugin, default: [:]].merge(keys) { _, new in new }
+    }
+
+    /// The saved keys, with what was typed over them.
+    public func over(_ saved: [String: String], of plugin: UUID) -> [String: String] {
+        saved.merging(waiting[plugin] ?? [:]) { _, new in new }
+    }
+
+    /// Saves what was typed for a plugin and leaves its other keys as they are; nil when nothing was typed. What is
+    /// refused is kept, and goes along the next time.
+    public mutating func save(of plugin: UUID, in secrets: any PluginSecrets) -> KeyChange? {
+        guard let keys = waiting[plugin] else {
+            return nil
+        }
+        let change = secrets.change(plugin) { saved in
+            saved.merge(keys) { _, new in new }
+        }
+        if change != .refused {
+            waiting[plugin] = nil
+        }
+        return change
+    }
+
+    public mutating func forget(_ plugin: UUID) {
+        waiting[plugin] = nil
+    }
+}
+
 /// The Mac's Keychain: one item for each plugin, holding all its header values.
 public struct KeychainPluginSecrets: PluginSecrets {
     private let service: String

@@ -18,6 +18,8 @@ final class PluginRunner {
     /// When the test that runs now started, and how long the last one that ended took.
     private(set) var testStarted: [UUID: Date] = [:]
     private(set) var testTook: [UUID: TimeInterval] = [:]
+    /// Plugins whose typed keys the Keychain didn't take. They are kept until it does, or Tact quits.
+    private(set) var keysRefused: Set<UUID> = []
     /// Told how a plugin was before it was changed, tested or deleted: summaries may be asked of it or wait for it.
     @ObservationIgnored var onChange: ((Plugin) -> Void)?
     /// The user's own Codex and Claude Code, for the plugins that run them.
@@ -25,6 +27,7 @@ final class PluginRunner {
     @ObservationIgnored private let claude = CLIInfo(.claude)
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
+    @ObservationIgnored private var typedKeys = TypedKeys()
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
 
     init(library: Library, secrets: any PluginSecrets) {
@@ -39,34 +42,40 @@ final class PluginRunner {
         }
     }
 
-    /// The header values, by header name; nil when the Keychain can't be read.
+    /// The header values, by header name, with what was typed and isn't saved yet; nil when the Keychain can't be read.
+    /// That can ask the user and take a while, so a view keeps them and never reads them while it is drawn.
     func keys(of plugin: Plugin) -> [String: String]? {
-        try? secrets.keys(of: plugin)
+        (try? secrets.keys(of: plugin)).map { typedKeys.over($0, of: plugin.id) }
     }
 
-    /// Saves the header values in the Keychain. False when the Keychain refused.
-    func setKeys(_ keys: [String: String], of plugin: Plugin) -> Bool {
-        changeKeys(of: plugin) { $0 = keys }
+    /// Notes header values while they are typed. `saveKeys` saves them once the typing ends.
+    func type(_ keys: [String: String], of plugin: Plugin) {
+        typedKeys.type(keys, of: plugin.id)
     }
 
-    /// Saves one header value and leaves the others as they are. False when the Keychain refused.
-    func setKey(_ key: String, named name: String, of plugin: Plugin) -> Bool {
-        changeKeys(of: plugin) { $0[name] = key }
-    }
-
-    /// A changed key has to pass the test again.
-    private func changeKeys(of plugin: Plugin, _ edit: (inout [String: String]) -> Void) -> Bool {
-        switch secrets.change(plugin.id, edit) {
-        case .unchanged:
-            return true
-        case .refused:
+    /// Saves the header values that were typed in the Keychain and leaves the others as they are. A changed key has to
+    /// pass the test again. False when nothing was saved: nothing was typed, or the Keychain refused.
+    @discardableResult
+    func saveKeys(of id: Plugin.ID) -> Bool {
+        guard var current = library.plugins.first(where: { $0.id == id }) else {
+            // A field writes once more as it goes away with its plugin.
+            typedKeys.forget(id)
             return false
+        }
+        switch typedKeys.save(of: id, in: secrets) {
+        case nil:
+            return false
+        case .refused:
+            keysRefused.insert(id)
+            return false
+        case .unchanged:
+            keysRefused.remove(id)
+            return true
         case .saved:
-            if var current = library.plugins.first(where: { $0.id == plugin.id }) {
-                current.testedAt = nil
-                forgetTest(of: plugin.id)
-                update(current)
-            }
+            keysRefused.remove(id)
+            current.testedAt = nil
+            forgetTest(of: id)
+            update(current)
             return true
         }
     }
@@ -111,8 +120,13 @@ final class PluginRunner {
         onChange?(old)
     }
 
-    /// Sends the made-up meeting, never a real one, and reads what comes back.
+    /// Sends the made-up meeting, never a real one, and reads what comes back. A key whose field still has the
+    /// keyboard is saved first. One the Keychain doesn't take would test the old one: the settings say so instead.
     func test(_ plugin: Plugin) {
+        saveKeys(of: plugin.id)
+        guard !keysRefused.contains(plugin.id) else {
+            return
+        }
         running[plugin.id]?.cancel()
         tests[plugin.id] = .running
         let id = plugin.id
@@ -176,6 +190,8 @@ final class PluginRunner {
         guard SaveTrouble.telling({ try library.delete(plugin) }) != nil else {
             return
         }
+        typedKeys.forget(plugin.id)
+        keysRefused.remove(plugin.id)
         secrets.set([:], of: plugin.id)
         onChange?(plugin)
     }

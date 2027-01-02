@@ -64,6 +64,59 @@ private final class LockedSecrets: PluginSecrets {
     }
 }
 
+/// Keys while they are typed in the settings.
+@Suite struct TypedKeysTests {
+    private let secrets = LockedSecrets()
+    private let id = UUID()
+
+    @Test func nothingIsSavedBeforeTheTypingEnds() throws {
+        secrets.set(["claude": "one", "openai": "two"], of: id)
+        var typed = TypedKeys()
+        var change = typed.save(of: id, in: secrets)
+        #expect(change == nil)
+        for key in ["t", "th", "three"] {
+            typed.type(["claude": key], of: id)
+        }
+        #expect(try secrets.values(of: id) == ["claude": "one", "openai": "two"])
+        #expect(typed.over(["claude": "one", "openai": "two"], of: id) == ["claude": "three", "openai": "two"])
+        change = typed.save(of: id, in: secrets)
+        #expect(change == .saved)
+        #expect(try secrets.values(of: id) == ["claude": "three", "openai": "two"])
+        change = typed.save(of: id, in: secrets)
+        #expect(change == nil)
+    }
+
+    /// Typed and taken back is as it was.
+    @Test func aKeyTypedBackIsNoChange() {
+        secrets.set(["claude": "one"], of: id)
+        var typed = TypedKeys()
+        typed.type(["claude": "on"], of: id)
+        typed.type(["claude": "one"], of: id)
+        let change = typed.save(of: id, in: secrets)
+        #expect(change == .unchanged)
+    }
+
+    @Test func whatTheKeychainRefusesGoesAlongTheNextTime() throws {
+        secrets.set(["openai": "two"], of: id)
+        var typed = TypedKeys()
+        typed.type(["claude": "one"], of: id)
+        secrets.lock(true)
+        var change = typed.save(of: id, in: secrets)
+        #expect(change == .refused)
+        secrets.lock(false)
+        change = typed.save(of: id, in: secrets)
+        #expect(change == .saved)
+        #expect(try secrets.values(of: id) == ["claude": "one", "openai": "two"])
+    }
+
+    @Test func aHeadersKeyGoesWithItsName() {
+        #expect(TypedKeys.changes(from: ["A": "one"], to: ["AB": "one"]) == ["A": "", "AB": "one"])
+        #expect(TypedKeys.changes(from: ["A": "one", "B": "two"], to: ["A": "one"]) == ["B": ""])
+        // A field that couldn't be filled from the Keychain says nothing of the key that is there.
+        #expect(TypedKeys.changes(from: ["A": "", "B": ""], to: ["B": ""]).isEmpty)
+    }
+}
+
 /// A summary whose plugin's keys can't be read.
 @MainActor
 @Suite struct SummaryKeysTests {

@@ -65,14 +65,15 @@ final class DictationMicrophone: @unchecked Sendable {
     }
 
     /// Returns once `speech` has all that was said up to `time`, on `HostClock`, and the microphone is done with it.
-    func finish(_ speech: HeardSpeech, at time: Double) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    /// True when it stopped giving sound before that.
+    func finish(_ speech: HeardSpeech, at time: Double) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             queue.async { [self] in
                 guard speech === self.speech else {
-                    continuation.resume()
+                    continuation.resume(returning: false)
                     return
                 }
-                microphone.finish(at: time) { continuation.resume() }
+                microphone.finish(at: time) { continuation.resume(returning: $0) }
             }
         }
     }

@@ -101,6 +101,10 @@ extension Summarizer {
         if rule.auto == .whenReady, !needs(of: recording).isEmpty {
             return
         }
+        // It would fail as before. Another plugin that the rule names by now may not.
+        guard held[id] != plugin.id else {
+            return
+        }
         // Nothing would come back. It is looked at again once there is a way to the network.
         guard isOnline() || !plugin.needsNetwork else {
             return
@@ -126,8 +130,7 @@ extension Summarizer {
         ask(recording.id, plugin, byRule: recording.summaryWaiting == true, languageName: languageName(recording.language))
     }
 
-    /// After a rule changed, at launch, when the Mac wakes or has a way to the network again: every recording that
-    /// waits is looked at again.
+    /// After a rule changed, or at launch: every recording that waits is looked at again. What is held stays so.
     public func checkWaiting() {
         saveAnswers()
         for recording in library.recordings where recording.summaryWaiting == true {
@@ -137,8 +140,7 @@ extension Summarizer {
 
     /// The user doesn't want this one summarized by itself after all.
     public func stopWaiting(_ id: Recording.ID) {
-        ollamaTries[id] = nil
-        askedOnceMore.remove(id)
+        forgetTries(of: id)
         if library.recording(id)?.summaryWaiting == true {
             try? library.update(id) { $0.summaryWaiting = nil }
         }
@@ -147,10 +149,19 @@ extension Summarizer {
     /// A plugin was changed, tested or deleted; `old` is how it was. One that can't be asked any more stops
     /// what was asked of it, and ends the wait of what its rule names it for once it is off or gone. One that only
     /// has to pass its test again is asked again after that for what a rule wanted. One that can be asked from now
-    /// on is asked for what waits for it. A new name or text changes nothing.
+    /// on, or passed another test, is asked for what waits for it. A new name or text changes nothing.
     public func pluginChanged(from old: Plugin) {
         let plugin = library.plugins.first { $0.id == old.id }
+        // Where or how it is asked was changed, or it passed a test: what it was asked in vain may work now.
+        let isTestedAnew = plugin?.testedAt != old.testedAt
+        if isTestedAnew {
+            changes += 1
+            held = held.filter { $0.value != old.id }
+        }
         guard plugin == nil || plugin?.isReady != old.isReady else {
+            if isTestedAnew {
+                checkWaiting()
+            }
             return
         }
         if plugin?.isReady != true {
@@ -183,21 +194,65 @@ extension Summarizer {
         }
     }
 
-    // MARK: Network
+    // MARK: What passes by itself
 
-    /// Whether what a rule asked for stays wanted though it failed, because only the network was in the way. Without a
-    /// way to it, the Mac is waited for until it has one. With one, the connection broke all the same, in the middle
-    /// of an answer for example: the plugin is asked once more, and only once. No event tells when a server that
-    /// goes away each time is worth another try, and each one may have to be paid for.
-    func outlastsNetwork(_ failure: PluginFailure, of plugin: Plugin, for recording: Recording) -> Bool {
-        guard recording.summaryWaiting == true, plugin.needsNetwork else {
-            return false
+    /// Something happened that can have changed why a plugin was asked in vain: the Mac got a way to the network, or
+    /// another one, woke up, or its user is back. Each recording that waits is asked for at most once for it.
+    public func lookAgain() {
+        changes += 1
+        held = [:]
+        checkWaiting()
+    }
+
+    /// How things were when a plugin was asked.
+    struct AskStart {
+        var byRule: Bool
+        /// `changes` and `networkLosses` then.
+        var changes: Int
+        var losses: Int
+    }
+
+    /// What becomes of a summary that a rule asked for in vain.
+    enum Outlook {
+        /// It is asked for again as soon as the Mac has a way to the network, which can be now.
+        case looksAgain
+        /// It stays wanted, and is asked for again after the next `lookAgain`.
+        case isHeld
+        /// It isn't wanted any more.
+        case isOver
+    }
+
+    /// A failure that passes by itself doesn't end what a rule wants. Nothing tells when it has passed, so the summary is
+    /// held until something happens that can have changed it. Two are asked for again at once: one for which that
+    /// happened while the plugin was asked, and, only once, one whose connection broke though the Mac never lost its
+    /// way to the network, since nothing may happen after that.
+    func outlook(after failure: PluginFailure, of plugin: Plugin, for recording: Recording, since start: AskStart) -> Outlook {
+        guard start.byRule, recording.summaryWaiting == true else {
+            return .isOver
         }
-        guard isOnline() else {
-            askedOnceMore.remove(recording.id)
-            return failure.isOffline || failure.mayBeOffline
+        let wasLost = !isOnline() || networkLosses() != start.losses
+        let isNetwork = plugin.needsNetwork && (failure.isOffline || wasLost && failure.mayBeOffline)
+        guard isNetwork || failure.isThisMacs else {
+            return .isOver
         }
-        return failure.isOffline && askedOnceMore.insert(recording.id).inserted
+        if isNetwork, !isOnline() {
+            return .looksAgain
+        }
+        if changes != start.changes {
+            return .looksAgain
+        }
+        if isNetwork, failure.isOffline, askedOnceMore.insert(recording.id).inserted {
+            return .looksAgain
+        }
+        return .isHeld
+    }
+
+    /// Its summary is there, or isn't wanted any more.
+    func forgetTries(of id: Recording.ID) {
+        ollamaTries[id] = nil
+        askedOnceMore.remove(id)
+        held[id] = nil
+        toldHeld.remove(id)
     }
 
     // MARK: Ollama
@@ -266,6 +321,15 @@ private extension PluginFailure {
     var mayBeOffline: Bool {
         switch self {
         case .network, .timedOut, .interrupted, .model(.timedOut), .cli(_, .failed), .cli(_, .timedOut): true
+        default: false
+        }
+    }
+
+    /// The plugin was never asked, because of something on this Mac that passes: its Keychain is locked, or its login
+    /// shell didn't say where the tool is.
+    var isThisMacs: Bool {
+        switch self {
+        case .keysUnreadable, .cli(_, .shellSilent): true
         default: false
         }
     }
