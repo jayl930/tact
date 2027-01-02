@@ -10,9 +10,12 @@ final class LiveDrawerPanel: MenuBarPanel {
     var onDown: (() -> Void)?
     var onDrag: (() -> Void)?
     var onUp: (() -> Void)?
+    private let space = StillSpace()
 
     override init() {
         super.init()
+        // Just below the Dock, as macOS's own Picture in Picture: a Dock that comes up isn't covered.
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         // It stays where it is when Mission Control moves the windows, and isn't one to switch to.
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // It slides out by itself. With macOS's own on top, one that is shown again right after stayed unseen for
@@ -24,6 +27,12 @@ final class LiveDrawerPanel: MenuBarPanel {
     }
 
     override var canBecomeKey: Bool { false }
+
+    /// Each time, as macOS may have put it back on the desktops when it came in.
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        space.hold(self)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
