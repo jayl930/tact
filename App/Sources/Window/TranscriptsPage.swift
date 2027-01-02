@@ -83,7 +83,7 @@ struct TranscriptsPage: View {
             var reworded: UUID?
             var heights: [UUID: CGFloat] = [:]
             if !text.isEmpty {
-                try? await Task.sleep(for: .milliseconds(150))
+                // At once: it reads beside everything else, and the next letter stops it.
                 found = (try? await library.transcripts(saying: text)) ?? [:]
                 // The same search again, since a text changed: with a word corrected in it, the open note still
                 // shows the line it was found by.

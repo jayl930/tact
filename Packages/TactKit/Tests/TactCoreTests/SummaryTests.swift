@@ -204,10 +204,10 @@ private final class SteppingPlugin: @unchecked Sendable {
         let library = world.library, summarizer = world.summarizer
         try FileManager.default.removeItem(atPath: try #require(world.recording.exportPath))
         let (reading, end) = AsyncStream.makeStream(of: Void.self)
-        library.fileScan = FileScan(folders: Set(library.folders.map(\.url.standardizedFileURL.path)), date: Date(), files: Task {
+        library.filesByMark = { _ in
             for await _ in reading {}
             return [:]
-        })
+        }
         summarizer.summarize(world.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, world.id)
         try await Task.sleep(for: .milliseconds(100))

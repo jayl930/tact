@@ -92,56 +92,35 @@ public enum FileFinder {
         return roots
     }
 
-    /// The Markdown files under `roots` that Tact wrote, by the hidden line they carry. Hidden folders
-    /// (.git, .obsidian, Obsidian's .trash) are skipped.
-    static func scan(_ roots: [URL], limit: Int = 100_000) -> [String: [URL]] {
-        var found: [String: [URL]] = [:]
-        var seen = 0
-        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .ubiquitousItemDownloadingStatusKey]
-        for root in roots {
-            guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
-                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
-                continue
-            }
-            for case let file as URL in files where file.pathExtension.lowercased() == "md" {
-                seen += 1
-                guard seen <= limit else {
-                    return found
-                }
-                let values = try? file.resourceValues(forKeys: Set(keys))
-                // Reading one that is only in iCloud would download it, and the rest of the folder after it.
-                guard values?.isRegularFile == true, (values?.fileSize ?? 0) < 4_000_000,
-                      values?.ubiquitousItemDownloadingStatus != .notDownloaded else {
-                    continue
-                }
-                for mark in marks(in: file) {
-                    found[mark, default: []].append(file)
-                }
-            }
-        }
-        return found
-    }
-
-    /// The hidden lines in a file. Tact writes them at its very end, so the rest of its files isn't
-    /// read, only of others and of one with something added under it.
-    private static func marks(in file: URL) -> Set<String> {
+    /// The hidden lines in a file, or nil when it can't be read. Tact writes them at its very end, so the rest of its
+    /// files isn't read, only of others and of one with something added under it.
+    static func marks(in file: URL) -> Set<String>? {
         guard let handle = try? FileHandle(forReadingFrom: file) else {
-            return []
+            return nil
         }
         defer { try? handle.close() }
-        let tail: UInt64 = 256
-        if let size = try? handle.seekToEnd(), size > tail, (try? handle.seek(toOffset: size - tail)) != nil,
-           let end = try? handle.readToEnd() {
-            let marks = marks(in: String(bytes: end.drop { $0 & 0xC0 == 0x80 }, encoding: .utf8) ?? "")
-            if !marks.isEmpty {
+        do {
+            let size = try handle.seekToEnd()
+            let start = size > 256 ? size - 256 : 0
+            try handle.seek(toOffset: start)
+            let end = try handle.readToEnd() ?? Data()
+            // It may begin in the middle of a letter.
+            let marks = marks(in: end.drop { $0 & 0xC0 == 0x80 })
+            guard marks.isEmpty, start > 0 else {
                 return marks
             }
+            try handle.seek(toOffset: 0)
+            var whole = try handle.read(upToCount: Int(start)) ?? Data()
+            whole.append(end)
+            return self.marks(in: whole)
+        } catch {
+            return nil
         }
-        return marks(in: (try? String(contentsOf: file, encoding: .utf8)) ?? "")
     }
 
-    static func marks(in text: String) -> Set<String> {
-        guard text.contains("<!-- tact-") else {
+    private static func marks(in text: Data) -> Set<String> {
+        // Most files have none, and looking through the bytes is far faster than making text of them.
+        guard text.range(of: Data("<!-- tact-".utf8)) != nil, let text = String(bytes: text, encoding: .utf8) else {
             return []
         }
         return Set(text.matches(of: #/<!-- tact-(?:summary-)?id: [0-9a-f\-]{36} -->/#).map { String($0.output) })
@@ -159,11 +138,39 @@ struct FileLook: Sendable {
     var found: String?
 }
 
-/// One reading of the folders for hidden lines, kept for a while: every missing file is looked up in it.
-struct FileScan {
-    let folders: Set<String>
-    let date: Date
-    let files: Task<[String: [URL]], Never>
+/// Where a recording's files are after their folder moved, for those that are there.
+struct MovedFiles: Sendable {
+    struct File: Sendable {
+        let old: String
+        let new: String
+        let bookmark: Data?
+
+        /// Where a file from somewhere in `old` is in `new`, if it is there. Swift takes a Korean name for the same
+        /// however its letters are put together, which differs between a path that was picked and one that was read.
+        init?(_ path: String?, from old: String, to new: String) {
+            guard let path, path.hasPrefix(old + "/") else {
+                return nil
+            }
+            let place = new + String(path.dropFirst(old.count))
+            guard FileManager.default.fileExists(atPath: place) else {
+                return nil
+            }
+            self.old = path
+            self.new = place
+            bookmark = FileFinder.bookmark(for: place)
+        }
+    }
+
+    let transcript: File?
+    let summary: File?
+
+    init?(of recording: Recording, from old: String, to new: String) {
+        transcript = File(recording.exportPath, from: old, to: new)
+        summary = File(recording.summaryPath, from: old, to: new)
+        if transcript == nil, summary == nil {
+            return nil
+        }
+    }
 }
 
 @MainActor
@@ -171,10 +178,10 @@ extension Library {
     /// Looks for a recording's transcript and summary files, when it is opened: one that was moved or
     /// renamed is followed (and from then on left as it is), and `missingFiles` names the ones that can't
     /// be found. Only for one macOS lost track of, by a git pull say, are the folders read for its hidden
-    /// line, at most every ten minutes unless `fresh`. Nothing looks for the files of recordings that
-    /// aren't used: writing a file checks it by itself.
-    public func findFiles(of id: Recording.ID, fresh: Bool = false) async {
-        guard let recording = recordings.first(where: { $0.id == id }) else {
+    /// line (`FileIndex`). Nothing looks for the files of recordings that aren't used: writing a file checks it
+    /// by itself.
+    public func findFiles(of id: Recording.ID) async {
+        guard let recording = row(id) else {
             return
         }
         let looks = looks(for: recording)
@@ -196,7 +203,7 @@ extension Library {
         guard !missing.isEmpty else {
             return
         }
-        let files = await scan(for: missing, fresh: fresh).value
+        let files = await filesByMark(places(of: missing))
         apply(await Task.detached(priority: .utility) { Self.match(missing, with: files) }.value)
     }
 
@@ -210,36 +217,32 @@ extension Library {
     }
 
     /// A folder is somewhere else now, with its files: the transcripts and summaries saved in it are where they were in
-    /// it, and still Tact's to write. Both paths are without a slash at the end. A file that isn't there stays as
-    /// it is known.
-    public func filesMoved(from old: String, to new: String) throws {
-        for recording in recordings {
-            let transcript = Self.place(of: recording.exportPath, from: old, to: new)
-            let summary = Self.place(of: recording.summaryPath, from: old, to: new)
-            guard transcript != nil || summary != nil else {
-                continue
+    /// it, and still Tact's to write. `old` is the path it had, and both are without a slash at the end. A file that
+    /// isn't there stays as it is known. The folder and its recordings are saved together, or none of them.
+    public func filesMoved(with folder: Folder, from old: String) async throws {
+        let files = await Task.detached(priority: .userInitiated) { [recordings] in
+            var files: [Recording.ID: MovedFiles] = [:]
+            for recording in recordings {
+                files[recording.id] = MovedFiles(of: recording, from: old, to: folder.path)
             }
-            try update(recording.id) {
-                if let transcript {
-                    $0.exportPath = transcript
-                    $0.exportBookmark = FileFinder.bookmark(for: transcript)
-                }
-                if let summary {
-                    $0.summaryPath = summary
-                    $0.summaryBookmark = FileFinder.bookmark(for: summary)
-                }
-            }
-        }
+            return files
+        }.value
+        try save(folder, with: files)
     }
 
-    /// Where a file from somewhere in `old` is in `new`, if it is there. Swift takes a Korean name for the same
-    /// however its letters are put together, which differs between a path that was picked and one that was read.
-    private static func place(of path: String?, from old: String, to new: String) -> String? {
-        guard let path, path.hasPrefix(old + "/") else {
-            return nil
+    /// A file that was saved elsewhere while the others were looked for stays there.
+    func save(_ folder: Folder, with files: [Recording.ID: MovedFiles]) throws {
+        try update(folder, changing: Array(files.keys)) { recording in
+            let moved = files[recording.id]
+            if let transcript = moved?.transcript, recording.exportPath == transcript.old {
+                recording.exportPath = transcript.new
+                recording.exportBookmark = transcript.bookmark
+            }
+            if let summary = moved?.summary, recording.summaryPath == summary.old {
+                recording.summaryPath = summary.new
+                recording.summaryBookmark = summary.bookmark
+            }
         }
-        let place = new + String(path.dropFirst(old.count))
-        return FileManager.default.fileExists(atPath: place) ? place : nil
     }
 
     private func looks(for recording: Recording) -> [FileLook] {
@@ -256,7 +259,7 @@ extension Library {
     }
 
     /// The saved folders, and the one a file was in if that is none of them any more.
-    private func scan(for missing: [FileLook], fresh: Bool) -> Task<[String: [URL]], Never> {
+    private func places(of missing: [FileLook]) -> Set<String> {
         var places = Set(folders.map(\.url.standardizedFileURL.path))
         for look in missing {
             let place = URL(fileURLWithPath: look.path).deletingLastPathComponent().standardizedFileURL.path
@@ -264,18 +267,7 @@ extension Library {
                 places.insert(place)
             }
         }
-        if !fresh, let fileScan, Date().timeIntervalSince(fileScan.date) < 600 {
-            if fileScan.folders.isSuperset(of: places) {
-                return fileScan.files
-            }
-            // Keep the ones read before, or two files from different folders would have them read in turns.
-            places.formUnion(fileScan.folders)
-        }
-        let files = Task.detached(priority: .utility) { [places] in
-            FileFinder.scan(FileFinder.roots(for: places.sorted().map { URL(fileURLWithPath: $0) }))
-        }
-        fileScan = FileScan(folders: places, date: Date(), files: files)
-        return files
+        return places
     }
 
     nonisolated private static func follow(_ looks: [FileLook]) -> [FileLook] {

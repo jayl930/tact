@@ -65,7 +65,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
 
     /// A Korean name can be put together in two ways, and is the same.
     @Test(arguments: [false, true])
-    func aMovedFoldersFilesAreStillTacts(decomposed: Bool) throws {
+    func aMovedFoldersFilesAreStillTacts(decomposed: Bool) async throws {
         let old = try folder("회의록")
         let moved = try note("주간", in: old)
         let gone = try note("예산", in: old)
@@ -83,7 +83,9 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         let new = base.appendingPathComponent("새 회의록").path
         try FileManager.default.moveItem(atPath: old.path, toPath: new)
 
-        try library.filesMoved(from: decomposed ? old.path.decomposedStringWithCanonicalMapping : old.path, to: new)
+        var there = old
+        there.path = new
+        try await library.filesMoved(with: there, from: decomposed ? old.path.decomposedStringWithCanonicalMapping : old.path)
         let recording = try #require(library.recording(moved))
         #expect(recording.exportPath == new + "/" + name && recording.exportBookmark != nil)
         #expect(recording.exportHash == hash && hash != nil)
@@ -109,10 +111,10 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         try before.write(to: moved, atomically: true, encoding: .utf8)
         try FileManager.default.removeItem(atPath: path)
         let (looking, found) = AsyncStream.makeStream(of: Void.self)
-        library.fileScan = FileScan(folders: Set(library.folders.map(\.url.standardizedFileURL.path)), date: Date(), files: Task {
+        library.filesByMark = { _ in
             for await _ in looking {}
             return [FileKind.transcript.mark(id): [moved]]
-        })
+        }
         try queue.transcribeNow(id)
         let worker = queue.worker
         try queue.transcribeNow(next)

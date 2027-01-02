@@ -58,7 +58,8 @@ final class AppModel {
             settings.settlePlaces(in: library.folders)
         }
         try library.seedIfEmpty(language: settings.appLanguage)
-        try library.nameMe(settings.appLanguage)
+        // Tact opens without this too: with no room on the disk the name waits for the next launch.
+        try? library.nameMe(settings.appLanguage)
 
         let liveEngine = LiveEngineClient()
         let typingEngine = TypingEngineClient()

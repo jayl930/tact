@@ -213,7 +213,7 @@ struct PlaceChip: View {
         let lost = path
         Task {
             // It may have turned up since, or been saved elsewhere: then there is nothing to save again.
-            await library.findFiles(of: recording.id, fresh: true)
+            await library.findFiles(of: recording.id)
             let now = library.row(recording.id)
             guard let lost, (kind == .transcript ? now?.exportPath : now?.summaryPath) == lost,
                   library.missingFiles.contains(lost), !FileManager.default.fileExists(atPath: lost) else {

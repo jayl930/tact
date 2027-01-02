@@ -75,6 +75,12 @@ extension PersistableRecord {
         #expect(try await old.read { try Int.fetchOne($0, sql: "SELECT COUNT(result) FROM recording") } == 2)
     }
 
+    /// Closes a library with all of it in its main file, so what is done to that file is what opens next.
+    private func letGo(of db: any DatabaseWriter) throws {
+        _ = try db.writeWithoutTransaction { try $0.checkpoint(.truncate) }
+        try db.close()
+    }
+
     /// Writes over the index's own record of its parts, in the file: SQLite doesn't let a statement do it.
     private func damageIndex(at url: URL) throws {
         var data = try Data(contentsOf: url)
@@ -106,7 +112,7 @@ extension PersistableRecord {
             try library.save(recording)
             ids.append(recording.id)
         }
-        try db.close()
+        try letGo(of: db)
         try damageIndex(at: url)
         db = try AppDatabase.open(at: url)
         library = Library(db: db)
@@ -116,7 +122,7 @@ extension PersistableRecord {
         await library.indexTexts()
         #expect(try await db.read { try SearchIndex.candidates(for: "예산", in: $0).count } == 1)
         #expect(try await library.transcripts(saying: "견적").count == 19)
-        try db.close()
+        try letGo(of: db)
         try damageIndex(at: url)
         library = Library(db: try AppDatabase.open(at: url))
         try library.delete(try #require(library.recording(ids[1])))

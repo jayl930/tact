@@ -301,21 +301,25 @@ private struct FolderDetail: View {
         guard panel.runModal() == .OK, let url = panel.url else {
             return
         }
-        // Once the list has its new path, which may be the one it had.
-        defer { NotificationCenter.default.post(name: FolderChooser.picked, object: nil) }
         isListed = library.folders.contains { $0.id != folder.id && $0.path == url.path }
         guard !isListed else {
+            NotificationCenter.default.post(name: FolderChooser.picked, object: nil)
             return
         }
         var moved = folder
         moved.path = url.path
         moved.name = url.lastPathComponent
-        SaveTrouble.telling {
-            try library.update(moved)
-            try library.filesMoved(from: folder.path, to: moved.path)
+        Task { [moved] in
+            do {
+                try await library.filesMoved(with: moved, from: folder.path)
+            } catch {
+                SaveTrouble.tell(error)
+            }
+            // Once the list has its new path, which may be the one it had.
+            NotificationCenter.default.post(name: FolderChooser.picked, object: nil)
+            queue.saveMissingFiles { Languages.name($0) }
+            summarizer.saveMissingFiles()
         }
-        queue.saveMissingFiles { Languages.name($0) }
-        summarizer.saveMissingFiles()
     }
 }
 

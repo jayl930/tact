@@ -15,34 +15,36 @@ public final class Library {
     public private(set) var people: [Person] = []
     public private(set) var groups: [PersonGroup] = []
     public private(set) var meetings: [Meeting] = []
-    public private(set) var voiceClips: [VoiceClip] = []
+    public internal(set) var voiceClips: [VoiceClip] = []
     public private(set) var favorites: [Favorite] = []
     public private(set) var plugins: [Plugin] = []
     /// Newest first, without transcripts and summaries.
     public var recordings: [Recording] { rows.all }
-    private var rows = RecordingRows()
+    var rows = RecordingRows()
     /// Whoever was in a meeting most recently first, then by name. The user is last.
     public internal(set) var peopleByRecentMeeting: [Person] = []
     /// How many recordings each favorite shows.
     public internal(set) var favoriteCounts: [Favorite.ID: Int] = [:]
     /// How many of Tact's files are in each folder, or were when it last saw them.
     public internal(set) var fileCounts: [Folder.ID: Int] = [:]
-    /// False when they couldn't be read: then what isn't in `recordings` may still exist.
+    /// False when they, or even one of them, couldn't be read: then what isn't in `recordings` may still exist.
     @ObservationIgnored public private(set) var hasReadRecordings = false
     /// Counts every transcript that was saved, new or changed: a search through their text is out of date.
-    public private(set) var textChanges = 0
+    public internal(set) var textChanges = 0
     /// Files Tact wrote that it couldn't find when their transcript was last open, by the path they had:
     /// see `findFiles`.
     public internal(set) var missingFiles: Set<String> = []
-    /// The last time the folders were read for hidden lines, for `findFiles`.
-    @ObservationIgnored var fileScan: FileScan?
+    /// The files Tact wrote in these folders, by the hidden line they carry, for `findFiles`. Tests put their own here.
+    @ObservationIgnored var filesByMark: @Sendable (_ folders: Set<String>) async -> [String: [URL]] = { [index = FileIndex()] in
+        await index.files(in: $0)
+    }
 
-    @ObservationIgnored private let db: DatabaseQueue
+    @ObservationIgnored let db: any DatabaseWriter
     /// Recordings read whole by `recording(_:)`, kept while they are looked at.
-    @ObservationIgnored private var whole: [Recording.ID: Recording] = [:]
-    @ObservationIgnored private let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")
+    @ObservationIgnored var whole = WholeRecordings()
+    @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Library")
 
-    public init(db: DatabaseQueue) {
+    public init(db: any DatabaseWriter) {
         self.db = db
         reload()
     }
@@ -56,7 +58,7 @@ public final class Library {
         workOutTotals()
     }
 
-    private func reload(_ table: String) {
+    func reload(_ table: String) {
         read(table)
         switch table {
         case Person.databaseTableName: orderPeople()
@@ -81,16 +83,17 @@ public final class Library {
                 case Meeting.databaseTableName:
                     meetings = try Meeting.order(Column("position")).fetchAll(db)
                 case VoiceClip.databaseTableName:
-                    voiceClips = try VoiceClip.order(Column("createdAt").desc).fetchAll(db)
+                    voiceClips = try VoiceClip.order(Column("createdAt").desc, Column.rowID).fetchAll(db)
                 case Favorite.databaseTableName:
                     favorites = try Favorite.order(Column("position")).fetchAll(db)
                 case Plugin.databaseTableName:
                     plugins = try Plugin.order(Column("position")).fetchAll(db)
                 case Recording.databaseTableName:
-                    whole = [:]
+                    whole = WholeRecordings()
                     hasReadRecordings = false
-                    rows = RecordingRows(try Recording.order(Column("startedAt").desc).fetchAll(db))
-                    hasReadRecordings = true
+                    let listed = try readRecordings(in: db)
+                    rows = RecordingRows(listed.rows)
+                    hasReadRecordings = listed.isAll
                 default:
                     break
                 }
@@ -98,6 +101,24 @@ public final class Library {
         } catch {
             logger.error("Reload of \(table, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Every recording that can be read, and whether that is all there are: one damaged row doesn't take the rest
+    /// off the list.
+    private func readRecordings(in db: Database) throws -> (rows: [Recording], isAll: Bool) {
+        var recordings: [Recording] = []
+        var isAll = true
+        let rows = try Row.fetchCursor(db, Recording.order(Column("startedAt").desc))
+        while let row = try rows.next() {
+            do {
+                recordings.append(try Recording(row: row))
+            } catch {
+                isAll = false
+                let id = UUID.fromDatabaseValue(row["id"] as DatabaseValue)?.uuidString ?? "without an id"
+                logger.error("Recording \(id, privacy: .public) can't be read: \(String(describing: error), privacy: .private)")
+            }
+        }
+        return (recordings, isAll)
     }
 
     /// First launch: "Me". There is no folder: transcripts are kept in Tact until the user picks one.
@@ -177,9 +198,8 @@ public final class Library {
         reload(Favorite.databaseTableName)
         if let recording = record as? Recording {
             followRow(from: rows.remove(recording.id), to: nil)
-            whole[recording.id] = nil
-            // Voices learned from it stay, without the link to it.
-            reload(VoiceClip.databaseTableName)
+            whole.remove(recording.id)
+            unlinkVoices(from: recording.id)
             return deleted
         }
         reload(Record.databaseTableName)
@@ -197,14 +217,6 @@ public final class Library {
         return deleted
     }
 
-    /// Takes back what was learned of a person's voice from one transcript: it was someone else.
-    public func forgetVoice(of person: Person.ID, from recording: Recording.ID) throws {
-        _ = try db.write { db in
-            try VoiceClip.filter(Column("personID") == person && Column("recordingID") == recording).deleteAll(db)
-        }
-        reload(VoiceClip.databaseTableName)
-    }
-
     /// Undoes a delete: the record, what went with it and the links to it. A person or meeting whose
     /// name was taken since is refused.
     public func restore(_ deleted: Deleted) throws {
@@ -215,123 +227,6 @@ public final class Library {
             try deleted.restore(in: db)
         }
         reload()
-    }
-
-    /// Changes a recording. `change` gets it without its transcript and summary, which take time to read;
-    /// it may set new ones. Samples of voices learned from it can go and come with the change: all of it is saved, or
-    /// none.
-    public func update(_ id: Recording.ID, removing gone: [VoiceClip] = [], adding new: [VoiceClip] = [],
-                       _ change: (inout Recording) -> Void) throws {
-        var hasNewText = false
-        let changed = try db.write { db -> Recording? in
-            guard var recording = try Recording.fetchOne(db, key: id) else {
-                return nil
-            }
-            change(&recording)
-            hasNewText = recording.result != nil
-            recording.refreshListFields()
-            try recording.update(db)
-            if recording.result != nil || recording.summary != nil {
-                let stored = try RecordingBody.fetchOne(db, key: id)
-                recording.result = recording.result ?? stored?.result
-                recording.summary = recording.summary ?? stored?.summary
-                try recording.saveBody(in: db)
-            }
-            for clip in gone {
-                _ = try clip.delete(db)
-            }
-            for clip in new {
-                try clip.save(db)
-            }
-            return recording
-        }
-        if let changed {
-            show(changed)
-        }
-        if !gone.isEmpty || !new.isEmpty {
-            reload(VoiceClip.databaseTableName)
-        }
-        if hasNewText {
-            textChanges += 1
-        }
-    }
-
-    /// Gives transcripts that are only in Tact, or their summaries, a folder: all of them at once, or none. Their files
-    /// can take a while, and whichever isn't written when Tact quits is by `saveMissingFiles` when it opens again.
-    /// One that was put somewhere since stays there.
-    public func keep(_ ids: [Recording.ID], in folder: Folder.ID, kind: FileKind) throws {
-        let kept = try db.write { db in
-            try ids.compactMap { id -> Recording? in
-                guard var recording = try Recording.fetchOne(db, key: id), recording.keep(kind, in: folder) else {
-                    return nil
-                }
-                try recording.update(db)
-                return recording
-            }
-        }
-        kept.forEach(show)
-    }
-
-    /// Saves a recording, or updates it if `inserting` is false (nothing happens once it was deleted).
-    /// A listed one keeps the transcript and summary that are stored; the fields the list reads and the
-    /// text searching reads follow the transcript.
-    private func write(_ recording: Recording, inserting: Bool) throws {
-        let written = try db.write { db -> Recording? in
-            var prepared = recording
-            if recording.isListed, let stored = try Recording.whole(recording.id, in: db) {
-                prepared.result = prepared.result ?? stored.result
-                prepared.summary = prepared.summary ?? stored.summary
-            }
-            prepared.refreshListFields()
-            if inserting {
-                try prepared.save(db)
-            } else {
-                do {
-                    try prepared.update(db)
-                } catch RecordError.recordNotFound {
-                    return nil
-                }
-            }
-            if recording.result != nil || recording.summary != nil {
-                try prepared.saveBody(in: db)
-            }
-            return prepared
-        }
-        if let written {
-            show(written)
-            if recording.result != nil {
-                textChanges += 1
-            }
-        }
-    }
-
-    /// Puts one saved recording in its place in the list, and keeps it whole for `recording(_:)`.
-    private func show(_ recording: Recording) {
-        let row = recording.listed
-        if row.isListed {
-            var recording = recording
-            if recording.isListed, let kept = whole[recording.id] {
-                recording.result = kept.result
-                recording.summary = kept.summary
-            }
-            if !recording.isListed {
-                keep(recording)
-            }
-        }
-        followRow(from: rows.put(row), to: row)
-    }
-
-    /// A few only: a long meeting's transcript is large.
-    private func keep(_ recording: Recording) {
-        if whole[recording.id] == nil, whole.count >= 8 {
-            whole = [:]
-        }
-        whole[recording.id] = recording
-    }
-
-    /// Lets go of the transcripts kept while they were looked at. The next look reads them again.
-    public func dropWhole() {
-        whole = [:]
     }
 
     /// Order matters: it is the order in the popover.
@@ -350,72 +245,6 @@ public final class Library {
 
     // MARK: Lookups
 
-    /// The recording as the list has it: its name, when it was and how far it is. Reads nothing, so a view can ask
-    /// while it draws.
-    public func row(_ id: Recording.ID) -> Recording? {
-        rows[id]
-    }
-
-    /// The recording whole, with its transcript and summary, which are read for it: `row(_:)` when neither is needed.
-    public func recording(_ id: Recording.ID) -> Recording? {
-        guard let row = rows[id] else {
-            return nil
-        }
-        guard row.isListed else {
-            return row
-        }
-        if let kept = whole[id] {
-            return kept
-        }
-        do {
-            guard let read = try db.read({ try Recording.whole(id, in: $0) }) else {
-                return row
-            }
-            keep(read)
-            return read
-        } catch {
-            logger.error("Reading a recording failed: \(error.localizedDescription, privacy: .public)")
-            return row
-        }
-    }
-
-    // MARK: Search
-
-    /// Indexes the transcripts that aren't yet, a few at a time so the app stays smooth: all of them
-    /// after the update that brought the index, none after that.
-    public nonisolated func indexTexts() async {
-        do {
-            while try await db.write({ try SearchIndex.indexSome(4, in: $0) }) {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-        } catch {
-            logger.error("Indexing stopped: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
-    /// The transcripts that say `text`, with how often and the first line that does. Reads only the
-    /// text of those that can, off the main actor.
-    public nonisolated func transcripts(saying text: String) async throws -> [Recording.ID: TextMatch] {
-        let candidates = try await db.read { try SearchIndex.candidates(for: text, in: $0) }
-        var found: [Recording.ID: TextMatch] = [:]
-        // Some at a time: a common word is in most of them, and the page reads the library meanwhile.
-        for start in stride(from: 0, to: candidates.count, by: 50) {
-            try Task.checkCancellation()
-            let ids = candidates[start..<min(start + 50, candidates.count)]
-            let rows = try await db.read { db in
-                try Row.fetchAll(db, sql: "SELECT recordingID, text FROM recordingText WHERE id IN (\(databaseQuestionMarks(count: ids.count)))",
-                                 arguments: StatementArguments(ids))
-                    .map { (id: $0["recordingID"] as UUID, text: $0["text"] as String) }
-            }
-            for row in rows {
-                if let match = TextMatch(finding: text, in: row.text) {
-                    found[row.id] = match
-                }
-            }
-        }
-        return found
-    }
-
     public func person(_ id: Person.ID) -> Person? {
         people.first { $0.id == id }
     }
@@ -427,54 +256,5 @@ public final class Library {
 
     public var names: [UUID: String] {
         Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
-    }
-
-    public func clips(of person: Person.ID) -> [VoiceClip] {
-        voiceClips.filter { $0.personID == person }
-    }
-
-    /// How well Tact knows this person's voice, from the seconds of speech it learned.
-    public func voiceStrength(of person: Person.ID) -> VoiceStrength {
-        VoiceStrength(seconds: clips(of: person).reduce(0) { $0 + $1.duration })
-    }
-
-    /// True once this person's voice was learned from this transcript.
-    public func learnedVoice(of person: Person.ID, from recording: Recording.ID) -> Bool {
-        voiceClips.contains { $0.personID == person && $0.recordingID == recording }
-    }
-
-    /// One voiceprint per person and embedding model: the mean of their clips, longer ones counting more.
-    public var voiceprints: [Voiceprint] {
-        let grouped = Dictionary(grouping: voiceClips) { "\($0.personID)|\($0.embeddingModelID)" }
-        return grouped.values.compactMap { clips in
-            guard let first = clips.first,
-                  let mean = VoiceMatching.weightedMean(clips.map(\.embedding), weights: clips.map(\.duration)) else {
-                return nil
-            }
-            return Voiceprint(personID: first.personID, embedding: mean, embeddingModelID: first.embeddingModelID)
-        }
-    }
-}
-
-private extension Recording {
-    /// False when it has a place already.
-    mutating func keep(_ kind: FileKind, in folder: Folder.ID) -> Bool {
-        switch kind {
-        case .transcript:
-            guard folderID == nil, exportPath == nil else {
-                return false
-            }
-            folderID = folder
-            // A summary that isn't made yet goes where its rule says then.
-            if !hasSummary {
-                summaryFolderID = nil
-            }
-        case .summary:
-            guard summaryFolderID == nil, summaryPath == nil else {
-                return false
-            }
-            summaryFolderID = folder
-        }
-        return true
     }
 }

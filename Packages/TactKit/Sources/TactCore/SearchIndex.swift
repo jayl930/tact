@@ -39,15 +39,12 @@ enum SearchIndex {
         }
     }
 
-    /// Indexes some of the texts that aren't yet. False once there are none, or when it can't.
-    static func indexSome(_ count: Int, in db: Database) throws -> Bool {
-        let rows = try Row.fetchAll(db, sql: "SELECT id, text FROM recordingText WHERE indexed = 0 LIMIT ?", arguments: [count])
-        for row in rows {
-            guard try index(row["text"], as: row["id"], in: db) else {
-                return false
-            }
+    /// Indexes one of the texts that aren't yet. False once there are none, or when it can't.
+    static func indexNext(in db: Database) throws -> Bool {
+        guard let row = try Row.fetchOne(db, sql: "SELECT id, text FROM recordingText WHERE indexed = 0 LIMIT 1") else {
+            return false
         }
-        return !rows.isEmpty
+        return try index(row["text"], as: row["id"], in: db)
     }
 
     @discardableResult

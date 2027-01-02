@@ -66,7 +66,7 @@ func support(_ home: String) -> URL {
     URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Tact", isDirectory: true)
 }
 
-func openDatabase(_ home: String) throws -> DatabaseQueue {
+func openDatabase(_ home: String) throws -> any DatabaseWriter {
     let folder = support(home)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     return try AppDatabase.open(at: folder.appendingPathComponent("Library.sqlite"))

@@ -243,8 +243,8 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try db.read { try $0.tableExists("oldRecordingText") } == false)
         // Found before it is indexed, and after.
         #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 1)
-        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) })
-        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) } == false)
+        #expect(try db.write { try SearchIndex.indexNext(in: $0) })
+        #expect(try db.write { try SearchIndex.indexNext(in: $0) } == false)
         #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 0)
         #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
     }
@@ -278,7 +278,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try await library.transcripts(saying: "").isEmpty)
     }
 
-    /// More than are read at a time, and a query longer than the pairs asked for.
+    /// A word that is in every text, and a query longer than the pairs asked for.
     @Test func findsManyAndLongTexts() async throws {
         let library = try Library(db: AppDatabase.inMemory())
         let long = (0..<200).map { "문장 \($0)번은 서로 달라요" }.joined(separator: " ")
@@ -345,8 +345,9 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
 struct LibraryBenchmark {
     @Test func hundredsOfTranscripts() async throws {
         let count = Int(ProcessInfo.processInfo.environment["TACT_BENCH_COUNT"] ?? "") ?? 500
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tact-bench-\(UUID()).sqlite")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tact-bench-\(UUID())")
+        let url = folder.appendingPathComponent("Library.sqlite")
+        defer { try? FileManager.default.removeItem(at: folder) }
         let db = try AppDatabase.open(at: url)
         let words = ["견적서", "일정", "디자인", "개발", "회의", "다음", "주까지", "확인", "부탁", "드릴게요", "그러면", "좋아요"]
         try await db.write { db in
@@ -371,6 +372,8 @@ struct LibraryBenchmark {
                 try recording.saveBody(in: db)
             }
         }
+        // The newest changes are in a file beside it until then.
+        _ = try await db.writeWithoutTransaction { try $0.checkpoint(.truncate) }
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0) / 1_000_000
         let clock = ContinuousClock()
 

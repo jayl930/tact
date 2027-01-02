@@ -23,11 +23,27 @@ extension Recording {
         return recording
     }
 
-    /// Saves the transcript and summary it has now. The recording itself must be saved already.
+    /// Saves the transcript, with its text to search, and the summary. One it doesn't have stays as it is stored:
+    /// each is in a column of its own, written by itself. The recording itself must be saved already.
     func saveBody(in db: Database) throws {
-        try RecordingBody(recordingID: id, result: result, summary: summary).save(db)
         if let result {
+            try save(result, as: "result", in: db)
             try SearchIndex.store(Self.searchText(result), of: id, in: db)
         }
+        if let summary {
+            try save(summary, as: "summary", in: db)
+        }
+    }
+
+    /// Writes one column of `recordingBody`, as `RecordingBody` reads it.
+    private func save(_ part: some Encodable, as column: String, in db: Database) throws {
+        let data = try RecordingBody.databaseJSONEncoder(for: column).encode(part)
+        guard let json = String(bytes: data, encoding: .utf8) else {
+            throw CocoaError(.fileWriteInapplicableStringEncoding)
+        }
+        try db.execute(sql: """
+            INSERT INTO recordingBody (recordingID, \(column)) VALUES (?, ?)
+            ON CONFLICT (recordingID) DO UPDATE SET \(column) = excluded.\(column)
+            """, arguments: [id, json])
     }
 }
