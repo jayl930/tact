@@ -10,6 +10,9 @@ import os
 /// layout, so only channel 0 is taken. Route changes arrive in bursts and are debounced.
 public final class MicCapture: @unchecked Sendable {
     public var onChunk: (@Sendable (AudioChunk) -> Void)?
+    /// The microphone went away and couldn't be started again. Nothing more comes, unless `restart` or a new
+    /// `start` brings it back. Called on a queue of its own, where `stop` may not be called. Set it before `start`.
+    public var onLost: (@Sendable (any Error) -> Void)?
 
     private let queue = DispatchQueue(label: "Kryptic.Tact.mic", qos: .userInitiated)
     private let logger = Logger(subsystem: "Kryptic.Tact", category: "Mic")
@@ -228,6 +231,7 @@ public final class MicCapture: @unchecked Sendable {
                         try build()
                     } catch {
                         logger.error("Mic rebuild failed: \(error.localizedDescription, privacy: .public)")
+                        onLost?(error)
                     }
                     return
                 }
@@ -240,6 +244,7 @@ public final class MicCapture: @unchecked Sendable {
                 recentChanges = recentChanges.filter { now - $0 < 10 } + [now]
                 guard recentChanges.count <= 3 else {
                     logger.warning("Audio route keeps changing; leaving the mic to the watchdog")
+                    onLost?(CaptureError.noMicrophone)
                     return
                 }
                 do {
@@ -251,7 +256,11 @@ public final class MicCapture: @unchecked Sendable {
                     }
                 } catch {
                     logger.error("Mic restart after a route change failed: \(error.localizedDescription, privacy: .public)")
-                    try? build()
+                    do {
+                        try build()
+                    } catch {
+                        onLost?(error)
+                    }
                 }
             }
             pendingRestart = work

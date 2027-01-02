@@ -7,14 +7,19 @@ import TactEngineKit
 /// One dictation, from the press of the key until its text is in.
 @MainActor
 final class Dictation {
-    let speech: HeardSpeech
-    let begunAt = HostClock.now
+    let speech = HeardSpeech()
+    /// When the key went down.
+    let begunAt: Double
     /// What it is heard with; nil when something is missing for that.
     var job: LiveJob?
     /// Why nothing will come of it.
     var problem: TypingPill.Note?
     /// Listening or locked, once the key was held for long enough to show it.
     var stage: TypingPill.Stage?
+    /// The microphone went away in the middle of it: what was said after that is missing.
+    var isCutShort = false
+    /// The helper went away once, and was started again with all that was heard.
+    var wasStartedAgain = false
     /// The loudest level so far.
     var loudest: Float = 0
     /// How long it listened, in seconds.
@@ -22,8 +27,8 @@ final class Dictation {
     /// Hears the end of the last word. `speech` is complete after it.
     var ending: Task<Void, Never>?
 
-    init(engine: any TypingEngine) {
-        speech = HeardSpeech(engine: engine)
+    init(begunAt: Double) {
+        self.begunAt = begunAt
     }
 }
 
@@ -35,7 +40,7 @@ final class DictationMicrophone: @unchecked Sendable {
     /// What it runs for. Only touched on `queue`.
     private var speech: HeardSpeech?
 
-    /// Ends the one before, which gets all that was heard until then.
+    /// Ends the one before, which gets all that was heard until then. `onFailure`: it didn't start, or went away.
     func start(
         for speech: HeardSpeech, microphoneID: String?,
         onLevels: @escaping @Sendable ([Float]) -> Void, onFailure: @escaping @Sendable (String) -> Void
@@ -46,23 +51,38 @@ final class DictationMicrophone: @unchecked Sendable {
                 return
             }
             self.speech = speech
+            let listener = TypingMicrophone.Listener(
+                onAudio: { samples, _ in speech.add(samples) },
+                onLevels: onLevels,
+                onLost: { onFailure($0.localizedDescription) }
+            )
             do {
-                try microphone.start(microphoneID: microphoneID, onAudio: { samples, _ in speech.add(samples) }, onLevels: onLevels)
+                try microphone.start(microphoneID: microphoneID, for: listener)
             } catch {
                 onFailure(error.localizedDescription)
             }
         }
     }
 
-    /// Returns once `speech` has all that was heard. If the microphone runs for another one by now, it goes on.
-    func stop(for speech: HeardSpeech) async {
+    /// Returns once `speech` has all that was said up to `time`, on `HostClock`, and the microphone is done with it.
+    func finish(_ speech: HeardSpeech, at time: Double) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                if speech === self.speech {
-                    microphone.stop()
-                    self.speech = nil
+                guard speech === self.speech else {
+                    continuation.resume()
+                    return
                 }
-                continuation.resume()
+                microphone.finish(at: time) { continuation.resume() }
+            }
+        }
+    }
+
+    /// Nothing more is wanted for it. If the microphone runs for another one by now, it goes on.
+    func stop(for speech: HeardSpeech) {
+        queue.async { [self] in
+            if speech === self.speech {
+                microphone.stop()
+                self.speech = nil
             }
         }
     }
@@ -74,8 +94,8 @@ final class DictationMicrophone: @unchecked Sendable {
 final class HeardSpeech: Sendable {
     private struct State {
         var samples: [Float] = []
-        /// The engine has begun, so what comes goes there at once.
-        var isSending = false
+        /// It has begun, so what comes goes there at once.
+        var engine: (any TypingEngine)?
         var isClosed = false
     }
 
@@ -83,12 +103,7 @@ final class HeardSpeech: Sendable {
     /// Samples sent at once when there are many: a second.
     private static let batch = 16_000
 
-    private let engine: any TypingEngine
     private let state = Mutex(State())
-
-    init(engine: any TypingEngine) {
-        self.engine = engine
-    }
 
     var isClosed: Bool { state.withLock { $0.isClosed } }
     var isEmpty: Bool { state.withLock { $0.samples.isEmpty } }
@@ -100,18 +115,20 @@ final class HeardSpeech: Sendable {
             }
             let first = state.samples.count
             state.samples += samples
-            if state.isSending {
-                send(samples[...], first: first)
+            if let engine = state.engine {
+                Self.send(samples[...], first: first, to: engine)
             }
         }
     }
 
-    /// The engine has just begun: it gets all there is, and from now on whatever comes.
-    func sendToEngine() {
+    /// Has the engine begin. It gets all there is, and from now on whatever comes.
+    func send(to engine: any TypingEngine, as job: LiveJob, onEvent: @escaping @Sendable (TypingEvent) -> Void) {
         state.withLock { state in
-            state.isSending = true
+            // In here: what is heard at this moment may not get there before what belongs in front of it.
+            engine.start(job, onEvent: onEvent)
+            state.engine = engine
             for first in stride(from: 0, to: state.samples.count, by: Self.batch) {
-                send(state.samples[first..<min(first + Self.batch, state.samples.count)], first: first)
+                Self.send(state.samples[first..<min(first + Self.batch, state.samples.count)], first: first, to: engine)
             }
         }
     }
@@ -121,7 +138,7 @@ final class HeardSpeech: Sendable {
         state.withLock { $0.isClosed = true }
     }
 
-    private func send(_ samples: ArraySlice<Float>, first: Int) {
-        engine.send(Array(samples), start: Double(first) / Double(Self.sampleRate))
+    private static func send(_ samples: ArraySlice<Float>, first: Int, to engine: any TypingEngine) {
+        engine.send(Array(samples), start: Double(first) / Double(sampleRate))
     }
 }

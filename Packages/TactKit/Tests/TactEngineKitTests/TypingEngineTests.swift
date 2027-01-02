@@ -26,11 +26,14 @@ private final class FakeHelper: NSObject, NSXPCListenerDelegate, @unchecked Send
 
     let listener = NSXPCListener.anonymous()
     let answer: Mutex<Answer>
+    /// What it tells of a session as soon as that begins.
+    let events: [LiveEvent]
     let log = Mutex(Seen())
     var seen: Seen { log.withLock { $0 } }
 
-    init(_ answer: Answer) {
+    init(_ answer: Answer, tells events: [LiveEvent] = []) {
         self.answer = Mutex(answer)
+        self.events = events
         super.init()
         listener.delegate = self
         listener.resume()
@@ -65,6 +68,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
             return
         }
         helper.log.withLock { $0.jobs.append(job) }
+        helper.events.forEach { tell($0, job.id.uuidString) }
         if case .failure(let reason, atOnce: true) = helper.answer.withLock({ $0 }) {
             tell(.failed(reason), job.id.uuidString)
         }
@@ -105,6 +109,16 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
     }
 }
 
+/// All that was told of a dictation.
+private final class Told: Sendable {
+    private let state = Mutex<[TypingEvent]>([])
+    var events: [TypingEvent] { state.withLock { $0 } }
+
+    func add(_ event: TypingEvent) {
+        state.withLock { $0.append(event) }
+    }
+}
+
 @Suite(.timeLimit(.minutes(1))) struct TypingEngineTests {
     private let job = LiveJob(language: "ko", modelDirectory: "/m", purpose: .typing)
     private let lines = [
@@ -126,7 +140,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
     @Test func finishingGivesEverythingSaid() async throws {
         let helper = FakeHelper(.said(lines))
         let client = client(helper)
-        client.start(job)
+        client.start(job) { _ in }
         #expect(client.isRunning)
         client.send([0, 0.5], start: 0)
         client.send([0.5, 0], start: 0.1)
@@ -141,10 +155,10 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
     @Test func theNextDictationIsAnotherSession() async throws {
         let helper = FakeHelper(.said(lines))
         let client = client(helper)
-        client.start(job)
+        client.start(job) { _ in }
         _ = try await client.finish()
         helper.answer.withLock { $0 = .said([]) }
-        client.start(job)
+        client.start(job) { _ in }
         // The end of the first one isn't taken for the end of this one.
         #expect(client.isRunning)
         let said = try await client.finish()
@@ -156,7 +170,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
 
     @Test func anErrorOfTheHelperIsThrown() async {
         let client = client(FakeHelper(.error("no model")))
-        client.start(job)
+        client.start(job) { _ in }
         await #expect(throws: EngineError.failed("no model")) {
             try await client.finish()
         }
@@ -165,7 +179,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
 
     @Test func aHelperThatCrashesMeanwhileEndsTheWait() async {
         let client = client(FakeHelper(.crash))
-        client.start(job)
+        client.start(job) { _ in }
         await #expect(throws: EngineError.crashed) {
             try await client.finish()
         }
@@ -174,7 +188,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
 
     @Test func aHelperThatCannotBeReachedEndsTheWait() async {
         let client = TypingEngineClient { NSXPCConnection(serviceName: "Kryptic.Tact.NoSuchHelper") }
-        client.start(job)
+        client.start(job) { _ in }
         await #expect(throws: EngineError.crashed) {
             try await client.finish()
         }
@@ -182,7 +196,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
 
     @Test(arguments: [true, false]) func aSessionThatEndedByItselfSaysWhy(before: Bool) async {
         let client = client(FakeHelper(.failure("broken", atOnce: before)))
-        client.start(job)
+        client.start(job) { _ in }
         if before {
             await until { !client.isRunning }
         }
@@ -192,10 +206,53 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
         #expect(!client.isRunning)
     }
 
+    /// The rest is for captions.
+    @Test func tellsWhetherSomebodyTalksAndNothingElse() async throws {
+        let line = LiveLine(track: .mic, start: 0, end: 1, text: "안녕하세요.")
+        let client = client(FakeHelper(.said(lines), tells: [.ready, .speaking(.mic, true), .line(line), .speaking(.mic, false)]))
+        let told = Told()
+        client.start(job) { told.add($0) }
+        await until { told.events.count == 2 }
+        _ = try await client.finish()
+        // What `finish` gives isn't told as an end.
+        #expect(told.events == [.speaking(true), .speaking(false)])
+    }
+
+    @Test func tellsThatTheSessionFailed() async {
+        let client = client(FakeHelper(.failure("broken", atOnce: true)))
+        let told = Told()
+        client.start(job) { told.add($0) }
+        await until { !told.events.isEmpty }
+        #expect(told.events == [.ended(.failed("broken"))])
+    }
+
+    /// Whoever waits for the text and whoever listens both hear of it, once each.
+    @Test func tellsThatTheHelperWentAway() async {
+        let client = client(FakeHelper(.crash))
+        let told = Told()
+        client.start(job) { told.add($0) }
+        await #expect(throws: EngineError.crashed) {
+            try await client.finish()
+        }
+        await until { !told.events.isEmpty }
+        #expect(told.events == [.ended(.crashed)])
+    }
+
+    @Test func cancellingTellsNothing() async {
+        let helper = FakeHelper(.nothing)
+        let client = client(helper)
+        let told = Told()
+        client.start(job) { told.add($0) }
+        await until { !helper.seen.jobs.isEmpty }
+        client.cancel()
+        await until { helper.seen.ended == 1 }
+        #expect(told.events.isEmpty)
+    }
+
     @Test func cancellingEndsTheWait() async {
         let helper = FakeHelper(.nothing)
         let client = client(helper)
-        client.start(job)
+        client.start(job) { _ in }
         let waiting = Task { try await client.finish() }
         await until { helper.seen.finished == 1 }
         #expect(client.isRunning)
@@ -217,7 +274,7 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
         await #expect(throws: EngineError.cancelled) {
             try await client.finish()
         }
-        client.start(job)
+        client.start(job) { _ in }
         client.cancel()
         await #expect(throws: EngineError.cancelled) {
             try await client.finish()

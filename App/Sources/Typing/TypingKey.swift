@@ -1,4 +1,5 @@
 import CoreGraphics
+import TactCore
 
 /// The key that is held to type by voice: one that does nothing on its own, and that is easy to hold while
 /// talking.
@@ -41,5 +42,11 @@ enum TypingKey: String, CaseIterable, Sendable {
         case .rightCommand: common.union([.maskAlternate, .maskSecondaryFn]).rawValue | 0x08
         case .function: common.union([.maskAlternate, .maskCommand]).rawValue
         }
+    }
+
+    /// What its watch has to know. fn is kept from macOS, which would open the emoji panel or change the input
+    /// source for it. The others are only listened to.
+    var watched: KeyWatch.Key {
+        KeyWatch.Key(code: keyCode, flag: flag, otherFlags: otherFlags, isKept: self == .function)
     }
 }
