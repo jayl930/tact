@@ -17,7 +17,7 @@ final class CLIInfo {
     private(set) var catalog: CLICatalog?
     /// Asking it for its models now.
     private(set) var reading = false
-    /// Why the models couldn't be read the last time.
+    /// Why the models couldn't be read the last time, or why it isn't known whether the tool is here.
     private(set) var readFailure: PluginFailure?
     /// The file the last search was for; nil for a search on its own.
     @ObservationIgnored private var searchedFor: String?
@@ -33,6 +33,9 @@ final class CLIInfo {
         if let data = defaults.data(forKey: catalogKey) {
             catalog = try? JSONDecoder().decode(CLICatalog.self, from: data)
         }
+        if let kept = catalog {
+            Task { await CLIInstalls.shared.note(kept, of: tool, isNew: false) }
+        }
     }
 
     /// Finds it and reads its models: once a launch for the same file, or again when `force`.
@@ -46,15 +49,22 @@ final class CLIInfo {
         reading = false
         readFailure = nil
         work = Task {
-            let found = await CLILocator.find(tool, preferred: preferred)
+            let search = await CLIInstalls.shared.install(of: tool, preferred: preferred, again: force)
+            var located = try? search.get()
+            if let place = located {
+                located?.version = await CLILocator.version(of: place)
+            }
             guard !Task.isCancelled else {
                 return
             }
-            install = found
+            install = located
             finding = false
             searched = true
             searchedFor = preferred
-            guard let found else {
+            guard let found = located else {
+                if case .failure(let failure) = search, failure != .missing {
+                    readFailure = .cli(tool, failure)
+                }
                 return
             }
             reading = true
@@ -70,6 +80,7 @@ final class CLIInfo {
                 if let data = try? JSONEncoder().encode(read) {
                     defaults.set(data, forKey: catalogKey)
                 }
+                await CLIInstalls.shared.note(read, of: tool, isNew: true)
             case .failure(let failure):
                 readFailure = failure
             }

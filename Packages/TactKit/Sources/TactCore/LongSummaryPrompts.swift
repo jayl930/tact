@@ -115,7 +115,7 @@ struct LongSummaryPrompts: Sendable {
         let topic = "999. " + String(repeating: "x", count: Self.titleTokens * 3)
         let smallest = write([.init(title: topic, notes: [note])], topic: topic, part: 99, of: 99, contents: "")
         let opener = opening(contents: "", sections: [])
-        return pieceRoom >= 500
+        return pieceRoom >= LongSummary.smallestPiece
             && room(after: smallest) - share >= smallest.maxTokens * 3 / 2
             && room(after: opener) - share - opener.maxTokens >= 500
     }
@@ -131,7 +131,7 @@ struct LongSummaryPrompts: Sendable {
     private static func fitting(_ items: [String], separator: String, tokens: Int) -> [String] {
         var size = 0
         return Array(items.prefix { item in
-            size += item.utf8.count + separator.utf8.count
+            size += LongSummary.thirds(item) + LongSummary.thirds(separator)
             return size <= tokens * 3
         })
     }
@@ -307,27 +307,27 @@ struct LongSummaryPrompts: Sendable {
 // MARK: - Shortening
 
 extension LongSummary {
-    /// The start of a text, in at most `bytes` bytes with its "…".
-    static func clipped(_ text: String, to bytes: Int) -> String {
-        guard text.utf8.count > bytes else {
+    /// The start of a text, in at most `most` thirds of a token with its "…".
+    static func clipped(_ text: String, to most: Int) -> String {
+        guard thirds(text) > most else {
             return text
         }
-        var size = "…".utf8.count
+        var size = thirds("…")
         let kept = text.prefix { character in
-            size += character.utf8.count
-            return size <= bytes
+            size += thirds(String(character))
+            return size <= most
         }
         return kept.isEmpty ? "" : "\(kept)…"
     }
 
     /// The sections, each shortened by the same share when together they take more than `tokens`.
     static func shortened(_ sections: [String], to tokens: Int) -> [String] {
-        let size = sections.reduce(0) { $0 + $1.utf8.count + 2 }
+        let size = sections.reduce(0) { $0 + thirds($1) + 2 }
         let room = max(0, tokens) * 3
         guard size > room else {
             return sections
         }
-        return sections.map { clipped($0, to: ($0.utf8.count + 2) * room / size - 2) }
+        return sections.map { clipped($0, to: (thirds($0) + 2) * room / size - 2) }
     }
 }
 

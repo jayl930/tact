@@ -3,13 +3,13 @@ import Foundation
 /// The user's own Codex or Claude Code, as Tact found it: where it is and what it needs to run.
 public struct CLIInstall: Sendable, Equatable {
     public var executable: URL
-    /// "0.152.0", from `--version`, if it said.
+    /// "0.152.0", if it was asked. See `CLILocator.version`.
     public var version: String?
     /// What it runs with: Tact's own environment, with the PATH of the user's shell, so one
     /// installed with npm finds its node.
     public var environment: [String: String]
 
-    public init(executable: URL, version: String?, environment: [String: String]) {
+    public init(executable: URL, version: String? = nil, environment: [String: String]) {
         self.executable = executable
         self.version = version
         self.environment = environment
@@ -42,30 +42,28 @@ public enum CLILocator {
     }
 
     /// Finds `tool`: at `preferred` if the user chose a file, else on the shell's PATH or in a usual
-    /// place. Nil when there is none that runs.
-    public static func find(_ tool: CLITool, preferred: String? = nil) async -> CLIInstall? {
+    /// place. `CLIInstalls` keeps what it finds.
+    static func find(_ tool: CLITool, preferred: String?) async -> CLISearch {
+        let chosen = preferred.map { ($0 as NSString).expandingTildeInPath }
+        let fileManager = FileManager.default
+        if let chosen, !fileManager.isExecutableFile(atPath: chosen) {
+            return CLISearch(install: nil, isCertain: true)
+        }
         let shell = await shellPath()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var base = ProcessInfo.processInfo.environment
-        let path = searchPath(shell: shell, inherited: base["PATH"], home: home)
+        let path = searchPath(shell: shell ?? [], inherited: base["PATH"], home: home)
         base["PATH"] = path.joined(separator: ":")
-        let candidates: [String]
-        if let preferred = preferred?.trimmingCharacters(in: .whitespaces), !preferred.isEmpty {
-            candidates = [(preferred as NSString).expandingTildeInPath]
-        } else {
-            candidates = path.map { ($0 as NSString).appendingPathComponent(tool.command) }
-        }
-        let fileManager = FileManager.default
+        let candidates = chosen.map { [$0] } ?? path.map { ($0 as NSString).appendingPathComponent(tool.command) }
         guard let found = candidates.first(where: { fileManager.isExecutableFile(atPath: $0) }) else {
-            return nil
+            return CLISearch(install: nil, isCertain: shell != nil)
         }
         let executable = URL(fileURLWithPath: found)
         // One from npm can be a node script: node is beside it, so its folder goes first.
         let folder = executable.resolvingSymlinksInPath().deletingLastPathComponent().path
         let ownFolder = executable.deletingLastPathComponent().path
         base["PATH"] = ([ownFolder, folder] + path).uniqued().joined(separator: ":")
-        let version = await version(of: executable, environment: base)
-        return CLIInstall(executable: executable, version: version, environment: base)
+        return CLISearch(install: CLIInstall(executable: executable, environment: base), isCertain: shell != nil)
     }
 
     /// The shell's PATH first, then what Tact was given, then the usual places, each once.
@@ -75,15 +73,16 @@ public enum CLILocator {
     }
 
     /// The PATH of the user's login shell. A shell set up to print things on start is fine: the answer
-    /// is read between two marks. Empty if it took longer than a few seconds or failed.
-    static func shellPath(timeout: TimeInterval = 5) async -> [String] {
+    /// is read between two marks. Nil if it didn't say: it failed, or took longer than a few seconds. A shell that
+    /// waits for something at its start gives no other sign of that.
+    static func shellPath(timeout: TimeInterval = 5) async -> [String]? {
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         let mark = "__TACT_PATH__"
         guard let output = await run(URL(fileURLWithPath: shell), ["-l", "-i", "-c", "printf '\(mark)%s\(mark)' \"$PATH\""],
                                      environment: ProcessInfo.processInfo.environment, timeout: timeout) else {
-            return []
+            return nil
         }
-        return parseMarked(output, mark: mark)?.split(separator: ":").map(String.init) ?? []
+        return parseMarked(output, mark: mark)?.split(separator: ":").map(String.init)
     }
 
     static func parseMarked(_ output: String, mark: String) -> String? {
@@ -96,8 +95,9 @@ public enum CLILocator {
         output.split(whereSeparator: \.isWhitespace).last { $0.first?.isNumber == true }.map(String.init)
     }
 
-    static func version(of executable: URL, environment: [String: String]) async -> String? {
-        await run(executable, ["--version"], environment: environment, timeout: 10).flatMap(parseVersion)
+    /// What `--version` says. Only people read it: a summary doesn't need it.
+    public static func version(of install: CLIInstall) async -> String? {
+        await run(install.executable, ["--version"], environment: install.environment, timeout: 10).flatMap(parseVersion)
     }
 
     /// Runs a short command and gives what it printed, or nil if it failed or took too long.

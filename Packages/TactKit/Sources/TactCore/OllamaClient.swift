@@ -8,7 +8,9 @@ public enum OllamaClient {
     static let server = "http://127.0.0.1:\(port)"
     /// The first Ollama that refuses a text that is too long when asked to, instead of cutting it without a word.
     static let oldestVersion = "0.12.6"
-    /// For one request. The first one also waits for the model to load.
+    /// How long nothing may come before the first of an answer: the model is loaded and reads the whole prompt by then, and
+    /// Ollama says nothing of either. From then on it is `AnswerStream.longestPause`, and a model that goes on writing has
+    /// no limit, however slow the Mac.
     static let summaryTimeout: TimeInterval = 900
     static let testTimeout: TimeInterval = 180
     /// For a question Ollama answers without a model.
@@ -79,7 +81,7 @@ public enum OllamaClient {
         var body: [String: Any] = [
             "model": chat.model,
             "messages": messages,
-            "stream": false,
+            "stream": true,
             // Too long is an error, not a summary of what was left of the meeting.
             "truncate": false,
             "shift": false,
@@ -164,7 +166,7 @@ public enum OllamaClient {
             return .failure(failure(status: status, answer: answer))
         }
         guard let list = json(answer)["models"] as? [[String: Any]] else {
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(.noSummary(PluginClient.start(of: answer)))
         }
         let models = list.compactMap { item -> ModelChoice? in
             guard let id = item["model"] as? String ?? item["name"] as? String, !id.isEmpty, !isRemote(item) else {
@@ -199,23 +201,44 @@ public enum OllamaClient {
         ["remote_host", "remote_model"].contains { (model[$0] as? String)?.isEmpty == false }
     }
 
-    /// What a chat's answer means: the text the model wrote, or why there is none.
+    /// What a chat's answer means: the text the model wrote, or why there is none. Every line has the next bit of it, and
+    /// the last one says how it ended.
     static func summary(status: Int, answer: Data) -> Result<String, PluginFailure> {
         guard (200..<300).contains(status) else {
             return .failure(failure(status: status, answer: answer))
         }
-        let said = json(answer)
-        guard said["done_reason"] as? String != "length" else {
-            return .failure(.model(.cutOff))
+        var content = ""
+        var ending = ""
+        for line in answer.split(separator: UInt8(ascii: "\n")) {
+            let said = json(line)
+            guard !(said["error"] is String) else {
+                // It had begun to answer, or it would have said this with a status.
+                return .failure(failure(status: 500, answer: line))
+            }
+            content += written(in: said)
+            ending = said["done_reason"] as? String ?? ending
         }
-        let content = (said["message"] as? [String: Any])?["content"] as? String ?? ""
         let text = ModelClient.withoutThinking(content).trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? .failure(.noSummary(start(of: answer))) : .success(text)
+        switch ending {
+        case "stop" where !text.isEmpty: return .success(text)
+        case "stop", "" where text.isEmpty: return .failure(.noSummary(PluginClient.start(of: answer)))
+        case "length": return .failure(.model(.cutOff))
+        default: return .failure(.interrupted(ending))
+        }
+    }
+
+    /// Whether a line of an answer has some of what the model writes.
+    static func isText(_ line: Data) -> Bool {
+        !written(in: json(line)).isEmpty
+    }
+
+    private static func written(in line: [String: Any]) -> String {
+        (line["message"] as? [String: Any])?["content"] as? String ?? ""
     }
 
     /// Why an answer that isn't a success has nothing in it. Ollama says it as {"error": "..."}.
     static func failure(status: Int, answer: Data) -> PluginFailure {
-        let message = json(answer)["error"] as? String ?? start(of: answer)
+        let message = json(answer)["error"] as? String ?? PluginClient.start(of: answer)
         let words = message.lowercased()
         let isTooLong = words.contains("context") || words.contains("too long") || words.contains("exceeds")
         switch status {
@@ -230,17 +253,14 @@ public enum OllamaClient {
     private static func json(_ answer: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] ?? [:]
     }
-
-    private static func start(of answer: Data) -> String {
-        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
-    }
 }
 
 /// Ollama on this Mac. Tests put their own `fetch` in its place.
 struct OllamaServer: Sendable {
     typealias Fetch = @Sendable (URLRequest) async -> Result<(status: Int, data: Data), PluginFailure>
 
-    var fetch: Fetch = { await PluginClient.exchange($0) }
+    /// Nothing a model writes is in an answer to a question without one, so that has the request's own limit throughout.
+    var fetch: Fetch = { await PluginClient.stream($0, isText: OllamaClient.isText) }
 
     func ask(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
         let ready: URLRequest

@@ -101,8 +101,8 @@ private final class MoodyModel: Sendable {
         }
     }
 
-    @Test(arguments: [PluginFailure.model(.cutOff), .noSummary("")])
-    func notesThatAreNoUseAreAskedForAgain(_ failure: PluginFailure) async throws {
+    @Test func notesThatAreNoUseAreAskedForAgain() async throws {
+        let failure = PluginFailure.noSummary("")
         let model = MoodyModel { step, times in step == .notes(1, total: 2) && times == 0 ? .failure(failure) : nil }
         #expect(try await model.make().get().contains("## 1. 앞 이야기\n"))
         let asked = model.prompts(for: .notes(1, total: 2))
@@ -113,6 +113,45 @@ private final class MoodyModel: Sendable {
         let hopeless = MoodyModel { step, _ in step == .notes(1, total: 2) ? .failure(failure) : nil }
         #expect(await hopeless.make() == .failure(failure))
         #expect(hopeless.prompts.count == 2)
+    }
+
+    /// The same question would end the same way: a part with more to note than an answer holds is read in halves.
+    @Test(arguments: [PluginFailure.model(.cutOff), .model(.tooLong)])
+    func notesThatDontFitAreTakenFromHalves(_ failure: PluginFailure) async throws {
+        let model = MoodyModel { step, _ in step == .notes(1, total: 2) ? .failure(failure) : nil }
+        let minutes = try await model.make().get()
+        #expect(model.prompts(for: .notes(1, total: 2)).count == 1)
+        let first = try #require(model.prompts(for: .notes(1, total: 3)).first).user
+        #expect(first.contains("[00:00:00]") && first.contains("[00:09:30]") && !first.contains("[00:10:00]"))
+        let second = try #require(model.prompts(for: .notes(2, total: 3)).first).user
+        #expect(second.contains("[00:10:00]") && second.contains("[00:19:30]") && !second.contains("[00:20:00]"))
+        #expect(second.contains("\"주제 1\""))
+        let third = try #require(model.prompts(for: .notes(3, total: 3)).first).user
+        #expect(third.contains("[00:20:00]") && third.contains("[00:39:30]"))
+        // Each part counts its own headings, so the notes of all three are there.
+        #expect(minutes.contains("## 1. 앞 이야기\n") && minutes.contains("## 2. 뒤 이야기\n") && minutes.contains("## 3. 주제 3\n"))
+    }
+
+    @Test func aSecondAnswerThatDoesntFitIsTakenFromHalvesToo() async throws {
+        let model = MoodyModel { step, times in
+            step == .notes(1, total: 2) ? (times == 0 ? .success("알겠습니다.") : .failure(.model(.cutOff))) : nil
+        }
+        _ = try await model.make().get()
+        #expect(model.prompts(for: .notes(1, total: 2)).count == 2)
+        #expect(model.prompts(for: .notes(1, total: 3)).count == 1)
+    }
+
+    /// A model that writes on without end does so for a few lines too.
+    @Test func notesThatNeverFitEndIt() async {
+        let model = MoodyModel { step, _ in
+            guard case .notes = step else {
+                return nil
+            }
+            return .failure(.model(.cutOff))
+        }
+        #expect(await model.make() == .failure(.model(.cutOff)))
+        // 20 minutes, 10 and 5: a part of about 300 tokens isn't cut any more.
+        #expect(model.prompts.count == 3)
     }
 
     @Test(arguments: [PluginFailure.model(.cutOff), .noSummary("")])
@@ -164,7 +203,7 @@ private final class MoodyModel: Sendable {
     @Test(arguments: [SummaryStep.notes(1, total: 2), .writing(1, total: 2), .opening])
     func aRealFailureOfTheSecondAskEndsIt(_ failed: SummaryStep) async {
         let model = MoodyModel { step, times in
-            step == failed ? .failure(times == 0 ? .model(.cutOff) : .model(.ollamaNotRunning)) : nil
+            step == failed ? .failure(times == 0 ? .noSummary("") : .model(.ollamaNotRunning)) : nil
         }
         #expect(await model.make() == .failure(.model(.ollamaNotRunning)))
     }

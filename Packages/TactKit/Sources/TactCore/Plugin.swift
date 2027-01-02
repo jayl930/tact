@@ -96,6 +96,14 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
     /// The command line tool it runs; nil for a kind that sends a request itself.
     public var tool: CLITool? { kind.tool }
 
+    /// Whether it has keys in the Keychain. Ollama needs none, and Codex and Claude Code keep their own.
+    var hasKeys: Bool {
+        switch kind {
+        case .model, .alli, .api: true
+        case .ollama, .codex, .claude: false
+        }
+    }
+
     /// The model runs on this Mac, so nothing of a meeting leaves it.
     public var staysOnMac: Bool { kind == .ollama }
 
@@ -175,22 +183,19 @@ public struct Plugin: Codable, Sendable, Identifiable, Hashable, FetchableRecord
         switch kind {
         case .model:
             await ModelClient.summarize(model, key: secrets[model.keyName] ?? "", values: values,
-                                        timeout: run.isTest ? ModelClient.testTimeout(of: model.service) : ModelClient.summaryTimeout,
-                                        waitsForNetwork: run.waitsForNetwork)
+                                        timeout: run.isTest ? ModelClient.testTimeout(of: model.service) : ModelClient.summaryTimeout)
         case .ollama:
             await OllamaClient.summarize(ollama, values: values, run: run)
         case .api:
             await PluginClient.summarize(connection, secrets: secrets, values: values,
-                                         timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
-                                         waitsForNetwork: run.waitsForNetwork)
+                                         timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout)
         case .codex:
             await summarize(with: .codex, codex, values: values, test: run.isTest)
         case .claude:
             await summarize(with: .claude, claude, values: values, test: run.isTest)
         case .alli:
             await AlliClient.summarize(alli, key: secrets[AlliConnection.keyHeader] ?? "", values: values,
-                                       timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout,
-                                       waitsForNetwork: run.waitsForNetwork)
+                                       timeout: run.isTest ? PluginClient.testTimeout : PluginClient.summaryTimeout)
         }
     }
 

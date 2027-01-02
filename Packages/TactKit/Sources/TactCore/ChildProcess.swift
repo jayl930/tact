@@ -54,6 +54,8 @@ public final class ChildProcess: @unchecked Sendable {
 
     private struct State {
         var exit: Exit?
+        /// It has ended, but something it started is still there.
+        var leftSomething = false
         var waiting: [CheckedContinuation<Exit, Never>] = []
         var errorTail = Data()
         var inputClosed = false
@@ -184,14 +186,18 @@ public final class ChildProcess: @unchecked Sendable {
 
     public var hasExited: Bool { state.withLock { $0.exit != nil } }
 
-    /// Asks it and everything it started to quit, and makes them after `grace` seconds.
+    /// Whether it, or something it started, can still be there. The system gives their group's number to nobody
+    /// else while one of them is left; after that it can be another program's.
+    private var groupIsLeft: Bool { state.withLock { $0.exit == nil || $0.leftSomething } }
+
+    /// Asks it and everything it started to quit, and makes those that are left do so after `grace` seconds: it can
+    /// quit when asked while something it started doesn't.
     public func stop(grace: TimeInterval = 3) {
-        guard !hasExited else {
+        guard groupIsLeft, killpg(pid, SIGTERM) == 0 else {
             return
         }
-        killpg(pid, SIGTERM)
         DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in
-            if !hasExited {
+            if groupIsLeft {
                 killpg(pid, SIGKILL)
             }
         }
@@ -295,8 +301,11 @@ public final class ChildProcess: @unchecked Sendable {
             // The macros of <sys/wait.h>: the low 7 bits name a signal, or are 0 for a normal end.
             let signal = status & 0x7F
             let exit: Exit = signal == 0 ? .status((status >> 8) & 0xFF) : .signal(signal)
+            // Signal 0 is sent to nobody: it only tells whether anyone is there.
+            let leftSomething = killpg(pid, 0) == 0
             let waiting = state.withLock { state in
                 state.exit = exit
+                state.leftSomething = leftSomething
                 defer { state.waiting = [] }
                 return state.waiting
             }

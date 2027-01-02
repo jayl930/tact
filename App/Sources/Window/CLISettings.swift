@@ -52,6 +52,11 @@ struct CLISettings: View {
                         .textRole(.small)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if info.searched, !info.finding, info.install == nil, let failure = info.readFailure {
+                    Text(failure.detail ?? failure.title)
+                        .textRole(.small)
+                        .foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if info.searched, !info.finding, info.install == nil {
                     Text(tr("Install \(tool.name), run \(tool.signIn) in Terminal, then click Detect again.",
                             "\(tool.name)를 설치하고 터미널에서 \(tool.signIn)으로 로그인한 뒤 '다시 감지'를 눌러 주세요."))

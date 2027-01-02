@@ -31,6 +31,44 @@ import Testing
         #expect(process.errorText == "why\n")
     }
 
+    /// The shell quits when it is asked, and what it started takes no notice of that.
+    @Test func whatOutlivesAStoppedProgramIsMadeToQuit() async throws {
+        let process = try shell(#"sh -c 'trap "" TERM; echo $$; exec sleep 30' & wait"#)
+        var output = process.lines.makeAsyncIterator()
+        let first = await output.next()
+        let child = try #require(first.flatMap { pid_t($0) })
+        defer { kill(child, SIGKILL) }
+        process.stop(grace: 3)
+        #expect(await process.exit() == .signal(SIGTERM))
+        #expect(kill(child, 0) == 0)
+        #expect(try await isGone(child))
+    }
+
+    /// Stopped only after it ended by itself: what it left is still told to quit.
+    @Test func whatAProgramLeftRunningIsStoppedToo() async throws {
+        let process = try shell("sleep 30 & echo $!")
+        var output = process.lines.makeAsyncIterator()
+        let first = await output.next()
+        let child = try #require(first.flatMap { pid_t($0) })
+        defer { kill(child, SIGKILL) }
+        #expect(await process.exit() == .status(0))
+        #expect(kill(child, 0) == 0)
+        process.stop()
+        #expect(try await isGone(child))
+    }
+
+    /// It would stay for 30 seconds by itself. A busy machine needs some time to let it go.
+    private func isGone(_ pid: pid_t) async throws -> Bool {
+        let started = Date()
+        while kill(pid, 0) == 0 {
+            guard Date().timeIntervalSince(started) < 20 else {
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
     /// Quiet for longer than the pipe is looked at, but not done.
     @Test func waitsForAProgramThatIsQuiet() async throws {
         let process = try shell("echo first; sleep 2.5; echo last")

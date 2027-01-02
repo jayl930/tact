@@ -93,19 +93,19 @@ import Testing
 
     @Test func summariesTakeTurns() async throws {
         let turns = CLITurns()
-        await turns.take()
-        let second = Task {
-            await turns.take()
-            return Date()
+        #expect(await turns.takeUnlessCancelled())
+        let second = Task { () -> Date? in
+            let taken = await turns.takeUnlessCancelled()
+            return taken ? Date() : nil
         }
         try await Task.sleep(for: .milliseconds(300))
         let given = Date()
         await turns.give()
-        let got = await second.value
+        let got = try #require(await second.value)
         #expect(got >= given)
         await turns.give()
         // Free again: a third one doesn't wait.
-        await turns.take()
+        #expect(await turns.takeUnlessCancelled())
         await turns.give()
     }
 
