@@ -19,19 +19,17 @@ final class AccessibilityAccess {
 
     private(set) var reach = AccessibilityAccess.currentReach()
     var isAllowed: Bool { reach == .everyApp }
-    /// `isAllowed` has changed.
-    @ObservationIgnored var onChange: (() -> Void)?
-    /// Looks whether it was allowed, after Tact asked for it.
-    @ObservationIgnored private var waiting: Task<Void, Never>?
+    /// macOS was asked again, whether the answer is another one or not: what couldn't be watched before may be
+    /// possible now.
+    @ObservationIgnored var onRefresh: (() -> Void)?
     @ObservationIgnored private let defaults: UserDefaults
 
     private static let askedKey = "askedForAccessibility"
-    /// Seconds it looks for. Whoever takes longer comes back to Tact, or leaves System Settings, at some point.
-    private static let patience = 300
 
     /// Makes the question one about every app. macOS has the two names from 27.3 on. They are looked up while
-    /// Tact runs, so that it also builds with an SDK that doesn't know them.
-    private static let everyAppOption: (key: CFString, value: CFString)? = {
+    /// Tact runs, so that it also builds with an SDK that doesn't know them. Safe on any thread: two texts of
+    /// macOS that never change.
+    private nonisolated(unsafe) static let everyAppOption: (key: CFString, value: CFString)? = {
         guard #available(macOS 27.3, *),
               let key = constant("kAXTrustedCheckOptionTargetBundleIdentifier"),
               let value = constant("kAXTrustedCheckTargetAllApplications") else {
@@ -46,19 +44,20 @@ final class AccessibilityAccess {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        // Or on to the app that is to be typed into.
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didDeactivateApplicationNotification,
-                                                          object: nil, queue: .main) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            guard app?.bundleIdentifier == "com.apple.systempreferences" else {
-                return
+        // Or on to the app that is to be typed into: nobody gets there without leaving System Settings, or closing it.
+        for name in [NSWorkspace.didDeactivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard app?.bundleIdentifier == "com.apple.systempreferences" else {
+                    return
+                }
+                MainActor.assumeIsolated { self?.refresh() }
             }
-            MainActor.assumeIsolated { self?.refresh() }
         }
     }
 
-    /// As macOS says right now. Asking this shows nothing.
-    static func currentReach() -> Reach {
+    /// As macOS says right now. Asking this shows nothing. Called from the thread that listens to the keys too.
+    nonisolated static func currentReach() -> Reach {
         guard let everyAppOption else {
             return AXIsProcessTrusted() ? .everyApp : .nowhere
         }
@@ -80,14 +79,11 @@ final class AccessibilityAccess {
 
     func refresh() {
         let now = Self.currentReach()
-        guard now != reach else {
-            return
+        // Set only when it changes: Settings would be drawn again for nothing.
+        if now != reach {
+            reach = now
         }
-        let wasAllowed = isAllowed
-        reach = now
-        if isAllowed != wasAllowed {
-            onChange?()
-        }
+        onRefresh?()
     }
 
     /// macOS asks once, in a window that leads to System Settings. After that Tact opens them itself. Where the
@@ -107,7 +103,6 @@ final class AccessibilityAccess {
             defaults.set(true, forKey: Self.askedKey)
             Self.ask()
         }
-        wait()
     }
 
     private static func ask() {
@@ -133,20 +128,6 @@ final class AccessibilityAccess {
     func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// macOS doesn't tell when it is allowed, and the key is to work from then on.
-    private func wait() {
-        waiting?.cancel()
-        waiting = Task { [weak self] in
-            for _ in 0..<Self.patience {
-                try? await Task.sleep(for: .seconds(1))
-                guard let self, !Task.isCancelled, !isAllowed else {
-                    return
-                }
-                refresh()
-            }
         }
     }
 }

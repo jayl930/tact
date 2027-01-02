@@ -1,9 +1,62 @@
 import AVFoundation
 import Foundation
+import Synchronization
 import Testing
 @testable import TactAudio
 
-@Suite struct TypingMicrophoneTests {
+/// Stands in for the microphone: gives the sound a test has it give.
+private final class FakeSource: TypingSource, @unchecked Sendable {
+    // Set before it listens, and never again.
+    var onChunk: (@Sendable (AudioChunk) -> Void)?
+    var onLost: (@Sendable (any Error) -> Void)?
+    private let state = Mutex(false)
+    private let error: CaptureError?
+
+    /// `error`: it can't be started.
+    init(error: CaptureError? = nil) {
+        self.error = error
+    }
+
+    var isListening: Bool { state.withLock { $0 } }
+
+    func listen(to microphoneID: String?) throws {
+        if let error {
+            throw error
+        }
+        state.withLock { $0 = true }
+    }
+
+    func stop() {
+        state.withLock { $0 = false }
+    }
+}
+
+/// What came of a dictation.
+private final class Heard: Sendable {
+    struct Log {
+        /// At 16 kHz.
+        var samples = 0
+        var isDone = false
+        var isLost = false
+    }
+
+    private let state = Mutex(Log())
+    var log: Log { state.withLock { $0 } }
+
+    func add(_ samples: [Float]) {
+        state.withLock { $0.samples += samples.count }
+    }
+
+    func done() {
+        state.withLock { $0.isDone = true }
+    }
+
+    func lost() {
+        state.withLock { $0.isLost = true }
+    }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct TypingMicrophoneTests {
     /// A tone in buffers of a tenth of a second, `seconds` long.
     private func tone(rate: Double, seconds: Double, from start: Double = 0) throws -> [AVAudioPCMBuffer] {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
@@ -82,5 +135,159 @@ import Testing
     @Test func aMicrophoneThatIsOffIsAtZero() {
         var meter = TypingMeter()
         #expect(meter.add([Float](repeating: 0, count: 640)) == [0, 0])
+    }
+
+    // MARK: The end of a dictation
+
+    /// A tenth of a second at 16 kHz, 1600 samples, of which the first was heard at `seconds`.
+    private func chunk(at seconds: Double) throws -> AudioChunk {
+        let buffer = try #require(tone(rate: 16_000, seconds: 0.1).first)
+        return try #require(AudioChunk(copying: buffer, hostSeconds: seconds, mixdown: false))
+    }
+
+    private func ear(of heard: Heard) -> TypingEar {
+        TypingEar(onAudio: { samples, _ in heard.add(samples) }, onLevels: { _ in })
+    }
+
+    private func listener(of heard: Heard) -> TypingMicrophone.Listener {
+        TypingMicrophone.Listener(onAudio: { samples, _ in heard.add(samples) }, onLevels: { _ in }, onLost: { _ in heard.lost() })
+    }
+
+    /// Sound takes a moment to get here: what was said up to the end is still on its way when that is told.
+    @Test func waitsForTheSoundOfTheEnd() throws {
+        let heard = Heard()
+        let ear = ear(of: heard)
+        ear.hear(try chunk(at: 10))
+        ear.finish(at: 10.15) { heard.done() }
+        #expect(!heard.log.isDone)
+        ear.hear(try chunk(at: 10.1))
+        #expect(heard.log.isDone)
+        // It is over, and this belongs to nobody.
+        ear.hear(try chunk(at: 10.2))
+        #expect(heard.log.samples == 3_200)
+    }
+
+    @Test func doesntWaitForWhatIsHeardAlready() throws {
+        let heard = Heard()
+        let ear = ear(of: heard)
+        ear.hear(try chunk(at: 10))
+        ear.finish(at: 10.05) { heard.done() }
+        #expect(heard.log.isDone)
+        #expect(heard.log.samples == 1_600)
+    }
+
+    @Test func closingEndsTheWait() throws {
+        let heard = Heard()
+        let ear = ear(of: heard)
+        ear.hear(try chunk(at: 10))
+        ear.finish(at: 11) { heard.done() }
+        #expect(!heard.log.isDone)
+        #expect(ear.close())
+        #expect(heard.log.isDone)
+        #expect(!ear.close())
+        // Closed before anybody waits: there is nothing to wait for.
+        let late = Heard()
+        ear.finish(at: 11) { late.done() }
+        #expect(late.log.isDone)
+    }
+
+    @Test func aFinishedDictationHasAllThatWasSaid() async throws {
+        let source = FakeSource()
+        let microphone = TypingMicrophone { source }
+        let heard = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: heard))
+        #expect(source.isListening)
+        let now = HostClock.now
+        source.onChunk?(try chunk(at: now))
+        let last = try chunk(at: now + 0.1)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            microphone.finish(at: now + 0.15) { continuation.resume() }
+            source.onChunk?(last)
+        }
+        #expect(heard.log.samples == 3_200)
+        microphone.stop()
+        #expect(!source.isListening)
+    }
+
+    /// It doesn't say that it gives no more sound, and the text may not wait for that for ever.
+    @Test func aMicrophoneThatGivesNothingHoldsNothingUp() async throws {
+        let source = FakeSource()
+        let microphone = TypingMicrophone { source }
+        let heard = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: heard))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            microphone.finish(at: HostClock.now) { continuation.resume() }
+        }
+        #expect(heard.log.samples == 0)
+        #expect(!heard.log.isLost)
+    }
+
+    @Test func aNewDictationEndsTheLastOne() throws {
+        let first = FakeSource()
+        let second = FakeSource()
+        let sources = Mutex([first, second])
+        let microphone = TypingMicrophone(source: { sources.withLock { $0.removeFirst() } })
+        let heard = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: heard))
+        first.onChunk?(try chunk(at: 10))
+        microphone.finish(at: HostClock.now + 1_000) { heard.done() }
+        let next = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: next))
+        #expect(heard.log.isDone)
+        #expect(heard.log.samples == 1_600)
+        #expect(!first.isListening)
+        #expect(second.isListening)
+        // Late from the first one.
+        first.onChunk?(try chunk(at: 10.1))
+        microphone.stop()
+        #expect(heard.log.samples == 1_600)
+        #expect(next.log.samples == 0)
+    }
+
+    /// Unplugged in the middle: that is told after all that was heard before it.
+    @Test func tellsThatTheMicrophoneWentAway() async throws {
+        let source = FakeSource()
+        let microphone = TypingMicrophone { source }
+        let heard = Heard()
+        let sound = try chunk(at: 10)
+        let samples = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, any Error>) in
+            var listener = listener(of: heard)
+            listener.onLost = { _ in continuation.resume(returning: heard.log.samples) }
+            do {
+                try microphone.start(microphoneID: nil, for: listener)
+            } catch {
+                continuation.resume(throwing: error)
+                return
+            }
+            source.onChunk?(sound)
+            source.onLost?(CaptureError.noMicrophone)
+        }
+        #expect(samples == 1_600)
+    }
+
+    @Test func nobodyMissesAMicrophoneThatWasStopped() throws {
+        let source = FakeSource()
+        let microphone = TypingMicrophone { source }
+        let heard = Heard()
+        try microphone.start(microphoneID: nil, for: listener(of: heard))
+        let lost = source.onLost
+        microphone.stop()
+        lost?(CaptureError.noMicrophone)
+        // By the end of another one it would have been told.
+        try microphone.start(microphoneID: nil, for: listener(of: Heard()))
+        microphone.stop()
+        #expect(!heard.log.isLost)
+    }
+
+    @Test func aMicrophoneThatCantBeStartedIsNoneToWaitFor() async {
+        let microphone = TypingMicrophone { FakeSource(error: .noMicrophone) }
+        let heard = Heard()
+        #expect(throws: CaptureError.self) {
+            try microphone.start(microphoneID: nil, for: listener(of: heard))
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            microphone.finish(at: HostClock.now + 1_000) { continuation.resume() }
+        }
+        #expect(heard.log.samples == 0)
     }
 }
