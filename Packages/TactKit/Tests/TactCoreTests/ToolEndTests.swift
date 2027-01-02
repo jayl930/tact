@@ -35,7 +35,8 @@ import Testing
     @Test(arguments: [
         "exit 0",
         #"printf '%s' '{"type":"result","subtype":"success","is_error":false,"result":"- 시안 두'"#,
-        #"printf '%s' '[{"type":"system","subtype":"init"},{"type":"result","is_error":false,"result":"- 시안"}'"#,
+        // All of the answer came, but not that it is over.
+        #"printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"- 시안 두 개"}]}}'"#,
     ])
     func claudeCodeCutShortIsNoSummary(_ script: String) async throws {
         let result = await ClaudeClient.run(try install(script), connection: CLIConnection(model: "opus"), text: "글", timeout: 20)
@@ -48,11 +49,56 @@ import Testing
         #expect(await ClaudeCatalogReader.read(install, timeout: 0.3) == .failure(.timedOut))
     }
 
+    @Test func aToolThatEndsWithoutAWordDidNotTakeTooLong() async throws {
+        #expect(await CodexCatalogReader.read(try install("exit 3"), timeout: 20) == .failure(.cli(.codex, .failed("status(3)"))))
+    }
+
+    /// Seven pages, and the last leads back to the first.
+    @Test func everyPageOfAListIsReadOnce() async throws {
+        let install = try install(#"""
+            while IFS= read -r line; do
+              case "$line" in
+                *'"account'*) printf '%s\n' '{"id":2,"result":{"account":{"type":"chatgpt","planType":"plus"}}}'; continue ;;
+                *model*list*) ;;
+                *) continue ;;
+              esac
+              page=$((${page:-0} + 1))
+              printf '{"id":%d,"result":{"data":[{"id":"model-%d"}],"nextCursor":"%d"}}\n' $((page + 2)) "$page" $((page % 7))
+            done
+            """#)
+        let catalog = try await CodexCatalogReader.read(install, timeout: 20).get()
+        #expect(catalog.signedIn)
+        #expect(catalog.models.map(\.id) == (1...8).map { "model-\($0)" })
+    }
+
+    // MARK: How long
+
+    @Test func aToolThatSaysWhatItDoesIsOnlyStoppedWhenItIsQuiet() {
+        let started = SuspendingClock().now
+        func at(_ seconds: Int) -> SuspendingClock.Instant { started.advanced(by: .seconds(seconds)) }
+        let limit = CLILimit(total: 600, silence: 120)
+        // Its whole time is its own, however quiet it is.
+        #expect(limit.deadline(started: started, lastLine: at(1)) == at(600))
+        #expect(limit.deadline(started: started, lastLine: at(480)) == at(600))
+        #expect(limit.deadline(started: started, lastLine: at(590)) == at(710))
+        #expect(limit.deadline(started: started, lastLine: at(3_000)) == at(3_120))
+        // What is said is how long nothing came.
+        #expect(limit.minutes(started: started, lastLine: at(1), now: at(600)) == 10)
+        #expect(limit.minutes(started: started, lastLine: at(3_000), now: at(3_121)) == 2)
+    }
+
+    @Test func aToolThatSaysNothingHasItsTimeAndNoMore() {
+        let started = SuspendingClock().now
+        let late = started.advanced(by: .seconds(590))
+        let limit = CLILimit(total: 600)
+        #expect(limit.deadline(started: started, lastLine: late) == started.advanced(by: .seconds(600)))
+        #expect(limit.minutes(started: started, lastLine: late, now: started.advanced(by: .seconds(601))) == 10)
+    }
+
     // MARK: In line
 
     /// Notes that it was started for a summary, and answers with what it read.
     private static let codex = #"""
-        if [ "$1" = "--version" ]; then echo "codex-cli 0.0.1"; exit 0; fi
         touch "$0.started"
         while [ $# -gt 0 ]; do
           if [ "$1" = "-o" ]; then out="$2"; shift; fi
@@ -64,7 +110,7 @@ import Testing
     @Test func aSummaryCancelledInLineNeverStartsItsToolAndTheNextGetsItsTurn() async throws {
         let (cancelled, next) = (try program(Self.codex), try program(Self.codex))
         let turns = CLITurns.shared(.codex)
-        await turns.take()
+        #expect(await turns.takeUnlessCancelled())
         let first = Task {
             await CLIClient.summarize(.codex, CLIConnection(executable: cancelled.path, text: "첫째"), values: [:], timeout: 20)
         }

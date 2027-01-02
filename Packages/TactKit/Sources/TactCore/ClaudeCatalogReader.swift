@@ -6,16 +6,17 @@ public enum ClaudeCatalogReader {
     public static func read(_ install: CLIInstall, timeout: TimeInterval = PluginClient.testTimeout) async -> Result<CLICatalog, PluginFailure> {
         let install = ClaudeClient.environment(install)
         let folder = FileManager.default.temporaryDirectory
+        let limit = CLILimit(total: timeout)
         do {
-            async let status = CLIRun.run(install, arguments: ["auth", "status", "--json"], folder: folder, text: "", timeout: timeout)
-            async let greeting = CLIRun.run(install, arguments: greetingArguments, folder: folder, text: greetingRequest, timeout: timeout)
+            async let status = CLIRun.run(install, arguments: ["auth", "status", "--json"], folder: folder, text: "", limit: limit)
+            async let greeting = CLIRun.run(install, arguments: greetingArguments, folder: folder, text: greetingRequest, limit: limit)
             let (account, hello) = try await (status, greeting)
-            guard !account.timedOut, !hello.timedOut else {
+            guard account.timedOut == nil, hello.timedOut == nil else {
                 return .failure(.timedOut)
             }
             guard let models = hello.lines.lazy.compactMap(Self.models(line:)).first else {
                 let said = hello.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-                return .failure(ClaudeClient.failure(said.isEmpty ? "\(hello.exit)" : said))
+                return .failure(ClaudeClient.failure(said.isEmpty ? .message("\(hello.exit)") : .errorText(said)))
             }
             let (signedIn, plan) = Self.account(in: account.lines.joined(separator: "\n"))
             return .success(CLICatalog(signedIn: signedIn, plan: plan, models: models))
@@ -27,7 +28,8 @@ public enum ClaudeCatalogReader {
     /// The model the list marks as the one used when none is named; nil if it couldn't be read.
     static func defaultModel(_ install: CLIInstall, timeout: TimeInterval = 20) async -> String? {
         let hello = try? await CLIRun.run(ClaudeClient.environment(install), arguments: greetingArguments,
-                                          folder: FileManager.default.temporaryDirectory, text: greetingRequest, timeout: timeout)
+                                          folder: FileManager.default.temporaryDirectory, text: greetingRequest,
+                                          limit: CLILimit(total: timeout))
         return hello?.lines.lazy.compactMap(Self.models(line:)).first?.first(where: \.isDefault)?.id
     }
 

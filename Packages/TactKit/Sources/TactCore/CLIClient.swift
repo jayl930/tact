@@ -1,10 +1,13 @@
 import Foundation
-import os
 
 /// Asks the user's own Codex or Claude Code for a summary.
 public enum CLIClient {
     public static let testTimeout: TimeInterval = 180
     public static let summaryTimeout: TimeInterval = 600
+    /// How long a tool that says what it does all along may be quiet once its time is over. Nothing else tells one that
+    /// hangs from one that still writes. Not before that: Claude Code waits minutes for a server that says nothing, then asks
+    /// it again by itself, and a model can think for long without a word.
+    static let silenceTimeout: TimeInterval = 120
 
     /// Said to the tool before the user's text: it is asked for writing, not for work on a computer.
     static let instructions = """
@@ -21,64 +24,43 @@ public enum CLIClient {
             return await summarizeNow(tool, connection, values: values, timeout: timeout)
         }
         let turns = CLITurns.shared(tool)
-        await turns.take()
-        var result = Result<String, PluginFailure>.failure(.cli(tool, .failed("")))
         // Stopped while it waited: nothing is sent.
-        if !Task.isCancelled {
-            result = await summarizeNow(tool, connection, values: values, timeout: timeout)
+        guard await turns.takeUnlessCancelled() else {
+            return .failure(.cli(tool, .failed("")))
         }
+        let result = await summarizeNow(tool, connection, values: values, timeout: timeout)
         await turns.give()
         return result
     }
 
-    private static func summarizeNow(_ tool: CLITool, _ connection: CLIConnection, values: [PluginValue: String],
-                                     timeout: TimeInterval) async -> Result<String, PluginFailure> {
-        guard let install = await CLILocator.find(tool, preferred: connection.executable) else {
-            return .failure(.cli(tool, .missing))
+    static func summarizeNow(_ tool: CLITool, _ connection: CLIConnection, values: [PluginValue: String],
+                             timeout: TimeInterval, installs: CLIInstalls = .shared) async -> Result<String, PluginFailure> {
+        let install: CLIInstall
+        switch await installs.install(of: tool, preferred: connection.executable) {
+        case .success(let found): install = found
+        case .failure(let failure): return .failure(.cli(tool, failure))
+        }
+        var connection = connection
+        // Claude Code's own "default" was seen to answer with another model than its list, and so Tact's menu, says.
+        let usesDefault = tool == .claude && connection.model?.trimmingCharacters(in: .whitespaces).isEmpty ?? true
+        if usesDefault {
+            connection.model = await installs.defaultModel(of: install)
+        }
+        guard !Task.isCancelled else {
+            return .failure(.cli(tool, .failed("")))
         }
         let text = PluginTemplate.fill(connection.text, with: values)
-        return switch tool {
-        case .codex: await CodexClient.run(install, connection: connection, text: text, timeout: timeout)
-        case .claude: await ClaudeClient.run(install, connection: connection, text: text, timeout: timeout)
-        }
-    }
-}
-
-/// What one finished run of a tool left behind.
-struct CLIRun: Sendable {
-    let lines: [String]
-    let exit: ChildProcess.Exit
-    let errorText: String
-    /// Tact stopped it, because it took too long.
-    let timedOut: Bool
-
-    /// Runs the tool once with `text` on its standard input, where no other program on the Mac can read
-    /// it, and waits for its end. A cancelled task stops it; what it got can't be taken back.
-    static func run(_ install: CLIInstall, arguments: [String], folder: URL, text: String,
-                    timeout: TimeInterval) async throws -> CLIRun {
-        let process = try ChildProcess(install.executable, arguments: arguments, environment: install.environment, directory: folder)
-        process.send(Data(text.utf8))
-        let timedOut = OSAllocatedUnfairLock(initialState: false)
-        let timer = Task {
-            // The tool doesn't work on while the Mac sleeps, so that time doesn't count.
-            try? await Task.sleep(for: .seconds(timeout), clock: SuspendingClock())
-            if !Task.isCancelled {
-                timedOut.withLock { $0 = true }
-                process.stop()
+        switch tool {
+        case .codex:
+            return await CodexClient.run(install, connection: connection, text: text, timeout: timeout)
+        case .claude:
+            let result = await ClaudeClient.run(install, connection: connection, text: text, timeout: timeout)
+            // Another account or plan can have another default: it is asked for again the next time.
+            if usesDefault, case .failure(.cli(_, .settings)) = result {
+                await installs.forgetDefaultModel()
             }
+            return result
         }
-        defer { timer.cancel() }
-        let lines = await withTaskCancellationHandler {
-            var lines: [String] = []
-            for await line in process.lines {
-                lines.append(line)
-            }
-            return lines
-        } onCancel: {
-            process.stop()
-        }
-        let exit = await process.exit()
-        return CLIRun(lines: lines, exit: exit, errorText: process.errorText, timedOut: timedOut.withLock { $0 })
     }
 }
 
@@ -106,14 +88,6 @@ actor CLITurns {
         case .codex: codex
         case .claude: claude
         }
-    }
-
-    func take() async {
-        guard busy else {
-            busy = true
-            return
-        }
-        _ = await withCheckedContinuation { waiting.append(Waiter(id: UUID(), continuation: $0)) }
     }
 
     /// Takes a turn, or leaves the line at once when the task is cancelled: false, and there is no turn to give back.

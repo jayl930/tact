@@ -44,6 +44,8 @@ public enum CLITool: String, Sendable, CaseIterable {
 public enum CLIFailure: Error, Equatable, Sendable {
     /// It isn't on this Mac, or the file chosen for it doesn't run.
     case missing
+    /// It wasn't found, but the user's login shell didn't say where else to look: it can still be there.
+    case shellSilent
     case signedOut
     /// The account's usage is used up for now.
     case limit

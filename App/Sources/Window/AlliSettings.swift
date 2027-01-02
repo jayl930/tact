@@ -76,7 +76,7 @@ private struct AlliConnectionSection: View {
             }
         }
         .onAppear {
-            key = runner.keys(of: plugin)[AlliConnection.keyHeader] ?? ""
+            key = runner.keys(of: plugin)?[AlliConnection.keyHeader] ?? ""
             typingID = !alli.appID.isEmpty && alli.appName.isEmpty
             Task { loaded = true }
             loadIfExpected()

@@ -73,7 +73,7 @@ struct ModelSettings: View {
         .animation(Motion.expand, value: typedModel != nil)
         .animation(Motion.expand, value: connection.service == .custom)
         .onAppear {
-            keys = runner.keys(of: plugin)
+            keys = runner.keys(of: plugin) ?? [:]
             // The keys just set are what is saved already.
             Task { loaded = true }
             loadIfExpected()
@@ -156,9 +156,7 @@ struct ModelSettings: View {
             return
         }
         keys[name] = key
-        var saved = runner.keys(of: plugin)
-        saved[name] = Self.trimmed(key)
-        let took = runner.setKeys(saved, of: plugin)
+        let took = runner.setKey(Self.trimmed(key), named: name, of: plugin)
         if name == connection.keyName {
             keySaved = took
             forgetModels()

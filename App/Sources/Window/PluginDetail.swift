@@ -221,7 +221,10 @@ struct PluginDetail: View {
     }
 
     private var previewText: String {
-        let hidden = runner.keys(of: plugin).mapValues { _ in "••••••••" }
+        guard let keys = runner.keys(of: plugin) else {
+            return PluginFailure.keysUnreadable.title
+        }
+        let hidden = keys.mapValues { _ in "••••••••" }
         switch PluginClient.request(plugin.connection, secrets: hidden, values: PluginSample.values(.current), timeout: PluginClient.testTimeout) {
         case .failure(let failure):
             return failure.title
@@ -333,6 +336,8 @@ private struct PluginAddress: View {
     let plugin: Plugin
     @State private var rows: [Row] = []
     @State private var loaded = false
+    /// The fields show what the Keychain has.
+    @State private var keysRead = true
     /// The Keychain took the keys.
     @State private var keysSaved = true
     /// The header whose key is being typed.
@@ -428,7 +433,8 @@ private struct PluginAddress: View {
 
     private func load() {
         let keys = runner.keys(of: plugin)
-        rows = plugin.connection.headers.map { Row(name: $0, value: keys[$0.trimmingCharacters(in: .whitespaces)] ?? "") }
+        keysRead = keys != nil
+        rows = plugin.connection.headers.map { Row(name: $0, value: keys?[$0.trimmingCharacters(in: .whitespaces)] ?? "") }
         // The rows just set are what is saved already.
         Task { loaded = true }
     }
@@ -440,7 +446,8 @@ private struct PluginAddress: View {
             change { $0.headers = names }
         }
         let keys = Dictionary(rows.map { ($0.name.trimmingCharacters(in: .whitespaces), $0.value) }, uniquingKeysWith: { _, last in last })
-        keysSaved = runner.setKeys(keys.filter { !$0.key.isEmpty }, of: plugin)
+        // Values that couldn't be read show as empty fields, and saving those would delete them.
+        keysSaved = keysRead && runner.setKeys(keys.filter { !$0.key.isEmpty }, of: plugin)
     }
 }
 

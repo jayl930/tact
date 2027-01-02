@@ -18,15 +18,16 @@ import Testing
         #expect(ClaudeResult(line: "not json") == nil)
     }
 
-    /// "verbose" in the user's settings turns the one line into a list of everything that happened.
-    @Test func findsTheResultInAListOfEvents() throws {
-        let start = #"{"type":"system","subtype":"init","tools":[]}"#
-        let answer = #"{"type":"result","subtype":"success","is_error":false,"result":"- 시안 두 개"}"#
-        let read = try #require(ClaudeResult(line: "[\(start),\(answer)]"))
-        #expect(read.text == "- 시안 두 개")
-        #expect(!read.isError)
-        #expect(ClaudeResult(line: "[\(start)]") == nil)
-        #expect(ClaudeResult(line: "[]") == nil)
+    /// A part of the answer, as it is written, is not the result.
+    @Test func aPartOfTheAnswerIsNotTheResult() {
+        let part = #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"- 시안"}}}"#
+        #expect(ClaudeResult(line: part) == nil)
+        #expect(ClaudeResult(line: #"{"type":"assistant","message":{"content":[{"type":"text","text":"- 시안"}]}}"#) == nil)
+    }
+
+    @Test func theReasonIsAtTheEndOfStandardError() {
+        let warnings = String(repeating: "warning: model not found in cache\n", count: 100)
+        #expect(ClaudeClient.outcome(result: nil, exit: failed, errorText: warnings + "Not logged in\n") == .failure(.cli(.claude, .signedOut)))
     }
 
     @Test func anErrorIsNeverTheSummary() throws {
@@ -44,14 +45,14 @@ import Testing
     }
 
     @Test func otherReasons() {
-        #expect(ClaudeClient.failure("You've hit your session limit · resets 3pm") == .cli(.claude, .limit))
-        #expect(ClaudeClient.failure("Credit balance is too low") == .cli(.claude, .limit))
-        #expect(ClaudeClient.failure("Prompt is too long") == .cli(.claude, .tooLong))
-        #expect(ClaudeClient.failure("env: node: No such file or directory") == .cli(.claude, .missing))
-        #expect(ClaudeClient.failure("Invalid token", status: 401) == .cli(.claude, .signedOut))
+        #expect(ClaudeClient.failure(.message("You've hit your session limit · resets 3pm")) == .cli(.claude, .limit))
+        #expect(ClaudeClient.failure(.message("Credit balance is too low")) == .cli(.claude, .limit))
+        #expect(ClaudeClient.failure(.message("Prompt is too long")) == .cli(.claude, .tooLong))
+        #expect(ClaudeClient.failure(.message("env: node: No such file or directory")) == .cli(.claude, .missing))
+        #expect(ClaudeClient.failure(.message("Invalid token"), status: 401) == .cli(.claude, .signedOut))
         let model = "There's an issue with the selected model (nope). It may not exist or you may not have access to it."
-        #expect(ClaudeClient.failure(model, status: 404) == .cli(.claude, .settings(model)))
-        #expect(ClaudeClient.failure("API Error: 500") == .cli(.claude, .failed("API Error: 500")))
+        #expect(ClaudeClient.failure(.message(model), status: 404) == .cli(.claude, .settings(model)))
+        #expect(ClaudeClient.failure(.message("API Error: 500")) == .cli(.claude, .failed("API Error: 500")))
     }
 
     @Test func startsWithNoToolsAndNothingOfTheUsersSetup() throws {
@@ -62,6 +63,9 @@ import Testing
         let tools = try #require(plain.firstIndex(of: "--tools"))
         #expect(plain[tools + 1].isEmpty)
         #expect(Array(plain.suffix(2)) == ["--model", "default"])
+        // Streamed, which Claude Code only does together with "verbose".
+        let format = try #require(plain.firstIndex(of: "--output-format"))
+        #expect(Array(plain[(format + 1)...(format + 3)]) == ["stream-json", "--verbose", "--include-partial-messages"])
         let chosen = ClaudeClient.arguments(CLIConnection(model: "sonnet", effort: "low"))
         #expect(Array(chosen.suffix(4)) == ["--model", "sonnet", "--effort", "low"])
     }
@@ -122,14 +126,27 @@ import Testing
         text=$(cat)
         case "$text" in
           *control_request*)
+            echo list >> "$0.starts"
             printf '%s\n' '{"type":"active_goal","value":null}'
             printf '%s%s%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"tact","response":{"models":[' \
               '{"value":"default","resolvedModel":"claude-sonnet-5-6","displayName":"Default"},' \
               '{"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet"}]}}}'
             exit 0 ;;
         esac
+        echo summary >> "$0.starts"
         case "$FAKE_MODE" in
           slow) sleep 30 ;;
+          writes)
+            for part in 1 2 3 4 5; do
+              printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a"}}}'
+              sleep 0.5
+            done
+            printf '{"type":"result","subtype":"success","is_error":false,"result":"요약: %s"}' "$text" ;;
+          refuse)
+            if [ "$model" = "opus" ]; then
+              printf '%s\n' '{"type":"result","is_error":true,"result":"There is an issue with the selected model (opus)."}'; exit 1
+            fi
+            printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}' "$model" ;;
           model) printf '{"type":"result","subtype":"success","is_error":false,"result":"%s"}' "$model" ;;
           fail) printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"You have reached your usage limit"}'; exit 1 ;;
           *) printf '{"type":"result","subtype":"success","is_error":false,"result":"요약: %s"}' "$text" ;;
@@ -145,17 +162,57 @@ import Testing
         return CLIInstall(executable: claude, version: "0.0.1", environment: ["PATH": "/usr/bin:/bin", "FAKE_MODE": mode])
     }
 
+    /// What it was started for, in order.
+    private func starts(_ install: CLIInstall) throws -> [String] {
+        try String(contentsOf: URL(fileURLWithPath: install.executable.path + ".starts"), encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
     @Test func givesTheAnswer() async throws {
         let result = await ClaudeClient.run(try install(mode: "ok"), connection: CLIConnection(), text: "회의록 글", timeout: 20)
         #expect(result == .success("요약: 회의록 글"))
     }
 
+    private func summarize(_ install: CLIInstall, model: String? = nil, _ installs: CLIInstalls) async -> Result<String, PluginFailure> {
+        await CLIClient.summarizeNow(.claude, CLIConnection(model: model, text: "글"), values: [:], timeout: 20, installs: installs)
+    }
+
+    /// Its list is asked for once; a summary after that starts Claude Code for the summary alone.
     @Test func withoutAModelItRunsTheOneTheListCallsTheDefault() async throws {
         let install = try install(mode: "model")
-        let standard = await ClaudeClient.run(install, connection: CLIConnection(), text: "글", timeout: 20)
-        #expect(standard == .success("sonnet"))
-        let chosen = await ClaudeClient.run(install, connection: CLIConnection(model: "haiku"), text: "글", timeout: 20)
-        #expect(chosen == .success("haiku"))
+        let installs = CLIInstalls { _, _ in CLISearch(install: install, isCertain: true) }
+        #expect(await summarize(install, model: "haiku", installs) == .success("haiku"))
+        #expect(try starts(install) == ["summary"])
+        #expect(await summarize(install, installs) == .success("sonnet"))
+        #expect(await summarize(install, installs) == .success("sonnet"))
+        #expect(try starts(install) == ["summary", "list", "summary", "summary"])
+    }
+
+    @Test func theDefaultOfAListThatWasReadIsNotAskedForAgain() async throws {
+        let install = try install(mode: "model")
+        let installs = CLIInstalls { _, _ in CLISearch(install: install, isCertain: true) }
+        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude, isNew: true)
+        // One from an earlier launch doesn't take its place.
+        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "haiku", name: "Haiku", isDefault: true)]), of: .claude, isNew: false)
+        #expect(await summarize(install, installs) == .success("opus"))
+        #expect(try starts(install) == ["summary"])
+    }
+
+    /// As after a change of plan: the next summary asks which model is the default now.
+    @Test func aDefaultThatIsRefusedIsForgotten() async throws {
+        let install = try install(mode: "refuse")
+        let installs = CLIInstalls { _, _ in CLISearch(install: install, isCertain: true) }
+        await installs.note(CLICatalog(signedIn: true, models: [CLIModel(id: "opus", name: "Opus", isDefault: true)]), of: .claude, isNew: false)
+        guard case .failure(.cli(.claude, .settings)) = await summarize(install, installs) else {
+            Issue.record("The model wasn't refused")
+            return
+        }
+        #expect(await summarize(install, installs) == .success("sonnet"))
+    }
+
+    /// Past its time, but it says something all along.
+    @Test func goesOnWhileItStillWrites() async throws {
+        let result = await ClaudeClient.run(try install(mode: "writes"), connection: CLIConnection(), text: "글", timeout: 1)
+        #expect(result == .success("요약: 글"))
     }
 
     @Test func saysWhyItFailed() async throws {

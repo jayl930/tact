@@ -41,6 +41,7 @@ private final class HeldPlugins {
         var isMaking: Bool { states(.making("Alli")) }
         var isWaiting: Bool { library.recording(id)?.summaryWaiting == true }
         var isAwake: Bool { summarizer.activity != nil }
+        var summary: String? { library.recording(id)?.summary?.text }
 
         func states(_ state: Summarizer.State?) -> Bool { summarizer.states[id] == state }
     }
@@ -95,21 +96,6 @@ private final class HeldPlugins {
         }
     }
 
-    // MARK: No network
-
-    @Test func onlyASummaryNobodyIsInFrontOfWaitsForTheNetwork() async throws {
-        let world = try make(SummaryRule(auto: .immediately))
-        let plugin = try addPlugin(to: world.library)
-        world.summarizer.transcribed(world.id)
-        await wait { world.plugins.runs.count == 1 }
-        #expect(world.plugins.runs.last?.waitsForNetwork == true)
-        world.summarizer.cancel(world.id)
-        world.summarizer.summarize(world.id, with: plugin, languageName: "Korean")
-        await wait { world.plugins.runs.count == 2 }
-        #expect(world.plugins.runs.last?.waitsForNetwork == false)
-        world.summarizer.cancel(world.id)
-    }
-
     // MARK: The disk is full, or the note is gone
 
     @Test func aSummaryThatCannotBeSavedIsAFailureAndStillWanted() async throws {
@@ -128,13 +114,93 @@ private final class HeldPlugins {
         #expect(world.plugins.failures == [.notSaved])
         #expect(world.library.recording(world.id)?.summary == nil)
         #expect(world.isWaiting)
+        // Still no room: it is kept, and nothing more is told.
+        world.summarizer.checkWaiting()
+        #expect(world.states(.failed(.notSaved, plugin: plugin.id)))
+        #expect(world.plugins.failures.count == 1)
 
         try await world.db.write { try $0.execute(sql: "DROP TRIGGER noRoom") }
         world.summarizer.checkWaiting()
-        await wait { world.library.recording(world.id)?.summary != nil }
-        #expect(world.library.recording(world.id)?.summary?.text == "- Ship on Friday.")
+        #expect(world.summary == "- Ship on Friday.")
         #expect(world.states(nil))
         #expect(!world.isWaiting)
+        #expect(world.summarizer.unsaved.isEmpty)
+        // It was made once, and is paid for once.
+        #expect(world.plugins.asked.count == 1)
+    }
+
+    /// A summary asked for by hand that came while the disk was full, and is kept.
+    private func makeUnsaved() async throws -> (world: World, plugin: Plugin) {
+        let world = try make()
+        let plugin = try addPlugin(to: world.library)
+        world.summarizer.summarize(world.id, with: plugin, languageName: "한국어")
+        await wait { world.plugins.asked.count == 1 }
+        try await world.db.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER noRoom BEFORE UPDATE ON recording BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
+                """)
+        }
+        world.plugins.answer = .success("- Ship.")
+        await wait { !world.isMaking }
+        #expect(world.states(.failed(.notSaved, plugin: plugin.id)))
+        return (world, plugin)
+    }
+
+    private func makeRoom(in world: World) async throws {
+        try await world.db.write { try $0.execute(sql: "DROP TRIGGER noRoom") }
+    }
+
+    @Test func tryingAgainSavesTheAnswerThatIsThere() async throws {
+        let (world, plugin) = try await makeUnsaved()
+        world.summarizer.summarize(world.id, with: plugin, languageName: "한국어")
+        #expect(world.states(.failed(.notSaved, plugin: plugin.id)))
+        try await makeRoom(in: world)
+        world.summarizer.summarize(world.id, with: plugin, languageName: "한국어")
+        #expect(world.summary == "- Ship.")
+        #expect(world.states(nil))
+        #expect(world.plugins.asked.count == 1)
+
+        // That one is saved, so asking again is asking for another.
+        world.summarizer.summarize(world.id, with: plugin, languageName: "한국어")
+        await wait { world.plugins.asked.count == 2 }
+        #expect(world.plugins.asked.count == 2)
+    }
+
+    @Test func aChangeToAnyRecordingSavesWhatIsKept() async throws {
+        let (world, _) = try await makeUnsaved()
+        try await makeRoom(in: world)
+        let other = try addRecording(to: world.library)
+        world.summarizer.check(other)
+        #expect(world.summary == "- Ship.")
+        #expect(world.states(nil))
+    }
+
+    @Test func anotherPluginIsAskedThoughAnAnswerIsKept() async throws {
+        let (world, _) = try await makeUnsaved()
+        let other = try addPlugin("Other", to: world.library)
+        try await makeRoom(in: world)
+        world.plugins.answer = .success("- From the other.")
+        world.summarizer.summarize(world.id, with: other, languageName: "한국어")
+        await wait { world.summary != nil }
+        #expect(world.summary == "- From the other.")
+        #expect(world.summarizer.unsaved.isEmpty)
+    }
+
+    @Test func aNewTranscriptOrCancellingForgetsTheAnswer() async throws {
+        for isCancelled in [true, false] {
+            let (world, _) = try await makeUnsaved()
+            try await makeRoom(in: world)
+            if isCancelled {
+                world.summarizer.cancel(world.id)
+            } else {
+                world.summarizer.isTranscribing = { _ in true }
+                world.summarizer.check(world.id)
+                world.summarizer.isTranscribing = { _ in false }
+            }
+            world.summarizer.checkWaiting()
+            #expect(world.summarizer.unsaved.isEmpty)
+            #expect(world.summary == nil)
+        }
     }
 
     @Test(arguments: [.success("- Ship."), .failure(.refused)] as [Result<String, PluginFailure>])
@@ -174,6 +240,26 @@ private final class HeldPlugins {
         world.summarizer.summarize(world.id, with: plugin, languageName: "한국어")
         try change(plugin, in: world) { $0.testedAt = nil }
         #expect(world.states(nil))
+        #expect(!world.isWaiting)
+    }
+
+    /// Another model was picked while it was being made: the rule still wants a summary, by the plugin as it is then.
+    @Test func whatARuleAskedForIsAskedAgainOnceItsPluginPassedItsTest() async throws {
+        let world = try make(SummaryRule(auto: .immediately))
+        let plugin = try addPlugin(to: world.library)
+        world.summarizer.transcribed(world.id)
+        await wait { world.plugins.asked.count == 1 }
+        let untested = try change(plugin, in: world) { $0.testedAt = nil }
+        #expect(world.states(nil))
+        #expect(world.isWaiting)
+
+        world.plugins.answer = .success("- Ship.")
+        try change(untested, in: world) { $0.testedAt = Date() }
+        #expect(world.isMaking)
+        await wait { !world.isMaking }
+        #expect(world.summary == "- Ship.")
+        #expect(!world.isWaiting)
+        #expect(world.plugins.asked.count == 2)
     }
 
     @Test func deletingAPluginStopsWhatWasAskedOfIt() throws {

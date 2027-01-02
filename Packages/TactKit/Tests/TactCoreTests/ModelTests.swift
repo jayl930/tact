@@ -112,7 +112,8 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
         let json = try body(request)
         // Nothing else: temperature, top_p, top_k and thinking are refused.
-        #expect(Set(json.keys) == ["model", "max_tokens", "messages"])
+        #expect(Set(json.keys) == ["model", "max_tokens", "messages", "stream"])
+        #expect(json["stream"] as? Bool == true)
         #expect(json["model"] as? String == "m1")
         #expect(json["max_tokens"] as? Int == 32000)
         #expect(json["messages"] as? [[String: String]] == [["role": "user", "content": "주간 회의\n민지: 안녕하세요"]])
@@ -137,10 +138,16 @@ import Testing
             let common: Set<String> = ["model", "messages", "stream"]
             #expect(Set(json.keys) == (service == .openai ? common.union(["store"]) : common))
             #expect(json["model"] as? String == "m1")
-            #expect(json["stream"] as? Bool == false)
+            #expect(json["stream"] as? Bool == true)
             #expect(json["messages"] as? [[String: String]] == [["role": "user", "content": "주간 회의\n민지: 안녕하세요"]])
         }
         #expect(try body(made(.openai))["store"] as? Bool == false)
+    }
+
+    @Test func canAskForTheWholeAnswerAtOnce() throws {
+        let request = try ModelClient.request(ModelConnection(service: .openai, model: "m1"), key: "k", values: values, timeout: 90,
+                                              streams: false).get()
+        #expect(try body(request)["stream"] as? Bool == false)
     }
 
     @Test func leavesTheKeyOutWhenThereIsNone() throws {
@@ -282,7 +289,7 @@ import Testing
         #expect(said(raw) == .failure(.said(.model(.tooLong), "Provider returned error")))
         let halfway = #"{"choices":[{"message":{"content":"반쪽"},"finish_reason":"error","error":{"code":502,"message":"Gone"}}]}"#
         #expect(read(.openrouter, halfway) == .failure(.status(502, "Gone")))
-        #expect(read(.openrouter, #"{"error":null,"choices":[{"message":{"content":"요약"}}]}"#) == .success("요약"))
+        #expect(read(.openrouter, #"{"error":null,"choices":[{"message":{"content":"요약"},"finish_reason":"stop"}]}"#) == .success("요약"))
     }
 
     @Test func saysHowLongItWaited() {

@@ -29,6 +29,7 @@ final class AppModel {
     let uploader: Uploader
     let plugins: PluginRunner
     let summarizer: Summarizer
+    private let network = NetworkWatch()
     let presentation = PresentationMode()
     /// Live text and Presentation Mode, for each meeting.
     let switches: MeetingSwitches
@@ -271,6 +272,9 @@ final class AppModel {
         summarizer.defaultRule = { [settings] in settings.summaryRule }
         summarizer.transcriptFolderID = { [settings] in settings.transcriptFolderID }
         summarizer.isEnabled = { [settings] in settings.pluginsEnabled }
+        // What a rule asks for waits while the Mac has no way to the network.
+        summarizer.isOnline = { [network] in network.isOnline }
+        network.onReturn = { [weak summarizer] in summarizer?.checkWaiting() }
         settings.onSummaryRuleChange = { [weak summarizer] in
             summarizer?.checkWaiting()
         }
@@ -317,6 +321,7 @@ final class AppModel {
         models.resumeUnfinished()
         queue.saveMissingFiles { Languages.name($0) }
         summarizer.saveMissingFiles()
+        network.start()
         summarizer.checkWaiting()
         Task { [library] in
             await library.addMissingBookmarks()
@@ -346,6 +351,7 @@ final class AppModel {
                 self?.queue.userIsBack()
                 self?.queue.saveMissingFiles { Languages.name($0) }
                 self?.summarizer.saveMissingFiles()
+                self?.summarizer.checkWaiting()
                 self?.deleteExpiredAudio()
             }
         }
