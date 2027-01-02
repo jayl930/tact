@@ -361,6 +361,7 @@ final class AppModel {
                 self?.deleteExpiredAudio()
             }
         }
+        watchDrives(workspace)
         // macOS has no public name for the unlocking.
         let unlocked = Notification.Name("com.apple.screenIsUnlocked")
         let others: [(NotificationCenter, Notification.Name)] = [
@@ -477,6 +478,20 @@ final class AppModel {
     private func deleteVoiceAudio() {
         for name in ["Voice Clips", "Voice Sources"] {
             try? FileManager.default.removeItem(at: Self.support.appendingPathComponent(name, isDirectory: true))
+        }
+    }
+}
+
+private extension AppModel {
+    /// A drive was connected: files that belong in a folder on it can be written now.
+    func watchDrives(_ workspace: NotificationCenter) {
+        workspace.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.queue.saveMissingFiles { Languages.name($0) }
+                self?.summarizer.saveMissingFiles()
+            }
         }
     }
 }

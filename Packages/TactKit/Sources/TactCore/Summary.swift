@@ -81,7 +81,7 @@ public final class Summarizer {
     @ObservationIgnored public var transcriptFileName: (@MainActor (Recording, String) -> String)?
     @ObservationIgnored let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
-    @ObservationIgnored private let exporter: TranscriptExporter
+    @ObservationIgnored let exporter: TranscriptExporter
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let removeFile: @Sendable (URL) throws -> URL?
@@ -105,6 +105,8 @@ public final class Summarizer {
     /// Recordings whose summary's file is still to be written, in this order, and what writes them.
     @ObservationIgnored var filesToWrite: [Recording.ID] = []
     @ObservationIgnored var fileWriting: Task<Void, Never>?
+    /// Which folders `saveMissingFiles` found away since it was last called.
+    @ObservationIgnored var awayFolders: AwayFolders
     /// How often the rule of each recording asked Ollama in vain, while it waits for Ollama to run.
     @ObservationIgnored var ollamaTries: [Recording.ID: Int] = [:]
     /// Looks whether Ollama runs by now; nil while no recording waits for that.
@@ -128,6 +130,7 @@ public final class Summarizer {
         self.library = library
         self.secrets = secrets
         self.exporter = exporter
+        awayFolders = AwayFolders(exporter)
         self.now = now
         self.removeFile = removeFile
         self.send = send

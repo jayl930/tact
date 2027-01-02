@@ -68,6 +68,8 @@ public final class ProcessingQueue {
     /// What `saveMissingFiles` still has to write, and the task that does.
     @ObservationIgnored private var filesToSave: [Recording.ID] = []
     @ObservationIgnored private var savingFiles: Task<Void, Never>?
+    /// Which folders it found away since it was last called.
+    @ObservationIgnored private var awayFolders: AwayFolders
     @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
     public init(
@@ -81,6 +83,7 @@ public final class ProcessingQueue {
         self.library = library
         self.engine = engine
         self.exporter = exporter
+        awayFolders = AwayFolders(exporter)
         self.now = now
         self.removeFile = removeFile
         self.context = context
@@ -477,9 +480,11 @@ extension ProcessingQueue {
     /// Writes the files that couldn't be written before: the drive may be back, or a folder that was taken off the
     /// list. One by one, so the app stays smooth. Called again meanwhile, the same run goes on with what is missing by
     /// then: one that failed is tried again, and none is written twice. The task ends with the last of them.
+    /// One that says already why it has no file is passed over while its folder is away: nothing of it is read.
     @discardableResult
     public func saveMissingFiles(languageName: @escaping @MainActor (String) -> String) -> Task<Void, Never> {
         filesToSave = library.recordings.filter(\.lacksFile).map(\.id)
+        awayFolders = AwayFolders(exporter)
         if let savingFiles {
             return savingFiles
         }
@@ -487,7 +492,8 @@ extension ProcessingQueue {
             while !filesToSave.isEmpty {
                 let id = filesToSave.removeFirst()
                 // It may have got its file meanwhile.
-                if let recording = library.row(id), recording.lacksFile {
+                if let recording = library.row(id), recording.lacksFile,
+                   !(recording.fileNotSaved && awayFolders.contains(placeOfFile(of: recording))) {
                     export(id, languageName: languageName(recording.language))
                 }
                 await Task.yield()
@@ -496,6 +502,11 @@ extension ProcessingQueue {
         }
         savingFiles = task
         return task
+    }
+
+    /// The folder its file is written in: the one it is in already, or else the one it belongs in.
+    private func placeOfFile(of recording: Recording) -> String? {
+        recording.exportPath.map { ($0 as NSString).deletingLastPathComponent } ?? library.folder(recording.folderID)?.path
     }
 
     /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
