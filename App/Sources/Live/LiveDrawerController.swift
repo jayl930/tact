@@ -24,14 +24,8 @@ final class LiveDrawer {
 /// wherever nothing is drawn.
 @MainActor
 final class LiveDrawerController {
-    /// What the pointer can be on.
-    enum Spot: Equatable {
-        case tab, bar, panel
-        case edges(DrawerEdges)
-    }
-
     struct Drag {
-        let spot: Spot
+        let spot: DrawerSpot
         /// Where it began, took hold of a gliding window, or came to the screen it is on, and what was dragged
         /// was then.
         var pointer: NSPoint
@@ -95,6 +89,11 @@ final class LiveDrawerController {
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.fitScreen() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keepCursor() }
         }
         follow()
     }
@@ -167,6 +166,8 @@ final class LiveDrawerController {
         }
         guard Motion.drawer != nil, !isLoose, drawer.state.isOut else {
             window.fadeOut { [weak self] in self?.gone() }
+            // The fade lets every click through. Here the ones on what fades are taken.
+            followPointer()
             return
         }
         leave { [weak self] in
@@ -180,6 +181,7 @@ final class LiveDrawerController {
         stopGliding()
         stopMonitors()
         showCursor(nil)
+        window.ignoresMouseEvents = false
         still { drawer.state = DrawerState() }
     }
 
@@ -227,6 +229,8 @@ final class LiveDrawerController {
 
     /// Takes what is there past the edge, and goes on with `done`. With Reduce Motion it only fades.
     private func leave(_ done: @escaping @MainActor () -> Void) {
+        // From where it is, also in the middle of a glide.
+        frame = drawnFrame
         stopGliding()
         guard Motion.drawer != nil else {
             drawer.state.isShown = false
@@ -327,7 +331,7 @@ final class LiveDrawerController {
     /// The pointer moves this far before it drags, in points. An edge follows it at once.
     private static let dragDistance: CGFloat = 5
 
-    private func isEdge(_ spot: Spot) -> Bool {
+    private func isEdge(_ spot: DrawerSpot) -> Bool {
         if case .edges = spot {
             return true
         }

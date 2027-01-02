@@ -215,6 +215,29 @@ import Testing
         #expect(edges(690, 210) == nil)
     }
 
+    @Test func thePointerIsOnOnePartOfIt() {
+        func spot(_ x: CGFloat, _ y: CGFloat, on part: DrawerState.Part = .panel, _ frame: CGRect) -> DrawerSpot? {
+            geometry.spot(at: CGPoint(x: Self.screen.minX + x, y: Self.screen.maxY - y), on: part, frame: onScreen(frame))
+        }
+        // The panel is from 400 to 700, and from 200 to 432. Its bar is at its left, from 383 to 401 and 282 to 350.
+        #expect(spot(550, 300, start) == .panel)
+        #expect(spot(390, 316, start) == .bar)
+        #expect(spot(400.5, 316, start) == .bar)
+        #expect(spot(400.5, 360, start) == .edges(.left))
+        #expect(spot(704, 316, start) == .edges(.right))
+        #expect(spot(695, 425, start) == .edges([.bottom, .right]))
+        // The empty room around it, also above and below the bar.
+        #expect(spot(390, 270, start) == nil)
+        #expect(spot(380, 316, start) == nil)
+        #expect(spot(720, 316, start) == nil)
+        #expect(spot(550, 180, start) == nil)
+        // A tab has no bar and no edges.
+        let tab = CGRect(x: 980, y: 272, width: 20, height: 56)
+        #expect(spot(981, 273, on: .tab, tab) == .tab)
+        #expect(spot(977, 300, on: .tab, tab) == nil)
+        #expect(spot(990, 332, on: .tab, tab) == nil)
+    }
+
     // MARK: The tab
 
     @Test func theTabHangsAtTheMiddleOfThePanel() {
