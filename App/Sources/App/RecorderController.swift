@@ -84,6 +84,8 @@ final class RecorderController {
     @ObservationIgnored private var session: RecordingSession?
     /// The devices being started. Stop cancels it and waits for it, so it is always over before the next Record.
     @ObservationIgnored private var starting: Task<Void, Never>?
+    /// Puts the recording away that was stopped last. Quitting waits for it.
+    @ObservationIgnored private var stopping: Task<Void, Never>?
     /// The card said that the mic is silent. Once per recording: someone may mute it all the time.
     @ObservationIgnored private var toldMicSilent = false
     /// Looks at the disk while it records.
@@ -199,10 +201,6 @@ final class RecorderController {
         send(state == .paused ? .resumeRequested : .pauseRequested)
     }
 
-    func stop() {
-        send(.stopRequested)
-    }
-
     private func send(_ event: RecordingFlow.Event) {
         let wasActive = isRecording
         let effects = flow.send(event)
@@ -235,12 +233,13 @@ final class RecorderController {
                 pausedTotal += HostClock.now - since
             }
             pausedSince = nil
+            savePauses()
         case .stopCapture:
             onStopping?()
             // Here and not a turn later: a start that hasn't begun must not begin listening after the end.
             starting?.cancel()
             live.end()
-            Task { await stopCapture() }
+            stopping = Task { await stopCapture() }
         case .notify(let message):
             lastError = message
             Notifier.post(title: "Tact", body: ErrorText.show(message))
@@ -516,9 +515,37 @@ final class RecorderController {
         case .sourceBack(.systemAudio):
             systemAudioIsBack()
         case .slept:
+            savePauses()
             onNotice?(.slept)
         case .quiet(let isQuiet):
             onQuiet?(isQuiet)
+        }
+    }
+}
+
+// MARK: Stopping and saving
+
+extension RecorderController {
+    func stop() {
+        send(.stopRequested)
+    }
+
+    /// Stops, and waits until the recording is saved. At once when none is on.
+    func stopAndSave() async {
+        stop()
+        await stopping?.value
+    }
+
+    /// Saves the pauses so far, as they come and not only at Stop: after a crash nothing else tells where they were.
+    private func savePauses() {
+        guard let id = recordingID, let session else {
+            return
+        }
+        do {
+            try library.update(id) { $0.pauses = session.pauses.map { RecordingPause(at: $0.at, length: $0.length) } }
+        } catch {
+            // Saved with the next one, and at Stop.
+            logger.error("Could not save the pauses: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

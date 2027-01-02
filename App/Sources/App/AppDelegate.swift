@@ -218,11 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.access.cancelReopening()
             return .terminateCancel
         }
-        model.recorder.stop()
         Task {
-            while model.recorder.isRecording {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+            await model.recorder.stopAndSave()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

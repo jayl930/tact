@@ -10,21 +10,37 @@ public final class TrackWriter: @unchecked Sendable {
     public struct Stats: Sendable, Equatable {
         public var secondsWritten: Double
         public var silencePadded: Double
+        /// When the last chunk began.
         public var lastChunkHostSeconds: Double?
+        /// How long the last chunk was: a microphone at a low sample rate gives fewer and longer ones.
+        public var lastChunkSeconds = 0.0
         public var lastLoudHostSeconds: Double?
         /// Anything above digital silence. A mic that gives none is off: a closed MacBook lid, say.
         public var lastSoundHostSeconds: Double?
-        /// The loudest sample of the last chunk, 0...1: how loud it is right now.
+        /// The loudest sample of the last chunk, 0...1.
         public var lastPeak: Float = 0
         /// How much of what was written is loud.
         public var sound = SoundAmount()
+
+        /// How loud it is right now: `lastPeak`, or 0 when nothing has come in for a moment. A chunk comes once
+        /// it is full, so the last one counts until the next is due, and a little longer.
+        func peak(at now: Double) -> Float {
+            guard let lastChunkHostSeconds, now - lastChunkHostSeconds < 2 * lastChunkSeconds + 0.3 else {
+                return 0
+            }
+            return lastPeak
+        }
     }
 
     /// A chunk whose loudest sample is over this is loud (-66 dB).
     private static let loudPeak: Float = 0.0005
+    /// One whose loudest sample is over this is more than digital silence.
+    private static let soundPeak: Float = 0.00001
 
     /// The audio can't be written any more (a full disk, say). Called once.
     public var onFailure: (@Sendable (String) -> Void)?
+    /// The first chunk that is more than digital silence came. Called once; set it before the first chunk.
+    var onFirstSound: (@Sendable () -> Void)?
     /// Set by `listen`. Only touched on `queue`.
     private var onWritten: (@Sendable (WrittenAudio) -> Void)?
 
@@ -34,7 +50,8 @@ public final class TrackWriter: @unchecked Sendable {
     private var timeline = TrackTimeline(sampleRate: TrackWriter.sampleRate)
     private var converter: AVAudioConverter?
     private var converterInputRate: Double = 0
-    private var stats = Stats(secondsWritten: 0, silencePadded: 0)
+    /// Changed only on `queue`. In a lock, so that whoever asks never waits for what is being written.
+    private let stats = OSAllocatedUnfairLock(initialState: Stats(secondsWritten: 0, silencePadded: 0))
     private var sound = SoundRuns(sampleRate: TrackWriter.sampleRate)
     private var failed = false
     /// After `finish`: a buffer still in flight from a capture thread is dropped, not written.
@@ -92,23 +109,45 @@ public final class TrackWriter: @unchecked Sendable {
         queue.async { self.write(chunk) }
     }
 
+    /// As far as it is written: a chunk that was just appended may not be in it yet.
     public var currentStats: Stats {
-        queue.sync { stats }
+        stats.withLock { $0 }
+    }
+
+    /// Writes the silence that is missing up to a time, for a source that gives nothing. Done as time passes,
+    /// there is little left to write once it is back or at Stop. One that goes on has nothing missing by then.
+    public func fill(toHostSeconds time: Double) {
+        queue.async {
+            guard !self.failed, !self.closed else {
+                return
+            }
+            self.pad(toHostSeconds: time)
+        }
     }
 
     /// Pads the end to the shared length and closes the file.
     public func finish(atHostSeconds time: Double) -> Stats {
         queue.sync {
             guard !closed else {
-                return stats
+                return currentStats
             }
-            let missing = timeline.finalPadding(atHostSeconds: time)
-            writeSilence(missing)
-            stats.silencePadded += Double(missing) / Self.sampleRate
-            stats.secondsWritten = timeline.secondsWritten
+            pad(toHostSeconds: time)
             file.close()
             closed = true
-            return stats
+            return currentStats
+        }
+    }
+
+    private func pad(toHostSeconds time: Double) {
+        let missing = timeline.fill(toHostSeconds: time)
+        guard missing > 0 else {
+            return
+        }
+        writeSilence(missing)
+        let written = timeline.secondsWritten
+        stats.withLock {
+            $0.silencePadded += Double(missing) / Self.sampleRate
+            $0.secondsWritten = written
         }
     }
 
@@ -116,16 +155,8 @@ public final class TrackWriter: @unchecked Sendable {
         guard !failed, !closed, let converted = convert(chunk.buffer) else {
             return
         }
-        stats.lastChunkHostSeconds = chunk.hostSeconds
-        let peak = chunk.peak
-        stats.lastPeak = peak
-        let isLoud = peak > Self.loudPeak
-        if isLoud {
-            stats.lastLoudHostSeconds = chunk.hostSeconds
-        }
-        if peak > 0.00001 {
-            stats.lastSoundHostSeconds = chunk.hostSeconds
-        }
+        // Before it is written: the silence of a gap ahead of it takes a moment, and its source is back already.
+        let isLoud = note(chunk)
         let frames = Int(converted.frameLength)
         switch timeline.place(frames: frames, atHostSeconds: chunk.hostSeconds) {
         case .drop:
@@ -137,7 +168,7 @@ public final class TrackWriter: @unchecked Sendable {
             return
         case .write(let silence):
             if silence > 0 {
-                stats.silencePadded += Double(silence) / Self.sampleRate
+                stats.withLock { $0.silencePadded += Double(silence) / Self.sampleRate }
                 logger.info("Gap of \(Double(silence) / Self.sampleRate, format: .fixed(precision: 2)) s filled")
             }
             writeSilence(silence)
@@ -154,7 +185,32 @@ public final class TrackWriter: @unchecked Sendable {
             writeBuffer(trimmed, isLoud: isLoud)
             tell(trimmed)
         }
-        stats.secondsWritten = timeline.secondsWritten
+        let written = timeline.secondsWritten
+        stats.withLock { $0.secondsWritten = written }
+    }
+
+    /// What a chunk tells about its source, whether it is written or not. True when it is loud.
+    private func note(_ chunk: AudioChunk) -> Bool {
+        let peak = chunk.peak
+        let isLoud = peak > Self.loudPeak
+        let hasSound = peak > Self.soundPeak
+        let isFirstSound = stats.withLock { stats in
+            let isFirst = hasSound && stats.lastSoundHostSeconds == nil
+            stats.lastChunkHostSeconds = chunk.hostSeconds
+            stats.lastChunkSeconds = Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate
+            stats.lastPeak = peak
+            if isLoud {
+                stats.lastLoudHostSeconds = chunk.hostSeconds
+            }
+            if hasSound {
+                stats.lastSoundHostSeconds = chunk.hostSeconds
+            }
+            return isFirst
+        }
+        if isFirstSound {
+            onFirstSound?()
+        }
+        return isLoud
     }
 
     /// After `timeline` placed it: the buffer ends where the track does.
@@ -198,7 +254,8 @@ public final class TrackWriter: @unchecked Sendable {
     private func writeBuffer(_ buffer: AVAudioPCMBuffer, isLoud: Bool = false) {
         if isLoud {
             sound.add(frames: Int64(buffer.frameLength), endingAt: timeline.framesWritten)
-            stats.sound = sound.amount
+            let amount = sound.amount
+            stats.withLock { $0.sound = amount }
         }
         do {
             try file.write(from: buffer)
