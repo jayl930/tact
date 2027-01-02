@@ -303,7 +303,7 @@ enum Spelling {
             guard let close = closest(of: readings), let ending = ending(of: close.text) else {
                 return nil
             }
-            return ending + close.particle + token.dropFirst(length)
+            return ending + close.particle + String(token.dropFirst(length))
         }
 
         /// What comes after the word in a reading that sounds close to it: "올가나이즈님" is the word and "님", which
