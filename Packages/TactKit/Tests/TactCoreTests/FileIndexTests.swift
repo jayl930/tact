@@ -29,7 +29,7 @@ private final class Reads: Sendable {
 
     init() throws {
         index = FileIndex { [reads] file in
-            reads.add(file.lastPathComponent)
+            reads.add(file.name)
             return FileFinder.marks(in: file)
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

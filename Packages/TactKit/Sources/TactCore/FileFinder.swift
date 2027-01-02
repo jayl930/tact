@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -93,34 +94,48 @@ public enum FileFinder {
     }
 
     /// The hidden lines in a file, or nil when it can't be read. Tact writes them at its very end, so the rest of its
-    /// files isn't read, only of others and of one with something added under it.
-    static func marks(in file: URL) -> Set<String>? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else {
+    /// files isn't read, only of others, of one with something added under it, and of one that isn't as long any more
+    /// as the walk saw it.
+    static func marks(in file: FolderWalk.File) -> Set<String>? {
+        let descriptor = open(file.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else {
             return nil
         }
-        defer { try? handle.close() }
-        do {
-            let size = try handle.seekToEnd()
-            let start = size > 256 ? size - 256 : 0
-            try handle.seek(toOffset: start)
-            let end = try handle.readToEnd() ?? Data()
-            // It may begin in the middle of a letter.
-            let marks = marks(in: end.drop { $0 & 0xC0 == 0x80 })
-            guard marks.isEmpty, start > 0 else {
-                return marks
+        defer { close(descriptor) }
+        let length = min(file.facts.size, 256), start = file.facts.size - length
+        // One more than there should be, so that a file that grew shows.
+        let atEnd: Set<String>? = withUnsafeTemporaryAllocation(byteCount: length + 1, alignment: 1) { end in
+            guard pread(descriptor, end.baseAddress, end.count, off_t(start)) == length else {
+                return nil
             }
-            try handle.seek(toOffset: 0)
-            var whole = try handle.read(upToCount: Int(start)) ?? Data()
-            whole.append(end)
-            return self.marks(in: whole)
-        } catch {
-            return nil
+            return marks(in: UnsafeRawBufferPointer(rebasing: end[..<length]))
+        }
+        if let atEnd, start == 0 || !atEnd.isEmpty {
+            return atEnd
+        }
+        return whole(descriptor)?.withUnsafeBytes { marks(in: $0) }
+    }
+
+    /// An open file from its beginning, which is where `pread` leaves it, to where it ends now. Nil when it can't be read.
+    private static func whole(_ descriptor: Int32) -> [UInt8]? {
+        withUnsafeTemporaryAllocation(byteCount: 65_536, alignment: 1) { part in
+            var text: [UInt8] = []
+            while true {
+                let count = read(descriptor, part.baseAddress, part.count)
+                guard count > 0 else {
+                    return count == 0 ? text : nil
+                }
+                text.append(contentsOf: part[..<count])
+            }
         }
     }
 
-    private static func marks(in text: Data) -> Set<String> {
-        // Most files have none, and looking through the bytes is far faster than making text of them.
-        guard text.range(of: Data("<!-- tact-".utf8)) != nil, let text = String(bytes: text, encoding: .utf8) else {
+    private static func marks(in text: UnsafeRawBufferPointer) -> Set<String> {
+        // Most files have none, and looking through the bytes is far faster than making text of them. The text begins
+        // at the first line: what is above may begin in the middle of a letter.
+        let line: StaticString = "<!-- tact-"
+        guard let all = text.baseAddress, let first = memmem(all, text.count, line.utf8Start, line.utf8CodeUnitCount),
+              let text = String(bytes: text[(UnsafeRawPointer(first) - all)...], encoding: .utf8) else {
             return []
         }
         return Set(text.matches(of: #/<!-- tact-(?:summary-)?id: [0-9a-f\-]{36} -->/#).map { String($0.output) })

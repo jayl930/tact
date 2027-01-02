@@ -18,10 +18,10 @@ actor FileIndex {
     /// The folders to go through in the next look, and that look, while it hasn't begun.
     private var asked: Set<String> = []
     private var next: Task<[String: [URL]], Never>?
-    private let read: @Sendable (URL) -> Set<String>?
+    private let read: @Sendable (FolderWalk.File) -> Set<String>?
 
     /// `read` gives the hidden lines in a file, or nil when it can't be read: then the next look tries it again.
-    init(read: @escaping @Sendable (URL) -> Set<String>? = FileFinder.marks(in:)) {
+    init(read: @escaping @Sendable (FolderWalk.File) -> Set<String>? = FileFinder.marks(in:)) {
         self.read = read
     }
 
@@ -38,12 +38,13 @@ actor FileIndex {
         return await look.value
     }
 
-    /// Without a pause from here to the end: whoever asks meanwhile waits for the actor, and finds no `next`.
+    /// Without a pause from here to the end: whoever asks meanwhile waits for the actor, and finds no `next`. All of it
+    /// is on one thread for the same reason, and nothing in it brings a file or a folder from the cloud.
     private func begin() -> [String: [URL]] {
-        let folders = asked.sorted().map { URL(fileURLWithPath: $0) }
+        let folders = asked.sorted()
         asked = []
         next = nil
-        return look(through: FileFinder.roots(for: folders))
+        return withoutDownloads { look(through: FileFinder.roots(for: folders.map { URL(fileURLWithPath: $0) })) }
     }
 
     private func look(through roots: [URL]) -> [String: [URL]] {
@@ -73,7 +74,7 @@ actor FileIndex {
             }
             let last = old[file.name]
             // What macOS hands out for each file that is read would otherwise stay in memory until the whole walk is over.
-            guard let marks = last?.facts == file.facts ? last?.marks : autoreleasepool(invoking: { read(file.url) }) else {
+            guard let marks = last?.facts == file.facts ? last?.marks : autoreleasepool(invoking: { read(file) }) else {
                 return
             }
             new[file.name] = Entry(facts: file.facts, marks: marks)

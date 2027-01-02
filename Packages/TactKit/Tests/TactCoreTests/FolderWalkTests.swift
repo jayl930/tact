@@ -46,8 +46,9 @@ import Testing
 
     private func walked(_ folder: URL) -> [[UInt8]: FileFacts] {
         var files: [[UInt8]: FileFacts] = [:]
+        let real = realPath(of: folder)
         FolderWalk(root: folder).forEach { file in
-            #expect(file.url.path.hasPrefix(folder.path + "/"))
+            #expect(real.map { file.url.path.hasPrefix($0 + "/") } == true)
             // The index keeps the folder and the name; who looks for a file gets the address.
             #expect(place(file.folder + file.name) == place(file.url.path))
             #expect(!file.name.contains("/") && file.folder.hasSuffix("/"))
@@ -55,6 +56,15 @@ import Testing
             #expect(twice == nil)
         }
         return files
+    }
+
+    /// Without links above it: a Mac's temporary folder is given as /var and is in /private/var.
+    private func realPath(of folder: URL) -> String? {
+        guard let path = realpath(folder.path, nil) else {
+            return nil
+        }
+        defer { free(path) }
+        return String(cString: path)
     }
 
     private func names(_ folder: URL) -> [String] {
@@ -133,6 +143,21 @@ import Testing
         #expect(compare(root.appendingPathComponent("Link")) == 0)
     }
 
+    /// The path a file is found under is the one the library keeps for it.
+    @Test func aRootBehindALinkIsWalkedWhereItReallyIs() throws {
+        try write("Real/Notes/a.md")
+        try FileManager.default.createSymbolicLink(atPath: root.appendingPathComponent("Alias").path, withDestinationPath: "Real")
+        let notes = root.appendingPathComponent("Alias/Notes")
+        let real = try #require(realPath(of: root)) + "/Real/Notes/a.md"
+        var found: [String] = []
+        FolderWalk(root: notes).forEach { found.append($0.url.path) }
+        #expect(found == [real])
+        // Foundation on Linux keeps the path it was given.
+        #if os(macOS)
+        #expect(PlainWalk.files(under: notes).map(\.0.path) == [real])
+        #endif
+    }
+
     /// Who may read everything can't be kept out of a folder.
     @Test(.enabled(if: getuid() != 0)) func aFolderThatCannotBeReadIsSkipped() throws {
         for name in ["Before/a.md", "Closed/a.md", "Later/a.md", "z.md"] {
@@ -187,6 +212,17 @@ import Testing
         #expect(reads.withLock { $0 } == 200)
     }
 
+    /// Only the system can make such a file or folder, so this is what it says of one.
+    @Test func whatIsOnlyInTheCloudIsNotToBeRead() throws {
+        let file = try write("a.md")
+        var status = stat()
+        let answer = lstat(file.path, &status)
+        #expect(answer == 0)
+        #expect(!status.isOnlyInCloud && FileFacts(ofReadable: status) != nil)
+        status.st_flags |= UInt32(SF_DATALESS)
+        #expect(status.isOnlyInCloud && FileFacts(ofReadable: status) == nil)
+    }
+
     #if os(macOS)
     /// Hidden the way Finder does it, without a dot.
     @Test func whatIsHiddenByItsFlagIsSkipped() throws {
@@ -198,17 +234,6 @@ import Testing
         }
         #expect(names(root) == ["/a.md"])
         #expect(compare(root) == 1)
-    }
-
-    /// Only the system can make such a file, so this is what it says of one.
-    @Test func aFileThatIsOnlyInTheCloudIsNotToBeRead() throws {
-        let file = try write("a.md")
-        var status = stat()
-        let answer = lstat(file.path, &status)
-        #expect(answer == 0)
-        #expect(FileFacts(ofReadable: status) != nil)
-        status.st_flags |= UInt32(SF_DATALESS)
-        #expect(FileFacts(ofReadable: status) == nil)
     }
     #endif
 }

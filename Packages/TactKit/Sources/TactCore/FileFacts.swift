@@ -21,7 +21,7 @@ struct FileFacts: Equatable, Sendable {
     /// Nil for a file that isn't to be read: it is far larger than any Tact writes, or its content is only in iCloud or
     /// with another service, where reading it would download it, and the rest of the folder after it.
     init?(ofReadable status: stat) {
-        guard status.st_size < 4_000_000, status.st_flags & UInt32(SF_DATALESS) == 0 else {
+        guard status.st_size < 4_000_000, !status.isOnlyInCloud else {
             return nil
         }
         size = Int(status.st_size)

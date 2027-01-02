@@ -5,7 +5,8 @@ import Foundation
 /// with what the system says of it, so nothing is asked file by file.
 ///
 /// Hidden files and folders (.git, .obsidian, Obsidian's .trash) are left out, and so is what is in a package, which
-/// macOS shows as one file. Links are not followed. What can't be read is skipped without a word.
+/// macOS shows as one file. Links are not followed. What can't be read is skipped without a word, and so is a folder
+/// whose list of files is only in the cloud: none of its files can be on this Mac.
 struct FolderWalk {
     struct File {
         /// The path of the folder it is in, with a slash at the end.
@@ -13,10 +14,12 @@ struct FolderWalk {
         let name: String
         let facts: FileFacts
 
+        var path: String { folder + name }
+
         /// Made from the bytes the disk has: an address made from a path may put the letters of a Korean name together
         /// in another way.
         var url: URL {
-            (folder + name).withCString { URL(fileURLWithFileSystemRepresentation: $0, isDirectory: false, relativeTo: nil) }
+            path.withCString { URL(fileURLWithFileSystemRepresentation: $0, isDirectory: false, relativeTo: nil) }
         }
     }
 
@@ -24,7 +27,7 @@ struct FolderWalk {
 
     /// In the order the disk has them. The root itself may be hidden or a package: someone chose it.
     func forEach(_ body: (File) -> Void) {
-        guard let start = strdup(root.path) else {
+        guard let start = realPath.flatMap({ strdup($0) }) else {
             return
         }
         defer { free(start) }
@@ -39,7 +42,8 @@ struct FolderWalk {
             let level = Int(entry.fts_level)
             switch Int32(entry.fts_info) {
             case FTS_D:
-                guard level == 0 || !Self.isHidden(entry) && !Self.isPackage(entry) else {
+                guard !entry.fts_statp.pointee.isOnlyInCloud,
+                      level == 0 || !Self.isHidden(entry) && !Self.isPackage(entry) else {
                     fts_set(walk, next, FTS_SKIP)
                     continue
                 }
@@ -57,6 +61,17 @@ struct FolderWalk {
                 continue
             }
         }
+    }
+
+    /// Where the system says the root is, which a link above it or macOS's own "/var" for "/private/var" hides. A file is
+    /// known by this path from when it is found. Nil when the root isn't a folder itself: a link in its place is not
+    /// followed.
+    private var realPath: String? {
+        var status = stat()
+        guard lstat(root.path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR else {
+            return nil
+        }
+        return (try? root.resourceValues(forKeys: [.canonicalPathKey]))?.canonicalPath ?? root.path
     }
 
     /// The end of its path. Not for the root, whose path may end with a slash.
