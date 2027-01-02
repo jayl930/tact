@@ -264,7 +264,7 @@ struct TranscriptDetail: View {
             listed.dropFirst(index + 1).first ?? listed.prefix(index).last
         }
         let left = deletions.delete(recording)
-        if library.recording(recording.id) == nil {
+        if library.row(recording.id) == nil {
             navigation.transcript = next
         }
         if let left {

@@ -255,7 +255,7 @@ extension PopoverModel {
 
     /// A new meeting has been recorded: the popover asks which it was. The recorder holds it meanwhile.
     func ask(about id: Recording.ID) {
-        guard let recording = app.library.recordings.first(where: { $0.id == id }) else {
+        guard let recording = app.library.row(id) else {
             return
         }
         asked = PopoverModel(app: app, asking: recording)
@@ -274,7 +274,7 @@ extension PopoverModel {
     /// The question the popover shows. It is over once nobody has used it for a while, or the recording is
     /// transcribed, asked for elsewhere or deleted.
     var question: PopoverModel? {
-        guard let asked, let id = asked.asking, let recording = app.library.recordings.first(where: { $0.id == id }),
+        guard let asked, let id = asked.asking, let recording = app.library.row(id),
               app.queue.held == id, recording.meetingID == nil, app.queue.canAnswer(recording), !app.recorder.isRecording else {
             return nil
         }
@@ -333,7 +333,7 @@ extension PopoverModel {
 
     /// These cards, or new ones when their recording was changed elsewhere since: they start as it is now.
     func caughtUp() -> PopoverModel {
-        guard let asking, let recording = app.library.recordings.first(where: { $0.id == asking }),
+        guard let asking, let recording = app.library.row(asking),
               askedRecording?.isBehind(recording) == true else {
             return self
         }

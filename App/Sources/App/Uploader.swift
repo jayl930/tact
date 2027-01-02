@@ -156,7 +156,7 @@ final class Uploader {
         guard let id = recordingID, copying == nil else {
             return nil
         }
-        switch library.recording(id)?.status {
+        switch library.row(id)?.status {
         case .done:
             recordingID = nil
             file = nil
@@ -166,7 +166,7 @@ final class Uploader {
             choice.others = nil
             return id
         case .failed:
-            error = library.recording(id)?.lastError
+            error = library.row(id)?.lastError
             recordingID = nil
             file = nil
         case nil, .waiting:

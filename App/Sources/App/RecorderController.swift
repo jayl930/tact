@@ -168,7 +168,7 @@ final class RecorderController {
 
     /// What the recording under way was renamed to in the window, since the popover last said what it is.
     var nameFromWindow: String? {
-        guard let id = recordingID, let filed, let title = library.recording(id)?.title, title != filed.title else {
+        guard let id = recordingID, let filed, let title = library.row(id)?.title, title != filed.title else {
             return nil
         }
         return title

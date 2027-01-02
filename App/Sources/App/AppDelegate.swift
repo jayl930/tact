@@ -206,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         statusItem?.endTyping()
+        window?.endTyping()
         guard let model, model.recorder.isRecording else {
             return .terminateNow
         }

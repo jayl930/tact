@@ -34,27 +34,27 @@ extension ProcessingQueue {
         guard changesResult, let result = state.result else {
             return
         }
-        try library.update(state.id) { $0.result = result }
-        defer { onChange?(state.id, false) }
+        let (gone, back) = voices(of: state, from: left, in: result, hasAudio: !recording.audioDeleted)
+        try library.update(state.id, removing: gone, adding: back) { $0.result = result }
         export(state.id, languageName: languageName)
-        try putBackVoices(of: state, from: left, in: result, hasAudio: !recording.audioDeleted)
+        onChange?(state.id, false)
     }
 
     /// What the change did to the voices learned from the note is taken back too: a sample it brought goes, one it took
     /// comes back, unless there is another of that person by now. One that was learned since for someone who isn't in
     /// the note any more was another's voice. Without the audio it can't be learned again, so then it stays, as
     /// when a speaker is named otherwise (`VoiceTeacher.named`).
-    private func putBackVoices(of state: NoteState, from left: NoteState, in result: MeetingResult, hasAudio: Bool) throws {
+    private func voices(of state: NoteState, from left: NoteState, in result: MeetingResult,
+                        hasAudio: Bool) -> (gone: [VoiceClip], back: [VoiceClip]) {
         let named = Set(result.speakers.compactMap(\.personID))
-        for clip in library.voiceClips where clip.recordingID == state.id && !state.clips.contains(clip) {
-            if left.clips.contains(clip) || hasAudio && !named.contains(clip.personID) {
-                try library.delete(clip)
-            }
+        let learned = library.voiceClips.filter { $0.recordingID == state.id }
+        let gone = learned.filter { clip in
+            !state.clips.contains(clip) && (left.clips.contains(clip) || hasAudio && !named.contains(clip.personID))
         }
-        for clip in state.clips where !left.clips.contains(clip) {
-            if library.person(clip.personID) != nil, !library.learnedVoice(of: clip.personID, from: state.id) {
-                try library.save(clip)
-            }
+        var known = Set(learned.filter { !gone.contains($0) }.map(\.personID))
+        let back = state.clips.filter { clip in
+            !left.clips.contains(clip) && library.person(clip.personID) != nil && known.insert(clip.personID).inserted
         }
+        return (gone, back)
     }
 }

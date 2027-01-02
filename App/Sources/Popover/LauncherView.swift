@@ -102,8 +102,7 @@ struct LauncherView: View {
                     .transition(Motion.reveal)
             }
             // Comes and goes with the +, so the popover changes height once, as the recorder folds.
-            // The listed one, which has all the row shows: the whole one is read with its transcript.
-            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.recordings.first(where: { $0.id == id }) {
+            if !folded, !model.asksForMicrophone, let id = saved, let saved = library.row(id) {
                 SavedRow(recording: saved)
                     .background(Palette.background)
                     .padding(.top, -4)
