@@ -35,7 +35,12 @@ struct AnswerStream: Sendable {
     func read<Bytes: AsyncSequence>(_ bytes: Bytes, silence: Silence, stop: @escaping @Sendable () -> Void) async throws -> Data
         where Bytes.Element == UInt8 {
         let newLine = UInt8(ascii: "\n")
-        var watch = Self.watch(silence, stop)
+        // One for the whole answer: it follows the silence as that is put off, and as it gets shorter.
+        let watch = Task {
+            if await silence.lasted() {
+                stop()
+            }
+        }
         defer { watch.cancel() }
         var writes = false
         var answer = Data()
@@ -58,9 +63,6 @@ struct AnswerStream: Sendable {
                 case .text:
                     writes = true
                     silence.isBroken(for: pause)
-                    // The first one waits for an end that may be much later than the new one.
-                    watch.cancel()
-                    watch = Self.watch(silence, stop)
                 case .end:
                     return answer
                 }
@@ -73,14 +75,6 @@ struct AnswerStream: Sendable {
         }
         return answer
     }
-
-    private static func watch(_ silence: Silence, _ stop: @escaping @Sendable () -> Void) -> Task<Void, Never> {
-        Task {
-            if await silence.lasted() {
-                stop()
-            }
-        }
-    }
 }
 
 /// The time since a model last got any further. It doesn't count while the Mac sleeps.
@@ -89,6 +83,17 @@ final class Silence: Sendable {
         var limit: Duration
         var end: SuspendingClock.Instant
         var isOver = false
+        /// Sleeps until `end` for the one who waits in `lasted`.
+        var wait: Task<Void, Never>?
+
+        /// When it will have lasted long enough, as things are now; nil when it has.
+        mutating func nextEnd(at now: SuspendingClock.Instant) -> SuspendingClock.Instant? {
+            guard end <= now else {
+                return end
+            }
+            isOver = true
+            return nil
+        }
     }
 
     private let state: Mutex<State>
@@ -103,20 +108,28 @@ final class Silence: Sendable {
 
     /// The model got further. The next silence may last as long as this one, or for another `limit`.
     func isBroken(for limit: TimeInterval? = nil, at now: SuspendingClock.Instant = SuspendingClock().now) {
-        state.withLock { state in
+        let wait = state.withLock { state -> Task<Void, Never>? in
             if let limit {
                 state.limit = .seconds(limit)
             }
+            let before = state.end
             state.end = now.advanced(by: state.limit)
+            // Who sleeps until a later end finds the new one on waking. An earlier one would be slept through.
+            return state.end < before ? state.wait : nil
         }
+        wait?.cancel()
     }
 
-    /// Waits until it has lasted for the whole limit. False when nobody listens any more.
+    /// Waits until it has lasted for the whole limit, however often that is put off or made shorter meanwhile. False
+    /// when nobody listens any more.
     func lasted() async -> Bool {
-        while let end = nextEnd() {
-            do {
-                try await Task.sleep(until: end, clock: SuspendingClock())
-            } catch {
+        while let wait = nextWait() {
+            await withTaskCancellationHandler {
+                await wait.value
+            } onCancel: {
+                wait.cancel()
+            }
+            if Task.isCancelled {
                 return false
             }
         }
@@ -125,12 +138,22 @@ final class Silence: Sendable {
 
     /// When it will have lasted long enough, as things are now; nil when it has.
     func nextEnd(at now: SuspendingClock.Instant = SuspendingClock().now) -> SuspendingClock.Instant? {
-        state.withLock { state in
-            guard state.end <= now else {
-                return state.end
+        state.withLock { $0.nextEnd(at: now) }
+    }
+
+    /// A sleep until the end as it is now; nil when it has lasted long enough. Made and noted in one step, so an end
+    /// that gets earlier right after finds it.
+    private func nextWait() -> Task<Void, Never>? {
+        state.withLock { state -> Task<Void, Never>? in
+            guard let end = state.nextEnd(at: SuspendingClock().now) else {
+                state.wait = nil
+                return nil
             }
-            state.isOver = true
-            return nil
+            let wait = Task<Void, Never> {
+                _ = try? await Task.sleep(until: end, clock: SuspendingClock())
+            }
+            state.wait = wait
+            return wait
         }
     }
 }

@@ -142,7 +142,7 @@ extension KeyWatch {
     @Test func tellsOnceThatTheModifiersAreUp() {
         let both = Self.shift | Self.command
         var watch = KeyWatch(Self.option)
-        #expect(!watch.awaitRelease(of: both, now: both))
+        #expect(watch.awaitRelease(of: both, now: both) == false)
         #expect(watch.modifier(code: 56, flags: Self.command) == KeyWatch.Answer())
         #expect(watch.modifier(code: 55, flags: 0) == KeyWatch.Answer(isReleased: true))
         _ = watch.modifier(code: 55, flags: Self.command)
@@ -151,14 +151,14 @@ extension KeyWatch {
 
     @Test func modifiersThatAreUpAreNotWaitedFor() {
         var watch = KeyWatch(Self.option)
-        #expect(watch.awaitRelease(of: Self.shift, now: Self.command))
+        #expect(watch.awaitRelease(of: Self.shift, now: Self.command) == true)
         #expect(watch.modifier(code: 55, flags: 0) == KeyWatch.Answer())
     }
 
     /// The key that is let go may be the one that is held to talk: both are told.
     @Test func theKeyItselfCanBeWaitedFor() {
         var watch = pressed()
-        #expect(!watch.awaitRelease(of: Self.option.flag, now: Self.option.flag))
+        #expect(watch.awaitRelease(of: Self.option.flag, now: Self.option.flag) == false)
         #expect(watch.modifier(code: 61, flags: 0) == KeyWatch.Answer(signal: .letGo, isReleased: true))
     }
 
@@ -166,8 +166,8 @@ extension KeyWatch {
     @Test func theLastQuestionCounts() {
         var watch = pressed()
         let down = Self.option.flag | Self.shift
-        #expect(!watch.awaitRelease(of: down, now: down))
-        #expect(!watch.awaitRelease(of: Self.shift, now: down))
+        #expect(watch.awaitRelease(of: down, now: down) == false)
+        #expect(watch.awaitRelease(of: Self.shift, now: down) == false)
         #expect(watch.modifier(code: 56, flags: Self.option.flag).isReleased)
     }
 
@@ -190,28 +190,28 @@ extension KeyWatch {
 
     @Test func systemSettingsIsLeftForAnotherApp() {
         var settings = SettingsWatch(isInFront: false)
-        #expect(!settings.cameToFront(isSettings: false, isApp: true))
-        #expect(settings.cameToFront(isSettings: true, isApp: true))
+        #expect(settings.cameToFront(isSettings: false, isApp: true) == false)
+        #expect(settings.cameToFront(isSettings: true, isApp: true) == true)
         #expect(settings.isInFront)
-        #expect(settings.cameToFront(isSettings: false, isApp: true))
+        #expect(settings.cameToFront(isSettings: false, isApp: true) == true)
         #expect(!settings.isInFront)
     }
 
     /// It asks for the password first, and the permission goes only then.
     @Test func aPasswordPromptDoesntLeaveSystemSettings() {
         var settings = SettingsWatch(isInFront: true)
-        #expect(!settings.cameToFront(isSettings: false, isApp: false))
+        #expect(settings.cameToFront(isSettings: false, isApp: false) == false)
         #expect(settings.isInFront)
         // Back from it.
-        #expect(!settings.cameToFront(isSettings: true, isApp: true))
+        #expect(settings.cameToFront(isSettings: true, isApp: true) == false)
         #expect(settings.isInFront)
     }
 
     @Test func systemSettingsCanBeQuit() {
         var settings = SettingsWatch(isInFront: true)
-        #expect(settings.left())
+        #expect(settings.left() == true)
         #expect(!settings.isInFront)
-        #expect(!settings.left())
+        #expect(settings.left() == false)
     }
 
     // MARK: The end
