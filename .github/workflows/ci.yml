@@ -52,7 +52,8 @@ jobs:
           key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/TactKit/Package.swift') }}
           restore-keys: spm-${{ runner.os }}-
       - name: Test TactKit
-        run: swift test --package-path Packages/TactKit
+        # Temporary: one file per compiler process, to see which file Swift 6.3.3 crashes on.
+        run: swift test --package-path Packages/TactKit -Xswiftc -disable-batch-mode
       - name: Tools
         run: brew install xcodegen
       - name: Cache engine
