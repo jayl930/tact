@@ -86,7 +86,7 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
                 reply(nil, EngineError.unreadableReply)
             } catch {
                 logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
-                reply(nil, error.localizedDescription)
+                reply(nil, EngineError.reply(to: error))
             }
         }
     }

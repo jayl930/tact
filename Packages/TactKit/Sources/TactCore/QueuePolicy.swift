@@ -38,7 +38,7 @@ public enum QueuePolicy {
 
     /// After a failed attempt: retry with backoff, or give up and wait for the user. One that already
     /// had a transcript keeps it and is simply done again.
-    /// `final` errors (audio that can't be read) fail at once: another try would fail the same way.
+    /// `final` errors (`EngineError.isFinal`) fail at once: another try would fail the same way.
     public static func afterFailure(_ recording: Recording, error: String, final: Bool = false, now: Date) -> Recording {
         var copy = recording
         copy.lastError = error

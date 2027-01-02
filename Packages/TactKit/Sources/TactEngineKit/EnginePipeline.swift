@@ -44,7 +44,7 @@ public struct EnginePipeline: Sendable {
 
     func run(_ job: MeetingJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> MeetingResult {
         guard let transcriber else {
-            throw EngineError.failed("No transcriber available for this job.")
+            throw EngineError.permanent("No transcriber available for this job.")
         }
         var outputs: [TrackOutput] = []
         var speakersFailed = false

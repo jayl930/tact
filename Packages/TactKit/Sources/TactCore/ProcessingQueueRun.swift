@@ -93,7 +93,7 @@ extension ProcessingQueue {
             }
         }
         guard case .meeting(let meeting) = result else {
-            throw EngineError.failed("Unexpected engine result.")
+            throw EngineError.permanent("Unexpected engine result.")
         }
         return meeting
     }
@@ -194,7 +194,7 @@ extension ProcessingQueue {
         logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
         let now = now()
         let isLiveTextsDoing = (error as? EngineError) == .crashed && liveExplainsCrash()
-        let final = final || (error as? EngineError) == .unreadableAudio
+        let final = final || (error as? EngineError)?.isFinal == true
         var gaveUp = false
         write(id) {
             if isLiveTextsDoing {

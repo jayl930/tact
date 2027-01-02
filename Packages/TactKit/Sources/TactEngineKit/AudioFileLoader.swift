@@ -13,7 +13,7 @@ public struct AudioFileLoader: AudioLoading {
         let source = file.processingFormat
         guard let mono = Self.monoFormat(source.sampleRate), let target = Self.monoFormat(AudioSamples.sampleRate),
               let converter = AVAudioConverter(from: mono, to: target) else {
-            throw EngineError.failed("Unsupported audio format: \(path)")
+            throw EngineError.permanent("Unsupported audio format: \(path)")
         }
 
         let chunk: AVAudioFrameCount = 65_536

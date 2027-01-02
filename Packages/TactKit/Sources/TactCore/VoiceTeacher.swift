@@ -46,8 +46,8 @@ public final class VoiceTeacher {
     /// Copies an audio file and tells its length in seconds.
     @ObservationIgnored let copyAudio: @Sendable (_ from: URL, _ to: URL) async throws -> Double
     @ObservationIgnored private let currentLanguage: @MainActor () -> AppLanguage
-    /// The last lessons of each recording. The next one waits for them.
-    @ObservationIgnored private var lessons: [Recording.ID: Task<Void, Never>] = [:]
+    /// The last lessons of each recording, until they are over. The next one waits for them.
+    @ObservationIgnored private(set) var lessons: [Recording.ID: (turn: UUID, task: Task<Void, Never>)] = [:]
     /// The clear speech of the lines last asked about: the page over a transcript asks each time it is drawn.
     @ObservationIgnored private var measured: (segments: [Segment], speech: ClearSpeech)?
     @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "VoiceTeacher")
@@ -251,7 +251,7 @@ public final class VoiceTeacher {
             // What the engine says of the audio stays true. Anything else may go better another time.
             let unclear = switch error as? EngineError {
             case .noSpeech, .unclearVoice, .unreadableAudio: true
-            case .failed, .crashed, .cancelled, nil: false
+            case .failed, .permanent, .crashed, .cancelled, nil: false
             }
             troubles[key] = Trouble(kind: unclear ? .unclear : .failed, speech: speech)
         }
@@ -259,15 +259,21 @@ public final class VoiceTeacher {
 
     /// Until what was asked for so far in a transcript is learned. For tests.
     func finishLessons(of recording: Recording.ID) async {
-        await lessons[recording]?.value
+        await lessons[recording]?.task.value
     }
 
     private func afterLessons(of recording: Recording.ID, _ learn: @escaping @MainActor () async -> Void) {
-        let before = lessons[recording]
-        lessons[recording] = Task {
+        let before = lessons[recording]?.task
+        let turn = UUID()
+        let task = Task {
             await before?.value
             await learn()
+            // Unless others wait for this one by now.
+            if self.lessons[recording]?.turn == turn {
+                self.lessons[recording] = nil
+            }
         }
+        lessons[recording] = (turn, task)
     }
 
     /// Learns the voice of whoever the speaker is by now: they may have been named again while this waited.

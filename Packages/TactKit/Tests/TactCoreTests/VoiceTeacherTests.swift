@@ -277,6 +277,24 @@ private final class HearingEngine: Engine {
         #expect(engine.heard.count == 3)
     }
 
+    /// The next lesson waits for the last one, which is kept for that and no longer.
+    @Test func aLessonIsKeptOnlyUntilItIsOver() async throws {
+        let note = try note([(people[0], 5), (people[1], 4)])
+        engine.hold()
+        teacher.learn(0, in: note.id, as: people[0].id)
+        teacher.learn(1, in: note.id, as: people[1].id)
+        await waitUntilHeard()
+        engine.letGo()
+        engine.hold()
+        // The first is over, and the second is still the one to wait for.
+        await waitUntilHeard(2)
+        #expect(Array(teacher.lessons.keys) == [note.id])
+        engine.letGo()
+        await teacher.finishLessons(of: note.id)
+        #expect(teacher.lessons.isEmpty)
+        #expect(try states(of: note) == [.learned, .learned])
+    }
+
     @Test func aSecondVoiceOfTheSamePersonAddsNoSecondSample() async throws {
         let note = try note([(people[0], 5), (people[1], 4)])
         let page = TeachingSession(teacher: teacher)
