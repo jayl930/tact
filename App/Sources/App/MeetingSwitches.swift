@@ -28,11 +28,6 @@ final class MeetingSwitches {
         meeting(id)?.presentation ?? settings.presentation
     }
 
-    /// Live text is on somewhere, so the next recording may need it.
-    var usesLive: Bool {
-        !settings.liveTextOff && (settings.showsLive || library.meetings.contains(where: \.showsLive))
-    }
-
     func setShowsLive(_ isOn: Bool, in id: Meeting.ID?) {
         if var meeting = meeting(id) {
             meeting.showsLive = isOn

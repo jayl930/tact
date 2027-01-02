@@ -188,6 +188,17 @@ public final class LiveEngineClient: LiveEngine {
     }
 }
 
+extension LiveJob {
+    /// The id of a job that can't be read as a whole, because it comes from another version of Tact: enough to
+    /// tell its sender.
+    public static func id(in data: Data) -> UUID? {
+        struct Named: Decodable {
+            var id: UUID
+        }
+        return try? EngineCoding.decode(Named.self, from: data).id
+    }
+}
+
 private final class LiveSink: NSObject, EngineProgressReceiver, @unchecked Sendable {
     private weak var client: LiveEngineClient?
 

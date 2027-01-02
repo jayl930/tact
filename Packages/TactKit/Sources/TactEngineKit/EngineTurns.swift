@@ -1,10 +1,14 @@
 import Foundation
+import Synchronization
 
-/// Who uses the model next. It does one thing at a time: a piece of live text, which someone waits for,
-/// goes before the next part of a transcript, and what has begun is never interrupted.
-public final class EngineTurns: @unchecked Sendable {
-    public enum Kind: Sendable {
-        case live
+/// Who uses the model next. It does one thing at a time: a dictation, which someone waits for, goes before
+/// captions, and those before the next part of a transcript. Within a kind it goes by who came first, and what
+/// has begun is never interrupted.
+public final class EngineTurns: Sendable {
+    /// The most urgent first.
+    public enum Kind: Sendable, CaseIterable {
+        case typing
+        case captions
         case job
     }
 
@@ -12,9 +16,13 @@ public final class EngineTurns: @unchecked Sendable {
     /// transcript next to nothing.
     public static let chunksPerTurn = 8
 
-    private let condition = NSCondition()
-    private var isTaken = false
-    private var liveWaiting = 0
+    private struct State {
+        var isTaken = false
+        /// Each waits for its own signal, in the order they came.
+        var waiting: [Kind: [DispatchSemaphore]] = [:]
+    }
+
+    private let state = Mutex(State())
 
     public init() {}
 
@@ -26,37 +34,34 @@ public final class EngineTurns: @unchecked Sendable {
     }
 
     private func begin(_ kind: Kind) {
-        condition.lock()
-        defer { condition.unlock() }
-        switch kind {
-        case .live:
-            liveWaiting += 1
-            while isTaken {
-                condition.wait()
+        let turn = state.withLock { state -> DispatchSemaphore? in
+            guard state.isTaken else {
+                state.isTaken = true
+                return nil
             }
-            liveWaiting -= 1
-        case .job:
-            while isTaken || liveWaiting > 0 {
-                condition.wait()
-            }
+            let turn = DispatchSemaphore(value: 0)
+            state.waiting[kind, default: []].append(turn)
+            return turn
         }
-        isTaken = true
+        turn?.wait()
     }
 
+    /// Hands the turn to the next one. It stays taken meanwhile, so nobody who comes just then gets in between.
     private func end() {
-        condition.lock()
-        isTaken = false
-        // All of them: one alone could be a job that has to let live text go first.
-        condition.broadcast()
-        condition.unlock()
+        let next = state.withLock { state -> DispatchSemaphore? in
+            for kind in Kind.allCases where state.waiting[kind]?.isEmpty == false {
+                return state.waiting[kind]?.removeFirst()
+            }
+            state.isTaken = false
+            return nil
+        }
+        next?.signal()
     }
 
-    /// The parts a transcript is made in: all chunks at once, unless live text may want turns in between.
-    public static func parts<Chunk>(of chunks: [Chunk], shared: Bool) -> [ArraySlice<Chunk>] {
-        guard shared, !chunks.isEmpty else {
-            return [chunks[...]]
-        }
-        return stride(from: 0, to: chunks.count, by: chunksPerTurn).map {
+    /// The parts a transcript is made in, a turn each: dictations and captions can begin at any moment, and get
+    /// theirs in between.
+    public static func parts<Chunk>(of chunks: [Chunk]) -> [ArraySlice<Chunk>] {
+        stride(from: 0, to: chunks.count, by: chunksPerTurn).map {
             chunks[$0..<min($0 + chunksPerTurn, chunks.count)]
         }
     }

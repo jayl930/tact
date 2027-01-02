@@ -435,8 +435,6 @@ extension ProcessingQueue {
         public var words: [String]
         /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
         public var usesHotwords: Bool
-        /// Live text can be made while a transcription runs, so that lets a recording meanwhile have its turns.
-        public var isLiveOn: Bool
 
         public init(
             modelID: String,
@@ -445,8 +443,7 @@ extension ProcessingQueue {
             languageName: @escaping @Sendable (String) -> String,
             terms: TermReplacements = TermReplacements(),
             words: [String] = [],
-            usesHotwords: Bool = false,
-            isLiveOn: Bool = false
+            usesHotwords: Bool = false
         ) {
             self.modelID = modelID
             self.modelDirectory = modelDirectory
@@ -455,7 +452,6 @@ extension ProcessingQueue {
             self.terms = terms
             self.words = words
             self.usesHotwords = usesHotwords
-            self.isLiveOn = isLiveOn
         }
     }
 }

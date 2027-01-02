@@ -126,9 +126,7 @@ final class AppModel {
             languageName: { Languages.name($0) },
             terms: settings.glossary.replacements,
             words: settings.glossary.words,
-            usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords,
-            // Somebody who types by voice may do it at any moment, and doesn't wait for a long transcript.
-            isLiveOn: makesText(settings, neuralEngine, isShown: switches.usesLive) || settings.typesByVoice
+            usesHotwords: ModelCatalog.info(settings.modelID).usesHotwords
         )
     }
 
@@ -159,9 +157,11 @@ final class AppModel {
 
     /// New or removed models, and the Neural Engine once it is prepared, let waiting recordings start.
     private func connectModels() {
-        let modelsChanged = { [weak queue, weak neuralEngine] in
+        let modelsChanged = { [weak queue, weak neuralEngine, weak liveCapture] in
             queue?.kick()
             neuralEngine?.prepare()
+            // A recording that began without a model. One that is being prepared now comes by `onChange` below.
+            liveCapture?.follow()
         }
         models.onChange = modelsChanged
         settings.onModelChange = modelsChanged
