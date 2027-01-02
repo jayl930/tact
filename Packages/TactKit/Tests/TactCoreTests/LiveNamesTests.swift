@@ -141,6 +141,20 @@ import TactEngineKit
         #expect(talk.lines.lines.map(\.track) == [.mic, .system])
     }
 
+    /// A voice counts from the first of the lines it still has.
+    @Test func aVoiceWhoseFirstLineWasAnEchoComesLater() {
+        var talk = talk(.inPerson)
+        talk.name(voice(.mic, 0), minsu)
+        talk.name(voice(.mic, 1), user)
+        talk.add(line(0.2, voice(.mic, 0), Self.remoteText))
+        talk.add(line(20, voice(.mic, 1)))
+        talk.add(line(40, voice(.mic, 0)))
+        talk.add(line(0, voice(.system, 0), Self.remoteText))
+        #expect(talk.labels == [.number(1), .me, .named("김민수")])
+        talk.people = []
+        #expect(talk.labels == [.number(1), .number(2), .number(3)])
+    }
+
     // MARK: The microphone
 
     @Test func onlineTheMicIsMe() {
@@ -214,7 +228,8 @@ import TactEngineKit
         talk.tell(voice(.mic, 0), mixed)
         #expect(talk.labels == [.me])
         // The other side's line shortens it, from the line as it came.
-        talk.add(LiveLine(track: .system, start: 9.8, end: 12.5, text: "보고서를 보내 드리겠습니다", speaker: voice(.system, 0)))
+        talk.add(LiveLine(track: .system, start: 9.8, end: 12.5, text: "보고서를 보내 드리겠습니다", wordStarts: [9.8, 10.9, 11.4],
+                          speaker: voice(.system, 0)))
         #expect(talk.lines.lines.last?.text == "저희는 내일 확인할게요")
         #expect(talk.labels == [.number(1), .me])
     }

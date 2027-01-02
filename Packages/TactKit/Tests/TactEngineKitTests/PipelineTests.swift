@@ -271,7 +271,7 @@ struct FakeDiarizer: Diarizer {
 
     /// With word times, the other side's words at the start of such a line go and the room's stay.
     @Test func dropsTheOtherSidesWordsAtTheStartOfALine() {
-        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다")]
+        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다", wordStarts: [0, 1, 1.9, 2.7, 3.1])]
         let words = ["금요일에", "다시", "확인하겠습니다", "그럼", "제가", "회의실을", "잡아", "둘게요"]
         let starts = [2.0, 2.8, 3.2, 5.0, 5.4, 5.8, 6.4, 6.8]
         let mic = [Utterance(start: 2, end: 7.5, text: words.joined(separator: " "), wordStarts: starts)]
@@ -281,7 +281,7 @@ struct FakeDiarizer: Diarizer {
 
     /// Someone in the room who talks over the other side with other words keeps every word.
     @Test func keepsOtherWordsSaidOverTheOtherSide() {
-        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다")]
+        let system = [Utterance(start: 0, end: 4, text: "문제가 있으면 금요일에 다시 확인하겠습니다", wordStarts: [0, 1, 1.9, 2.7, 3.1])]
         let mic = [Utterance(start: 2, end: 7.5, text: "잠깐만요 그건 제가 정리해서 보내 드릴게요", wordStarts: [2, 2.6, 3.1, 5, 5.8, 6.5])]
         #expect(EchoFilter.dropEchoes(mic: mic, system: system) == mic)
     }
@@ -289,7 +289,7 @@ struct FakeDiarizer: Diarizer {
     /// The pairs of letters in a few English words are nearly all somewhere in a long sentence.
     @Test func keepsAShortEnglishLineSaidOverALongOne() {
         let remote = "Today, the only insects that cannot fold back their wings are dragonflies and mayflies."
-        let system = [Utterance(start: 932.17, end: 936.52, text: remote)]
+        let system = [Utterance(start: 932.17, end: 936.52, text: remote, wordStarts: (0..<14).map { 932.17 + Double($0) * 0.31 })]
         let mic = [
             Utterance(start: 933.01, end: 934.37, text: "Care to see the data.", wordStarts: [933.01, 933.3, 933.4, 933.7, 933.8]),
             Utterance(start: 934.4, end: 935.6, text: "I hear that too.", wordStarts: [934.4, 934.5, 934.8, 935.1]),
@@ -300,7 +300,7 @@ struct FakeDiarizer: Diarizer {
     /// Heard through the speakers, some of the words come out wrong.
     @Test func dropsAnEnglishEcho() {
         let remote = "Today, the only insects that cannot fold back their wings are dragonflies and mayflies."
-        let system = [Utterance(start: 0, end: 5, text: remote)]
+        let system = [Utterance(start: 0, end: 5, text: remote, wordStarts: (0..<14).map { Double($0) * 0.3 })]
         let words = ["The", "only", "insect", "that", "can", "fold", "back", "the", "wings"]
         let starts = words.indices.map { 0.6 + Double($0) * 0.3 }
         let timed = Utterance(start: 0.6, end: 3.6, text: words.joined(separator: " "), wordStarts: starts)
