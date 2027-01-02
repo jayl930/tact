@@ -33,6 +33,9 @@ jobs:
         run: |
           /usr/bin/sqlite3 --version
           swift test --package-path Packages/TactKit --filter 'TactCoreTests|TactAudioTests'
+      - name: Where the tests crashed
+        if: failure()
+        run: scripts/ci/crash-report.py
 
   # Tests and the app build share one macOS job. Most of CI's wall time is waiting for a hosted
   # macOS runner (often ~10 min, sometimes never), so asking for one runner instead of two halves
@@ -53,6 +56,9 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
       - name: Test TactKit
         run: swift test --package-path Packages/TactKit
+      - name: Where the tests crashed
+        if: failure()
+        run: scripts/ci/crash-report.py
       - name: Tools
         run: brew install xcodegen
       - name: Cache engine
