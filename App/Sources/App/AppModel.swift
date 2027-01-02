@@ -221,7 +221,7 @@ final class AppModel {
         summarizer.glossary = { [settings] in settings.glossary.words }
         // A model on this Mac takes the memory and the GPU that a recording and its transcript need.
         summarizer.macIsFree = { [weak recorder, weak queue] in
-            recorder?.isRecording != true && queue?.current == nil
+            recorder?.isRecording != true && queue?.working == nil
         }
         summarizer.isTranscribing = { [weak queue] in queue?.current?.recordingID == $0 }
         summarizer.transcriptFileName = { [weak queue] recording, languageName in

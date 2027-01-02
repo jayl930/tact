@@ -10,39 +10,30 @@ extension ProcessingQueue {
         case transcribed
         /// It was stopped or deleted, or it failed.
         case over
-        /// It hasn't begun, since the library can't be written for now: it is still next.
-        case waits
     }
 
-    /// Transcribes one recording and saves what came of it.
-    func process(_ id: Recording.ID, context: Context) async -> Ending {
-        guard let recording = library.recording(id) else {
-            return .over
-        }
-        let marked = attempt {
+    /// Marks a recording as the one being transcribed. Nothing has begun unless the library takes that.
+    func begin(_ id: Recording.ID) -> Writing {
+        attempt {
             try library.update(id) {
                 $0.status = .processing
                 $0.attempts += 1
                 $0.lastError = nil
             }
         }
-        switch marked {
-        case .done:
-            break
-        case .waits:
-            return .waits
-        case .refused(let reason):
-            refused.insert(id)
-            onFailure?(id, reason)
+    }
+
+    /// Transcribes a recording that has begun, and saves what came of it.
+    func process(_ id: Recording.ID, context: Context) async -> Ending {
+        defer { current = nil }
+        guard let recording = library.recording(id) else {
             return .over
         }
-        current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
-        defer { current = nil }
 
         let named = namedVoices(in: recording)
         let expected = library.expectedPeople(in: recording)
         do {
-            var meeting = try await transcribe(job(for: recording, expected: expected, named: named, context: context))
+            var meeting = try await transcribe(job(for: recording, expected: expected, named: named, context: context), of: id)
             // Stopped just as the engine was done: still a stop.
             try Task.checkCancellation()
             for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
@@ -84,18 +75,25 @@ extension ProcessingQueue {
     }
 
     /// Keeps the Mac awake for as long as the engine works.
-    private func transcribe(_ job: EngineJob) async throws -> MeetingResult {
+    private func transcribe(_ job: EngineJob, of id: Recording.ID) async throws -> MeetingResult {
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         let result = try await engine.run(job) { [weak self] progress in
             Task { @MainActor in
-                self?.current?.progress = progress
+                self?.show(progress, of: id)
             }
         }
         guard case .meeting(let meeting) = result else {
             throw EngineError.permanent("Unexpected engine result.")
         }
         return meeting
+    }
+
+    /// How far the work on a recording is. Told late, another one can be under way, or none.
+    func show(_ progress: EngineProgress, of id: Recording.ID) {
+        if current?.recordingID == id {
+            current?.progress = progress
+        }
     }
 
     /// The voices the user named in the transcript being replaced, so transcribing again keeps the names.

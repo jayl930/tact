@@ -12,7 +12,11 @@ public final class ProcessingQueue {
         public var progress: EngineProgress
     }
 
+    /// How far the recording that is being transcribed is, to show. It comes and goes together with `working`.
     public internal(set) var current: Current?
+    /// The recording the worker is on. It goes from one to the next in one step while another is due, so nil means that
+    /// nothing is being transcribed, nor about to be.
+    public internal(set) var working: Recording.ID?
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
     @ObservationIgnored public var appLanguage: AppLanguage = .english
@@ -48,8 +52,6 @@ public final class ProcessingQueue {
     @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let removeFile: @Sendable (URL) throws -> URL?
     @ObservationIgnored var worker: Task<Void, Never>?
-    /// The recording the worker is on, set as soon as it starts (before `current`).
-    @ObservationIgnored var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
     /// How long the user is asked about a recording, in seconds after they last did something at the question.
     @ObservationIgnored public var answerTime = 180.0
@@ -208,21 +210,33 @@ public final class ProcessingQueue {
             scheduleRetryWake()
             return
         }
-        working = next.id
+        switch begin(next.id) {
+        case .done:
+            work(on: next.id, context)
+        case .waits:
+            // It is still next.
+            kick(after: saveWait)
+        case .refused(let reason):
+            refused.insert(next.id)
+            onFailure?(next.id, reason)
+            kick()
+        }
+    }
+
+    private func work(on id: Recording.ID, _ context: Context) {
+        working = id
+        current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
         worker = Task { [weak self] in
-            let ending = await self?.process(next.id, context: context)
+            let ending = await self?.process(id, context: context)
             guard let self, let ending else {
                 return
             }
+            // In one step: whoever goes by `working` or `current` sees no moment without work while another one is due.
             worker = nil
             working = nil
-            if ending == .waits {
-                kick(after: saveWait)
-            } else {
-                kick()
-            }
+            kick()
             if ending == .transcribed {
-                await writeFile(of: next.id, languageName: context.languageName)
+                await writeFile(of: id, languageName: context.languageName)
             }
         }
     }
