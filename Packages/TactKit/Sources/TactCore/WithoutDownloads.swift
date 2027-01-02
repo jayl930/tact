@@ -1,7 +1,8 @@
 import Darwin
 
-/// Does `body` without bringing anything from iCloud or another service to this Mac. What is only there fails to open
-/// (EDEADLK) instead, a file as well as the list of what is in a folder, whatever the system said of it a moment before.
+/// Does `body` without bringing anything from iCloud or another service to this Mac, whatever the system said of a file
+/// a moment before. A file that is only there still opens, and reading it fails (EDEADLK); so does listing a folder
+/// whose list of files is only there.
 ///
 /// The system keeps this for each thread. `body` can't wait for anything, so it ends on the thread it began on, and no
 /// one else's work on that thread comes in between.

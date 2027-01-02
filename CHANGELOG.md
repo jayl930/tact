@@ -43,6 +43,7 @@ The notes of a version are also what people see when Tact offers the update.
 
 - On return also starts when the display wakes or you unlock the Mac, not only when the Mac wakes from sleep.
 - When a recording can't be transcribed after three tries, a notification says so.
+- A recording that can never be transcribed, such as one in an audio format Tact can't read, says so right away instead of after three tries.
 - When the disk is full, a finished transcript is kept and saved as soon as there is room, and a notification says so.
 - A note says when one side of the conversation is missing because its audio file couldn't be read. Transcribing again never replaces a transcript with one that lacks a side or the speakers you named.
 - With the Neural Engine model, transcribing a recording takes about 1.5 GB less memory at its busiest moment.
@@ -67,6 +68,8 @@ The notes of a version are also what people see when Tact offers the update.
 - Tact stays quick while it saves a long transcript, adds notes to the search index or searches: the list and the open note no longer wait for that.
 - Search starts as you type, without a short wait first.
 - Looking for a note's file that was moved outside Tact reads only the files that are new or changed since the last look, and a file that came back is found right away.
+- Looking through folders with very many files for a note's file is much faster: with 100,000 files it took 7 seconds the first time and 5 after that, and now takes under 2 seconds and 0.1. It never downloads files that are only in iCloud or another cloud service.
+- When a drive with a notes folder is connected again, the files Tact couldn't write there are written right away.
 - When a folder is chosen again at its new place, it and its notes' files are saved together, and a failure says so instead of leaving half of them.
 - Replace all keeps what follows the word: correcting 올가나이즈 to 올거나이즈 no longer turns 올거나이즈님 into 올거나이즈.
 - Saving a long transcript with many glossary words, and finding a corrected word elsewhere in it, is much faster.
@@ -80,6 +83,7 @@ The notes of a version are also what people see when Tact offers the update.
 - A plugin that worked stays on when a test fails only because of the connection, a usage limit or the time.
 - AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
 - Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
+- An Ollama summary makes room the moment you start recording or a transcription starts, and goes on when the Mac is free again.
 - While a summary is made in parts, the note says which step it is at.
 - A summary that is still being written is no longer stopped by a time limit, however slow the model or long the meeting. Only a model that stops writing is given up.
 - A summary that broke off halfway is never saved as if it were whole, and a long Claude Code summary written in more than one go is saved whole.
@@ -112,6 +116,7 @@ The notes of a version are also what people see when Tact offers the update.
 ### Everywhere
 
 - A change that can't be saved says so instead of getting lost, and text you were typing stays.
+- Tact opens even when the disk is completely full, and saves what it kept as soon as there is room.
 - Clicking a notification about a failed transcription or summary opens that note.
 - In the main window too, Esc first ends a Korean syllable you are typing, and only then cancels.
 - A Korean syllable you haven't finished typing is kept when you click a button, close a window or quit.
