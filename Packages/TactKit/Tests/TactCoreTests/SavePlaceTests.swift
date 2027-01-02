@@ -45,7 +45,7 @@ import TactEngineKit
             try library.save(meeting)
         }
         var recording = Recording(title: "Standup", meetingID: meeting?.id, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
             segments: [Segment(start: 0, end: 1, text: "hello", speaker: 0, track: .mic)],
@@ -389,7 +389,7 @@ import TactEngineKit
             }
             for (row, id) in zip(rows, recordings) {
                 var recording = Recording(id: id, title: "Old", meetingID: row.meeting.map { meetings[$0] }, startedAt: Date(),
-                                          mode: .inPerson, language: "en", folderID: row.folder?.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                          mode: .inPerson, language: "en", folderID: row.folder?.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                           hasSystemTrack: false)
                 recording.status = .done
                 recording.hasTranscript = true

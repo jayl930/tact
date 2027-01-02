@@ -74,7 +74,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     @Test func transcribesAndExportsMarkdown() async throws {
         let (library, folder) = try makeLibrary()
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
@@ -92,7 +92,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     @Test func aPreparedEncoderReachesTheJob() async throws {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                          folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let engine = FakeEngine()
@@ -107,7 +107,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
     @Test func failedJobIsRetriedLater() async throws {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                          folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: FakeEngine(fail: true)) {
@@ -155,7 +155,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
 
     func queuedRecording(in library: Library, title: String = "Standup") throws -> Recording {
         var recording = Recording(title: title, meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         return recording
@@ -480,7 +480,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
         let recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko",
-                          folderID: nil, attendeeIDs: [me.id, minsu.id, UUID()], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: nil, attendeeIDs: [me.id, minsu.id, UUID()], audioDirectory: "/nowhere", hasSystemTrack: false)
         #expect(queue.hotwords(attendees: recording.attendeeIDs) == ["김민수"])
         // The glossary's words come after, once each.
         #expect(queue.hotwords(attendees: recording.attendeeIDs, words: ["올거나이즈", "김민수"]) == ["김민수", "올거나이즈"])
@@ -495,7 +495,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let library = Library(db: db)
         let recordings = [20.0, 30, 10].map {
             Recording(title: "\($0)", meetingID: nil, startedAt: Date(timeIntervalSince1970: $0), mode: .online, language: "ko",
-                      folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                      folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         }
         for recording in recordings {
             try library.save(recording)
@@ -555,7 +555,7 @@ extension ProcessingQueueTests {
     @Test func anAutomaticLanguageIsReadFromTheTranscript() async throws {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: SpokenLanguage.auto,
-                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let engine = FakeEngine(text: "오늘 회의에서는 다음 분기 예산을 먼저 이야기하고 일정을 정하겠습니다.")
@@ -580,7 +580,7 @@ extension ProcessingQueueTests {
     func wordsFromTheOtherSideMakeItOnline(_ track: TrackKind, _ mode: MeetingMode, _ title: String) async throws {
         let (library, _) = try makeLibrary()
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+                          folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: true)
         recording.modePicked = false
         recording.status = .queued
         try library.save(recording)

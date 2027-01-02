@@ -276,7 +276,7 @@ private func result(_ segments: [Segment]) -> MeetingResult {
 
     @Test func aRecordingEndsWhenStopWasPressed() {
         var recording = Recording(title: "t", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko",
-                                  folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         #expect(recording.end == nil)
         recording.status = .done
         recording.duration = 600
@@ -332,7 +332,7 @@ private func result(_ segments: [Segment]) -> MeetingResult {
 @Suite struct FavoriteTests {
     private func makeRecording(folder: UUID? = nil, meeting: UUID? = nil, people: [UUID] = []) -> Recording {
         Recording(title: "t", meetingID: meeting, startedAt: Date(), mode: .inPerson, language: "ko",
-                  folderID: folder, attendeeIDs: people, audioDirectory: "/tmp", hasSystemTrack: false)
+                  folderID: folder, attendeeIDs: people, audioDirectory: "/nowhere", hasSystemTrack: false)
     }
 
     @Test func everythingPickedHasToMatch() {

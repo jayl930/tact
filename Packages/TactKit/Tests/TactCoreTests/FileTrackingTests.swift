@@ -37,7 +37,7 @@ private final class Removed: @unchecked Sendable {
         try library.seedIfEmpty()
         try library.save(Folder(name: "Transcripts", path: folder.path, position: 0))
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "en", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                  language: "en", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(

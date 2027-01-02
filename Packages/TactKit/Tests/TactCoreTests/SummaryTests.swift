@@ -71,7 +71,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         let jisoo = Person(name: "지수", colorIndex: 1)
         try library.save(jisoo)
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .hybrid,
-                                  language: "ko", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                  language: "ko", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.duration = 18 * 60
         recording.status = .done

@@ -49,7 +49,7 @@ private struct ListeningEngine: Engine {
         try library.save(minho)
         try library.save(weekly)
         var recording = Recording(title: usual, meetingID: nil, startedAt: Self.start, mode: .online, language: "ko", folderID: nil,
-                                  attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+                                  attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: true)
         recording.modePicked = false
         recording.status = .queued
         try library.save(recording)

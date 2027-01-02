@@ -62,7 +62,7 @@ private final class CrashingEngine: Engine {
     func aCrashThatLiveTextExplainsCostsNoAttempt(explained: Bool) async throws {
         let library = try Library(db: AppDatabase.inMemory())
         var recording = Recording(title: "x", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "en",
-                                  folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let engine = CrashingEngine()

@@ -32,7 +32,7 @@ private struct NoEngine: Engine {
     /// A transcript that belongs in the folder, and isn't there.
     private func note(_ title: String, in folder: Folder) throws -> Recording.ID {
         var recording = Recording(title: title, meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson, language: "en",
-                                  folderID: folder.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  folderID: folder.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         let segment = Segment(start: 0, end: 1, text: "hello", speaker: 0, track: .mic)
         recording.result = MeetingResult(segments: [segment], speakers: [], modelID: "m", embeddingModelID: "e")

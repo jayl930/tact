@@ -60,7 +60,7 @@ private final class HeldPlugins {
 
     private func addRecording(to library: Library) throws -> Recording.ID {
         var recording = Recording(title: "12월 11일 오전 회의", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
             segments: [Segment(start: 4, end: 6, text: "다들 들어오셨죠?", speaker: 0, track: .mic)],

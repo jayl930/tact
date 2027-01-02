@@ -135,7 +135,7 @@ private final class LockedSecrets: PluginSecrets {
 
     private func recording(in library: Library) throws -> Recording.ID {
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
             segments: [Segment(start: 0, end: 1, text: "Hello.", speaker: 0, track: .mic)],

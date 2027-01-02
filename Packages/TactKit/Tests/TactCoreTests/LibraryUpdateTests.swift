@@ -39,7 +39,7 @@ extension PersistableRecord {
             try folder.insert(db)
             for (index, id) in ids.enumerated() {
                 var recording = Recording(id: id, title: "\(index)", meetingID: nil, startedAt: Date(timeIntervalSince1970: Double(index)),
-                                          mode: .inPerson, language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                          mode: .inPerson, language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                           hasSystemTrack: false)
                 recording.hasTranscript = index < 2
                 recording.hasSummary = index == 0 || index == 2
@@ -101,7 +101,7 @@ extension PersistableRecord {
         var ids: [UUID] = []
         for index in 0..<20 {
             var recording = Recording(title: "\(index)", meetingID: nil, startedAt: Date(), mode: .inPerson, language: "ko", folderID: nil,
-                                      attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                      attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
             recording.result = transcript("견적서 \(index)")
             try library.save(recording)
             ids.append(recording.id)

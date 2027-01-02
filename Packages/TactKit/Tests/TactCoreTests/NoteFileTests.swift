@@ -49,7 +49,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
 
     private func note(_ title: String, in folder: Folder) throws -> Recording.ID {
         var recording = Recording(title: title, meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = transcript(["포스트맨 회의", "네"])
         try library.save(recording)

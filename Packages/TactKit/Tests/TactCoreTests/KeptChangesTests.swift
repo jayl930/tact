@@ -37,7 +37,7 @@ private struct FakeEngine: Engine {
 
     private func add(_ status: Recording.Status, mode: MeetingMode = .online) throws -> Recording.ID {
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: mode, language: "en",
-                                  folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+                                  folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: true)
         recording.status = status
         try library.save(recording)
         return recording.id

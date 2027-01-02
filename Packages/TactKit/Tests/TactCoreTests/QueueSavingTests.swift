@@ -79,7 +79,7 @@ private func transcript(_ text: String, on tracks: [TrackKind] = [.mic], by peop
     private func add(_ status: Recording.Status = .queued, title: String = "Standup", replacing old: MeetingResult? = nil) throws
         -> Recording.ID {
         var recording = Recording(title: title, meetingID: nil, startedAt: Date(), mode: .online, language: "en", folderID: nil,
-                                  attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: true)
+                                  attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: true)
         recording.status = status
         recording.result = old
         try library.save(recording)

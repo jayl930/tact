@@ -6,7 +6,7 @@ import TactEngineKit
 
 private func makeRecording(title: String = "t", startedAt: Date = Date()) -> Recording {
     Recording(title: title, meetingID: nil, startedAt: startedAt, mode: .inPerson, language: "ko",
-              folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+              folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
 }
 
 private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingResult {
