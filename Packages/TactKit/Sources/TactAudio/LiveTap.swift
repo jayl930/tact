@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Synchronization
 
 /// What a track writer reports after it dealt with a buffer, on its own queue.
@@ -11,7 +12,7 @@ public enum WrittenAudio: Sendable, Equatable {
 
 /// Passes what is being recorded on for live text: 16 kHz mono in batches of half a second.
 /// The recording comes first. All a track writer does here is hand its samples over; the work is done on
-/// a queue of its own, and what the receiver doesn't take in time is dropped.
+/// a queue of its own. The receiver is another process that can hang, so what waits for it has a limit.
 public final class LiveTap: Sendable {
     public struct Batch: Sendable, Equatable {
         public var source: RecordingSession.Source
@@ -20,14 +21,24 @@ public final class LiveTap: Sendable {
         public var samples: [Float]
     }
 
-    /// Seconds of audio on their way before more is dropped.
-    public static let limit = 5.0
+    /// Seconds of audio of each track on their way before more is dropped: at most 4 MB. As long as live text
+    /// waits for the model (`LiveBacklog`), so a receiver that is only slow to start loses nothing.
+    public static let limit = 60.0
+
+    /// The audio of one track that is on its way.
+    private struct Waiting {
+        /// At 48 kHz.
+        var frames = 0
+        /// The last of it was dropped.
+        var isFull = false
+    }
 
     private let queue = DispatchQueue(label: "Kryptic.Tact.live", qos: .utility)
     private let batchers = Mutex<[RecordingSession.Source: LiveBatcher]>([:])
-    /// Frames (48 kHz) handed over and not taken in yet, on `queue` or by the receiver.
-    private let waiting = Mutex(0)
+    /// Handed over and not taken in yet, on `queue` or by the receiver.
+    private let waiting = Mutex<[RecordingSession.Source: Waiting]>([:])
     private let isClosed = Mutex(false)
+    private let logger = Logger(subsystem: "Kryptic.Tact", category: "LiveTap")
     private let onBatch: @Sendable (Batch, @escaping @Sendable () -> Void) -> Void
     private let onPause: @Sendable (RecordingSession.Source) -> Void
 
@@ -50,14 +61,19 @@ public final class LiveTap: Sendable {
             queue.async { self.pause(source) }
             return
         }
-        let fits = waiting.withLock { waiting in
-            guard Double(waiting + samples.count) <= Self.limit * LiveBatcher.inputRate else {
-                return false
-            }
-            waiting += samples.count
-            return true
+        let (fits, wasFull) = waiting.withLock { waiting in
+            var track = waiting[source, default: Waiting()]
+            let fits = Double(track.frames + samples.count) <= Self.limit * LiveBatcher.inputRate
+            let wasFull = track.isFull
+            track.isFull = !fits
+            track.frames += fits ? samples.count : 0
+            waiting[source] = track
+            return (fits, wasFull)
         }
         guard fits else {
+            if !wasFull {
+                logger.error("Live text doesn't take in its audio: what \(String(describing: source), privacy: .public) hears is left out")
+            }
             return
         }
         queue.async { self.add(samples, start: start, from: source) }
@@ -71,7 +87,7 @@ public final class LiveTap: Sendable {
     private func add(_ samples: [Float], start: Double, from source: RecordingSession.Source) {
         let batches = batchers.withLock { $0[source, default: LiveBatcher()].add(samples, start: start) }
         send(batches, from: source)
-        waiting.withLock { $0 -= samples.count }
+        takenIn(samples.count, from: source)
     }
 
     private func pause(_ source: RecordingSession.Source) {
@@ -88,11 +104,15 @@ public final class LiveTap: Sendable {
         }
         for batch in batches {
             let frames = batch.samples.count * LiveBatcher.factor
-            waiting.withLock { $0 += frames }
+            waiting.withLock { $0[source, default: Waiting()].frames += frames }
             onBatch(Batch(source: source, start: batch.start, samples: batch.samples)) { [weak self] in
-                self?.waiting.withLock { $0 -= frames }
+                self?.takenIn(frames, from: source)
             }
         }
+    }
+
+    private func takenIn(_ frames: Int, from source: RecordingSession.Source) {
+        waiting.withLock { $0[source, default: Waiting()].frames -= frames }
     }
 }
 
