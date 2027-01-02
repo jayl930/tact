@@ -61,7 +61,15 @@ public enum AppDatabase {
         }
     }
 
+    /// A library that is only in memory, as tests use it by the hundred. The migrations run once, and each library
+    /// is a copy of what they made: running them every time was most of what the tests did.
     public static func inMemory() throws -> DatabaseQueue {
+        let queue = try DatabaseQueue()
+        try migrated.get().backup(to: queue)
+        return queue
+    }
+
+    private static let migrated = Result<DatabaseQueue, any Error> {
         let queue = try DatabaseQueue()
         try migrator.migrate(queue)
         return queue
