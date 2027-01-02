@@ -67,7 +67,11 @@ struct AnswerStream: Sendable {
                     return answer
                 }
             }
-        } catch where silence.isOver {
+        } catch {
+            // Stopped for its silence, it ends with an error of its own, which says nothing of why.
+            guard silence.isOver else {
+                throw error
+            }
             throw FellSilent(isHalfway: writes)
         }
         guard !silence.isOver else {
