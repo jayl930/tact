@@ -118,7 +118,7 @@ private final class HeldPlugin {
     @Test(arguments: [false, true]) func thePluginIsAskedOnceMoreForTheNewTranscript(byRule: Bool) async throws {
         let world = try make()
         await ask(world, byRule: byRule)
-        world.queue.transcribeNow(world.id)
+        try world.queue.transcribeNow(world.id)
         await world.engine.end(.success("The new words."))
         await wait { world.held.sent.count == 2 }
         #expect(world.isMaking)
@@ -135,7 +135,7 @@ private final class HeldPlugin {
     @Test(arguments: [false, true]) func aTranscriptionThatFailsLeavesTheSummaryAlone(byRule: Bool) async throws {
         let world = try make()
         await ask(world, byRule: byRule)
-        world.queue.transcribeNow(world.id)
+        try world.queue.transcribeNow(world.id)
         await world.engine.end(.failure(.unreadableAudio))
         await wait { world.queue.worker == nil }
         #expect(world.isMaking)
@@ -152,7 +152,7 @@ private final class HeldPlugin {
         await ask(world, byRule: false)
         try world.queue.rename(world.id, to: "Weekly", languageName: "English")
         #expect(world.isMaking)
-        world.queue.transcribeNow(world.id)
+        try world.queue.transcribeNow(world.id)
         await wait { world.queue.current != nil }
         try world.queue.rename(world.id, to: "Monthly", languageName: "English")
         #expect(world.isMaking)
@@ -168,7 +168,7 @@ private final class HeldPlugin {
     @Test(arguments: [false, true]) func aNewTranscriptWithoutAWordIsNotSent(byRule: Bool) async throws {
         let world = try make()
         await ask(world, byRule: byRule)
-        world.queue.transcribeNow(world.id)
+        try world.queue.transcribeNow(world.id)
         await world.engine.end(.success(" "))
         await wait { world.queue.worker == nil }
         #expect(world.summarizer.states[world.id] == nil)

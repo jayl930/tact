@@ -137,7 +137,6 @@ public final class Summarizer {
         }
         let values = SummaryRenderer.values(for: recording, result: result, names: library.names, languageName: languageName,
                                             meetingName: meeting(of: recording)?.name, terms: glossary(), language: appLanguage)
-        let keys = secrets.values(of: plugin.id)
         // Asked for by hand, the rule has nothing left to wait for. What the rule asked for itself waits
         // until it is answered, so quitting Tact meanwhile doesn't lose it.
         if !byRule {
@@ -159,7 +158,13 @@ public final class Summarizer {
             }
         }
         running[id] = Task { [send] in
-            let answer = await send(plugin, keys, values, run)
+            let answer: Result<String, PluginFailure>
+            do throws(PluginFailure) {
+                let keys = try secrets.keys(of: plugin)
+                answer = await send(plugin, keys, values, run)
+            } catch {
+                answer = .failure(error)
+            }
             progress.finish()
             guard !Task.isCancelled else {
                 return

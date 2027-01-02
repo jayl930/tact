@@ -70,8 +70,8 @@ final class AppModel {
         )
         let neuralEngine = NeuralEngineStore(models: models, settings: settings, engine: engine)
         let switches = MeetingSwitches(library: library, settings: settings)
-        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine, switches] in
-            Self.transcription(settings, models, neuralEngine, switches)
+        let queue = ProcessingQueue(library: library, engine: engine) { [settings, models, neuralEngine] in
+            Self.transcription(settings, models, neuralEngine)
         }
         self.settings = settings
         self.library = library
@@ -113,7 +113,7 @@ final class AppModel {
 
     /// What transcripts are made with now, and live text; nil while no model is ready.
     private static func transcription(
-        _ settings: AppSettings, _ models: ModelStore, _ neuralEngine: NeuralEngineStore, _ switches: MeetingSwitches
+        _ settings: AppSettings, _ models: ModelStore, _ neuralEngine: NeuralEngineStore
     ) -> ProcessingQueue.Context? {
         // A model removed from disk makes recordings wait rather than fail.
         guard models.isReady(modelID: settings.modelID), !neuralEngine.isPreparing,

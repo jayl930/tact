@@ -409,7 +409,7 @@ private final class Asked: @unchecked Sendable {
 
         // Transcribed again, it is not asked about a second time.
         world.summarizer.stopWaiting(fresh.id)
-        world.queue.transcribeNow(fresh.id)
+        try world.queue.transcribeNow(fresh.id)
         for _ in 0..<200 where world.library.recording(fresh.id)?.status != .done {
             try? await Task.sleep(for: .milliseconds(10))
         }
