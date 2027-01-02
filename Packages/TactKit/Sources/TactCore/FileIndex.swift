@@ -58,32 +58,30 @@ actor FileIndex {
         return found
     }
 
-    /// Hidden folders (.git, .obsidian, Obsidian's .trash) are skipped.
     private func walk(_ root: URL, before: Files, found: inout [String: [URL]]) -> Files {
         var files: Files = [:]
-        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: FileFacts.keys,
-                                                          options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
-            return files
-        }
-        // What macOS hands out for each file would otherwise stay in memory until the whole walk is over.
-        while let file = autoreleasepool(invoking: { walker.nextObject() as? URL }) {
-            autoreleasepool {
-                guard file.pathExtension.lowercased() == "md", let facts = FileFacts.ofReadable(file) else {
-                    return
-                }
-                let path = file.path
-                let nameStart = path.utf8.lastIndex(of: UInt8(ascii: "/")).map(path.utf8.index(after:)) ?? path.startIndex
-                let folder = String(path[..<nameStart]), name = String(path[nameStart...])
-                let old = before[folder]?[name]
-                guard let marks = old?.facts == facts ? old?.marks : read(file) else {
-                    return
-                }
-                files[folder, default: [:]][name] = Entry(facts: facts, marks: marks)
-                for mark in marks {
-                    found[mark, default: []].append(file)
-                }
+        // The folder the walk is in, as it was and as it is, so that its path is looked up once and not for each file:
+        // with a Korean path that can take longer than the walk itself.
+        var folder = "", old: [String: Entry] = [:], new: [String: Entry] = [:]
+        FolderWalk(root: root).forEach { file in
+            if file.folder != folder {
+                files[folder] = new.isEmpty ? nil : new
+                folder = file.folder
+                old = before[folder] ?? [:]
+                // The walk comes back to a folder after each one inside it.
+                new = files.removeValue(forKey: folder) ?? [:]
+            }
+            let last = old[file.name]
+            // What macOS hands out for each file that is read would otherwise stay in memory until the whole walk is over.
+            guard let marks = last?.facts == file.facts ? last?.marks : autoreleasepool(invoking: { read(file.url) }) else {
+                return
+            }
+            new[file.name] = Entry(facts: file.facts, marks: marks)
+            for mark in marks {
+                found[mark, default: []].append(file.url)
             }
         }
+        files[folder] = new.isEmpty ? nil : new
         return files
     }
 }
