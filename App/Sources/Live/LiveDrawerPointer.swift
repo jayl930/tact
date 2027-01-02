@@ -4,44 +4,48 @@ import DesignSystem
 /// What the pointer is on, and the cursor it has there.
 extension LiveDrawerController {
     /// What is at a point of the screen; nil where the window is empty, and while it leaves.
-    func spot(at point: NSPoint) -> Spot? {
+    func spot(at point: NSPoint) -> DrawerSpot? {
         let state = drawer.state
         guard isWanted, state.isOut, state.isShown, (state.part == .panel) == isOpen else {
             return nil
         }
-        let frame = drawnFrame
-        guard state.part == .panel else {
-            return frame.contains(point) ? .tab : nil
-        }
-        if geometry.bar(beside: frame).contains(point) {
-            return .bar
-        }
-        if let edges = DrawerGeometry.edges(of: frame, at: point) {
-            return .edges(edges)
-        }
-        return frame.contains(point) ? .panel : nil
+        return geometry.spot(at: point, on: state.part, frame: drawnFrame)
+    }
+
+    /// It is on its way off the screen, or fades: the recording is over, or the panel folds and its tab isn't
+    /// there yet.
+    private var isLeaving: Bool {
+        window.isVisible && (!isWanted || (drawer.state.part == .panel) != isOpen)
     }
 
     /// Shows what the pointer can take hold of, and lets it through where the window is empty.
+    ///
+    /// While it leaves there is nothing to take hold of, but clicks where it was are still taken, and do nothing:
+    /// the second one of a double click on the bar isn't meant for the app below.
     func followPointer() {
         guard drag == nil else {
             return
         }
-        guard window.isVisible, !window.isFadingOut else {
+        guard window.isVisible else {
             showCursor(nil)
             return
         }
         let pointer = NSEvent.mouseLocation
         let spot = self.spot(at: pointer)
-        let isHeld = spot != nil && spot != .tab
-        if drawer.state.isHeld != isHeld {
-            drawer.state.isHeld = isHeld
+        // What fades stays as it is drawn.
+        if !window.isFadingOut {
+            let isHeld = spot != nil && spot != .tab
+            if drawer.state.isHeld != isHeld {
+                drawer.state.isHeld = isHeld
+            }
+            if drawer.state.isOnBar != (spot == .bar) {
+                drawer.state.isOnBar = spot == .bar
+            }
         }
-        if drawer.state.isOnBar != (spot == .bar) {
-            drawer.state.isOnBar = spot == .bar
-        }
-        showCursor(spot, isOutside: spot == nil)
-        let goesThrough = spot == nil && window.frame.contains(pointer)
+        let isOutside = spot == nil
+            && !(isLeaving && geometry.spot(at: pointer, on: drawer.state.part, frame: drawnFrame) != nil)
+        showCursor(spot, isOutside: isOutside)
+        let goesThrough = isOutside && window.frame.contains(pointer)
         if window.ignoresMouseEvents != goesThrough {
             window.ignoresMouseEvents = goesThrough
         }
@@ -55,7 +59,7 @@ extension LiveDrawerController {
     }
 
     /// Set again at every move on an edge: the app in front may have set its own meanwhile.
-    func showCursor(_ spot: Spot?, isOutside: Bool = false) {
+    func showCursor(_ spot: DrawerSpot?, isOutside: Bool = false) {
         cursorAgain?.cancel()
         if case let .edges(edges)? = spot {
             BackgroundCursor.set(edges.cursor)
@@ -73,9 +77,16 @@ extension LiveDrawerController {
         }
     }
 
+    /// Another app came to the front. It sets its own cursor then, also while the pointer rests on an edge.
+    func keepCursor() {
+        if hasEdgeCursor {
+            followPointer()
+        }
+    }
+
     /// The app in front sets its own cursor when the pointer leaves it for an edge, and that can come just after
-    /// ours. If the pointer then rests, no move puts it right. So it is set again, and that is all: every
-    /// move and the end of a resize start this anew, and leaving the edge stops it.
+    /// ours. If the pointer then rests, no move puts it right. So it is set again for a while: every move, the
+    /// end of a resize and another app in front start this anew, and leaving the edge stops it.
     private func setCursorAgain() {
         cursorAgain = Task { [weak self] in
             for wait in Self.cursorWaits {
@@ -90,8 +101,11 @@ extension LiveDrawerController {
         }
     }
 
-    /// The other app's came 7 to 12 ms after ours when it was measured. The second is for one that is slower.
+    /// The other app's came 7 to 12 ms after ours when it was measured. The second is for one that is slower. The
+    /// rest, up to 2 seconds, are for Finder: after a click on the desktop it sets the arrow again and again for
+    /// more than a second.
     private static let cursorWaits: [Duration] = [.milliseconds(30), .milliseconds(120)]
+        + Array(repeating: .milliseconds(125), count: 15)
 
     private func startMonitors() {
         guard monitors.isEmpty else {

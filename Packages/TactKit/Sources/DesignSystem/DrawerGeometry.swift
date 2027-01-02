@@ -14,6 +14,12 @@ public struct DrawerEdges: OptionSet, Hashable, Sendable {
     public static let bottom = DrawerEdges(rawValue: 8)
 }
 
+/// What of the live text the pointer can be on.
+public enum DrawerSpot: Equatable, Sendable {
+    case tab, bar, panel
+    case edges(DrawerEdges)
+}
+
 /// Where the live text's panel, the bar beside it and its tab can be on a screen, in the screen's own
 /// coordinates (from the bottom up). Everything is on whole points, as windows are.
 public struct DrawerGeometry: Equatable, Sendable {
@@ -277,6 +283,24 @@ public struct DrawerGeometry: Equatable, Sendable {
     public func onScreen(_ canvas: CGRect) -> CGRect {
         let shown = canvas.intersection(screen)
         return shown.isEmpty ? canvas : shown
+    }
+}
+
+// MARK: The pointer
+
+extension DrawerGeometry {
+    /// What is at `point` of a panel or a tab at `frame`, or nil beside it. The bar lies over the panel's edge.
+    public func spot(at point: CGPoint, on part: DrawerState.Part, frame: CGRect) -> DrawerSpot? {
+        guard part == .panel else {
+            return frame.contains(point) ? .tab : nil
+        }
+        if bar(beside: frame).contains(point) {
+            return .bar
+        }
+        if let edges = Self.edges(of: frame, at: point) {
+            return .edges(edges)
+        }
+        return frame.contains(point) ? .panel : nil
     }
 }
 

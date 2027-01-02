@@ -43,7 +43,7 @@ enum BackgroundCursor {
     }
 
     /// The first of these names that is there, in anything the app has loaded.
-    private static func symbol(_ names: [String]) -> UnsafeMutableRawPointer? {
+    static func symbol(_ names: [String]) -> UnsafeMutableRawPointer? {
         // RTLD_DEFAULT, which Swift doesn't import.
         let everywhere = UnsafeMutableRawPointer(bitPattern: -2)
         for name in names {
