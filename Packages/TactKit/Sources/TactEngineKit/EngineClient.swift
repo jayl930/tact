@@ -164,14 +164,24 @@ public final class EngineClient: Engine {
         }
     }
 
+    /// The helper's process is gone. It leaves by itself when it has had nothing to do for a while, and that is no
+    /// error; with work in flight it crashed.
+    private func helperLeft() {
+        if state.withLock({ $0.pending.isEmpty }) {
+            logger.info("Engine helper left with nothing to do")
+        } else {
+            logger.error("Engine helper interrupted")
+        }
+        failAll(.crashed)
+    }
+
     private func makeConnection() -> NSXPCConnection {
         let connection = NSXPCConnection(serviceName: EngineService.name)
         connection.remoteObjectInterface = NSXPCInterface(with: (any EngineServiceProtocol).self)
         connection.exportedInterface = NSXPCInterface(with: (any EngineProgressReceiver).self)
         connection.exportedObject = ProgressSink(client: self)
         connection.interruptionHandler = { [weak self] in
-            self?.logger.error("Engine helper interrupted")
-            self?.failAll(.crashed)
+            self?.helperLeft()
         }
         connection.invalidationHandler = { [weak self] in
             self?.state.withLock { $0.connection = nil }
