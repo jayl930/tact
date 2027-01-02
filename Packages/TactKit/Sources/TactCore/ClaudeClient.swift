@@ -86,8 +86,10 @@ public enum ClaudeClient {
         let said = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
         let reason: CLISaid = if let result, !result.text.isEmpty {
             .message(result.text)
+        } else if said.isEmpty {
+            .message("\(exit)")
         } else {
-            said.isEmpty ? .message("\(exit)") : .errorText(said)
+            .errorText(said)
         }
         return .failure(failure(reason, status: result?.status))
     }
