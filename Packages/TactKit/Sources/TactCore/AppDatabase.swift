@@ -432,16 +432,20 @@ public enum AppDatabase {
 
 /// Opening the file, and the copy kept before an update.
 extension AppDatabase {
-    /// A pool needs its second file and memory it shares with whatever else has the library open. Where those can't
-    /// be had (no room left to make the file, a home folder on a server), the library opens as it did before pools:
-    /// everything in turn, and still every note there.
+    /// A pool needs its second file and a third, through which it shares memory with whatever else has the library
+    /// open. Where those can't be had (no room left to make them, a home folder on a server), the library opens with
+    /// one connection that has it to itself: everything in turn, and still every note there. Alone with the library,
+    /// SQLite keeps in its own memory what the third file is for, so a library that has been a pool opens too.
     private static func connect(to url: URL) throws -> any DatabaseWriter {
         do {
             return try DatabasePool(path: url.path)
         } catch {
             let pool = String(describing: error)
             logger.error("The library opens without a pool: \(pool, privacy: .public)")
-            return try DatabaseQueue(path: url.path)
+            var alone = Configuration()
+            // Said before the library is first read: after that it is too late to do without the third file.
+            alone.prepareDatabase { try $0.execute(sql: "PRAGMA locking_mode = EXCLUSIVE") }
+            return try DatabaseQueue(path: url.path, configuration: alone)
         }
     }
 

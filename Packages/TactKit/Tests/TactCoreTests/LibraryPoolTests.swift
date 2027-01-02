@@ -252,4 +252,66 @@ struct LibraryPoolTests {
         #expect(try pool.read { try String.fetchAll($0, sql: "SELECT name FROM folder ORDER BY position") } == ["전"])
         try pool.close()
     }
+
+    /// The library has been a pool, and Tact was cut off: the last change is only in the pool's second file. What a
+    /// pool shares through its third file can't be made, as on a disk with no room left. It opens all the same, with
+    /// that change, and is a pool again once the file can be made.
+    @Test(.enabled(if: getuid() != 0, "Whoever runs everything may write in any folder"))
+    func aLibraryCutOffAsAPoolOpensWhereNoFileCanBeMade() throws {
+        let url = place()
+        let folder = url.deletingLastPathComponent()
+        let cutOff = folder.appendingPathComponent("cut-off")
+        let files = FileManager.default
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cutOff.path)
+            try? files.removeItem(at: folder)
+        }
+        try files.createDirectory(at: cutOff, withIntermediateDirectories: true)
+        let first = try AppDatabase.open(at: url)
+        try first.write { try Folder(name: "전", path: "/nowhere", position: 0).insert($0) }
+        // As the files are while Tact runs, without the third one.
+        let copy = cutOff.appendingPathComponent("Library.sqlite")
+        for ending in ["", "-wal"] {
+            try files.copyItem(atPath: url.path + ending, toPath: copy.path + ending)
+        }
+        try first.close()
+
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cutOff.path)
+        let db = try AppDatabase.open(at: copy)
+        #expect(db is DatabaseQueue)
+        #expect(Library(db: db).folders.map(\.name) == ["전"])
+        try db.close()
+
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cutOff.path)
+        let pool = try AppDatabase.open(at: copy)
+        #expect(pool is DatabasePool)
+        #expect(try pool.read { try String.fetchAll($0, sql: "SELECT name FROM folder ORDER BY position") } == ["전"])
+        try pool.close()
+    }
+
+    /// The same for a library that was closed in good order: its second file is there and empty, as macOS leaves it.
+    @Test(.enabled(if: getuid() != 0, "Whoever runs everything may write in any folder"))
+    func aLibraryClosedAsAPoolOpensWhereNoFileCanBeMade() throws {
+        let url = place()
+        let folder = url.deletingLastPathComponent()
+        let files = FileManager.default
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            try? files.removeItem(at: folder)
+        }
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = try AppDatabase.open(at: url)
+        try first.write { try Folder(name: "전", path: "/nowhere", position: 0).insert($0) }
+        try first.close()
+        try? files.removeItem(atPath: url.path + "-shm")
+        if !files.fileExists(atPath: url.path + "-wal") {
+            #expect(files.createFile(atPath: url.path + "-wal", contents: nil))
+        }
+
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        let db = try AppDatabase.open(at: url)
+        #expect(db is DatabaseQueue)
+        #expect(Library(db: db).folders.map(\.name) == ["전"])
+        try db.close()
+    }
 }
