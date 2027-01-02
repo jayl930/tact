@@ -126,7 +126,7 @@ public final class ProcessingQueue {
     /// Transcribe (or transcribe again) one recording now, if its audio is still there. Throws when that can't be
     /// saved: nothing is transcribed then.
     public func transcribeNow(_ id: Recording.ID) throws {
-        guard let recording = library.recordings.first(where: { $0.id == id }), !recording.audioDeleted,
+        guard let recording = library.row(id), !recording.audioDeleted,
               [.waiting, .queued, .failed, .done].contains(recording.status) else {
             return
         }

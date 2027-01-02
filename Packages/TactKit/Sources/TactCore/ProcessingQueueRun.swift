@@ -164,7 +164,7 @@ extension ProcessingQueue {
     /// the transcript nor the queue waits for it.
     func writeFile(of id: Recording.ID, languageName name: (String) -> String) async {
         await library.findFiles(of: id)
-        guard let recording = library.recordings.first(where: { $0.id == id }) else {
+        guard let recording = library.row(id) else {
             return
         }
         let languageName = name(recording.language)

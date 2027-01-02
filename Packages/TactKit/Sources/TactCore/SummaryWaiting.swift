@@ -71,7 +71,7 @@ extension Summarizer {
     /// Whether this is heard right after a new transcript was saved: what was made, or is being made, is a summary
     /// of the one before.
     private func hasNewTranscript(_ id: Recording.ID) -> Bool {
-        isTranscribing(id) && library.recordings.first { $0.id == id }?.status == .done
+        isTranscribing(id) && library.row(id)?.status == .done
     }
 
     private func look(at id: Recording.ID) {

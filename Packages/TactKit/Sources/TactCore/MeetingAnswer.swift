@@ -104,7 +104,7 @@ extension ProcessingQueue {
     /// question for `answerTime`. Until then it isn't transcribed, whatever it waited for before: only `letGo`, an
     /// answer or Transcribe ends that.
     public func hold(_ id: Recording.ID) {
-        guard let status = library.recordings.first(where: { $0.id == id })?.status, [.queued, .waiting].contains(status) else {
+        guard let status = library.row(id)?.status, [.queued, .waiting].contains(status) else {
             return
         }
         held = id
@@ -120,7 +120,7 @@ extension ProcessingQueue {
     }
 
     private func waitForAnswer(about id: Recording.ID) {
-        if library.recordings.first(where: { $0.id == id })?.status == .queued {
+        if library.row(id)?.status == .queued {
             // For when Tact is quit meanwhile, and nobody holds it any more: it isn't started before then either.
             try? library.update(id) { $0.nextAttemptAt = now().addingTimeInterval(answerTime) }
         }
@@ -159,7 +159,7 @@ extension ProcessingQueue {
     /// question without an answer loses nothing. Returns what to go on from. A recording of a saved meeting stays
     /// as it is: that it is another one takes an answer.
     public func keepPicks(_ picks: MeetingAnswer, of asked: AskedRecording) throws -> AskedRecording {
-        guard picks.meetingID == nil, let recording = library.recordings.first(where: { $0.id == asked.before.id }),
+        guard picks.meetingID == nil, let recording = library.row(asked.before.id),
               recording.meetingID == nil, canAnswer(recording) else {
             return asked
         }
@@ -178,7 +178,7 @@ extension ProcessingQueue {
     /// Files the recording under what the user said it was, and transcribes it at once. `asked` is what the
     /// question has put in it until then.
     public func answer(_ id: Recording.ID, with answer: MeetingAnswer, after asked: AskedRecording? = nil, languageName: String) throws {
-        guard let recording = library.recordings.first(where: { $0.id == id }), canAnswer(recording) else {
+        guard let recording = library.row(id), canAnswer(recording) else {
             return
         }
         if let asked {
