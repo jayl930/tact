@@ -20,7 +20,7 @@ import Testing
         return done
     }
 
-    @Test func liveTextGoesBeforeAJobThatWaitedLonger() {
+    @Test func whoIsWaitedForGoesFirstAndWithinAKindWhoCameFirst() {
         let turns = EngineTurns()
         let log = Log()
         let holds = DispatchSemaphore(value: 0)
@@ -33,16 +33,46 @@ import Testing
             }
         }
         holds.wait()
-        let job = thread { turns.take(.job) { log.add("job") } }
-        Thread.sleep(forTimeInterval: 0.1)
-        let live = thread { turns.take(.live) { log.add("live") } }
-        Thread.sleep(forTimeInterval: 0.1)
+        let arrivals: [(String, EngineTurns.Kind)] = [
+            ("job 1", .job), ("captions 1", .captions), ("captions 2", .captions), ("job 2", .job),
+            ("typing 1", .typing), ("captions 3", .captions), ("typing 2", .typing),
+        ]
+        let waiting = arrivals.map { name, kind in
+            let done = thread { turns.take(kind) { log.add(name) } }
+            // Nothing tells when a thread has begun to wait.
+            Thread.sleep(forTimeInterval: 0.1)
+            return done
+        }
         #expect(log.all.isEmpty)
         letGo.signal()
-        for done in [first, job, live] {
+        for done in [first] + waiting {
             done.wait()
         }
-        #expect(log.all == ["first", "live", "job"])
+        #expect(log.all == ["first", "typing 1", "typing 2", "captions 1", "captions 2", "captions 3", "job 1", "job 2"])
+    }
+
+    /// A transcript asks for its next turn the moment one is over.
+    @Test func aTranscriptLetsInWhoCameDuringItsTurn() {
+        let turns = EngineTurns()
+        let log = Log()
+        let holds = DispatchSemaphore(value: 0)
+        let letGo = DispatchSemaphore(value: 0)
+        let transcript = thread {
+            turns.take(.job) {
+                holds.signal()
+                letGo.wait()
+                log.add("part 1")
+            }
+            turns.take(.job) { log.add("part 2") }
+        }
+        holds.wait()
+        let other = thread { turns.take(.job) { log.add("other") } }
+        Thread.sleep(forTimeInterval: 0.1)
+        letGo.signal()
+        for done in [transcript, other] {
+            done.wait()
+        }
+        #expect(log.all == ["part 1", "other", "part 2"])
     }
 
     @Test func onlyOneIsInAtATimeAndEveryoneGetsIn() {
@@ -50,9 +80,10 @@ import Testing
         let inside = Mutex(0)
         let most = Mutex(0)
         let total = Mutex(0)
+        let kinds = EngineTurns.Kind.allCases
         DispatchQueue.concurrentPerform(iterations: 8) { number in
             for _ in 0..<200 {
-                turns.take(number % 2 == 0 ? .live : .job) {
+                turns.take(kinds[number % kinds.count]) {
                     let now = inside.withLock { count in
                         count += 1
                         return count
@@ -72,15 +103,15 @@ import Testing
         #expect(throws: EngineError.cancelled) {
             try turns.take(.job) { throw EngineError.cancelled }
         }
-        #expect(turns.take(.live) { 1 } == 1)
+        #expect(turns.take(.captions) { 1 } == 1)
     }
 
-    @Test func aTranscriptIsOnlyDividedWhenItShares() {
+    @Test func aTranscriptIsAlwaysDivided() {
         let chunks = Array(0..<19)
-        #expect(EngineTurns.parts(of: chunks, shared: false).map(Array.init) == [chunks])
-        let parts = EngineTurns.parts(of: chunks, shared: true)
+        let parts = EngineTurns.parts(of: chunks)
         #expect(parts.map(\.count) == [8, 8, 3])
         #expect(parts.flatMap(Array.init) == chunks)
-        #expect(EngineTurns.parts(of: [Int](), shared: true).map(\.count) == [0])
+        #expect(EngineTurns.parts(of: Array(0..<8)).map(\.count) == [8])
+        #expect(EngineTurns.parts(of: [Int]()).isEmpty)
     }
 }

@@ -37,8 +37,7 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
                 modelID: meeting.modelID,
                 modelPath: URL(fileURLWithPath: meeting.modelDirectory).appendingPathComponent("model.bin").path,
                 encoderPath: meeting.encoderDirectory,
-                vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf"),
-                sharesEngine: meeting.sharesEngine
+                vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")
             )
         }
         let logger = Logger(subsystem: "Kryptic.Tact.Engine", category: "Diarizer")
@@ -96,13 +95,21 @@ final class EngineServiceImpl: NSObject, EngineServiceProtocol, @unchecked Senda
         lock.withLock { tasks[jobID] }?.cancel()
     }
 
-    func startLive(_ job: Data) {
+    func startLive(_ data: Data) {
         endLive()
-        guard let job = try? EngineCoding.decode(LiveJob.self, from: job) else {
-            logger.error("Unreadable live text job")
+        let receiver = connection?.remoteObjectProxy as? any EngineProgressReceiver
+        let job: LiveJob
+        do {
+            job = try EngineCoding.decode(LiveJob.self, from: data)
+        } catch {
+            logger.error("Unreadable live text job: \(error.localizedDescription, privacy: .public)")
+            // Without a word the app would wait for this session to begin until the recording is over.
+            let failure = LiveEvent.failed("The transcription engine couldn't read the job: \(error.localizedDescription)")
+            if let id = LiveJob.id(in: data), let event = try? EngineCoding.encode(failure) {
+                receiver?.live(event, sessionID: id.uuidString)
+            }
             return
         }
-        let receiver = connection?.remoteObjectProxy as? any EngineProgressReceiver
         let id = job.id.uuidString
         let session = LiveSession(job, vadPath: Bundle.main.path(forResource: "silero-vad-v6", ofType: "gguf")) { event in
             if let data = try? EngineCoding.encode(event) {

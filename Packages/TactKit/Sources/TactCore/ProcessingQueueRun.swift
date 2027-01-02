@@ -79,8 +79,7 @@ extension ProcessingQueue {
             encoderDirectory: context.encoderDirectory,
             voiceprints: library.voiceprints + named,
             expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
-            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : [],
-            sharesEngine: context.isLiveOn
+            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : []
         ))
     }
 

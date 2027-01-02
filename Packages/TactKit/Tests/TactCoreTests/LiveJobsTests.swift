@@ -18,16 +18,16 @@ private final class CrashingEngine: Engine {
 
 @MainActor
 @Suite struct LiveJobsTests {
-    private func context(isLiveOn: Bool) -> ProcessingQueue.Context {
+    private var context: ProcessingQueue.Context {
         .init(modelID: "fake", modelDirectory: "/m", encoderDirectory: "/m/e", languageName: { $0 },
-              words: ["올거나이즈"], usesHotwords: true, isLiveOn: isLiveOn)
+              words: ["올거나이즈"], usesHotwords: true)
     }
 
     @Test func liveTextUsesTheModelAndWordsOfTheTranscript() throws {
         let library = try Library(db: AppDatabase.inMemory())
         let minsu = Person(name: "김민수", colorIndex: 0)
         try library.save(minsu)
-        let ready = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context(isLiveOn: true) }
+        let ready = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context }
         let job = try #require(ready.liveJob(language: "ko", attendeeIDs: [minsu.id], mode: .hybrid))
         #expect(job.language == "ko")
         #expect(job.modelDirectory == "/m")
@@ -44,7 +44,7 @@ private final class CrashingEngine: Engine {
         let minsu = Person(name: "김민수", colorIndex: 0)
         try library.save(minsu)
         try library.save(VoiceClip(personID: minsu.id, source: "test", duration: 5, embedding: [0, 1], embeddingModelID: "m"))
-        let queue = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context(isLiveOn: true) }
+        let queue = ProcessingQueue(library: library, engine: CrashingEngine()) { self.context }
         let listed = try #require(queue.liveJob(language: "ko", attendeeIDs: [minsu.id, UUID()], mode: .hybrid))
         #expect(listed.voiceprints.map(\.personID) == [minsu.id])
         #expect(listed.voiceprints == library.voiceprints)
@@ -66,7 +66,7 @@ private final class CrashingEngine: Engine {
         recording.status = .queued
         try library.save(recording)
         let engine = CrashingEngine()
-        let queue = ProcessingQueue(library: library, engine: engine) { self.context(isLiveOn: explained) }
+        let queue = ProcessingQueue(library: library, engine: engine) { self.context }
         queue.liveExplainsCrash = { explained }
         queue.kick()
         await queue.worker?.value
@@ -75,6 +75,6 @@ private final class CrashingEngine: Engine {
         #expect(after.attempts == (explained ? 0 : 1))
         // Not at once: live text begins again first.
         #expect(after.nextAttemptAt != nil)
-        #expect(engine.jobs.withLock { $0.map(\.sharesEngine) } == [explained])
+        #expect(engine.jobs.withLock { $0.count } == 1)
     }
 }

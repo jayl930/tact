@@ -224,6 +224,19 @@ private final class FakeService: NSObject, EngineServiceProtocol, @unchecked Sen
         }
     }
 
+    /// So its sender can be told that it can't be read.
+    @Test func aJobThatCannotBeReadStillHasItsID() throws {
+        let id = UUID()
+        let other = Data("{\"id\":\"\(id.uuidString)\",\"tongue\":\"ko\"}".utf8)
+        #expect(throws: DecodingError.self) {
+            try EngineCoding.decode(LiveJob.self, from: other)
+        }
+        #expect(LiveJob.id(in: other) == id)
+        let whole = try EngineCoding.encode(job)
+        #expect(LiveJob.id(in: whole) == job.id)
+        #expect(LiveJob.id(in: Data("{}".utf8)) == nil)
+    }
+
     @Test func aJobThatDoesntSayWhatItIsForMakesCaptions() throws {
         let old = """
         {"id":"\(UUID().uuidString)","language":"ko","modelDirectory":"/m","hotwords":[]}
