@@ -18,11 +18,11 @@ public struct SummaryRun: Sendable {
     public var isTest: Bool
     /// Told each step as it starts; nil when there is no step to name.
     public var progress: @Sendable (SummaryStep?) -> Void
-    /// False while Tact records or transcribes: a model on this Mac would slow that down.
-    public var macIsFree: @Sendable () async -> Bool
+    /// Off while Tact records or transcribes: a model on this Mac would slow that down, so it stops and waits.
+    public var macIsFree: LiveFlag
 
     public init(isTest: Bool = false, progress: @escaping @Sendable (SummaryStep?) -> Void = { _ in },
-                macIsFree: @escaping @Sendable () async -> Bool = { true }) {
+                macIsFree: LiveFlag = LiveFlag(true)) {
         self.isTest = isTest
         self.progress = progress
         self.macIsFree = macIsFree

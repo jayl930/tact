@@ -62,7 +62,8 @@ public final class Summarizer {
     @ObservationIgnored public var transcriptFolderID: @MainActor () -> Folder.ID? = { nil }
     /// False while plugins are switched off: no rule asks for anything then.
     @ObservationIgnored public var isEnabled: @MainActor () -> Bool = { true }
-    /// False while Tact records or transcribes: a summary by a model on this Mac waits for that.
+    /// False while Tact records or transcribes: a summary by a model on this Mac makes way for that. Each summary
+    /// follows it while it is made, so what this goes by has to be observable.
     @ObservationIgnored public var macIsFree: @MainActor () -> Bool = { true }
     /// Whether this Mac has a way to the network. While it has none, what a rule wants of a plugin that needs one waits.
     /// The app calls `lookAgain` once it has one again.
@@ -170,7 +171,7 @@ public final class Summarizer {
         // Through a stream, so steps are shown in the order they were told.
         let (told, progress) = AsyncStream.makeStream(of: SummaryStep?.self)
         let run = SummaryRun(progress: { progress.yield($0) },
-                             macIsFree: { @MainActor [weak self] in self?.macIsFree() ?? true })
+                             macIsFree: LiveFlag(following: { [weak self] in self?.macIsFree() ?? true }))
         Task {
             for await step in told where runs[id] == current {
                 steps[id] = step

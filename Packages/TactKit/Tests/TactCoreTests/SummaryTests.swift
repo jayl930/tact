@@ -316,9 +316,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         world.summarizer.summarize(world.id, with: try readyPlugin(in: world.library), languageName: "한국어")
         await waitUntilDone(world.summarizer, world.id)
         let run = try #require(plugin.runs.first)
-        #expect(await !run.macIsFree())
-        world.summarizer.macIsFree = { true }
-        #expect(await run.macIsFree())
+        #expect(!run.macIsFree.isOn)
     }
 
     @Test func madeAgainOverAnEditedFileGetsItsOwnFile() async throws {

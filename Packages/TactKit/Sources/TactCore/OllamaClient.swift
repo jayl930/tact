@@ -35,7 +35,7 @@ public enum OllamaClient {
     }
 
     /// Writes the summary with the user's model: a long meeting in parts, any other in one pass. One
-    /// summary at a time, and only while the Mac has nothing to record or transcribe.
+    /// summary at a time, and only while the Mac has nothing to record or transcribe: it gives way to that at once.
     public static func summarize(_ connection: OllamaConnection, values: [PluginValue: String],
                                  run: SummaryRun) async -> Result<String, PluginFailure> {
         await OllamaSummary(connection: connection, values: values, run: run).make()
@@ -328,8 +328,6 @@ struct OllamaSummary: Sendable {
     var server = OllamaServer()
     var turns = CLITurns.ollama
     var memory = OllamaMemory.shared
-    /// How long to wait before looking again whether the Mac is free.
-    var pause: Duration = .seconds(2)
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(connection: OllamaConnection, values: [PluginValue: String], run: SummaryRun) {
@@ -436,17 +434,50 @@ struct OllamaSummary: Sendable {
         return answer
     }
 
+    /// Asks for as long as it takes to get an answer while the Mac is free: a question that a recording or a transcription
+    /// breaks off is asked again after it.
     private func ask(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure> {
-        guard await macIsReady() else {
-            return Self.stopped
-        }
-        if !run.isTest {
-            let tokens = LongSummary.tokens(prompt.system) + LongSummary.tokens(prompt.user) + prompt.maxTokens
-            if await memory.isFull(chat.model, asking: tokens, room: chat.context) {
-                _ = await server.ask(OllamaClient.unloadRequest(chat.model))
+        while await macIsReady() {
+            if !run.isTest {
+                let tokens = LongSummary.tokens(prompt.system) + LongSummary.tokens(prompt.user) + prompt.maxTokens
+                if await memory.isFull(chat.model, asking: tokens, room: chat.context) {
+                    _ = await server.ask(OllamaClient.unloadRequest(chat.model))
+                }
+            }
+            if let answer = await answerWhileFree(prompt, chat) {
+                return answer
             }
         }
-        return await server.ask(OllamaClient.chatRequest(chat, prompt)).flatMap {
+        return Self.stopped
+    }
+
+    /// The answer to one question; nil when the Mac got something to record or transcribe before it came, or the summary
+    /// was cancelled. The request is over by then.
+    private func answerWhileFree(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure>? {
+        guard !run.isTest else {
+            return await answer(prompt, chat)
+        }
+        return await withTaskGroup(of: Result<String, PluginFailure>?.self) { group in
+            group.addTask { await answer(prompt, chat) }
+            group.addTask {
+                await run.macIsFree.wait(for: false)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            if let first {
+                return first
+            }
+            // An answer that was whole by then is as good as any.
+            guard let last = await group.next(), case .success(let text)? = last else {
+                return nil
+            }
+            return .success(text)
+        }
+    }
+
+    private func answer(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure> {
+        await server.ask(OllamaClient.chatRequest(chat, prompt)).flatMap {
             OllamaClient.summary(status: $0.status, answer: $0.data)
         }
     }
@@ -457,20 +488,21 @@ struct OllamaSummary: Sendable {
         guard !run.isTest else {
             return true
         }
-        var waited = false
-        while !Task.isCancelled, await !run.macIsFree() {
-            if !waited {
-                waited = true
-                run.progress(.waiting)
-                // The recording or the transcription needs it, for as long as it takes.
-                await freeMemory()
-            }
-            try? await Task.sleep(for: pause)
+        guard !Task.isCancelled, !run.macIsFree.isOn else {
+            return !Task.isCancelled
         }
-        if waited, !Task.isCancelled {
-            run.progress(state.withLock { $0.step })
+        run.progress(.waiting)
+        // The recording or the transcription needs it, for as long as it takes.
+        await freeMemory()
+        // It can be busy again by the time this summary gets its turn to go on.
+        while !Task.isCancelled, !run.macIsFree.isOn {
+            await run.macIsFree.wait(for: true)
         }
-        return !Task.isCancelled
+        guard !Task.isCancelled else {
+            return false
+        }
+        run.progress(state.withLock { $0.step })
+        return true
     }
 
     /// In a task of its own: a cancelled summary frees the memory too.

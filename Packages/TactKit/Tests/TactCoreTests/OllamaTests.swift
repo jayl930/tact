@@ -294,19 +294,19 @@ private actor FakeOllama {
 
 private final class Steps: Sendable {
     private let told = OSAllocatedUnfairLock(initialState: [SummaryStep?]())
-    private let free: OSAllocatedUnfairLock<Bool>
+    private let free: LiveFlag
 
     init(isFree: Bool = true) {
-        free = OSAllocatedUnfairLock(initialState: isFree)
+        free = LiveFlag(isFree)
     }
 
     var all: [SummaryStep?] { told.withLock { $0 } }
     var run: SummaryRun {
-        SummaryRun(progress: { step in self.told.withLock { $0.append(step) } }, macIsFree: { self.free.withLock { $0 } })
+        SummaryRun(progress: { step in self.told.withLock { $0.append(step) } }, macIsFree: free)
     }
 
     func freeTheMac() {
-        free.withLock { $0 = true }
+        free.set(true)
     }
 }
 
@@ -319,7 +319,6 @@ private final class Steps: Sendable {
         summary.server = ollama.server
         summary.turns = turns
         summary.memory = memory
-        summary.pause = .milliseconds(5)
         return summary
     }
 
@@ -345,7 +344,7 @@ private final class Steps: Sendable {
     @Test func aTestWaitsForNothingAndKeepsTheModelLoaded() async {
         let ollama = FakeOllama()
         #expect(await turns.takeUnlessCancelled())
-        let run = SummaryRun(isTest: true, macIsFree: { false })
+        let run = SummaryRun(isTest: true, macIsFree: LiveFlag(false))
         #expect(await summary(ollama, run: run).make() == .success("- Ship."))
         #expect(await ollama.paths == ["/api/version", "/api/show", "/api/chat"])
     }
