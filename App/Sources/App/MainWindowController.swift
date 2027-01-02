@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import SwiftUI
+import TactCore
 
 /// The floating main window: transcripts, meetings, people, settings. It takes most of Tact's memory, so
 /// it is let go once it has been closed a while and made again when it is next opened.
@@ -11,11 +12,12 @@ final class MainWindowController {
 
     private let model: AppModel
     private let actions: AppActions
-    private var window: NSWindow?
+    private var window: PageWindow?
     private let navigation: Navigation
     private var clicks: Any?
     private var keys: Any?
     private let deletions: Deletions
+    private let presence = FolderPresence()
     private let updates: Updates
     /// Lets go of the closed window, unless it is opened again first.
     private var letGo: Task<Void, Never>?
@@ -122,9 +124,15 @@ final class MainWindowController {
         }
     }
 
+    /// What is being typed in the window is kept, with the syllable that isn't finished.
+    func endTyping() {
+        window?.endTyping()
+    }
+
     /// The window's content, with all that its pages read.
     private var root: some View {
         MainWindow()
+            .watchesFolders()
             .environment(model)
             .environment(model.settings)
             .environment(model.library)
@@ -141,6 +149,7 @@ final class MainWindowController {
             .environment(model.summarizer)
             .environment(navigation)
             .environment(deletions)
+            .environment(presence)
             .environment(updates)
             .environment(\.appActions, actions)
     }
@@ -293,5 +302,15 @@ private final class PageWindow: NSWindow {
         if unused?(event) != true {
             super.keyDown(with: event)
         }
+    }
+
+    /// However it is closed, typing ends first: the pages save what they know of once they hear that it closes.
+    override func close() {
+        endTyping()
+        super.close()
+    }
+
+    func endTyping() {
+        (firstResponder as? NSTextView)?.endComposing()
     }
 }

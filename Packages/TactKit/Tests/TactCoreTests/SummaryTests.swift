@@ -71,7 +71,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         let jisoo = Person(name: "지수", colorIndex: 1)
         try library.save(jisoo)
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .hybrid,
-                                  language: "ko", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                  language: "ko", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.duration = 18 * 60
         recording.status = .done
@@ -114,6 +114,13 @@ private final class SteppingPlugin: @unchecked Sendable {
         for _ in 0..<400 where !isTrue() {
             try? await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// The file is written a moment after the summary is saved: first its files are looked for.
+    private func summaryPath(of world: World, after old: String? = nil) async -> String? {
+        var path: String? { world.library.recording(world.id)?.summaryPath }
+        await wait { path != nil && path != old }
+        return path
     }
 
     private func waitUntilDone(_ summarizer: Summarizer, _ id: Recording.ID) async {
@@ -176,19 +183,40 @@ private final class SteppingPlugin: @unchecked Sendable {
         await waitUntilDone(summarizer, recording.id)
 
         #expect(summarizer.states[recording.id] == nil)
+        let path = try #require(await summaryPath(of: world))
         #expect(fake.sent.count == 1)
         #expect(fake.sent.first?[.title] == "Standup")
         let done = try #require(library.recording(recording.id))
         #expect(done.summary == MeetingSummary(text: "## Decisions\n- Ship on Friday.", pluginID: plugin.id, pluginName: "Alli",
                                                createdAt: Date(timeIntervalSince1970: 100)))
         let transcript = try #require(done.exportPath)
-        let path = try #require(done.summaryPath)
         #expect(path == (transcript as NSString).deletingPathExtension + " summary.md")
         #expect(path.hasPrefix(folder.path))
         let file = try String(contentsOfFile: path, encoding: .utf8)
         #expect(file.hasPrefix("# Standup summary\n"))
         #expect(file.contains("Summary: Alli\n\n## Decisions\n- Ship on Friday.\n"))
         #expect(!file.contains(folder.path))
+    }
+
+    /// Looking for a file that is gone can mean reading every folder. Quitting Tact meanwhile loses no summary.
+    @Test func aSummaryIsSavedBeforeItsFilesAreLookedFor() async throws {
+        let world = try make()
+        let library = world.library, summarizer = world.summarizer
+        try FileManager.default.removeItem(atPath: try #require(world.recording.exportPath))
+        let (reading, end) = AsyncStream.makeStream(of: Void.self)
+        library.filesByMark = { _ in
+            for await _ in reading {}
+            return [:]
+        }
+        summarizer.summarize(world.id, with: try readyPlugin(in: library), languageName: "한국어")
+        await waitUntilDone(summarizer, world.id)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(summarizer.states[world.id] == nil)
+        #expect(library.recording(world.id)?.summary?.text == "## Decisions\n- Ship on Friday.")
+        #expect(library.recording(world.id)?.summaryPath == nil)
+
+        end.finish()
+        #expect(await summaryPath(of: world) != nil)
     }
 
     @Test func aPluginThatIsNotReadyGetsNothing() async throws {
@@ -288,9 +316,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         world.summarizer.summarize(world.id, with: try readyPlugin(in: world.library), languageName: "한국어")
         await waitUntilDone(world.summarizer, world.id)
         let run = try #require(plugin.runs.first)
-        #expect(await !run.macIsFree())
-        world.summarizer.macIsFree = { true }
-        #expect(await run.macIsFree())
+        #expect(!run.macIsFree.isOn)
     }
 
     @Test func madeAgainOverAnEditedFileGetsItsOwnFile() async throws {
@@ -300,13 +326,13 @@ private final class SteppingPlugin: @unchecked Sendable {
         let plugin = try readyPlugin(in: library)
         summarizer.summarize(recording.id, with: plugin, languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        let first = try #require(library.recording(recording.id)?.summaryPath)
+        let first = try #require(await summaryPath(of: world))
         try "my own notes".write(toFile: first, atomically: true, encoding: .utf8)
 
         fake.answer = .success("Second.")
         summarizer.summarize(recording.id, with: plugin, languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        let second = try #require(library.recording(recording.id)?.summaryPath)
+        let second = try #require(await summaryPath(of: world, after: first))
         #expect(second != first)
         #expect(second.hasSuffix(" summary 2.md"))
         #expect(try String(contentsOfFile: first, encoding: .utf8) == "my own notes")
@@ -323,7 +349,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         summarizer.defaultRule = { SummaryRule(folderID: sharedFolder.id) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        let path = try #require(library.recording(recording.id)?.summaryPath)
+        let path = try #require(await summaryPath(of: world))
         #expect(path.hasPrefix(shared.path))
         #expect(library.recording(recording.id)?.exportPath?.hasPrefix(folder.path) == true)
     }
@@ -334,6 +360,8 @@ private final class SteppingPlugin: @unchecked Sendable {
         summarizer.defaultRule = { SummaryRule(folderID: UUID()) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
+        // Long enough for a file that shouldn't come.
+        try await Task.sleep(for: .milliseconds(100))
         let done = try #require(library.recording(recording.id))
         #expect(done.summary != nil && done.summaryPath == nil && done.summaryFolderID == nil)
         #expect(summarizer.fileErrors.isEmpty)
@@ -348,6 +376,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         summarizer.defaultRule = { SummaryRule(folderID: away.id) }
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
+        await wait { summarizer.fileErrors[recording.id] != nil }
         #expect(library.recording(recording.id)?.summary != nil)
         #expect(library.recording(recording.id)?.summaryPath == nil)
         #expect(summarizer.fileErrors[recording.id] != nil)
@@ -358,7 +387,7 @@ private final class SteppingPlugin: @unchecked Sendable {
         let library = world.library, recording = world.recording, queue = world.queue, summarizer = world.summarizer
         summarizer.summarize(recording.id, with: try readyPlugin(in: library), languageName: "한국어")
         await waitUntilDone(summarizer, recording.id)
-        let old = try #require(library.recording(recording.id)?.summaryPath)
+        let old = try #require(await summaryPath(of: world))
 
         #expect(try queue.rename(recording.id, to: "Design review", languageName: "한국어"))
         let renamed = try #require(library.recording(recording.id))

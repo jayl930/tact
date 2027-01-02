@@ -25,7 +25,7 @@ final class VoiceTypingController {
     var openMicrophoneSettings: () -> Void = {}
 
     private let settings: AppSettings
-    private let engine: any TypingEngine
+    private let engine: DictationEngine
     /// What a dictation in a language is heard with.
     private let readiness: (String) -> Readiness
     private let watcher = KeyWatcher()
@@ -39,14 +39,12 @@ final class VoiceTypingController {
     /// Finished, and not typed yet. `work` makes the text of the first and puts it in.
     private var finished: [Dictation] = []
     private var work: Task<Void, Never>?
-    /// Whom the engine works for: the first of `finished`, or `current` when there is none.
-    private var served: Dictation?
     /// What couldn't be made into text, until the note about it goes.
     private var failed: [Dictation] = []
     /// Why there was no text. It waits until nothing is heard or typed any more.
     private var note: TypingPill.Note?
     private var timer: Task<Void, Never>?
-    /// When `timer` looks at the flow again.
+    /// The deadline that `timer` waits for.
     private var timerRings: Double?
     private var noteTimer: Task<Void, Never>?
     /// Where text last went in, and when.
@@ -54,10 +52,8 @@ final class VoiceTypingController {
     /// What no text field took, and since when it is on the clipboard.
     private var copied: (text: String, at: Double)?
 
-    /// The end of a word comes after the key is let go, and sound reaches Tact about a tenth of a second late.
-    private static let tail = 0.15
-    /// Loud enough to be a voice, as a level of the bars.
-    private static let voice: Float = 0.2
+    /// The end of a word comes after the key is let go: this much of what is heard then belongs to it, in seconds.
+    private static let tail = 0.1
     /// Nothing heard for this long says something about the microphone. Shorter, it was only a try.
     private static let silence = 1.0
 
@@ -66,32 +62,52 @@ final class VoiceTypingController {
     ) {
         self.settings = settings
         self.access = access
-        self.engine = engine
+        self.engine = DictationEngine(engine)
         self.readiness = readiness
         settings.onTypingChange = { [weak self] in self?.follow() }
-        access.onChange = { [weak self] in self?.follow() }
-        watcher.onKeyDown = { [weak self] in self?.send(.keyDown) }
-        watcher.onKeyUp = { [weak self] in self?.send(.keyUp) }
-        watcher.onOtherKey = { [weak self] in self?.send(.otherKey) }
+        access.onRefresh = { [weak self] in self?.follow() }
+        watcher.onKeyDown = { [weak self] in self?.send(.keyDown, at: $0) }
+        watcher.onKeyUp = { [weak self] in self?.send(.keyUp, at: $0) }
+        watcher.onOtherKey = { [weak self] in self?.send(.otherKey, at: $0) }
         watcher.onEscape = { [weak self] in self?.giveUp(.escape) }
-        watcher.onLost = { [weak self] in self?.access.refresh() }
+        watcher.onRelease = { [weak self] in self?.paster.modifiersAreUp() }
+        paster.awaitRelease = { [weak self] in self?.watcher.awaitRelease(of: $0) ?? false }
+        watcher.onLost = { [weak self] in
+            // No key can end it any more. What was said until now isn't lost: it ends up on the clipboard.
+            self?.send(.finishRequested)
+            self?.access.refresh()
+        }
+        self.engine.onSpeaking = { [weak self] in self?.heard(isSpeaking: $0, in: $1) }
         pill.onCancel = { [weak self] in self?.giveUp(.cancelRequested) }
         pill.onFinish = { [weak self] in self?.send(.finishRequested) }
         pill.onAct = { [weak self] in self?.act(on: $0) }
         cancelWhenAway()
     }
 
-    /// Watches the key, or stops that, as the settings and macOS allow it. Call it whenever they change.
+    /// Watches the key, or stops that, as the settings and macOS allow it. Call it whenever they may have changed:
+    /// it does nothing when all is as it should be, and tries again when watching didn't work. While System Settings is
+    /// in front no key is watched, and pressing it does nothing.
     func follow() {
-        let key = settings.typesByVoice && access.isAllowed ? settings.typingKey : nil
+        let (isOn, mayListen) = (settings.typesByVoice, access.mayListen)
+        let key = isOn && mayListen ? settings.typingKey : nil
         guard key != watcher.key else {
             return
         }
-        cancelAll()
-        if let key {
-            watcher.start(key)
-        } else {
+        switch KeyWatch.ending(wasWatching: watcher.key != nil, isOn: isOn, mayListen: mayListen) {
+        case .untouched: break
+        case .finished: send(.finishRequested)
+        case .dropped: cancelAll()
+        }
+        guard let key else {
             watcher.stop()
+            return
+        }
+        if !watcher.start(key) {
+            logger.error("Can't watch the key for voice typing")
+        }
+        if !finished.isEmpty {
+            // Said before the key was watched again. Esc can stop that too.
+            watcher.goesOn()
         }
     }
 
@@ -114,9 +130,10 @@ final class VoiceTypingController {
 
     // MARK: The flow
 
-    private func send(_ event: TypingFlow.Event) {
-        for effect in flow.handle(event, at: HostClock.now) {
-            perform(effect)
+    /// `time`: when it happened, on `HostClock`. A key is told a moment after that.
+    private func send(_ event: TypingFlow.Event, at time: Double = HostClock.now) {
+        for effect in flow.handle(event, at: time) {
+            perform(effect, at: time)
         }
         paster.heldKey = flow.isHeld ? watcher.key : nil
         setTimer()
@@ -131,29 +148,26 @@ final class VoiceTypingController {
         }
     }
 
-    private func perform(_ effect: TypingFlow.Effect) {
+    private func perform(_ effect: TypingFlow.Effect, at time: Double) {
         switch effect {
-        case .begin: begin()
+        case .begin: begin(at: time)
         case .showListening: show(.listening)
         case .showLocked: show(.locked)
-        case .finish: finish()
+        case .finish: finish(at: time)
         case .cancel: cancel()
         }
     }
 
-    /// Wakes the flow at its deadline. One that moved further away, as with every word that is heard, is only
-    /// looked at again when the old one comes.
+    /// Wakes the flow at its deadline.
     private func setTimer() {
-        guard let deadline = flow.deadline else {
-            timer?.cancel()
-            timerRings = nil
-            return
-        }
-        if let timerRings, timerRings <= deadline {
+        guard flow.deadline != timerRings else {
             return
         }
         timer?.cancel()
-        timerRings = deadline
+        timerRings = flow.deadline
+        guard let deadline = timerRings else {
+            return
+        }
         timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(0, deadline - HostClock.now)))
             guard let self, !Task.isCancelled else {
@@ -166,23 +180,29 @@ final class VoiceTypingController {
 
     /// Has everything follow once a dictation has begun, is finished or is over.
     private func update() {
-        // The engine works for one at a time. Whoever has to wait keeps all that is heard until then.
-        if let next = finished.first ?? current, next !== served, next.problem == nil, let job = next.job {
-            served = next
-            engine.start(job)
-            next.speech.sendToEngine()
-        }
+        serve()
         if work == nil, let next = finished.first {
             work = Task { [weak self] in await self?.write(next) }
         }
-        watcher.watchesKeys = current != nil || !finished.isEmpty
+        if current == nil, finished.isEmpty {
+            watcher.isOver()
+        }
         showPill()
+    }
+
+    /// The engine works for one at a time. Whoever has to wait keeps all that is heard until then. So does a press
+    /// that may still become a shortcut: no model is loaded for that.
+    private func serve() {
+        guard let next = finished.first ?? current, next.problem == nil, next !== current || next.stage != nil else {
+            return
+        }
+        engine.serve(next)
     }
 
     // MARK: Listening
 
-    private func begin() {
-        let dictation = Dictation(engine: engine)
+    private func begin(at time: Double) {
+        let dictation = Dictation(begunAt: time)
         current = dictation
         let mayListen = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         switch mayListen ? readiness(settings.typingLanguage) : .missing(.needsMicrophone) {
@@ -214,18 +234,30 @@ final class VoiceTypingController {
         let loudest = levels.max() ?? 0
         // Its last moments count too, when it is finished already.
         dictation.loudest = max(dictation.loudest, loudest)
-        guard dictation === current else {
-            return
-        }
-        pill.levels.add(levels)
-        if loudest >= Self.voice {
-            send(.speech)
+        if dictation === current {
+            pill.levels.add(levels)
         }
     }
 
-    /// The note comes as soon as the pill does, now if that is there, or when it is its turn to be typed.
+    private func heard(isSpeaking: Bool, in dictation: Dictation) {
+        if dictation === current {
+            send(.speaking(isSpeaking))
+        }
+    }
+
+    /// It didn't start, or went away in the middle. What was said until then is typed at once, and the note comes
+    /// after it. Without that it comes as soon as the pill does, now if that is there, or when it is its turn to be
+    /// typed.
     private func microphoneFailed(_ message: String, in dictation: Dictation) {
-        logger.error("The microphone didn't start: \(message, privacy: .public)")
+        logger.error("The microphone gives no sound: \(message, privacy: .public)")
+        guard dictation.speech.isEmpty else {
+            // With the key let go already, it lacks a tenth of a second at most.
+            if dictation === current {
+                dictation.isCutShort = true
+                send(.finishRequested)
+            }
+            return
+        }
         dictation.problem = .silent
         if dictation === current, let stage = dictation.stage {
             show(stage)
@@ -235,11 +267,8 @@ final class VoiceTypingController {
     /// It is over: nothing is heard for it any more, and the engine is free.
     private func drop(_ dictation: Dictation) {
         dictation.speech.close()
-        Task { [microphone] in await microphone.stop(for: dictation.speech) }
-        if dictation === served {
-            served = nil
-            engine.cancel()
-        }
+        microphone.stop(for: dictation.speech)
+        engine.drop(dictation)
     }
 
     // MARK: Showing
@@ -255,7 +284,8 @@ final class VoiceTypingController {
         current.stage = stage
         // A problem shows in place of listening. The key may still turn out to be a shortcut, which takes it away.
         note = current.problem ?? note
-        if current.problem != nil, stage == .locked {
+        serve()
+        if stage == .locked, current.problem != nil || current.isCutShort {
             send(.finishRequested)
         }
         showPill()
@@ -348,16 +378,17 @@ final class VoiceTypingController {
         cancelFinished()
     }
 
-    private func finish() {
+    private func finish(at time: Double) {
         guard let dictation = current else {
             return
         }
         current = nil
         if dictation.problem == nil {
-            dictation.length = HostClock.now - dictation.begunAt
+            dictation.length = time - dictation.begunAt
             dictation.ending = Task { [microphone] in
-                try? await Task.sleep(for: .seconds(Self.tail))
-                await microphone.stop(for: dictation.speech)
+                if await microphone.finish(dictation.speech, at: time + Self.tail) {
+                    dictation.isCutShort = true
+                }
                 dictation.speech.close()
             }
             finished.append(dictation)
@@ -387,9 +418,11 @@ final class VoiceTypingController {
             if case .ready(let job) = readiness(dictation.job?.language ?? settings.typingLanguage) {
                 dictation.job = job
             }
+            dictation.wasStartedAgain = false
         }
         finished += failed
         failed = []
+        watcher.goesOn()
         update()
     }
 
@@ -401,7 +434,8 @@ final class VoiceTypingController {
         guard dictation === finished.first else {
             return
         }
-        let silent: TypingPill.Note? = dictation.loudest == 0 && dictation.length >= Self.silence ? .silent : nil
+        let heardNothing = dictation.loudest == 0 && dictation.length >= Self.silence
+        let silent: TypingPill.Note? = heardNothing || dictation.isCutShort ? .silent : nil
         guard dictation.problem == nil, !dictation.speech.isEmpty else {
             // The model may still be loading, and there is nothing to wait for.
             over(with: dictation.problem ?? silent)
@@ -409,7 +443,7 @@ final class VoiceTypingController {
         }
         let lines: [LiveLine]
         do {
-            lines = try await everythingSaid(in: dictation)
+            lines = try await engine.everythingSaid(in: dictation)
         } catch {
             guard dictation === finished.first else {
                 return
@@ -431,18 +465,6 @@ final class VoiceTypingController {
         await put(text, of: dictation, language: language)
     }
 
-    /// The helper quits when it is idle, which can be just as the key is pressed. It is started again then:
-    /// what was said meanwhile is all here.
-    private func everythingSaid(in dictation: Dictation) async throws -> [LiveLine] {
-        do {
-            return try await engine.finish()
-        } catch EngineError.crashed where dictation === finished.first {
-            served = nil
-            update()
-            return try await engine.finish()
-        }
-    }
-
     private func put(_ text: String, of dictation: Dictation, language: String) async {
         let before = await paster.contextBefore()
         guard dictation === finished.first else {
@@ -453,16 +475,25 @@ final class VoiceTypingController {
         // Begun before the note about the last one could be seen: neither may push the other off the clipboard.
         let earlier = copied.flatMap { dictation.begunAt < $0.at ? $0.text + "\n" : nil } ?? ""
         let spaced = TypedText.spaced(text, after: before, sinceLast: sinceLast, language: language)
-        let isIn = await paster.paste(spaced, orLeave: earlier + text)
-        if !isIn {
-            copied = (earlier + text, HostClock.now)
-        } else if let app {
+        let outcome = await paster.paste(spaced, orLeave: earlier + text)
+        if outcome == .taken, let app {
             lastTyped = (app, HostClock.now)
         }
+        // Cancelled, it isn't on the clipboard either.
         guard dictation === finished.first else {
             return
         }
-        over(with: isIn ? nil : .copied)
+        switch outcome {
+        case .taken:
+            over(with: dictation.isCutShort ? .silent : nil)
+        case .left:
+            copied = (earlier + text, HostClock.now)
+            over(with: .copied)
+        case .notPlaced:
+            // The clipboard is the person's own now. The note offers to try again, with all that was said.
+            failed.append(dictation)
+            over()
+        }
     }
 }
 

@@ -92,8 +92,6 @@ public struct MeetingJob: Codable, Sendable, Equatable {
     public var expectedPeople: [UUID]
     /// Names and terms the transcriber should favour (the attendees' names). Only the 2B model uses them.
     public var hotwords: [String]
-    /// Transcribes in short turns, so live text of a recording that runs meanwhile gets its own in between.
-    public var sharesEngine: Bool
 
     public init(
         id: UUID = UUID(),
@@ -105,8 +103,7 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         encoderDirectory: String? = nil,
         voiceprints: [Voiceprint] = [],
         expectedPeople: [UUID] = [],
-        hotwords: [String] = [],
-        sharesEngine: Bool = false
+        hotwords: [String] = []
     ) {
         self.id = id
         self.tracks = tracks
@@ -118,7 +115,6 @@ public struct MeetingJob: Codable, Sendable, Equatable {
         self.voiceprints = voiceprints
         self.expectedPeople = expectedPeople
         self.hotwords = hotwords
-        self.sharesEngine = sharesEngine
     }
 }
 
@@ -310,11 +306,16 @@ public enum EngineError: Error, Sendable, Equatable, LocalizedError {
     /// The parts a voice is to be learned from hold no speech, or too little to tell the voice.
     case noSpeech
     case unclearVoice
+    /// Another try may go better: the cause isn't known, or it can be gone by then.
     case failed(String)
+    /// The same job fails the same way every time.
+    case permanent(String)
 
     /// What the helper replies instead of a result for errors the app handles specially.
     public static let cancelledReply = "cancelled"
     public static let unreadableReply = "unreadable"
+    /// Comes before the words of a `permanent` failure.
+    private static let permanentMark = "permanent:"
 
     /// What the helper's reply says went wrong. Any other error arrives as its description.
     public init(reply: String?) {
@@ -322,7 +323,27 @@ public enum EngineError: Error, Sendable, Equatable, LocalizedError {
         self = switch reply {
         case Self.cancelledReply: .cancelled
         case Self.unreadableReply: .unreadableAudio
+        case let reply? where reply.hasPrefix(Self.permanentMark):
+            .permanent(String(reply.dropFirst(Self.permanentMark.count)))
         default: known.first { $0.errorDescription == reply } ?? .failed(reply ?? "The transcription engine returned no result.")
+        }
+    }
+
+    /// What the helper replies for an error, for `init(reply:)` to read.
+    public static func reply(to error: any Error) -> String {
+        switch error as? Self {
+        case .cancelled: cancelledReply
+        case .unreadableAudio: unreadableReply
+        case .permanent(let message): permanentMark + message
+        case .crashed, .noSpeech, .unclearVoice, .failed, nil: error.localizedDescription
+        }
+    }
+
+    /// Another try would fail the same way: it is about the job itself, or what its audio holds.
+    public var isFinal: Bool {
+        switch self {
+        case .unreadableAudio, .noSpeech, .unclearVoice, .permanent: true
+        case .crashed, .cancelled, .failed: false
         }
     }
 
@@ -333,7 +354,7 @@ public enum EngineError: Error, Sendable, Equatable, LocalizedError {
         case .unreadableAudio: "Tact can't read audio from this file."
         case .noSpeech: "No speech in the selected segments."
         case .unclearVoice: "Couldn't learn a voice from the selected segments."
-        case .failed(let message): message
+        case .failed(let message), .permanent(let message): message
         }
     }
 }

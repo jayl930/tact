@@ -163,7 +163,7 @@ private func result(_ speakers: [Speaker], lines: [Int], system: Set<Int> = []) 
 @Suite struct ReassignInLibraryTests {
     private func recording(_ title: String, in library: Library) throws -> Recording {
         let recording = Recording(title: title, meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson, language: "en",
-                                  folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         try library.save(recording)
         return recording
     }

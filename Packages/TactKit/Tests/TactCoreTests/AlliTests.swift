@@ -258,6 +258,56 @@ import Testing
         #expect(last.cursor == nil)
     }
 
+    /// A list in pages: each page's place says where the next one is.
+    private func list(_ pages: [String: String]) async -> Result<[AlliApp], PluginFailure> {
+        await AlliClient.apps(AlliConnection(server: "https://alli.example.com"), key: "k") { request in
+            guard let url = request.url, url.path.hasSuffix("/v2/apps") else {
+                return .success((status: 500, data: Data()))
+            }
+            let place = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "cursor" }?.value ?? ""
+            guard let page = pages[place] else {
+                return .success((status: 404, data: Data()))
+            }
+            return .success((status: 200, data: Data(page.utf8)))
+        }
+    }
+
+    private func page(_ ids: [String], next: String?) -> String {
+        let apps = ids.map { #"{"id":"\#($0)","name":"\#($0)"}"# }.joined(separator: ",")
+        let cursor = next.map { "\"\($0)\"" } ?? "null"
+        return #"{"apps":[\#(apps)],"cursor":\#(cursor)}"#
+    }
+
+    @Test func readsTheListToItsEnd() async throws {
+        var pages: [String: String] = [:]
+        for index in 0..<40 {
+            pages[index == 0 ? "" : "c\(index)"] = page(["a\(index)", "b\(index)"], next: index == 39 ? nil : "c\(index + 1)")
+        }
+        let apps = try await list(pages).get()
+        #expect(apps.count == 80)
+        #expect(apps.contains { $0.id == "b39" })
+    }
+
+    /// Apps can move between pages while they are read, and a server can send one that was there already.
+    @Test func anAppOrAPageThatComesTwiceIsReadOnce() async throws {
+        let pages = ["": page(["a", "b"], next: "c1"), "c1": page(["b", "c"], next: "c2"), "c2": page(["d"], next: "c1")]
+        #expect(try await list(pages).get().map(\.id).sorted() == ["a", "b", "c", "d"])
+    }
+
+    @Test func aPageThatFailsIsNoShorterList() async {
+        #expect(await list(["": page(["a"], next: "c1")]) == .failure(.notFound))
+    }
+
+    @Test func aServerWithoutTodaysListIsAskedTheOlderWay() async throws {
+        let apps = await AlliClient.apps(AlliConnection(server: "https://alli.example.com"), key: "k") { request in
+            guard request.url?.path == "/webapi/apps" else {
+                return .success((status: 404, data: Data()))
+            }
+            return .success((status: 200, data: Data(#"{"result":[{"id":"a1","name":"A"}]}"#.utf8)))
+        }
+        #expect(try apps.get().map(\.id) == ["a1"])
+    }
+
     @Test func aNewConnectionSendsNowhere() {
         #expect(AlliConnection().server.isEmpty)
         #expect(AlliConnection().host == nil)

@@ -37,7 +37,7 @@ private final class Removed: @unchecked Sendable {
         try library.seedIfEmpty()
         try library.save(Folder(name: "Transcripts", path: folder.path, position: 0))
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "en", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/tmp",
+                                  language: "en", folderID: library.folders.first?.id, attendeeIDs: [], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
@@ -121,18 +121,17 @@ private final class Removed: @unchecked Sendable {
         #expect(world.library.recording(world.id)?.exportHash != nil)
     }
 
-    /// Pulled in after the folders were read: not seen until they are read again, as Save again does.
-    @Test func savingAgainLooksOnceMore() async throws {
+    /// Pulled in right after the folders were read for it.
+    @Test func aFileThatComesBackUnderAnotherNameIsFoundAtOnce() async throws {
         let world = try make()
         let path = try #require(world.path)
         let text = try world.text(path)
         try FileManager.default.removeItem(atPath: path)
         await world.library.findFiles(of: world.id)
+        #expect(world.library.missingFiles == [path])
         let pulled = world.folder.appendingPathComponent("pulled.md")
         try text.write(to: pulled, atomically: true, encoding: .utf8)
         await world.library.findFiles(of: world.id)
-        #expect(world.path == path)
-        await world.library.findFiles(of: world.id, fresh: true)
         #expect(world.path == pulled.path && world.library.missingFiles.isEmpty)
     }
 
@@ -143,25 +142,11 @@ private final class Removed: @unchecked Sendable {
         let moved = world.folder.appendingPathComponent("moved.md")
         try world.text(path).write(to: moved, atomically: true, encoding: .utf8)
         try FileManager.default.removeItem(atPath: path)
-        // The folders are read now, for another recording.
-        world.library.fileScan = FileScan(folders: Set(world.library.folders.map(\.url.standardizedFileURL.path)), date: Date(),
-                                          files: Task { [mark = FileKind.transcript.mark(world.id)] in [mark: [moved]] })
+        // It had the line when the folders were read.
+        world.library.filesByMark = { [mark = FileKind.transcript.mark(world.id)] _ in [mark: [moved]] }
         try "a stranger's note".write(to: moved, atomically: true, encoding: .utf8)
         await world.library.findFiles(of: world.id)
         #expect(world.path == path && world.library.missingFiles == [path])
-    }
-
-    @Test func theHiddenLineIsFoundAtTheEndOrAbove() throws {
-        let world = try make()
-        let mark = FileKind.transcript.mark(world.id)
-        let long = String(repeating: "회의 내용 ", count: 500)
-        let files = ["end.md": long + mark + "\n", "above.md": mark + "\n" + long, "none.md": long, "short.md": mark]
-        let folder = world.folder.appendingPathComponent("Scan")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (name, text) in files {
-            try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
-        }
-        #expect(Set(FileFinder.scan([folder])[mark]?.map(\.lastPathComponent) ?? []) == ["end.md", "above.md", "short.md"])
     }
 
     @Test func aFileEditedOutsideTactIsNeverOverwrittenOrTrashed() throws {

@@ -9,7 +9,7 @@ struct ProcessingCard: View {
     @Environment(Library.self) private var library
 
     var body: some View {
-        if let current = queue.current, let recording = library.recording(current.recordingID) {
+        if let current = queue.current, let recording = library.row(current.recordingID) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text(tr("Processing", "처리 중"))
@@ -23,6 +23,8 @@ struct ProcessingCard: View {
                 ProgressView(value: current.progress.fraction)
                     .progressViewStyle(.linear)
                     .tint(Palette.on)
+                    // The next recording follows without a gap: its bar is there at once, and doesn't run back from the end.
+                    .id(current.recordingID)
                 Text(stageText(current.progress.stage))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)

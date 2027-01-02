@@ -67,7 +67,7 @@ public enum AlliClient {
             if let summary = summary(in: answer) {
                 return .success(summary)
             }
-            return .failure(said(answer) ?? .noSummary(start(of: answer)))
+            return .failure(said(answer) ?? .noSummary(PluginClient.start(of: answer)))
         default:
             return .failure(failure(status: status, answer: answer))
         }
@@ -75,11 +75,10 @@ public enum AlliClient {
 
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: AlliConnection, key: String, values: [PluginValue: String],
-                                 timeout: TimeInterval = PluginClient.summaryTimeout,
-                                 waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = PluginClient.summaryTimeout) async -> Result<String, PluginFailure> {
         switch request(connection, key: key, values: values, timeout: timeout) {
         case .success(let request):
-            return await PluginClient.exchange(request, waitsForNetwork: waitsForNetwork).flatMap { summary(status: $0.status, answer: $0.data) }
+            return await PluginClient.exchange(request).flatMap { summary(status: $0.status, answer: $0.data) }
         case .failure(let failure):
             return .failure(failure)
         }
@@ -111,7 +110,7 @@ public enum AlliClient {
         }
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
               let list = json["apps"] as? [[String: Any]] ?? json["result"] as? [[String: Any]] else {
-            return .failure(said(answer) ?? .noSummary(start(of: answer)))
+            return .failure(said(answer) ?? .noSummary(PluginClient.start(of: answer)))
         }
         let apps = list.compactMap { item -> AlliApp? in
             guard let id = item["id"] as? String, AlliConnection.isAppID(id) else {
@@ -129,39 +128,47 @@ public enum AlliClient {
         appsPage(status: status, answer: answer).map { sorted($0.apps) }
     }
 
-    /// Reads the user's list of apps, page by page (at most `maxPages`), from today's list or, where
-    /// the server doesn't give it, the older one.
-    public static func apps(_ connection: AlliConnection, key: String, maxPages: Int = 20) async -> Result<[AlliApp], PluginFailure> {
+    typealias Fetch = @Sendable (URLRequest) async -> Result<(status: Int, data: Data), PluginFailure>
+
+    /// Reads the user's list of apps, page by page to its end, from today's list or, where the server
+    /// doesn't give it, the older one.
+    public static func apps(_ connection: AlliConnection, key: String) async -> Result<[AlliApp], PluginFailure> {
+        await apps(connection, key: key) { await PluginClient.exchange($0) }
+    }
+
+    static func apps(_ connection: AlliConnection, key: String, fetch: Fetch) async -> Result<[AlliApp], PluginFailure> {
+        func ask(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
+            switch request {
+            case .success(let request): await fetch(request)
+            case .failure(let failure): .failure(failure)
+            }
+        }
         var found: [AlliApp] = []
+        var ids: Set<String> = []
         var cursor: String?
-        for page in 0..<maxPages {
+        // The pages asked for so far, by where they start.
+        var cursors: Set<String> = []
+        while true {
             let answer: (status: Int, data: Data)
-            switch await fetch(appsRequest(connection, key: key, cursor: cursor)) {
+            switch await ask(appsRequest(connection, key: key, cursor: cursor)) {
             case .success(let got): answer = got
             case .failure(let failure): return .failure(failure)
             }
             // A server without today's list, or one that won't show it to this key, is asked the older way.
-            if page == 0, !(200..<300).contains(answer.status) {
-                return await fetch(appsRequest(connection, key: key, older: true)).flatMap { apps(status: $0.status, answer: $0.data) }
+            if cursor == nil, !(200..<300).contains(answer.status) {
+                return await ask(appsRequest(connection, key: key, older: true)).flatMap { apps(status: $0.status, answer: $0.data) }
             }
             switch appsPage(status: answer.status, answer: answer.data) {
-            case .success(let part):
-                found += part.apps.filter { app in !found.contains { $0.id == app.id } }
-                guard let next = part.cursor, next != cursor else {
+            case .success(let page):
+                found += page.apps.filter { ids.insert($0.id).inserted }
+                // A page that was already read starts the list over.
+                guard let next = page.cursor, cursors.insert(next).inserted else {
                     return .success(sorted(found))
                 }
                 cursor = next
             case .failure(let failure):
                 return .failure(failure)
             }
-        }
-        return .success(sorted(found))
-    }
-
-    private static func fetch(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
-        switch request {
-        case .success(let request): return await PluginClient.exchange(request)
-        case .failure(let failure): return .failure(failure)
         }
     }
 
@@ -243,7 +250,7 @@ public enum AlliClient {
     static func failure(status: Int, answer: Data) -> PluginFailure {
         let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
         let code = said?["code"] as? Int
-        let message = said?["message"] as? String ?? said?["error"] as? String ?? said?["errors"] as? String ?? start(of: answer)
+        let message = said?["message"] as? String ?? said?["error"] as? String ?? said?["errors"] as? String ?? PluginClient.start(of: answer)
         // backend-ja says a wrong variable as 400 {"errors": "x isn't valid variable name"}, with no code.
         let aboutVariable = status == 400 && message.lowercased().contains("variable")
         switch (status, code) {
@@ -265,9 +272,5 @@ public enum AlliClient {
         }
         let words = error.lowercased()
         return words.contains("api-key") || words.contains("api key") ? .refused : .status(200, error)
-    }
-
-    private static func start(of answer: Data) -> String {
-        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
     }
 }

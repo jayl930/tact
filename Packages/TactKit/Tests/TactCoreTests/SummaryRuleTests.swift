@@ -46,7 +46,7 @@ private final class Asked: @unchecked Sendable {
     @Test func needsAreWhatTheRuleWaitsForAndTheRecordingLacks() {
         let jisoo = UUID()
         var recording = Recording(title: "12월 11일 오전 회의", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.result = MeetingResult(
             segments: [],
             speakers: [
@@ -114,7 +114,7 @@ private final class Asked: @unchecked Sendable {
         }
         try ready("Alli", in: library)
         var recording = Recording(title: "12월 11일 오전 회의", meetingID: meeting?.id, startedAt: Date(timeIntervalSince1970: 0),
-                                  mode: .inPerson, language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp",
+                                  mode: .inPerson, language: "ko", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
@@ -397,7 +397,7 @@ private final class Asked: @unchecked Sendable {
     @Test func theQueueTellsAFirstTranscriptFromAChangedOne() async throws {
         let world = try make()
         var fresh = Recording(title: "New", meetingID: nil, startedAt: Date(timeIntervalSince1970: 1000), mode: .inPerson, language: "ko",
-                              folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                              folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         fresh.status = .queued
         try world.library.save(fresh)
         world.summarizer.defaultRule = { SummaryRule(auto: .whenReady, wait: .names) }
@@ -409,7 +409,7 @@ private final class Asked: @unchecked Sendable {
 
         // Transcribed again, it is not asked about a second time.
         world.summarizer.stopWaiting(fresh.id)
-        world.queue.transcribeNow(fresh.id)
+        try world.queue.transcribeNow(fresh.id)
         for _ in 0..<200 where world.library.recording(fresh.id)?.status != .done {
             try? await Task.sleep(for: .milliseconds(10))
         }

@@ -48,7 +48,8 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
         #expect(sent["model"] as? String == "gemma4:12b")
         #expect(sent["messages"] as? [[String: String]]
             == [["role": "system", "content": "Rules"], ["role": "user", "content": "Meeting"]])
-        #expect(sent["stream"] as? Bool == false)
+        // A model that is slow but goes on writing is never given up.
+        #expect(sent["stream"] as? Bool == true)
         #expect(sent["truncate"] as? Bool == false)
         #expect(sent["shift"] as? Bool == false)
         #expect(sent["keep_alive"] as? String == "5m")
@@ -166,6 +167,42 @@ private func body(_ request: URLRequest) throws -> [String: Any] {
         }
     }
 
+    /// What Ollama sends while the model writes: a line for each bit, and the last one says how it ended.
+    private func lines(_ bits: [String], then last: String) -> Data {
+        data(bits.map { #"{"message":{"role":"assistant","content":"\#($0)"},"done":false}"# + "\n" }.joined() + last + "\n")
+    }
+
+    @Test func putsTheLinesOfAChatTogether() {
+        let end = #"{"message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","eval_count":12}"#
+        #expect(OllamaClient.summary(status: 200, answer: lines(["## Min", "utes\\n- Sh", "ip."], then: end)) == .success("## Minutes\n- Ship."))
+        #expect(OllamaClient.summary(status: 200, answer: lines(["<think>We", "ll.</think>", "- Ship."], then: end)) == .success("- Ship."))
+        let cut = #"{"message":{"content":""},"done":true,"done_reason":"length"}"#
+        #expect(OllamaClient.summary(status: 200, answer: lines(["## Half"], then: cut)) == .failure(.model(.cutOff)))
+    }
+
+    /// Half a summary reads like a whole one.
+    @Test func aChatThatBrokeOffIsNoSummary() {
+        #expect(OllamaClient.summary(status: 200, answer: lines(["## Half"], then: "")) == .failure(.interrupted("")))
+        let odd = #"{"message":{"content":""},"done":true,"done_reason":"unload"}"#
+        #expect(OllamaClient.summary(status: 200, answer: lines(["## Half"], then: odd)) == .failure(.interrupted("unload")))
+        let crash = #"{"error":"llama runner process no longer running"}"#
+        #expect(OllamaClient.summary(status: 200, answer: lines(["## Half"], then: crash))
+            == .failure(.status(500, "llama runner process no longer running")))
+        guard case .failure(.noSummary) = OllamaClient.summary(status: 200, answer: data("{}")) else {
+            Issue.record("Nothing was written")
+            return
+        }
+    }
+
+    @Test func aLineSaysHowFarTheModelIs() {
+        #expect(OllamaClient.line(data(#"{"message":{"content":"- Ship."},"done":false}"#)) == .text)
+        #expect(OllamaClient.line(data(#"{"message":{"content":"","thinking":"Well."},"done":false}"#)) == .thought)
+        #expect(OllamaClient.line(data(#"{"message":{"content":""},"done":false}"#)) == .nothing)
+        #expect(OllamaClient.line(data(#"{"models":[]}"#)) == .nothing)
+        #expect(OllamaClient.line(data(#"{"message":{"content":"."},"done":true,"done_reason":"stop"}"#)) == .end)
+        #expect(OllamaClient.line(data(#"{"error":"llama runner process no longer running"}"#)) == .end)
+    }
+
     @Test func saysWhyThereIsNone() {
         func why(_ status: Int, _ error: String) -> PluginFailure {
             OllamaClient.failure(status: status, answer: data("{\"error\":\"\(error)\"}"))
@@ -257,19 +294,19 @@ private actor FakeOllama {
 
 private final class Steps: Sendable {
     private let told = OSAllocatedUnfairLock(initialState: [SummaryStep?]())
-    private let free: OSAllocatedUnfairLock<Bool>
+    private let free: LiveFlag
 
     init(isFree: Bool = true) {
-        free = OSAllocatedUnfairLock(initialState: isFree)
+        free = LiveFlag(isFree)
     }
 
     var all: [SummaryStep?] { told.withLock { $0 } }
     var run: SummaryRun {
-        SummaryRun(progress: { step in self.told.withLock { $0.append(step) } }, macIsFree: { self.free.withLock { $0 } })
+        SummaryRun(progress: { step in self.told.withLock { $0.append(step) } }, macIsFree: free)
     }
 
     func freeTheMac() {
-        free.withLock { $0 = true }
+        free.set(true)
     }
 }
 
@@ -282,7 +319,6 @@ private final class Steps: Sendable {
         summary.server = ollama.server
         summary.turns = turns
         summary.memory = memory
-        summary.pause = .milliseconds(5)
         return summary
     }
 
@@ -307,8 +343,8 @@ private final class Steps: Sendable {
 
     @Test func aTestWaitsForNothingAndKeepsTheModelLoaded() async {
         let ollama = FakeOllama()
-        await turns.take()
-        let run = SummaryRun(isTest: true, macIsFree: { false })
+        #expect(await turns.takeUnlessCancelled())
+        let run = SummaryRun(isTest: true, macIsFree: LiveFlag(false))
         #expect(await summary(ollama, run: run).make() == .success("- Ship."))
         #expect(await ollama.paths == ["/api/version", "/api/show", "/api/chat"])
     }
@@ -380,7 +416,7 @@ private final class Steps: Sendable {
 
     @Test func aCancelledSummaryLeavesTheLine() async {
         let ollama = FakeOllama()
-        await turns.take()
+        #expect(await turns.takeUnlessCancelled())
         let writing = Task { await summary(ollama, run: SummaryRun()).make() }
         await wait { await turns.hasWaiting }
         writing.cancel()
@@ -411,7 +447,7 @@ private final class Steps: Sendable {
 
     /// Whoever ends learns in one step whether the turn went on, so nobody can leave the line in between.
     @Test func theTurnGoesToTheNextOrStaysWithTheOneWhoHasIt() async {
-        await turns.take()
+        #expect(await turns.takeUnlessCancelled())
         #expect(await !turns.giveToNext())
         #expect(await turns.isBusy)
         let next = Task { await turns.takeUnlessCancelled() }

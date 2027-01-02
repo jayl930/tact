@@ -9,13 +9,17 @@
   pieces by `LivePieceCutter`. `LiveRule` says when it is made; `liveTextOff` in the defaults stops all
   of it, and `capturesLiveText` lets its panel into screenshots. Who says a line comes with it or after
   it, and `LiveNames` in `TactCore` makes the label of it: a name, "Me" or a number that stays theirs.
-  Everything that uses the speech model takes a turn in `EngineTurns`. Nothing of live text may ever block or
-  fail the recording or a transcription.
+  Everything that uses the speech model takes a turn in `EngineTurns`: a dictation before captions before a
+  part of a transcript, and nothing less urgent begins while a more urgent piece is queued. Nothing of live
+  text may ever block or fail the recording or a transcription.
 - Voice typing is in `App/Sources/Typing/`: `KeyWatcher` hears the key, `TextPaster` puts the text in, and
   `TypingPanelController` shows the pill. `VoiceTypingController` ties them together, as `TypingFlow` in
-  `TactCore` tells it to. Its settings are in `TypingSettings`. Nothing it hears, and none of the text, is
-  ever saved to disk or written to the log. While nobody dictates it is told of modifier keys only, never of
-  what is typed.
+  `TactCore` tells it to, and `DictationEngine` gives each dictation its own session of the helper. Its
+  settings are in `TypingSettings`. Nothing it hears, and none of the text, is ever saved to disk or written
+  to the log. While nobody dictates it is told of modifier keys only, never of what is typed.
+  `KeyWatcher` listens on a thread of its own, so a busy main thread never holds up the Mac's keyboard, and
+  what a key means is decided by `KeyWatch` in `TactCore`. It has no event tap while System Settings is in
+  front: taking the permission away from a tap that keeps events can freeze the keyboard.
 - `Packages/TactKit/` holds all logic in one package:
   - `TactEngineKit`: job and result types, `Transcriber`/`Diarizer` protocols, the pure pipeline, the
     XPC contract and client.
@@ -36,6 +40,13 @@
 - Audio callbacks never touch the main actor or Swift concurrency: copy the buffer and hand it to the
   writer's serial queue.
 - The database is the source of truth. Markdown files are rendered exports.
+- A recording is looked up with `Library.row(_:)`, which reads nothing, or `Library.recording(_:)` when its
+  transcript or summary is needed. Never search `library.recordings` for an id.
+- A change that can't be saved is kept and saved later, never dropped: the end of a recording and a
+  finished transcript by `ProcessingQueue`, a summary by `Summarizer`.
+- A wait for something outside Tact that may never answer, like a server, a command-line tool or macOS's
+  capture service, ends with a sign of that thing, not with a guess at how long it takes: an answer that
+  is still being written is never cut off by a clock.
 - No force unwraps. Prefer `if let x` / `guard let x`, with `return` on its own line in a guard.
 - Unknown speakers are "Speaker N".
 - Keep it lean: no speculative options.
@@ -91,6 +102,15 @@ xcodebuild -scheme Tact build
 xcodebuild -scheme MotionGallery build        # the motion gallery; run that scheme in Xcode to look at motion
 swift test --package-path Packages/TactKit    # unit tests, no microphone or model needed
 ```
+
+Tests run side by side, and on a busy machine one can stand still for twenty seconds. So a test never
+expects that something took less than some time, and never sleeps to put two things in order: it waits
+for the thing itself, and gets the waits of the code under test handed in (`RecordingSession.Waits`, the
+`patience` of `TypingMicrophone`). That something doesn't wait is shown with a wait that never ends,
+under `.timeLimit`.
+
+CI builds with an older Swift than a current Xcode, and on macOS 15 too, so a change is only known to
+build once CI has built it.
 
 ## QA harness
 

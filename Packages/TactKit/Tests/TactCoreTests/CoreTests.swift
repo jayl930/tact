@@ -28,6 +28,8 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         later.title = "later"
         let next = QueuePolicy.next(in: [later, older, notDue], now: Date(timeIntervalSince1970: 500))
         #expect(next?.id == older.id)
+        let other = QueuePolicy.next(in: [later, older, notDue], now: Date(timeIntervalSince1970: 500), except: [older.id])
+        #expect(other?.id == later.id)
     }
 
     /// The choice is saved by its raw value, so the words for it can change.
@@ -77,6 +79,97 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         let orphan = UUID().uuidString
         let found = RetentionPolicy.unusedAudioFolders([kept.id.uuidString, orphan, ".DS_Store", "Notes"], recordings: [kept])
         #expect(found == [orphan])
+    }
+}
+
+/// Ends every job the same way.
+private struct EndingEngine: Engine {
+    let ending: Result<EngineResult, EngineError>
+
+    func run(_ job: EngineJob, progress: @escaping @Sendable (EngineProgress) -> Void) async throws -> EngineResult {
+        try ending.get()
+    }
+}
+
+/// What becomes of a recording, and when, by what the engine says of its failure.
+@MainActor
+@Suite struct FailureKindTests {
+    nonisolated private static let now = Date(timeIntervalSince1970: 1_000)
+    private let library: Library
+
+    init() throws {
+        library = try Library(db: AppDatabase.inMemory())
+    }
+
+    private func add(attempts: Int = 0, transcribed: Bool = false) throws -> Recording.ID {
+        var recording = makeRecording()
+        recording.audioDirectory = "/nowhere"
+        recording.attempts = attempts
+        if transcribed {
+            recording.result = MeetingResult(segments: [], speakers: [], modelID: "m", embeddingModelID: "e")
+        }
+        try library.save(recording)
+        return recording.id
+    }
+
+    /// Runs what is due, and returns the recording with what was told of it.
+    private func run(_ id: Recording.ID, ending: Result<EngineResult, EngineError>, at time: Date = Self.now,
+                     hasModel: Bool = true) async throws -> (recording: Recording, told: [String]) {
+        let queue = ProcessingQueue(library: library, engine: EndingEngine(ending: ending), now: { time }, context: {
+            hasModel ? .init(modelID: "m", modelDirectory: "/m", languageName: { $0 }) : nil
+        })
+        var told: [String] = []
+        queue.onFailure = { _, reason in told.append(reason) }
+        queue.kick()
+        await queue.worker?.value
+        return (try #require(library.recording(id)), told)
+    }
+
+    @Test(arguments: [EngineError.permanent("Unsupported audio format: /a.x"), .unreadableAudio])
+    func aFailureThatCannotChangeIsToldAtTheFirstAttempt(_ error: EngineError) async throws {
+        let (failed, told) = try await run(try add(), ending: .failure(error))
+        #expect(failed.status == .failed && failed.attempts == 1 && failed.nextAttemptAt == nil)
+        #expect(failed.lastError == error.localizedDescription)
+        #expect(told == [error.localizedDescription])
+    }
+
+    @Test(arguments: [EngineError.failed("Transcription failed (7)."), .crashed], [(0, 30.0), (1, 120.0)])
+    func aFailureThatMayPassIsTriedAgainLater(_ error: EngineError, _ tries: (before: Int, wait: Double)) async throws {
+        let (failed, told) = try await run(try add(attempts: tries.before), ending: .failure(error))
+        #expect(failed.status == .queued && failed.attempts == tries.before + 1)
+        #expect(failed.nextAttemptAt == Self.now.addingTimeInterval(tries.wait))
+        #expect(failed.lastError == error.localizedDescription)
+        #expect(told.isEmpty)
+    }
+
+    @Test func aFailureThatMayPassIsToldAfterTheLastAttempt() async throws {
+        let (failed, told) = try await run(try add(attempts: QueuePolicy.maxAttempts - 1), ending: .failure(.failed("x")))
+        #expect(failed.status == .failed && failed.nextAttemptAt == nil && failed.lastError == "x")
+        #expect(told == ["x"])
+    }
+
+    @Test func aTranscriptStaysWhenMakingItAgainCannotWork() async throws {
+        let (kept, _) = try await run(try add(transcribed: true), ending: .failure(.permanent("x")))
+        #expect(kept.status == .done && kept.attempts == 1 && kept.nextAttemptAt == nil)
+        #expect(kept.lastError == Recording.againErrorPrefix + "x")
+        #expect(kept.result != nil)
+    }
+
+    /// Deleted just as the engine was to load it. The recording waits for a model like any other, and needs no click then.
+    @Test func aModelThatWentMissingIsWaitedFor() async throws {
+        let id = try add()
+        _ = try await run(id, ending: .failure(.failed("The transcription model is not installed. Download it in Settings.")))
+        let later = Self.now.addingTimeInterval(1_000)
+        let waiting = try await run(id, ending: .failure(.crashed), at: later, hasModel: false)
+        #expect(waiting.recording.status == .queued && waiting.recording.attempts == 1 && waiting.told.isEmpty)
+        let result = MeetingResult(segments: [], speakers: [], modelID: "m", embeddingModelID: "e")
+        #expect(try await run(id, ending: .success(.meeting(result)), at: later).recording.status == .done)
+    }
+
+    @Test func anAnswerToAnotherQuestionIsNotAskedForAgain() async throws {
+        let (failed, _) = try await run(try add(), ending: .success(.installed))
+        #expect(failed.status == .failed && failed.attempts == 1 && failed.nextAttemptAt == nil)
+        #expect(failed.lastError == "Unexpected engine result.")
     }
 }
 

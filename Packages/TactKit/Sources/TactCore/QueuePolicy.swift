@@ -29,16 +29,16 @@ public enum QueuePolicy {
         }
     }
 
-    /// The oldest queued recording that is due.
-    public static func next(in recordings: [Recording], now: Date) -> Recording? {
+    /// The oldest queued recording that is due, and isn't one of those left out.
+    public static func next(in recordings: [Recording], now: Date, except leftOut: Set<Recording.ID> = []) -> Recording? {
         recordings
-            .filter { $0.status == .queued && ($0.nextAttemptAt ?? .distantPast) <= now }
+            .filter { $0.status == .queued && ($0.nextAttemptAt ?? .distantPast) <= now && !leftOut.contains($0.id) }
             .min { $0.startedAt < $1.startedAt }
     }
 
     /// After a failed attempt: retry with backoff, or give up and wait for the user. One that already
     /// had a transcript keeps it and is simply done again.
-    /// `final` errors (audio that can't be read) fail at once: another try would fail the same way.
+    /// `final` errors (`EngineError.isFinal`) fail at once: another try would fail the same way.
     public static func afterFailure(_ recording: Recording, error: String, final: Bool = false, now: Date) -> Recording {
         var copy = recording
         copy.lastError = error

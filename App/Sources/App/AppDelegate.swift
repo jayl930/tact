@@ -206,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         statusItem?.endTyping()
+        window?.endTyping()
         guard let model, model.recorder.isRecording else {
             return .terminateNow
         }
@@ -218,11 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.access.cancelReopening()
             return .terminateCancel
         }
-        model.recorder.stop()
         Task {
-            while model.recorder.isRecording {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+            await model.recorder.stopAndSave()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -230,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.presentation.restoreBeforeQuit()
+        model?.summarizer.saveBeforeQuitting()
         ChildProcess.running.stopAll()
     }
 

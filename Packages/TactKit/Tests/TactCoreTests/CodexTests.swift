@@ -61,11 +61,30 @@ import Testing
     }
 
     @Test func otherReasons() {
-        #expect(CodexClient.failure("You've hit your usage limit. Try again later.") == .cli(.codex, .limit))
-        #expect(CodexClient.failure("Your input exceeds the context window of this model.") == .cli(.codex, .tooLong))
-        #expect(CodexClient.failure("401 Unauthorized: please run codex login") == .cli(.codex, .signedOut))
-        #expect(CodexClient.failure("env: node: No such file or directory") == .cli(.codex, .missing))
-        #expect(CodexClient.failure("stream disconnected") == .cli(.codex, .failed("stream disconnected")))
+        #expect(CodexClient.failure(.message("You've hit your usage limit. Try again later.")) == .cli(.codex, .limit))
+        #expect(CodexClient.failure(.message("Your input exceeds the context window of this model.")) == .cli(.codex, .tooLong))
+        #expect(CodexClient.failure(.message("401 Unauthorized: please run codex login")) == .cli(.codex, .signedOut))
+        #expect(CodexClient.failure(.message("env: node: No such file or directory")) == .cli(.codex, .missing))
+        #expect(CodexClient.failure(.message("stream disconnected")) == .cli(.codex, .failed("stream disconnected")))
+    }
+
+    /// Warnings come first on standard error, and more of them than is shown. One of them has the words of another reason.
+    @Test func theReasonIsAtTheEndOfStandardError() {
+        let warnings = String(repeating: "warning: model metadata not found\n", count: 100)
+        func outcome(_ last: String) -> Result<String, PluginFailure> {
+            CodexClient.outcome(events: [], written: nil, exit: failed, errorText: warnings + last + "\n")
+        }
+        #expect(outcome("Error: not logged in") == .failure(.cli(.codex, .signedOut)))
+        let unknown = String(repeating: "warning: slow\n", count: 300) + "Error: no space left"
+        #expect(CodexClient.failure(.errorText(unknown)) == .cli(.codex, .failed(String(unknown.suffix(2000)))))
+        #expect(unknown.suffix(2000).hasSuffix("no space left"))
+    }
+
+    /// A server's message is judged whole too, and shown from its start.
+    @Test func aLongMessageIsJudgedWhole() {
+        let long = "Request failed. " + String(repeating: "a ", count: 1500)
+        #expect(CodexClient.failure(.message(long + "usage limit")) == .cli(.codex, .limit))
+        #expect(CodexClient.failure(.message(long)) == .cli(.codex, .failed(String(long.prefix(2000)))))
     }
 
     @Test func startsWithNothingOfTheUsersSettingsAndTheTextOnStandardInput() {

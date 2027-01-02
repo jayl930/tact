@@ -1,21 +1,25 @@
 import Foundation
 import GRDB
+import os
 import TactEngineKit
 
-/// Opens the SQLite library and applies migrations. Only the app process opens it.
+/// Opens the SQLite library and applies migrations. The app has it open all the time, and tact-qa may beside it.
 public enum AppDatabase {
     /// A newer Tact changed the library: this one would lose what it doesn't know.
     public struct NewerLibrary: LocalizedError {
         public var errorDescription: String? { "This library was created by a newer version of Tact. Please update Tact." }
     }
 
+    /// A pool reads while something is written, so drawing the window never waits for a save or for the index. It keeps
+    /// the newest changes in a second file, `-wal`, which belongs to the library wherever that is copied.
+    ///
     /// `summaryFolder`: the folder Settings named for summaries before v17, which meetings could follow.
     /// `presentation`: Presentation Mode's one switch before v19, which every meeting starts with.
-    public static func open(at url: URL, summaryFolder: UUID? = nil, presentation: Bool = false) throws -> DatabaseQueue {
+    public static func open(at url: URL, summaryFolder: UUID? = nil, presentation: Bool = false) throws -> any DatabaseWriter {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let queue = try DatabaseQueue(path: url.path)
+        var library = try connect(to: url)
         let migrator = migrator(summaryFolder: summaryFolder, presentation: presentation)
-        let (known, isNew, isCurrent) = try queue.read { db in
+        let (known, isNew, isCurrent) = try library.read { db in
             try (!migrator.hasBeenSuperseded(db), migrator.appliedIdentifiers(db).isEmpty, migrator.hasCompletedMigrations(db))
         }
         guard known else {
@@ -24,44 +28,33 @@ public enum AppDatabase {
         let backup = backup(of: url)
         if isCurrent {
             forget(backup)
-        } else {
-            if !isNew {
-                keep(url, as: backup)
-            }
-            try migrator.migrate(queue)
+            return library
         }
+        if !isNew {
+            if letGo(library) {
+                keep(as: backup) { try FileManager.default.copyItem(at: url, to: $0) }
+                library = try connect(to: url)
+            } else {
+                keep(as: backup) { copy in
+                    let whole = try DatabaseQueue(path: copy.path)
+                    try library.backup(to: whole)
+                    try whole.close()
+                }
+            }
+        }
+        try migrator.migrate(library)
+        return library
+    }
+
+    /// A library that is only in memory, as tests use it by the hundred. The migrations run once, and each library
+    /// is a copy of what they made: running them every time was most of what the tests did.
+    public static func inMemory() throws -> DatabaseQueue {
+        let queue = try DatabaseQueue()
+        try migrated.get().backup(to: queue)
         return queue
     }
 
-    /// The library as it was before the last update that changed it, kept a week beside it.
-    static func backup(of url: URL) -> URL {
-        url.deletingPathExtension().appendingPathExtension("before-update.sqlite")
-    }
-
-    /// On the Mac's own disk the copy shares its space with the library until that changes. Without room for
-    /// it the update goes on: a migration that fails leaves the library as it was.
-    private static func keep(_ library: URL, as backup: URL) {
-        let files = FileManager.default
-        let copy = backup.appendingPathExtension("new")
-        try? files.removeItem(at: copy)
-        do {
-            try files.copyItem(at: library, to: copy)
-            try files.setAttributes([.modificationDate: Date()], ofItemAtPath: copy.path)
-            try? files.removeItem(at: backup)
-            try files.moveItem(at: copy, to: backup)
-        } catch {
-            try? files.removeItem(at: copy)
-        }
-    }
-
-    private static func forget(_ backup: URL) {
-        let kept = try? FileManager.default.attributesOfItem(atPath: backup.path)[.modificationDate] as? Date
-        if let kept, Date().timeIntervalSince(kept) > 7 * 86_400 {
-            try? FileManager.default.removeItem(at: backup)
-        }
-    }
-
-    public static func inMemory() throws -> DatabaseQueue {
+    private static let migrated = Result<DatabaseQueue, any Error> {
         let queue = try DatabaseQueue()
         try migrator.migrate(queue)
         return queue
@@ -434,5 +427,69 @@ public enum AppDatabase {
             try db.execute(sql: "UPDATE meeting SET folderID = ?, summaryRule = ? WHERE id = ?", arguments: [folder, json, id])
         }
         return places
+    }
+}
+
+/// Opening the file, and the copy kept before an update.
+extension AppDatabase {
+    /// A pool needs its second file and a third, through which it shares memory with whatever else has the library
+    /// open. Where those can't be had (no room left to make them, a home folder on a server), the library opens with
+    /// one connection that has it to itself: everything in turn, and still every note there. Alone with the library,
+    /// SQLite keeps in its own memory what the third file is for, so a library that has been a pool opens too.
+    private static func connect(to url: URL) throws -> any DatabaseWriter {
+        do {
+            return try DatabasePool(path: url.path)
+        } catch {
+            let pool = String(describing: error)
+            logger.error("The library opens without a pool: \(pool, privacy: .public)")
+            var alone = Configuration()
+            // Said before the library is first read: after that it is too late to do without the third file.
+            alone.prepareDatabase { try $0.execute(sql: "PRAGMA locking_mode = EXCLUSIVE") }
+            return try DatabaseQueue(path: url.path, configuration: alone)
+        }
+    }
+
+    private static let logger = Logger(subsystem: "Kryptic.Tact", category: "AppDatabase")
+
+    /// The library as it was before the last update that changed it, kept a week beside it.
+    static func backup(of url: URL) -> URL {
+        url.deletingPathExtension().appendingPathExtension("before-update.sqlite")
+    }
+
+    /// Brings the library's main file up to date and closes it: then that file alone is all of the library, and can be
+    /// copied. Copying can open and close the file, which would take away the locks a connection of this process has
+    /// on it. False, with the library still open, when something else is using it.
+    private static func letGo(_ library: any DatabaseWriter) -> Bool {
+        do {
+            _ = try library.writeWithoutTransaction { try $0.checkpoint(.truncate) }
+            try library.close()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// `write` puts the library at the place it is given. A copy of its file is instant, and on the Mac's own disk
+    /// shares its space with the library until that changes. Without room for it the update goes on: a migration
+    /// that fails leaves the library as it was.
+    private static func keep(as backup: URL, _ write: (URL) throws -> Void) {
+        let files = FileManager.default
+        let copy = backup.appendingPathExtension("new")
+        try? files.removeItem(at: copy)
+        do {
+            try write(copy)
+            try files.setAttributes([.modificationDate: Date()], ofItemAtPath: copy.path)
+            try? files.removeItem(at: backup)
+            try files.moveItem(at: copy, to: backup)
+        } catch {
+            try? files.removeItem(at: copy)
+        }
+    }
+
+    private static func forget(_ backup: URL) {
+        let kept = try? FileManager.default.attributesOfItem(atPath: backup.path)[.modificationDate] as? Date
+        if let kept, Date().timeIntervalSince(kept) > 7 * 86_400 {
+            try? FileManager.default.removeItem(at: backup)
+        }
     }
 }

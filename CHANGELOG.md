@@ -11,6 +11,11 @@ The notes of a version are also what people see when Tact offers the update.
 - A small pill at the bottom of the screen moves with your voice, so you see that Tact hears you.
 - Without a text field the text is on the clipboard, ready to paste. When it can't be transcribed, Try again uses what you said.
 - Turn it on in Settings under Voice typing, where you give Tact the permission to type, pick the key and the language, and can try it. It is off until then. On macOS 27.3 and later the steps for the permission are shown there, because macOS asks for your password.
+- Hands-free goes on for as long as you talk, and ends by itself after a minute without speech.
+- If the microphone stops while you speak, what you said until then is typed, and the pill says so.
+- Text left on the clipboard stays on this Mac, and clipboard managers are told not to store it. If you copy something while your words are being typed, your copy stays.
+- Voice typing pauses while System Settings is in front, so that taking its permission away there doesn't freeze the keyboard.
+- Voice typing and live captions no longer wait for a long transcription that is running.
 
 ### Recording
 
@@ -27,14 +32,25 @@ The notes of a version are also what people see when Tact offers the update.
 - When a recording can't start or ends by itself, the menu bar window opens and says why. Nothing opens in Presentation Mode.
 - If you stop before any sound came in, the card keeps the name, people and settings you picked.
 - The name and people you enter after a recording stay with the note even if you don't press ✓. Without an answer, the question goes away after three minutes, and the recording is transcribed when it would have been. In Settings under Recording you can choose 1, 5 or 10 minutes instead.
+- With On return, the question is still there when you come back, and what you typed last is kept.
+- What the others say right after you press Record is recorded too: system audio no longer waits for your microphone.
+- When system audio ends by itself, for example because a display was unplugged, it starts again right away.
+- When the disk is full as a recording ends, its length and pauses are kept, and it is saved as soon as there is room.
+- The level bars also move with the microphone of a Bluetooth headset.
+- After Tact quit unexpectedly, the times of day in a recording that was paused are right.
 
 ### Transcription
 
 - On return also starts when the display wakes or you unlock the Mac, not only when the Mac wakes from sleep.
 - When a recording can't be transcribed after three tries, a notification says so.
+- A recording that can never be transcribed, such as one in an audio format Tact can't read, says so right away instead of after three tries.
 - When the disk is full, a finished transcript is kept and saved as soon as there is room, and a notification says so.
 - A note says when one side of the conversation is missing because its audio file couldn't be read. Transcribing again never replaces a transcript with one that lacks a side or the speakers you named.
 - With the Neural Engine model, transcribing a recording takes about 1.5 GB less memory at its busiest moment.
+- A busy Neural Engine no longer makes a transcription fail or start over.
+- Stop always keeps the transcript you had, also in the last moment of transcribing again.
+- Transcribe says so when it can't be saved, and a damaged library is no longer reported as a full disk.
+- When the other side plays through your speakers and you answer right away, talk over them or repeat their words, your words are no longer lost.
 
 ### Notes
 
@@ -45,17 +61,36 @@ The notes of a version are also what people see when Tact offers the update.
 - The open note stays in a filtered or searched list while you change it, and after a delete the next note in that list opens.
 - Files that are only in iCloud no longer hold up Tact. They are updated once they are downloaded.
 - The save location menu says when a file was edited outside Tact, and can save a new one.
+- When you save a meeting's earlier notes to a folder and quit before Tact is done, the rest are saved the next time you open it.
+- A folder on a drive that doesn't respond no longer holds up Tact, and one that is back can be used right away.
+- When ⌘Z can't be saved, the note stays as it was and you can undo again.
+- A person with many voice samples opens faster.
+- Tact stays quick while it saves a long transcript, adds notes to the search index or searches: the list and the open note no longer wait for that.
+- Search starts as you type, without a short wait first.
+- Looking for a note's file that was moved outside Tact reads only the files that are new or changed since the last look, and a file that came back is found right away.
+- Looking through folders with very many files for a note's file is much faster: with 100,000 files it took 7 seconds the first time and 5 after that, and now takes under 2 seconds and 0.1. It never downloads files that are only in iCloud or another cloud service.
+- When a drive with a notes folder is connected again, the files Tact couldn't write there are written right away.
+- When a folder is chosen again at its new place, it and its notes' files are saved together, and a failure says so instead of leaving half of them.
+- Replace all keeps what follows the word: correcting 올가나이즈 to 올거나이즈 no longer turns 올거나이즈님 into 올거나이즈.
+- Saving a long transcript with many glossary words, and finding a corrected word elsewhere in it, is much faster.
 
 ### Summaries
 
 - An automatic summary that was still being made when you quit Tact is made the next time you open it.
-- Your Mac stays awake while a summary is being made, and an automatic summary waits for the network to come back.
+- Your Mac stays awake while a summary is being made. An automatic summary waits for the network, and one that fails because of the connection, a VPN that is off or a locked Keychain is asked for again once that may have changed.
 - Transcribing a recording again while its summary is being made gives a summary of the new transcript.
 - Switching off or deleting a plugin stops the summaries it was still making, and so does quitting Tact for Codex and Claude Code.
 - A plugin that worked stays on when a test fails only because of the connection, a usage limit or the time.
 - AI model API is a new plugin: summarize with your own API key for Claude, OpenAI, Gemini, DeepSeek or OpenRouter, or with a server of your own. Choose the service and the model from a list. Each service's key is kept in the Keychain and goes only to that service.
 - Ollama is a new plugin, still experimental: a model on this Mac writes the summary and nothing is sent anywhere else. Notes longer than 20 minutes are summarized in parts, and it waits while Tact records or transcribes.
+- An Ollama summary makes room the moment you start recording or a transcription starts, and goes on when the Mac is free again.
 - While a summary is made in parts, the note says which step it is at.
+- A summary that is still being written is no longer stopped by a time limit, however slow the model or long the meeting. Only a model that stops writing is given up.
+- A summary that broke off halfway is never saved as if it were whole, and a long Claude Code summary written in more than one go is saved whole.
+- A summary that couldn't be saved because the disk was full is kept while Tact is open and saved later, without asking the plugin again.
+- Changing a plugin's model while it makes an automatic summary no longer cancels it for good.
+- When Tact can't read your key from Keychain, it says so instead of calling the key wrong, and keeps your other keys. API keys are saved once you leave the field, not at every letter.
+- Codex and Claude Code summaries start sooner: Tact looks for the program once, not before every summary.
 
 ### Live captions
 
@@ -64,6 +99,7 @@ The notes of a version are also what people see when Tact offers the update.
 - The captions stay where they are when you switch desktops, and the Dock comes up over them.
 - With the Neural Engine model, live captions take about 2 GB less memory while you record. They show about 0.1 seconds later than before.
 - When the other side plays through your speakers, their words no longer show for a moment as yours. While you both talk at once, your own line can come up to a second later.
+- Live captions begin as soon as the model is ready, go on right away after a problem, and go on with the new model when you change it during a recording.
 
 ### Menu bar
 
@@ -81,9 +117,10 @@ The notes of a version are also what people see when Tact offers the update.
 ### Everywhere
 
 - A change that can't be saved says so instead of getting lost, and text you were typing stays.
+- Tact opens even when the disk is completely full, and saves what it kept as soon as there is room.
 - Clicking a notification about a failed transcription or summary opens that note.
 - In the main window too, Esc first ends a Korean syllable you are typing, and only then cancels.
-- A Korean syllable you haven't finished typing is kept when you click a button, close the menu bar window or quit.
+- A Korean syllable you haven't finished typing is kept when you click a button, close a window or quit.
 - With macOS's Keyboard navigation on, Space presses the button the keyboard is on.
 - In the people search, Return picks the first match that isn't picked yet. Nobody is added to a group twice.
 

@@ -176,33 +176,66 @@ import Testing
         }
     }
 
-    @Test func endsAtItsLongest() {
+    /// That it was let go never arrived.
+    @Test func aHoldEndsAtItsLongest() {
         var flow = held()
         #expect(flow.handle(.tick, at: TypingFlow.longest - 1).isEmpty)
         #expect(flow.handle(.tick, at: TypingFlow.longest) == [.finish])
         #expect(flow.handle(.keyUp, at: TypingFlow.longest + 1).isEmpty)
-        // Kept on, however much is said.
-        flow = locked()
-        for second in 1..<Int(TypingFlow.longest) {
-            #expect(flow.handle(.speech, at: Double(second)).isEmpty)
-        }
-        #expect(flow.deadline == TypingFlow.longest)
-        #expect(flow.handle(.tick, at: TypingFlow.longest) == [.finish])
+    }
+
+    @Test func byItselfItGoesOnForAsLongAsSomebodyTalks() {
+        var flow = locked()
+        #expect(flow.handle(.speaking(true), at: 1).isEmpty)
+        #expect(flow.deadline == nil)
+        #expect(flow.handle(.tick, at: 3_600).isEmpty)
+        #expect(flow.handle(.speaking(false), at: 3_601).isEmpty)
+        #expect(flow.deadline == 3_601 + TypingFlow.quiet)
+        #expect(flow.handle(.keyDown, at: 3_610) == [.finish])
     }
 
     @Test func endsWhenNobodyTalksAnyMore() {
         var flow = locked()
-        #expect(flow.deadline == 0.3 + TypingFlow.quiet)
-        #expect(flow.handle(.speech, at: 50).isEmpty)
-        #expect(flow.deadline == 50 + TypingFlow.quiet)
+        #expect(flow.handle(.speaking(false), at: 0.5).isEmpty)
+        #expect(flow.deadline == 0.5 + TypingFlow.quiet)
+        #expect(flow.handle(.speaking(true), at: 50).isEmpty)
+        #expect(flow.handle(.speaking(false), at: 55).isEmpty)
         // The old deadline: too early now.
         #expect(flow.handle(.tick, at: 61).isEmpty)
-        #expect(flow.handle(.tick, at: 110) == [.finish])
+        #expect(flow.deadline == 55 + TypingFlow.quiet)
+        #expect(flow.handle(.tick, at: 55 + TypingFlow.quiet) == [.finish])
+    }
+
+    /// The helper may still be busy with the last dictation: whoever talks meanwhile isn't cut off.
+    @Test func nobodyIsCutOffUntilItCanBeTold() {
+        var flow = locked()
+        #expect(flow.deadline == nil)
+        #expect(flow.handle(.tick, at: 1_000).isEmpty)
+        #expect(!flow.isIdle)
+    }
+
+    /// It is told before the second press, and not again.
+    @Test func theQuietBeforeItWasKeptOnCounts() {
+        var flow = TypingFlow()
+        _ = flow.handle(.keyDown, at: 0)
+        #expect(flow.handle(.speaking(false), at: 0.12) == [.showListening])
+        _ = flow.handle(.keyUp, at: 0.15)
+        _ = flow.handle(.keyDown, at: 0.3)
+        #expect(flow.deadline == 0.12 + TypingFlow.quiet)
+        // The next one begins without it.
+        _ = flow.handle(.keyUp, at: 0.4)
+        #expect(flow.handle(.keyDown, at: 5) == [.finish])
+        _ = flow.handle(.keyUp, at: 5.1)
+        _ = flow.handle(.keyDown, at: 6)
+        _ = flow.handle(.keyUp, at: 6.1)
+        _ = flow.handle(.keyDown, at: 6.3)
+        #expect(flow.deadline == nil)
     }
 
     @Test func holdingTheKeySaysEnough() {
         var flow = held()
-        #expect(flow.handle(.speech, at: 1).isEmpty)
+        #expect(flow.handle(.speaking(false), at: 1).isEmpty)
+        #expect(flow.deadline == TypingFlow.longest)
         #expect(flow.handle(.tick, at: 300).isEmpty)
         #expect(flow.handle(.keyUp, at: 301) == [.finish])
     }

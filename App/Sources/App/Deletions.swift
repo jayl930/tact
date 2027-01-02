@@ -256,7 +256,7 @@ extension Deletions {
     }
 
     private func put(_ kind: Kind, back state: NoteState, from left: NoteState) {
-        let language = Languages.name(library.recording(state.id)?.language ?? "")
+        let language = Languages.name(library.row(state.id)?.language ?? "")
         do {
             try undoable(kind, in: state.id) { try queue.put(back: state, from: left, languageName: language) }
         } catch let error as NoteChanged {
@@ -273,7 +273,7 @@ extension Deletions {
         }
         noteSteps += 1
         // Open already, it stays in the list whether it still fits what that is narrowed to or not.
-        if navigation.page != .transcripts || navigation.transcript != state.id, let recording = library.recording(state.id) {
+        if navigation.page != .transcripts || navigation.transcript != state.id, let recording = library.row(state.id) {
             show(recording)
         }
     }

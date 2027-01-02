@@ -5,7 +5,8 @@ import TactEngineKit
 
 /// The live text of the recording under way, for a view to show. In memory only: it is gone when the
 /// recording ends, and the transcript is made from the audio as always.
-/// Nothing that goes wrong here reaches the recording. It is tried once more, then there is no live text.
+/// Nothing that goes wrong here reaches the recording. Live text that failed begins again at once. When it fails
+/// again before there was a line, there is none for the rest of the recording.
 @MainActor
 @Observable
 public final class LiveTranscript {
@@ -26,16 +27,24 @@ public final class LiveTranscript {
     /// Every line so far, in the order it was said. A mic line said while the Mac played speech waits a moment
     /// for the text of that: it may be the same words, heard through the speakers. When that takes longer, a
     /// line can still be shortened or go.
-    public var lines: [LiveLine] { store.lines }
+    public var lines: [LiveLine] { shown.lines }
     /// Where someone is talking right now: their line comes when they pause.
     public private(set) var speaking: Set<TrackKind> = []
     public private(set) var state: State = .off
     /// Whether the microphone is one side of the meeting, see `LiveLook.knowsSides`.
-    public var knowsSides: Bool { store.knowsSides }
+    public var knowsSides: Bool { shown.knowsSides }
     /// Who says the lines. It follows the library: a person can be renamed or deleted meanwhile.
-    public var names: LiveNames { store.names(person) }
+    public var names: LiveNames { shown.names(person) }
 
-    private var store = LiveLines()
+    /// Most of what comes changes nothing that is shown, so what is observed is `changes`.
+    @ObservationIgnored private var store = LiveLines()
+    /// Goes up when something in `store` looks different.
+    private var changes = 0
+    /// `store`, for whoever shows it.
+    private var shown: LiveLines {
+        _ = changes
+        return store
+    }
     /// What to begin a session with, while a recording that has live text runs.
     @ObservationIgnored private var job: LiveJob?
     /// The session under way. Events of an earlier one are ignored.
@@ -45,11 +54,13 @@ public final class LiveTranscript {
     @ObservationIgnored private var isPaused = false
     @ObservationIgnored private var isTooWarm = false
     @ObservationIgnored private var isResting = false
+    /// There was text since the last failure, or there was none yet.
     @ObservationIgnored private var mayRestart = true
-    @ObservationIgnored private var restart: Task<Void, Never>?
-    @ObservationIgnored private var lastCrash: Date?
+    /// The helper went down during this recording.
+    @ObservationIgnored private var hasCrashed = false
+    /// When the helper last went down, and whether live text could be why.
+    @ObservationIgnored private var lastCrash: (time: Date, isExplained: Bool)?
     @ObservationIgnored private let engine: any LiveEngine
-    @ObservationIgnored private let restartDelay: Double
     @ObservationIgnored private let patience: Double
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let person: @MainActor (Person.ID) -> Person?
@@ -60,13 +71,11 @@ public final class LiveTranscript {
     /// `person` looks someone up in the library.
     public init(
         engine: any LiveEngine,
-        restartDelay: Double = 2,
         patience: Double = 1,
         now: @escaping @Sendable () -> Date = { Date() },
         person: @escaping @MainActor (Person.ID) -> Person? = { _ in nil }
     ) {
         self.engine = engine
-        self.restartDelay = restartDelay
         self.patience = patience
         self.now = now
         self.person = person
@@ -77,7 +86,9 @@ public final class LiveTranscript {
         end()
         self.job = job
         store = LiveLines(mode: mode)
+        changes += 1
         mayRestart = true
+        hasCrashed = false
         isPaused = false
         isResting = false
         startSession()
@@ -92,6 +103,7 @@ public final class LiveTranscript {
         job = nil
         endSession()
         store = LiveLines()
+        changes += 1
         updateState()
     }
 
@@ -122,6 +134,16 @@ public final class LiveTranscript {
         updateState()
     }
 
+    /// Goes on after a rest with what text is made with now: the model of then can be another one, or deleted. The
+    /// lines stay.
+    public func goOn(with job: LiveJob) {
+        guard self.job != nil else {
+            return
+        }
+        self.job = job
+        setResting(false)
+    }
+
     /// Ends the session when the Mac gets too warm, which also gives the model's work back to the Mac, and
     /// begins another once it has cooled down.
     public func setTooWarm(_ tooWarm: Bool) {
@@ -138,10 +160,17 @@ public final class LiveTranscript {
     }
 
     /// Whether live text can be why the helper crashed: it was running in it then. A transcription that went
-    /// down with it did nothing wrong. Live text gives up after its second crash, so this can't go on.
+    /// down with it did nothing wrong. True for the first crash, and for one before live text worked again. Any other
+    /// is the transcription's too, or one that always takes the helper down would be tried for the whole recording.
     public var explainsCrash: Bool {
-        session != nil || lastCrash.map { now().timeIntervalSince($0) < 5 } ?? false
+        // Both hear of a crash at about the same time, in any order.
+        if let lastCrash, now().timeIntervalSince(lastCrash.time) < 5 {
+            return lastCrash.isExplained
+        }
+        return canBeWhy
     }
+
+    private var canBeWhy: Bool { session != nil && !(hasCrashed && mayRestart) }
 
     private func startSession() {
         guard var job, !isTooWarm, !isResting, session == nil, state != .unavailable else {
@@ -163,8 +192,6 @@ public final class LiveTranscript {
     }
 
     private func endSession() {
-        restart?.cancel()
-        restart = nil
         if session != nil {
             engine.end()
         }
@@ -178,7 +205,13 @@ public final class LiveTranscript {
         isReady = false
         speaking = []
         // The lines they wait for don't come any more.
-        store.change(person) { $0.stopWaiting() }
+        change { $0.stopWaiting() }
+    }
+
+    private func change(_ change: (inout LiveLines) -> Void) {
+        if store.change(person, change) {
+            changes += 1
+        }
     }
 
     private func handle(_ event: LiveEvent, from id: UUID) {
@@ -194,18 +227,20 @@ public final class LiveTranscript {
         case .speaking(let track, false):
             speaking.remove(track)
         case .line(let line):
-            store.change(person) { $0.add(line) }
+            mayRestart = true
+            change { $0.add(line) }
             if store.isWaiting(line.id) {
                 stopWaiting(for: line.id)
             }
         case .coming(let start, let end):
-            store.change(person) { $0.expect(from: start, to: end) }
+            change { $0.expect(from: start, to: end) }
         case .speaker(let speaker, let line):
-            store.change(person) { $0.tell(speaker, line: line) }
+            change { $0.tell(speaker, line: line) }
         case .person(let personID, let speaker):
-            store.change(person) { $0.name(speaker, as: personID) }
+            change { $0.name(speaker, as: personID) }
         case .crashed:
-            lastCrash = now()
+            lastCrash = (time: now(), isExplained: canBeWhy)
+            hasCrashed = true
             lost("the helper went away")
         case .failed(let reason):
             lost(reason)
@@ -219,7 +254,7 @@ public final class LiveTranscript {
             guard let self, store.isWaiting(id) else {
                 return
             }
-            store.change(person) { $0.stopWaiting(for: id) }
+            change { $0.stopWaiting(for: id) }
         }
     }
 
@@ -231,14 +266,8 @@ public final class LiveTranscript {
             return
         }
         mayRestart = false
+        startSession()
         updateState()
-        restart = Task { [weak self, restartDelay] in
-            try? await Task.sleep(for: .seconds(restartDelay))
-            guard !Task.isCancelled else {
-                return
-            }
-            self?.startSession()
-        }
     }
 
     private func updateState() {
@@ -263,10 +292,10 @@ struct LiveLines {
     private var waiting: Set<LiveLine.ID> = []
     /// Where the other side's lines still to come are, in seconds into the recording: the ends by the starts.
     private var coming: [Double: Double] = [:]
+    /// Something looks different since `change` began.
+    private var isDifferent = false
     /// Something the Mac played became a line: there is another side.
     var knowsSides: Bool { LiveLook.knowsSides(mode: mode, hasOtherSide: !system.isEmpty) }
-    /// How far apart two lines can be and still be the same sound, in seconds. More than `EchoFilter` allows.
-    private static let near = 5.0
     /// A piece has up to this much silence around it, in seconds. An overlap no longer than that is someone
     /// speaking right after someone else, not at the same time.
     private static let silence = 0.5
@@ -279,21 +308,28 @@ struct LiveLines {
     }
 
     /// Numbers go by what the library says at the time. Before the change too: someone deleted since the
-    /// last one comes before whoever is new.
-    mutating func change(_ person: (Person.ID) -> Person?, _ change: (inout LiveLines) -> Void) {
-        _ = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
+    /// last one comes before whoever is new. Returns whether lines or names look different now.
+    @discardableResult
+    mutating func change(_ person: (Person.ID) -> Person?, _ change: (inout LiveLines) -> Void) -> Bool {
+        isDifferent = false
+        _ = labels(person)
         change(&self)
-        _ = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
+        _ = labels(person)
+        return isDifferent
     }
 
     func names(_ person: (Person.ID) -> Person?) -> LiveNames {
-        var numbers = numbers
-        let voices = numbers.labels(of: lines, knowsSides: knowsSides, person: person)
-        return LiveNames(voices: voices, micIsMe: mode == .online)
+        var copy = self
+        return LiveNames(voices: copy.labels(person), micIsMe: mode == .online)
+    }
+
+    private mutating func labels(_ person: (Person.ID) -> Person?) -> [LiveSpeaker: LiveLabel] {
+        numbers.labels(newest: lines.last?.speaker, knowsSides: knowsSides, person: person)
     }
 
     mutating func name(_ speaker: LiveSpeaker, as personID: Person.ID?) {
         numbers.name(speaker, as: personID)
+        isDifferent = true
     }
 
     /// Whose voice a line is that came before that was known. A mic line is told as it came too: what is
@@ -303,25 +339,27 @@ struct LiveLines {
             mic[index].speaker = speaker
         }
         if let index = lines.lastIndex(where: { $0.id == id }) {
-            lines[index].speaker = speaker
+            var line = take(index)
+            line.speaker = speaker
+            put(line, at: index)
         }
     }
 
     mutating func add(_ line: LiveLine) {
         switch line.track {
         case .mic:
-            mic.append(line)
+            Self.insert(line, into: &mic)
             if isAwaiting(line) {
                 waiting.insert(line.id)
             } else {
                 show(line)
             }
         case .system:
-            system.append(line)
+            Self.insert(line, into: &system)
             // They come in the order they were said, so nothing before this one is to come.
             coming = coming.filter { $0.key > line.start }
-            place(line)
-            for heard in mic where Self.isNear(heard, line) && !waiting.contains(heard.id) {
+            put(line, at: Self.place(of: line, in: lines))
+            for heard in Self.near(line, in: mic) where !waiting.contains(heard.id) {
                 show(heard)
             }
             showAnswered()
@@ -353,6 +391,9 @@ struct LiveLines {
     }
 
     private mutating func showAnswered() {
+        guard !waiting.isEmpty else {
+            return
+        }
         for line in mic where waiting.contains(line.id) && !isAwaiting(line) {
             stopWaiting(for: line.id)
         }
@@ -367,27 +408,54 @@ struct LiveLines {
 
     /// Puts a mic line in with what is left of it, or takes it out.
     private mutating func show(_ line: LiveLine) {
-        lines.removeAll { $0.id == line.id }
-        let remote = system.filter { Self.isNear($0, line) }.map(\.utterance)
-        guard let kept = EchoFilter.dropEchoes(mic: [line.utterance], system: remote).first else {
+        let old = lines.lastIndex { $0.id == line.id }
+        let remote = Self.near(line, in: system).map(\.utterance)
+        var left: LiveLine?
+        if let kept = EchoFilter.dropEchoes(mic: [line.utterance], system: remote).first {
+            left = line
+            left?.start = kept.start
+            left?.end = kept.end
+            left?.text = kept.text
+            left?.wordStarts = kept.wordStarts
+        }
+        guard left != old.map({ lines[$0] }) else {
             return
         }
-        var line = line
-        line.start = kept.start
-        line.end = kept.end
-        line.text = kept.text
-        line.wordStarts = kept.wordStarts
-        place(line)
+        if let old {
+            _ = take(old)
+        }
+        if let left {
+            put(left, at: Self.place(of: left, in: lines))
+        }
+    }
+
+    private mutating func put(_ line: LiveLine, at index: Int) {
+        lines.insert(line, at: index)
+        numbers.add(line)
+        isDifferent = true
+    }
+
+    private mutating func take(_ index: Int) -> LiveLine {
+        let line = lines.remove(at: index)
+        numbers.remove(line, from: lines)
+        isDifferent = true
+        return line
     }
 
     /// Lines arrive once they are over, so a long one can have begun before one that is already there.
-    private mutating func place(_ line: LiveLine) {
-        let index = lines.lastIndex { $0.start <= line.start }.map { $0 + 1 } ?? 0
-        lines.insert(line, at: index)
+    private static func place(of line: LiveLine, in lines: [LiveLine]) -> Int {
+        lines.lastIndex { $0.start <= line.start }.map { $0 + 1 } ?? 0
     }
 
-    private static func isNear(_ a: LiveLine, _ b: LiveLine) -> Bool {
-        a.start <= b.end + near && b.start <= a.end + near
+    private static func insert(_ line: LiveLine, into lines: inout [LiveLine]) {
+        lines.insert(line, at: place(of: line, in: lines))
+    }
+
+    /// The lines of the other track that can have the same sound in them. Those of one track follow each other,
+    /// so that is over with the first one that is too early.
+    private static func near(_ line: LiveLine, in track: [LiveLine]) -> [LiveLine] {
+        let late = track.reversed().prefix { $0.end + EchoFilter.reach >= line.start }
+        return late.filter { $0.start <= line.end + EchoFilter.reach }.reversed()
     }
 }
 

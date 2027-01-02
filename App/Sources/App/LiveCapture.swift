@@ -13,6 +13,8 @@ final class LiveCapture {
         var draft: LaunchDraft
         var session: RecordingSession
         var isPaused = false
+        /// As it was when its captions began. They go on as that after a rest.
+        var captioned: LaunchDraft?
         /// Listens to it while text is made.
         var tap: LiveTap?
     }
@@ -24,13 +26,20 @@ final class LiveCapture {
     private let makesText: (Meeting.ID?) -> Bool
     private var recording: Running?
 
-    init(engine: LiveEngineClient, library: Library, queue: ProcessingQueue, makesText: @escaping (Meeting.ID?) -> Bool) {
+    /// `typingExplainsCrash`: whether a dictation can be why the helper crashed just now.
+    init(
+        engine: LiveEngineClient, library: Library, queue: ProcessingQueue,
+        makesText: @escaping (Meeting.ID?) -> Bool,
+        typingExplainsCrash: @escaping @MainActor () -> Bool = { false }
+    ) {
         self.engine = engine
         self.queue = queue
         self.makesText = makesText
         let transcript = LiveTranscript(engine: engine, person: { [library] in library.person($0) })
         self.transcript = transcript
-        queue.liveExplainsCrash = { [weak transcript] in transcript?.explainsCrash ?? false }
+        queue.liveExplainsCrash = { [weak transcript] in
+            transcript?.explainsCrash == true || typingExplainsCrash()
+        }
         // Both live as long as the app.
         NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
@@ -99,18 +108,20 @@ final class LiveCapture {
     }
 
     private func startListening(to recording: Running) {
+        let draft = recording.captioned ?? recording.draft
+        // Without a model that is ready: `follow` comes again once there is one.
+        guard let job = queue.liveJob(language: draft.language, attendeeIDs: draft.attendeeIDs, mode: draft.mode) else {
+            return
+        }
         if transcript.hasBegun {
-            transcript.setResting(false)
-        } else if let job = queue.liveJob(
-            language: recording.draft.language, attendeeIDs: recording.draft.attendeeIDs, mode: recording.draft.mode
-        ) {
+            transcript.goOn(with: job)
+        } else {
             transcript.setTooWarm(Self.isTooWarm)
-            transcript.begin(job, mode: recording.draft.mode)
+            transcript.begin(job, mode: draft.mode)
             if recording.isPaused {
                 transcript.pause()
             }
-        } else {
-            return
+            self.recording?.captioned = draft
         }
         let tap = LiveTap { [engine] batch, done in
             engine.send(LiveAudio(track: batch.source.track, start: batch.start, samples: batch.samples), done: done)

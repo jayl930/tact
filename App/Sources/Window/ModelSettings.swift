@@ -15,7 +15,8 @@ struct ModelSettings: View {
     /// The keys of every service and server, by `keyName`.
     @State private var keys: [String: String] = [:]
     @State private var loaded = false
-    @State private var keySaved = true
+    /// The Keychain gave them out.
+    @State private var keysRead = true
     @FocusState private var typingKey: Bool
     /// The models the key can use, once asked for.
     @State private var models: [ModelChoice]?
@@ -33,7 +34,11 @@ struct ModelSettings: View {
 
     /// There is enough to ask for the models. A server of the user's own may need no key.
     private var canLoad: Bool {
-        connection.service == .custom ? connection.host != nil : !key.isEmpty
+        guard connection.service == .custom else {
+            return !key.isEmpty
+        }
+        // Whether it has one can't be told while the Keychain can't be read.
+        return connection.host != nil && (keysRead || !key.isEmpty)
     }
 
     var body: some View {
@@ -57,11 +62,7 @@ struct ModelSettings: View {
                 if let failure {
                     PluginListFailure(failure: failure)
                 }
-                if !keySaved {
-                    Text(tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요."))
-                        .textRole(.small)
-                        .foregroundStyle(Palette.warning)
-                }
+                PluginKeyTrouble(plugin: plugin, keysRead: keysRead)
                 if let serviceNote {
                     Text(serviceNote)
                         .textRole(.small)
@@ -73,18 +74,20 @@ struct ModelSettings: View {
         .animation(Motion.expand, value: typedModel != nil)
         .animation(Motion.expand, value: connection.service == .custom)
         .onAppear {
-            keys = runner.keys(of: plugin)
+            readKeys()
             // The keys just set are what is saved already.
             Task { loaded = true }
             loadIfExpected()
         }
         .onDisappear(perform: stopLoading)
         .onChange(of: typingKey) { _, typing in
-            // The list is asked for once the key is in, not at every letter.
+            // The key is saved and the list asked for once it is in, not at every letter.
             if !typing {
+                saveKeys()
                 loadIfExpected()
             }
         }
+        .onLeave(saveKeys)
     }
 
     /// What the user should know of a service before sending it a meeting.
@@ -130,9 +133,10 @@ struct ModelSettings: View {
         guard service != connection.service else {
             return
         }
+        // A key that is still being typed is the old one's.
+        saveKeys()
         forgetModels()
         typedModel = nil
-        keySaved = true
         change {
             $0.service = service
             $0.model = ""
@@ -146,21 +150,30 @@ struct ModelSettings: View {
             return
         }
         forgetModels()
-        keySaved = true
         change { $0.server = server }
     }
 
-    /// Saves one service's or server's key beside the plugin's others.
+    private func readKeys() {
+        let found = runner.keys(of: plugin)
+        keysRead = found != nil
+        keys = found ?? [:]
+    }
+
+    /// Saves what was typed. If the Keychain can be read by then, the fields show what else it has.
+    private func saveKeys() {
+        if runner.saveKeys(of: plugin.id), !keysRead {
+            readKeys()
+        }
+    }
+
+    /// Takes one service's or server's key beside the plugin's others.
     private func setKey(_ key: String, named name: String) {
         guard loaded, key != keys[name] ?? "" else {
             return
         }
         keys[name] = key
-        var saved = runner.keys(of: plugin)
-        saved[name] = Self.trimmed(key)
-        let took = runner.setKeys(saved, of: plugin)
+        runner.type([name: Self.trimmed(key)], of: plugin)
         if name == connection.keyName {
-            keySaved = took
             forgetModels()
         }
     }
@@ -185,6 +198,9 @@ struct ModelSettings: View {
             .layoutPriority(-1)
         if let refused = connection.addressFailure {
             PluginRowHint(text: refused.title, warning: true)
+        } else if !canLoad, !keysRead, connection.service != .custom || connection.host != nil {
+            // The key may be there: asking for it would be wrong.
+            EmptyView()
         } else if !canLoad {
             PluginRowHint(text: connection.service == .custom ? tr("Enter URL to load", "서버 주소 입력 후 표시")
                 : tr("Enter API key to load", "API 키 입력 후 표시"))
@@ -322,5 +338,55 @@ struct PluginListFailure: View {
             .textRole(.small)
             .foregroundStyle(Palette.warning)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// An API key: typed hidden, with a mark that it is kept in the Keychain.
+struct PluginKeyField: View {
+    let hint: String
+    @Binding var key: String
+    let focused: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.small) {
+            SecureField("", text: $key, prompt: Text(hint).foregroundStyle(Palette.secondary))
+                .textFieldStyle(.plain)
+                .textRole(.secondary)
+                .focused(focused)
+                .onSubmit(onSubmit)
+                .accessibilityLabel(tr("API key", "API 키"))
+            HStack(spacing: 4) {
+                Image(systemName: "lock").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                Text(tr("Keychain", "키체인")).textRole(.small).fixedSize()
+            }
+            .foregroundStyle(Palette.secondary)
+        }
+        .padding(.horizontal, Space.small)
+        .frame(height: Metrics.control)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: Radius.control))
+        .focusRing(focused.wrappedValue)
+    }
+}
+
+/// That the Keychain didn't take the keys typed for a plugin, or didn't give out the ones it has.
+struct PluginKeyTrouble: View {
+    @Environment(PluginRunner.self) private var runner
+    let plugin: Plugin
+    let keysRead: Bool
+
+    private var text: String? {
+        if runner.keysRefused.contains(plugin.id) {
+            return tr("Couldn't save the key to Keychain.", "키체인에 키를 저장하지 못했어요.")
+        }
+        return keysRead ? nil : PluginFailure.keysUnreadable.title
+    }
+
+    var body: some View {
+        if let text {
+            Text(text)
+                .textRole(.small)
+                .foregroundStyle(Palette.warning)
+        }
     }
 }

@@ -65,6 +65,34 @@ import Testing
         #expect(order.last?.isMe == true)
     }
 
+    /// Whatever changes who was there and when, the order is right at once.
+    @Test func theOrderFollowsEveryChange() throws {
+        func first() -> [String] { library.peopleByRecentMeeting.prefix(3).map(\.name) }
+        let (earlier, later) = (recording([people[5].id], at: 100), recording([people[9].id], at: 200))
+        try library.save(later)
+        try library.save(earlier)
+        #expect(first() == ["P09", "P05", "P00"])
+        try library.update(later.id) { $0.attendeeIDs = [people[3].id] }
+        #expect(first() == ["P03", "P05", "P00"])
+        // Nobody expected them, and the transcript names them.
+        try library.update(earlier.id) {
+            $0.result = MeetingResult(
+                segments: [],
+                speakers: [Speaker(index: 0, personID: people[7].id, unknownNumber: nil, embedding: [], talkTime: 1)],
+                modelID: "m", embeddingModelID: "e"
+            )
+        }
+        #expect(first() == ["P03", "P05", "P07"])
+        let deleted = try library.delete(later)
+        #expect(first() == ["P05", "P07", "P00"])
+        try library.restore(deleted)
+        #expect(first() == ["P03", "P05", "P07"])
+        try library.rename(people[3], to: "Zoe")
+        #expect(first() == ["Zoe", "P05", "P07"])
+        try library.delete(people[5])
+        #expect(first() == ["Zoe", "P07", "P00"])
+    }
+
     @Test func groupsKeepTheOrderTheyWereMadeIn() throws {
         for name in ["Zebra", "Apple", "Mango"] {
             try library.save(PersonGroup(name: name, memberIDs: [people[0].id]))

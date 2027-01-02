@@ -29,13 +29,16 @@ import Testing
         text=$(cat)
         printf '%s\n' '{"type":"thread.started","thread_id":"t"}' '{"type":"turn.started"}'
         case "$FAKE_MODE" in
-          slow) sleep 30 ;;
+          slow) : > "$0.started"; sleep 1000 ;;
           fail) printf '%s\n' '{"type":"turn.failed","error":{"message":"You have hit your usage limit."}}'; : > "$out"; exit 1 ;;
           *) printf '요약: %s' "$text" > "$out"
              printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"done"}}'
              printf '%s\n' '{"type":"turn.completed","usage":{}}' ;;
         esac
         """#
+
+    /// Longer than any of these takes: a busy machine can keep a test waiting for a while.
+    private static let plenty: TimeInterval = 1_000
 
     private func install(mode: String) throws -> CLIInstall {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("TactFakeCodex-\(UUID().uuidString)")
@@ -48,42 +51,40 @@ import Testing
 
     @Test func givesTheAnswerItWrote() async throws {
         let result = await CodexClient.run(try install(mode: "ok"), connection: CLIConnection(model: "gpt-6.2-sol"),
-                                           text: "회의록 글", timeout: 20)
+                                           text: "회의록 글", timeout: Self.plenty)
         #expect(result == .success("요약: 회의록 글"))
     }
 
     @Test func sendsALongTextWhole() async throws {
         let text = String(repeating: "가나다라마바사 ", count: 40_000)
-        let result = await CodexClient.run(try install(mode: "ok"), connection: CLIConnection(), text: text, timeout: 20)
+        let result = await CodexClient.run(try install(mode: "ok"), connection: CLIConnection(), text: text, timeout: Self.plenty)
         #expect(result == .success("요약: " + text.trimmingCharacters(in: .whitespaces)))
     }
 
     @Test func saysWhyItFailed() async throws {
-        let result = await CodexClient.run(try install(mode: "fail"), connection: CLIConnection(), text: "글", timeout: 20)
+        let result = await CodexClient.run(try install(mode: "fail"), connection: CLIConnection(), text: "글", timeout: Self.plenty)
         #expect(result == .failure(.cli(.codex, .limit)))
     }
 
-    @Test func stopsWhenItTakesTooLong() async throws {
-        let started = Date()
+    /// The program would go on for far longer than the test may take.
+    @Test(.timeLimit(.minutes(1))) func stopsWhenItTakesTooLong() async throws {
         let result = await CodexClient.run(try install(mode: "slow"), connection: CLIConnection(), text: "글", timeout: 1)
         #expect(result == .failure(.cli(.codex, .timedOut(1))))
-        // The program would take 30 seconds. A busy machine needs some itself.
-        #expect(Date().timeIntervalSince(started) < 25)
     }
 
-    @Test func stopsWhenCancelled() async throws {
+    @Test(.timeLimit(.minutes(1))) func stopsWhenCancelled() async throws {
         let install = try install(mode: "slow")
-        let started = Date()
-        let task = Task { await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: 60) }
-        try await Task.sleep(for: .milliseconds(500))
+        let task = Task { await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: Self.plenty) }
+        while !FileManager.default.fileExists(atPath: install.executable.path + ".started") {
+            try await Task.sleep(for: .milliseconds(5))
+        }
         task.cancel()
-        _ = await task.value
-        // The program would take 30 seconds. A busy machine needs some itself.
-        #expect(Date().timeIntervalSince(started) < 25)
+        let stopped = await task.value
+        #expect((try? stopped.get()) == nil)
     }
 
     @Test func readsTheCatalogFromTheAppServer() async throws {
-        let result = await CodexCatalogReader.read(try install(mode: "ok"), timeout: 10)
+        let result = await CodexCatalogReader.read(try install(mode: "ok"), timeout: Self.plenty)
         let catalog = try result.get()
         #expect(catalog.signedIn)
         #expect(catalog.plan == "plus")
@@ -93,25 +94,22 @@ import Testing
 
     @Test func summariesTakeTurns() async throws {
         let turns = CLITurns()
-        await turns.take()
-        let second = Task {
-            await turns.take()
-            return Date()
+        #expect(await turns.takeUnlessCancelled())
+        let second = Task { await turns.takeUnlessCancelled() }
+        while await !turns.hasWaiting {
+            try await Task.sleep(for: .milliseconds(5))
         }
-        try await Task.sleep(for: .milliseconds(300))
-        let given = Date()
         await turns.give()
-        let got = await second.value
-        #expect(got >= given)
+        #expect(await second.value)
         await turns.give()
         // Free again: a third one doesn't wait.
-        await turns.take()
+        #expect(await turns.takeUnlessCancelled())
         await turns.give()
     }
 
     @Test func aCodexThatIsNotThereIsMissing() async {
         let install = CLIInstall(executable: URL(fileURLWithPath: "/nonexistent/codex"), version: nil, environment: [:])
-        let result = await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: 5)
+        let result = await CodexClient.run(install, connection: CLIConnection(), text: "글", timeout: Self.plenty)
         #expect(result == .failure(.cli(.codex, .missing)))
     }
 }

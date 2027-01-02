@@ -421,7 +421,7 @@ private struct TranscribeControl: View {
         if preparing != nil {
             return tr("Optimizing for this Mac", "이 Mac에 맞게 최적화 중")
         }
-        let recording = uploader.recordingID.flatMap(library.recording)
+        let recording = uploader.recordingID.flatMap(library.row)
         if recording?.nextAttemptAt != nil {
             return tr("Trying again soon", "곧 다시 시도해요")
         }

@@ -1,5 +1,5 @@
 /// How one source does: when the watchdog starts it again, and when that hasn't helped. Silence is not
-/// failure: only a missing callback counts.
+/// failure: only a missing callback counts, or an end that the source tells itself.
 struct SourceHealth: Equatable, Sendable {
     enum Step: Equatable, Sendable {
         /// Audio comes, or isn't overdue yet.
@@ -22,10 +22,20 @@ struct SourceHealth: Equatable, Sendable {
     /// The restarts while recording. Nobody misses a source during a pause, so those don't count towards lost.
     private var tries = 0
     private var nextRestart: Double = 0
+    /// When it said that it ended, until there is audio again.
+    private var endedAt: Double?
+    /// It said that it ended, and no look has found audio since.
+    var hasEnded: Bool { endedAt != nil }
+
+    /// It said that it ended: nothing more comes, so `step` doesn't wait for a stall.
+    mutating func ended(at now: Double) {
+        endedAt = now
+    }
 
     /// `lastAudio` is when audio last came, or could have come at the earliest. Follow a restart with `restarted`.
     mutating func step(lastAudio: Double, isPaused: Bool, at now: Double) -> Step {
-        guard now - lastAudio > Self.stall else {
+        let givesNothing = endedAt.map { lastAudio <= $0 } ?? false
+        guard givesNothing || now - lastAudio > Self.stall else {
             self = SourceHealth()
             return .fine
         }

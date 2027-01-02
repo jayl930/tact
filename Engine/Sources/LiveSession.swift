@@ -24,11 +24,13 @@ final class LiveSession: @unchecked Sendable {
 
     /// Audio that starts this much away from where the last ended, in seconds, isn't its continuation.
     private static let gap = 0.05
-    /// Pieces in a row that couldn't be transcribed, each after loading the model again.
+    /// Pieces in a row that couldn't be transcribed. The model is loaded again after each.
     private static let failuresBeforeGivingUp = 3
 
     private let job: LiveJob
     private let isTyping: Bool
+    /// Someone waits for a dictation, so it goes before captions.
+    private let turn: EngineTurns.Kind
     private let vadPath: String?
     private let send: @Sendable (LiveEvent) -> Void
     private let listening: DispatchQueue
@@ -60,6 +62,7 @@ final class LiveSession: @unchecked Sendable {
         self.vadPath = vadPath
         self.send = send
         isTyping = job.purpose == .typing
+        turn = isTyping ? .typing : .captions
         // Someone waits for a dictation; captions leave the fast cores to the meeting.
         let qos: DispatchQoS = isTyping ? .userInitiated : .utility
         listening = DispatchQueue(label: "Kryptic.Tact.Engine.live.listening", qos: qos)
@@ -178,6 +181,8 @@ final class LiveSession: @unchecked Sendable {
     private func leaveOut(_ reason: String) {
         if isTyping {
             fail(reason)
+        } else {
+            logger.error("Live text goes on without some audio: \(reason, privacy: .public)")
         }
     }
 
@@ -216,7 +221,13 @@ final class LiveSession: @unchecked Sendable {
         if !dropped.isEmpty {
             logger.warning("Live text can't keep up: \(dropped.count) pieces left out")
         }
-        transcribing.async { self.transcribeNext() }
+        // One block for each piece, and it always runs: also for a piece that was dropped or whose session has ended,
+        // where it finds nothing to do. So a turn that is kept for a piece is never kept for good.
+        T2Runtime.shared.expectPiece(turn)
+        transcribing.async {
+            self.transcribeNext()
+            T2Runtime.shared.pieceIsOver(self.turn)
+        }
     }
 
     // MARK: Transcribing
@@ -226,7 +237,7 @@ final class LiveSession: @unchecked Sendable {
             return
         }
         do {
-            try T2Runtime.shared.prepareLive(request(AudioSamples(samples: []), language: job.language))
+            try T2Runtime.shared.prepareLive(request(AudioSamples(samples: []), language: job.language), as: turn)
             send(.ready)
         } catch {
             fail(error.localizedDescription)
@@ -243,14 +254,16 @@ final class LiveSession: @unchecked Sendable {
             language: language.language(forPieceOf: seconds, on: next.track)
         )
         do {
-            let heard = try T2Runtime.shared.transcribeLive(request, cancel: ended)
+            let heard = try T2Runtime.shared.transcribeLive(request, as: turn, cancel: ended)
             failures = 0
             guard var said = heard else {
                 leaveOut(next)
                 return
             }
             if let another = language.secondTry(for: said.text, seconds: seconds),
-               let again = try? T2Runtime.shared.transcribeLive(self.request(request.audio, language: another), cancel: ended),
+               let again = try? T2Runtime.shared.transcribeLive(
+                   self.request(request.audio, language: another), as: turn, cancel: ended
+               ),
                language.takes(secondTry: again.text, seconds: seconds, on: next.track) {
                 said = again
             }
@@ -296,8 +309,7 @@ final class LiveSession: @unchecked Sendable {
             speakerChanges: [],
             hotwords: job.hotwords,
             modelPath: URL(fileURLWithPath: job.modelDirectory).appendingPathComponent("model.bin").path,
-            encoderPath: job.encoderDirectory,
-            sharesEngine: true
+            encoderPath: job.encoderDirectory
         )
     }
 

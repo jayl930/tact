@@ -8,7 +8,9 @@ public enum OllamaClient {
     static let server = "http://127.0.0.1:\(port)"
     /// The first Ollama that refuses a text that is too long when asked to, instead of cutting it without a word.
     static let oldestVersion = "0.12.6"
-    /// For one request. The first one also waits for the model to load.
+    /// How long a model may take to get to the first of an answer: it is loaded and reads the whole prompt by then, and
+    /// Ollama says nothing of either, so it bounds one that hangs. From then on that is `AnswerStream.longestPause`, and a
+    /// model that goes on writing has no limit, however slow the Mac.
     static let summaryTimeout: TimeInterval = 900
     static let testTimeout: TimeInterval = 180
     /// For a question Ollama answers without a model.
@@ -33,7 +35,7 @@ public enum OllamaClient {
     }
 
     /// Writes the summary with the user's model: a long meeting in parts, any other in one pass. One
-    /// summary at a time, and only while the Mac has nothing to record or transcribe.
+    /// summary at a time, and only while the Mac has nothing to record or transcribe: it gives way to that at once.
     public static func summarize(_ connection: OllamaConnection, values: [PluginValue: String],
                                  run: SummaryRun) async -> Result<String, PluginFailure> {
         await OllamaSummary(connection: connection, values: values, run: run).make()
@@ -79,7 +81,7 @@ public enum OllamaClient {
         var body: [String: Any] = [
             "model": chat.model,
             "messages": messages,
-            "stream": false,
+            "stream": true,
             // Too long is an error, not a summary of what was left of the meeting.
             "truncate": false,
             "shift": false,
@@ -164,7 +166,7 @@ public enum OllamaClient {
             return .failure(failure(status: status, answer: answer))
         }
         guard let list = json(answer)["models"] as? [[String: Any]] else {
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(.noSummary(PluginClient.start(of: answer)))
         }
         let models = list.compactMap { item -> ModelChoice? in
             guard let id = item["model"] as? String ?? item["name"] as? String, !id.isEmpty, !isRemote(item) else {
@@ -199,23 +201,53 @@ public enum OllamaClient {
         ["remote_host", "remote_model"].contains { (model[$0] as? String)?.isEmpty == false }
     }
 
-    /// What a chat's answer means: the text the model wrote, or why there is none.
+    /// What a chat's answer means: the text the model wrote, or why there is none. Every line has the next bit of it, and
+    /// the last one says how it ended.
     static func summary(status: Int, answer: Data) -> Result<String, PluginFailure> {
         guard (200..<300).contains(status) else {
             return .failure(failure(status: status, answer: answer))
         }
-        let said = json(answer)
-        guard said["done_reason"] as? String != "length" else {
-            return .failure(.model(.cutOff))
+        var content = ""
+        var ending = ""
+        for line in answer.split(separator: UInt8(ascii: "\n")) {
+            let said = json(line)
+            guard !(said["error"] is String) else {
+                // It had begun to answer, or it would have said this with a status.
+                return .failure(failure(status: 500, answer: line))
+            }
+            content += written(in: said)
+            ending = said["done_reason"] as? String ?? ending
         }
-        let content = (said["message"] as? [String: Any])?["content"] as? String ?? ""
         let text = ModelClient.withoutThinking(content).trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? .failure(.noSummary(start(of: answer))) : .success(text)
+        switch ending {
+        case "stop" where !text.isEmpty: return .success(text)
+        case "stop",
+             "" where text.isEmpty: return .failure(.noSummary(PluginClient.start(of: answer)))
+        case "length": return .failure(.model(.cutOff))
+        default: return .failure(.interrupted(ending))
+        }
+    }
+
+    /// What one line of an answer says of how far the model is. The last one is marked as done, or has an error.
+    static func line(_ line: Data) -> AnswerLine {
+        let said = json(line)
+        if said["done"] as? Bool == true || said["error"] is String {
+            return .end
+        }
+        if !written(in: said).isEmpty {
+            return .text
+        }
+        let thought = (said["message"] as? [String: Any])?["thinking"] as? String ?? ""
+        return thought.isEmpty ? .nothing : .thought
+    }
+
+    private static func written(in line: [String: Any]) -> String {
+        (line["message"] as? [String: Any])?["content"] as? String ?? ""
     }
 
     /// Why an answer that isn't a success has nothing in it. Ollama says it as {"error": "..."}.
     static func failure(status: Int, answer: Data) -> PluginFailure {
-        let message = json(answer)["error"] as? String ?? start(of: answer)
+        let message = json(answer)["error"] as? String ?? PluginClient.start(of: answer)
         let words = message.lowercased()
         let isTooLong = words.contains("context") || words.contains("too long") || words.contains("exceeds")
         switch status {
@@ -230,17 +262,14 @@ public enum OllamaClient {
     private static func json(_ answer: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] ?? [:]
     }
-
-    private static func start(of answer: Data) -> String {
-        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
-    }
 }
 
 /// Ollama on this Mac. Tests put their own `fetch` in its place.
 struct OllamaServer: Sendable {
     typealias Fetch = @Sendable (URLRequest) async -> Result<(status: Int, data: Data), PluginFailure>
 
-    var fetch: Fetch = { await PluginClient.exchange($0) }
+    /// An answer to a question without a model has nothing in it that one writes, so it has to come within the request's limit.
+    var fetch: Fetch = { await PluginClient.stream($0) { OllamaClient.line($0) } }
 
     func ask(_ request: Result<URLRequest, PluginFailure>) async -> Result<(status: Int, data: Data), PluginFailure> {
         let ready: URLRequest
@@ -299,8 +328,6 @@ struct OllamaSummary: Sendable {
     var server = OllamaServer()
     var turns = CLITurns.ollama
     var memory = OllamaMemory.shared
-    /// How long to wait before looking again whether the Mac is free.
-    var pause: Duration = .seconds(2)
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(connection: OllamaConnection, values: [PluginValue: String], run: SummaryRun) {
@@ -407,17 +434,50 @@ struct OllamaSummary: Sendable {
         return answer
     }
 
+    /// Asks for as long as it takes to get an answer while the Mac is free: a question that a recording or a transcription
+    /// breaks off is asked again after it.
     private func ask(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure> {
-        guard await macIsReady() else {
-            return Self.stopped
-        }
-        if !run.isTest {
-            let tokens = LongSummary.tokens(prompt.system) + LongSummary.tokens(prompt.user) + prompt.maxTokens
-            if await memory.isFull(chat.model, asking: tokens, room: chat.context) {
-                _ = await server.ask(OllamaClient.unloadRequest(chat.model))
+        while await macIsReady() {
+            if !run.isTest {
+                let tokens = LongSummary.tokens(prompt.system) + LongSummary.tokens(prompt.user) + prompt.maxTokens
+                if await memory.isFull(chat.model, asking: tokens, room: chat.context) {
+                    _ = await server.ask(OllamaClient.unloadRequest(chat.model))
+                }
+            }
+            if let answer = await answerWhileFree(prompt, chat) {
+                return answer
             }
         }
-        return await server.ask(OllamaClient.chatRequest(chat, prompt)).flatMap {
+        return Self.stopped
+    }
+
+    /// The answer to one question; nil when the Mac got something to record or transcribe before it came, or the summary
+    /// was cancelled. The request is over by then.
+    private func answerWhileFree(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure>? {
+        guard !run.isTest else {
+            return await answer(prompt, chat)
+        }
+        return await withTaskGroup(of: Result<String, PluginFailure>?.self) { group in
+            group.addTask { await answer(prompt, chat) }
+            group.addTask {
+                await run.macIsFree.wait(for: false)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            if let first {
+                return first
+            }
+            // An answer that was whole by then is as good as any.
+            guard let last = await group.next(), case .success(let text)? = last else {
+                return nil
+            }
+            return .success(text)
+        }
+    }
+
+    private func answer(_ prompt: ModelPrompt, _ chat: OllamaClient.Chat) async -> Result<String, PluginFailure> {
+        await server.ask(OllamaClient.chatRequest(chat, prompt)).flatMap {
             OllamaClient.summary(status: $0.status, answer: $0.data)
         }
     }
@@ -428,20 +488,21 @@ struct OllamaSummary: Sendable {
         guard !run.isTest else {
             return true
         }
-        var waited = false
-        while !Task.isCancelled, await !run.macIsFree() {
-            if !waited {
-                waited = true
-                run.progress(.waiting)
-                // The recording or the transcription needs it, for as long as it takes.
-                await freeMemory()
-            }
-            try? await Task.sleep(for: pause)
+        guard !Task.isCancelled, !run.macIsFree.isOn else {
+            return !Task.isCancelled
         }
-        if waited, !Task.isCancelled {
-            run.progress(state.withLock { $0.step })
+        run.progress(.waiting)
+        // The recording or the transcription needs it, for as long as it takes.
+        await freeMemory()
+        // It can be busy again by the time this summary gets its turn to go on.
+        while !Task.isCancelled, !run.macIsFree.isOn {
+            await run.macIsFree.wait(for: true)
         }
-        return !Task.isCancelled
+        guard !Task.isCancelled else {
+            return false
+        }
+        run.progress(state.withLock { $0.step })
+        return true
     }
 
     /// In a task of its own: a cancelled summary frees the memory too.

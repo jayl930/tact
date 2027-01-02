@@ -83,8 +83,8 @@ public struct TrackTimeline: Sendable {
         return .write(silence: 0)
     }
 
-    /// At stop: pad the end so every track has the same length.
-    public mutating func finalPadding(atHostSeconds time: Double) -> Int {
+    /// The silence that is missing up to a time. At Stop it gives every track the same length.
+    public mutating func fill(toHostSeconds time: Double) -> Int {
         let expected = Int64((activeSeconds(atHostSeconds: time) * sampleRate).rounded())
         let missing = max(0, expected - framesWritten)
         framesWritten += missing

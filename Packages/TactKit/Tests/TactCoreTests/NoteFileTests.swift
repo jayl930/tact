@@ -49,7 +49,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
 
     private func note(_ title: String, in folder: Folder) throws -> Recording.ID {
         var recording = Recording(title: title, meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "ko", folderID: folder.id, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = transcript(["포스트맨 회의", "네"])
         try library.save(recording)
@@ -65,7 +65,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
 
     /// A Korean name can be put together in two ways, and is the same.
     @Test(arguments: [false, true])
-    func aMovedFoldersFilesAreStillTacts(decomposed: Bool) throws {
+    func aMovedFoldersFilesAreStillTacts(decomposed: Bool) async throws {
         let old = try folder("회의록")
         let moved = try note("주간", in: old)
         let gone = try note("예산", in: old)
@@ -83,7 +83,9 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         let new = base.appendingPathComponent("새 회의록").path
         try FileManager.default.moveItem(atPath: old.path, toPath: new)
 
-        try library.filesMoved(from: decomposed ? old.path.decomposedStringWithCanonicalMapping : old.path, to: new)
+        var there = old
+        there.path = new
+        try await library.filesMoved(with: there, from: decomposed ? old.path.decomposedStringWithCanonicalMapping : old.path)
         let recording = try #require(library.recording(moved))
         #expect(recording.exportPath == new + "/" + name && recording.exportBookmark != nil)
         #expect(recording.exportHash == hash && hash != nil)
@@ -97,6 +99,41 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         #expect(try text(at: new + "/" + name).contains("바뀐 말"))
     }
 
+    // MARK: A file that has to be looked for
+
+    /// That takes minutes in a large folder. The transcript is saved by then, and the next one is made.
+    @Test func aNewTranscriptDoesNotWaitForItsFile() async throws {
+        let place = try folder("회의록")
+        let (id, next) = try (note("주간", in: place), note("예산", in: place))
+        // Moved as git does it: another file with the same text.
+        let (path, moved) = try (path(of: id), place.url.appendingPathComponent("옮긴 주간.md"))
+        let before = try text(at: path)
+        try before.write(to: moved, atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(atPath: path)
+        let (looking, found) = AsyncStream.makeStream(of: Void.self)
+        library.filesByMark = { _ in
+            for await _ in looking {}
+            return [FileKind.transcript.mark(id): [moved]]
+        }
+        try queue.transcribeNow(id)
+        let worker = queue.worker
+        try queue.transcribeNow(next)
+        let isNew = { [library] (id: Recording.ID) in library.recording(id)?.result?.segments.map(\.text) == ["새로 들은 말"] }
+        for _ in 0..<300 where !isNew(id) || !isNew(next) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(isNew(id) && isNew(next))
+        #expect(library.recording(id)?.exportPath == path)
+
+        // Found, it is left to whoever moved it, and the new transcript gets a file of its own.
+        found.finish()
+        await worker?.value
+        let new = try self.path(of: id)
+        #expect(new != moved.path)
+        #expect(try text(at: new).contains("새로 들은 말"))
+        #expect(try String(contentsOf: moved, encoding: .utf8) == before)
+    }
+
     // MARK: Only in iCloud
 
     @Test func aFileOnlyInCloudIsWrittenOnceItIsHere() async throws {
@@ -105,7 +142,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         let (path, hash) = try (path(of: id), library.recording(id)?.exportHash)
         let before = try text(at: path)
         inCloud.withLock { $0 = true }
-        queue.transcribeNow(id)
+        try queue.transcribeNow(id)
         await queue.worker?.value
         let waiting = try #require(library.recording(id))
         #expect(waiting.status == .done && waiting.result?.segments.map(\.text) == ["새로 들은 말"])
@@ -115,7 +152,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).count == 1)
 
         inCloud.withLock { $0 = false }
-        queue.saveMissingFiles { $0 }
+        await queue.saveMissingFiles { $0 }.value
         #expect(library.recording(id)?.lastError == nil)
         #expect(try text(at: path).contains("새로 들은 말"))
         #expect(try FileManager.default.contentsOfDirectory(atPath: place.path).count == 1)

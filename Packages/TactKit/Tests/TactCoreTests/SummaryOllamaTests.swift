@@ -48,7 +48,7 @@ private final class LateOllama {
     private func make() throws -> World {
         let library = Library(db: try AppDatabase.inMemory())
         var recording = Recording(title: "Standup", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  language: "en", folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .done
         recording.result = MeetingResult(
             segments: [Segment(start: 0, end: 1, text: "Hello.", speaker: 0, track: .mic)],

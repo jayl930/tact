@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import os
 import Synchronization
 import Testing
 import TactEngineKit
@@ -89,8 +91,8 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(engine.sessions.count == 1)
     }
 
-    @Test func aCrashIsForgivenOnce() async {
-        let live = LiveTranscript(engine: engine, restartDelay: 0)
+    @Test func twoCrashesWithoutALineEndIt() async {
+        let live = LiveTranscript(engine: engine)
         live.begin(job, mode: .hybrid)
         engine.sessions[0].onEvent(.line(line(.mic, 0, 1, "첫 줄")))
         engine.sessions[0].onEvent(.crashed)
@@ -98,9 +100,10 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(live.lines.count == 1)
         #expect(live.state == .starting)
         #expect(engine.sessions[1].job.id != engine.sessions[0].job.id)
+        // The model loads, and that is all.
+        engine.sessions[1].onEvent(.ready)
         engine.sessions[1].onEvent(.crashed)
         await until { live.state == .unavailable }
-        try? await Task.sleep(for: .milliseconds(30))
         #expect(engine.sessions.count == 2)
         // Cooling down doesn't bring it back; the next recording does.
         live.setTooWarm(true)
@@ -112,21 +115,76 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(live.state == .starting)
     }
 
-    @Test func aCrashIsExplainedOnlyAroundASession() async {
+    @Test(arguments: [LiveEvent.crashed, .failed("x")])
+    func itGoesOnAfterAnyFailureWithLinesInBetween(failure: LiveEvent) async {
+        let live = LiveTranscript(engine: engine)
+        live.begin(job, mode: .hybrid)
+        for count in 1...4 {
+            engine.sessions[count - 1].onEvent(.line(line(.mic, Double(count) * 10, Double(count) * 10 + 1, "말")))
+            engine.sessions[count - 1].onEvent(failure)
+            await until { engine.sessions.count == count + 1 }
+            #expect(live.lines.count == count)
+            #expect(live.state == .starting)
+        }
+        engine.sessions[4].onEvent(failure)
+        await until { live.state == .unavailable }
+        #expect(live.lines.count == 4)
+    }
+
+    @Test func aCrashIsExplainedWhileLiveTextCanBeWhy() async {
         let time = Mutex(Date(timeIntervalSince1970: 0))
-        let live = LiveTranscript(engine: engine, restartDelay: 60) { time.withLock { $0 } }
+        let live = LiveTranscript(engine: engine) { time.withLock { $0 } }
+        func crash() async {
+            let count = engine.sessions.count
+            engine.sessions[count - 1].onEvent(.crashed)
+            await until { engine.sessions.count == count + 1 || live.state == .unavailable }
+        }
         #expect(!live.explainsCrash)
         live.begin(job, mode: .hybrid)
+        // Asked before it heard of the crash, and after.
         #expect(live.explainsCrash)
-        engine.sessions[0].onEvent(.ready)
-        await until { live.state == .listening }
-        engine.sessions[0].onEvent(.crashed)
-        await until { live.state == .starting }
+        await crash()
+        #expect(live.explainsCrash)
+        // It works again, so the next one is the transcription's too.
+        engine.sessions[1].onEvent(.line(line(.mic, 0, 1, "네")))
+        await until { live.lines.count == 1 }
+        time.withLock { $0 += 10 }
+        #expect(!live.explainsCrash)
+        await crash()
+        #expect(!live.explainsCrash)
+        // This time it doesn't.
+        time.withLock { $0 += 10 }
+        #expect(live.explainsCrash)
+        await crash()
+        #expect(live.state == .unavailable)
         #expect(live.explainsCrash)
         time.withLock { $0 += 10 }
         #expect(!live.explainsCrash)
         live.end()
         #expect(!live.explainsCrash)
+    }
+
+    @Test func onlyWhatLooksDifferentIsAnnounced() async {
+        let live = LiveTranscript(engine: engine, patience: 60)
+        live.begin(job, mode: .hybrid)
+        let tell = engine.sessions[0].onEvent
+        let told = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = live.lines
+            _ = live.names
+            _ = live.knowsSides
+        } onChange: {
+            told.withLock { $0 = true }
+        }
+        // The other side talks, and what the mic heard meanwhile waits for it.
+        tell(.coming(start: 9.8, end: nil))
+        tell(.line(echo))
+        tell(.ready)
+        await until { live.state == .listening }
+        #expect(!told.withLock { $0 })
+        tell(.line(remote))
+        await until { told.withLock { $0 } }
+        #expect(live.lines.count == 1)
     }
 
     @Test func itRestsWhileTheMacIsTooWarm() {
@@ -176,6 +234,27 @@ private final class FakeLiveEngine: LiveEngine {
         #expect(!live.knowsSides)
     }
 
+    /// The model was changed meanwhile, and the one of then may be deleted.
+    @Test func afterARestItGoesOnWithTheModelOfNow() async {
+        let live = LiveTranscript(engine: engine)
+        let other = LiveJob(language: "ko", modelDirectory: "/other")
+        // Nothing to go on with.
+        live.goOn(with: other)
+        #expect(engine.sessions.isEmpty)
+        live.begin(job, mode: .auto)
+        engine.sessions[0].onEvent(.line(line(.system, 0, 1, "첫 줄")))
+        await until { live.lines.count == 1 }
+        live.setResting(true)
+        live.goOn(with: other)
+        #expect(live.state == .starting)
+        #expect(engine.sessions.map(\.job.modelDirectory) == ["/m", "/other"])
+        #expect(live.lines.count == 1)
+        // Also when it begins again after a failure.
+        engine.sessions[1].onEvent(.crashed)
+        await until { engine.sessions.count == 3 }
+        #expect(engine.sessions[2].job.modelDirectory == "/other")
+    }
+
     @Test func linesStandInTheOrderTheyWereSaid() {
         var lines = LiveLines()
         lines.add(line(.mic, 5, 6, "둘째"))
@@ -201,11 +280,26 @@ private final class FakeLiveEngine: LiveEngine {
         mixed.wordStarts = [10, 11, 11.5, 13, 14, 15]
         lines.add(mixed)
         #expect(lines.lines.first?.text == mixed.text)
-        lines.add(line(.system, 9.8, 12.5, "보고서를 보내 드리겠습니다"))
+        lines.add(promise)
         let mic = lines.lines.first { $0.track == .mic }
         #expect(mic?.id == mixed.id)
         #expect(mic?.text == "저희는 내일 확인할게요")
         #expect(mic?.start == 13)
+    }
+
+    /// Hardly a pause after the other side's last word.
+    @Test func anAnswerRightAfterTheEchoStaysWhicheverComesFirst() {
+        var mixed = line(.mic, 9.9, 13.4, "보고서를 보내 드리겠습니다 네 알겠습니다")
+        mixed.wordStarts = [9.9, 11, 11.5, 12.6, 12.78]
+        for order in [[mixed, promise], [promise, mixed]] {
+            var lines = LiveLines()
+            order.forEach { lines.add($0) }
+            #expect(lines.lines.map(\.text) == [promise.text, "네 알겠습니다"])
+        }
+    }
+
+    private var promise: LiveLine {
+        LiveLine(track: .system, start: 9.8, end: 12.5, text: "보고서를 보내 드리겠습니다", wordStarts: [9.8, 10.9, 11.4])
     }
 
     // MARK: The other side heard through the speakers
@@ -301,7 +395,7 @@ private final class FakeLiveEngine: LiveEngine {
         lines.add(mixed)
         lines.tell(speaker, line: mixed.id)
         #expect(lines.lines.isEmpty)
-        lines.add(line(.system, 9.8, 12.5, "보고서를 보내 드리겠습니다"))
+        lines.add(promise)
         #expect(lines.lines.last?.text == "저희는 내일 확인할게요")
         #expect(lines.lines.last?.speaker == speaker)
     }
@@ -330,7 +424,7 @@ private final class FakeLiveEngine: LiveEngine {
             { _, tell in tell(.failed("x")) }
         ]
         for stop in stops {
-            let live = LiveTranscript(engine: engine, restartDelay: 60, patience: 60)
+            let live = LiveTranscript(engine: engine, patience: 60)
             live.begin(job, mode: .online)
             guard let tell = engine.sessions.last?.onEvent else {
                 return
@@ -364,7 +458,7 @@ private final class FakeLiveEngine: LiveEngine {
 
     @Test func whoSpeaksComesInWithItsSession() async {
         let minsu = Person(name: "김민수", colorIndex: 0)
-        let live = LiveTranscript(engine: engine, restartDelay: 0, person: { $0 == minsu.id ? minsu : nil })
+        let live = LiveTranscript(engine: engine, person: { $0 == minsu.id ? minsu : nil })
         live.begin(job, mode: .online)
         let first = LiveSpeaker(session: engine.sessions[0].job.id, track: .system, index: 0)
         let said = line(.system, 0, 1, "첫 줄")

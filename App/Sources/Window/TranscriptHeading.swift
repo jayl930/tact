@@ -293,7 +293,7 @@ struct UnfinishedTranscript: View {
                     ActionButton(tr("Stop transcribing", "변환 정지")) { queue.stop(recording.id) }
                 } else if recording.status != .recording, !recording.audioDeleted {
                     ActionButton(recording.status == .failed ? tr("Transcribe again", "다시 변환") : tr("Transcribe", "변환")) {
-                        queue.transcribeNow(recording.id)
+                        SaveTrouble.telling { try queue.transcribeNow(recording.id) }
                     }
                 }
             }

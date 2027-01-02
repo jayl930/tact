@@ -12,7 +12,11 @@ public final class ProcessingQueue {
         public var progress: EngineProgress
     }
 
+    /// How far the recording that is being transcribed is, to show. It comes and goes together with `working`.
     public internal(set) var current: Current?
+    /// The recording the worker is on. It goes from one to the next in one step while another is due, so nil means that
+    /// nothing is being transcribed, nor about to be.
+    public internal(set) var working: Recording.ID?
 
     /// The language of the words Tact adds to transcript files ("Speaker 1", "People").
     @ObservationIgnored public var appLanguage: AppLanguage = .english
@@ -32,6 +36,12 @@ public final class ProcessingQueue {
     /// Called once for a finished transcript that can't be saved for now, on a full disk say. It is kept, and
     /// tried again until it can be.
     @ObservationIgnored public var onUnsaved: (@MainActor (Recording.ID) -> Void)?
+    /// Called when a recording was stopped and the library didn't take how it ended: that waits until it can, or is
+    /// refused, perhaps only after it waited.
+    @ObservationIgnored public var onUnsavedEnd: (@MainActor (Writing) -> Void)?
+    /// Called once a recording that was cut short, as Tact quit in the middle of it, is saved as one that is over, with
+    /// what it was before. On a full disk that isn't at launch.
+    @ObservationIgnored public var onRecovered: (@MainActor (Recording) -> Void)?
     @ObservationIgnored public let library: Library
     @ObservationIgnored let engine: any Engine
     @ObservationIgnored private let exporter: TranscriptExporter
@@ -42,8 +52,6 @@ public final class ProcessingQueue {
     @ObservationIgnored let now: @Sendable () -> Date
     @ObservationIgnored let removeFile: @Sendable (URL) throws -> URL?
     @ObservationIgnored var worker: Task<Void, Never>?
-    /// The recording the worker is on, set as soon as it starts (before `current`).
-    @ObservationIgnored var working: Recording.ID?
     @ObservationIgnored private var retryTimer: Task<Void, Never>?
     /// How long the user is asked about a recording, in seconds after they last did something at the question.
     @ObservationIgnored public var answerTime = 180.0
@@ -51,10 +59,19 @@ public final class ProcessingQueue {
     @ObservationIgnored var holdTimer: Task<Void, Never>?
     /// Called before a recording nobody answered for is let go: what is still being typed for it is kept.
     @ObservationIgnored public var onNoAnswer: (@MainActor () -> Void)?
-    /// How long to wait, in seconds, before the library is written again when that failed.
+    /// How long to wait, in seconds, before the library is written again when that failed. Nothing tells when a full
+    /// disk has room again.
     @ObservationIgnored var saveWait = 30.0
-    /// Recordings the person stopped while the library couldn't be written, see `recoverLeftovers`.
-    @ObservationIgnored var unsavedStops: Set<Recording.ID> = []
+    /// What the library couldn't take yet, oldest first; see `write`.
+    @ObservationIgnored var unsaved: [Unsaved] = []
+    /// Recordings the library takes no change of, and another try wouldn't help: that was told, and they are left
+    /// alone until they are asked for again.
+    @ObservationIgnored var refused: Set<Recording.ID> = []
+    /// What `saveMissingFiles` still has to write, and the task that does.
+    @ObservationIgnored private var filesToSave: [Recording.ID] = []
+    @ObservationIgnored private var savingFiles: Task<Void, Never>?
+    /// Which folders it found away since it was last called.
+    @ObservationIgnored private var awayFolders: AwayFolders
     @ObservationIgnored let logger = Logger(subsystem: "Kryptic.Tact", category: "Queue")
 
     public init(
@@ -68,6 +85,7 @@ public final class ProcessingQueue {
         self.library = library
         self.engine = engine
         self.exporter = exporter
+        awayFolders = AwayFolders(exporter)
         self.now = now
         self.removeFile = removeFile
         self.context = context
@@ -81,23 +99,50 @@ public final class ProcessingQueue {
     public internal(set) var held: Recording.ID?
 
     /// Call once at launch. Starting the Mac again counts as a return, like waking it.
-    public func start() throws {
-        for recording in library.recordings {
-            if let recovered = QueuePolicy.recoverAfterLaunch(recording) {
-                try library.save(recovered)
+    public func start() {
+        for recording in library.recordings where QueuePolicy.recoverAfterLaunch(recording) != nil {
+            write(recording.id) {
+                if let recovered = QueuePolicy.recoverAfterLaunch($0) {
+                    $0 = recovered
+                }
+            } saved: { [weak self] in
+                if recording.status == .recording {
+                    self?.onRecovered?(recording)
+                }
             }
         }
         userIsBack()
     }
 
-    /// The Mac woke, its display did, or it was unlocked: run everything that waited for "On return".
+    /// The Mac woke, its display did, or it was unlocked: run everything that waited for "On return". One that is
+    /// asked about right now waits for that too, as any other does. One whose end isn't saved yet has waited all the same.
     public func userIsBack() {
-        try? promote { $0.status == .waiting && $0.waitReason == .onReturn }
+        let waiting = library.recordings.filter { upcoming($0).waitsForReturn }.map(\.id)
+        for id in waiting {
+            write(id) {
+                if $0.waitsForReturn {
+                    $0.enqueue()
+                }
+            }
+        }
+        kick()
     }
 
-    /// Transcribe (or transcribe again) one recording now, if its audio is still there.
-    public func transcribeNow(_ id: Recording.ID) {
-        try? promote { $0.id == id && !$0.audioDeleted && [.waiting, .queued, .failed, .done].contains($0.status) }
+    /// Transcribe (or transcribe again) one recording now, if its audio is still there. Throws when that can't be
+    /// saved: nothing is transcribed then.
+    public func transcribeNow(_ id: Recording.ID) throws {
+        guard let recording = library.row(id), !recording.audioDeleted,
+              [.waiting, .queued, .failed, .done].contains(recording.status) else {
+            return
+        }
+        try library.update(id) { $0.enqueue() }
+        // This is the last thing the person said about it.
+        unsaved.removeAll { $0.id == id }
+        refused.remove(id)
+        if held == id {
+            held = nil
+        }
+        kick()
     }
 
     /// Stops a running or queued transcription. The recording then waits for Transcribe; one that
@@ -107,16 +152,12 @@ public final class ProcessingQueue {
             worker?.cancel()
             return
         }
-        do {
-            try library.update(id) {
-                // Processing without a worker: its end couldn't be saved, say on a full disk.
-                guard $0.status == .queued || $0.status == .processing else {
-                    return
-                }
-                Self.markStopped(&$0)
+        write(id) {
+            // Processing without a worker: the library didn't take how that ended.
+            guard $0.status == .queued || $0.status == .processing else {
+                return
             }
-        } catch {
-            unsavedStops.insert(id)
+            $0.markStopped()
         }
     }
 
@@ -156,69 +197,57 @@ public final class ProcessingQueue {
             .union(library.recordings.compactMap(\.summaryPath))
     }
 
-    /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
-    static func markStopped(_ recording: inout Recording, uncount: Bool = false) {
-        if uncount {
-            recording.attempts = max(0, recording.attempts - 1)
-        }
-        let finished = recording.transcribed
-        recording.status = finished ? .done : .waiting
-        recording.waitReason = finished ? nil : .manual
-        recording.nextAttemptAt = nil
-        recording.lastError = nil
-    }
-
-    private func promote(_ matches: (Recording) -> Bool) throws {
-        for recording in library.recordings where matches(recording) {
-            if held == recording.id {
-                held = nil
-            }
-            try library.update(recording.id) {
-                $0.status = .queued
-                $0.waitReason = nil
-                $0.nextAttemptAt = nil
-                $0.attempts = 0
-            }
-        }
-        kick()
-    }
-
-    /// Starts the worker if it is idle and something is due.
+    /// Saves what couldn't be saved yet, then starts the worker if it is idle and something is due.
     public func kick() {
-        guard worker == nil else {
-            return
-        }
-        guard recoverLeftovers() else {
+        guard saveUnsaved() else {
             kick(after: saveWait)
             return
         }
-        guard let context = context() else {
+        guard worker == nil, let context = context() else {
             return
         }
-        guard let next = QueuePolicy.next(in: library.recordings, now: now()) else {
+        guard let next = QueuePolicy.next(in: library.recordings, now: now(), except: leftOut) else {
             scheduleRetryWake()
             return
         }
-        working = next.id
-        if held == next.id {
-            held = nil
+        switch begin(next.id) {
+        case .done:
+            work(on: next.id, context)
+        case .waits:
+            // It is still next.
+            kick(after: saveWait)
+        case .refused(let reason):
+            refused.insert(next.id)
+            onFailure?(next.id, reason)
+            kick()
         }
+    }
+
+    private func work(on id: Recording.ID, _ context: Context) {
+        working = id
+        current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
         worker = Task { [weak self] in
-            let saved = await self?.process(next.id, context: context) ?? false
-            guard let self else {
+            let ending = await self?.process(id, context: context)
+            guard let self, let ending else {
                 return
             }
+            // In one step: whoever goes by `working` or `current` sees no moment without work while another one is due.
             worker = nil
             working = nil
-            if saved {
-                kick()
-            } else {
-                kick(after: saveWait)
+            kick()
+            if ending == .transcribed {
+                await writeFile(of: id, languageName: context.languageName)
             }
         }
     }
 
-    private func kick(after seconds: Double) {
+    /// Not to be started, whatever their time is: the one that is asked about until that is over, and those the
+    /// library takes no change of.
+    private var leftOut: Set<Recording.ID> {
+        held.map { refused.union([$0]) } ?? refused
+    }
+
+    func kick(after seconds: Double) {
         retryTimer?.cancel()
         retryTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -231,7 +260,8 @@ public final class ProcessingQueue {
 
     private func scheduleRetryWake() {
         retryTimer?.cancel()
-        let due = library.recordings.compactMap { $0.status == .queued ? $0.nextAttemptAt : nil }.min()
+        let leftOut = self.leftOut
+        let due = library.recordings.filter { $0.status == .queued && !leftOut.contains($0.id) }.compactMap(\.nextAttemptAt).min()
         guard let due else {
             return
         }
@@ -336,31 +366,6 @@ public final class ProcessingQueue {
         return export(id, languageName: languageName)
     }
 
-    /// Writes the files that couldn't be written before: the drive may be back, or a folder that was
-    /// taken off the list.
-    public func saveMissingFiles(languageName: (String) -> String) {
-        for recording in library.recordings where recording.fileNotSaved
-            || recording.status == .done && recording.transcribed && recording.folderID != nil && recording.exportPath == nil {
-            export(recording.id, languageName: languageName(recording.language))
-        }
-    }
-
-    /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
-    /// the app stays smooth. Files edited, moved or removed outside Tact are left alone.
-    public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
-        let ids = library.recordings.filter { recording in
-            recording.namedSpeakers.contains(person)
-        }.map(\.id)
-        Task {
-            for id in ids {
-                if let recording = library.recording(id) {
-                    export(id, languageName: languageName(recording.language))
-                }
-                await Task.yield()
-            }
-        }
-    }
-
     /// Names a speaker in one transcript, with all their voices, and rewrites its file.
     @discardableResult
     public func relabel(_ id: Recording.ID, speaker index: Int, as person: Person.ID?, languageName: String) throws -> Bool {
@@ -389,6 +394,35 @@ public final class ProcessingQueue {
         }
         try library.update(id) { $0.result = edited }
         return export(id, languageName: languageName)
+    }
+}
+
+extension Recording {
+    /// It is transcribed when the user is back.
+    fileprivate var waitsForReturn: Bool { status == .waiting && waitReason == .onReturn }
+
+    /// It has a transcript and a folder, and no file there, or one that is out of date.
+    fileprivate var lacksFile: Bool {
+        fileNotSaved || status == .done && transcribed && folderID != nil && exportPath == nil
+    }
+
+    /// To be transcribed as soon as its turn comes.
+    fileprivate mutating func enqueue() {
+        status = .queued
+        waitReason = nil
+        nextAttemptAt = nil
+        attempts = 0
+    }
+
+    /// `uncount` gives back the attempt a stopped job used, since stopping isn't a failure.
+    mutating func markStopped(uncount: Bool = false) {
+        if uncount {
+            attempts = max(0, attempts - 1)
+        }
+        status = transcribed ? .done : .waiting
+        waitReason = transcribed ? nil : .manual
+        nextAttemptAt = nil
+        lastError = nil
     }
 }
 
@@ -435,8 +469,6 @@ extension ProcessingQueue {
         public var words: [String]
         /// Whether the model can use the attendees' names as hotwords (2B yes, Nano no).
         public var usesHotwords: Bool
-        /// Live text can be made while a transcription runs, so that lets a recording meanwhile have its turns.
-        public var isLiveOn: Bool
 
         public init(
             modelID: String,
@@ -445,8 +477,7 @@ extension ProcessingQueue {
             languageName: @escaping @Sendable (String) -> String,
             terms: TermReplacements = TermReplacements(),
             words: [String] = [],
-            usesHotwords: Bool = false,
-            isLiveOn: Bool = false
+            usesHotwords: Bool = false
         ) {
             self.modelID = modelID
             self.modelDirectory = modelDirectory
@@ -455,7 +486,56 @@ extension ProcessingQueue {
             self.terms = terms
             self.words = words
             self.usesHotwords = usesHotwords
-            self.isLiveOn = isLiveOn
+        }
+    }
+}
+
+extension ProcessingQueue {
+    /// Writes the files that couldn't be written before: the drive may be back, or a folder that was taken off the
+    /// list. One by one, so the app stays smooth. Called again meanwhile, the same run goes on with what is missing by
+    /// then: one that failed is tried again, and none is written twice. The task ends with the last of them.
+    /// One that says already why it has no file is passed over while its folder is away: nothing of it is read.
+    @discardableResult
+    public func saveMissingFiles(languageName: @escaping @MainActor (String) -> String) -> Task<Void, Never> {
+        filesToSave = library.recordings.filter(\.lacksFile).map(\.id)
+        awayFolders = AwayFolders(exporter)
+        if let savingFiles {
+            return savingFiles
+        }
+        let task = Task {
+            while !filesToSave.isEmpty {
+                let id = filesToSave.removeFirst()
+                // It may have got its file meanwhile.
+                if let recording = library.row(id), recording.lacksFile,
+                   !(recording.fileNotSaved && awayFolders.contains(placeOfFile(of: recording))) {
+                    export(id, languageName: languageName(recording.language))
+                }
+                await Task.yield()
+            }
+            savingFiles = nil
+        }
+        savingFiles = task
+        return task
+    }
+
+    /// The folder its file is written in: the one it is in already, or else the one it belongs in.
+    private func placeOfFile(of recording: Recording) -> String? {
+        recording.exportPath.map { ($0 as NSString).deletingLastPathComponent } ?? library.folder(recording.folderID)?.path
+    }
+
+    /// After a person was renamed or deleted: puts that in their transcripts' files too, one by one so
+    /// the app stays smooth. Files edited, moved or removed outside Tact are left alone.
+    public func rewriteFiles(naming person: Person.ID, languageName: @escaping @MainActor (String) -> String) {
+        let ids = library.recordings.filter { recording in
+            recording.namedSpeakers.contains(person)
+        }.map(\.id)
+        Task {
+            for id in ids {
+                if let recording = library.recording(id) {
+                    export(id, languageName: languageName(recording.language))
+                }
+                await Task.yield()
+            }
         }
     }
 }

@@ -40,7 +40,7 @@ private actor Recorder: Engine {
 
     private func recording(_ people: [Person], others: Int? = nil, mode: MeetingMode = .online, system: Bool = true) -> Recording {
         Recording(title: "T", meetingID: nil, startedAt: Date(timeIntervalSince1970: 0), mode: mode, language: "ko", folderID: nil,
-                  attendeeIDs: people.map(\.id), others: others, audioDirectory: "/tmp", hasSystemTrack: system)
+                  attendeeIDs: people.map(\.id), others: others, audioDirectory: "/nowhere", hasSystemTrack: system)
     }
 
     private func voice(_ index: Int, _ embedding: [Float], talk: Double = 60, short: [Float]? = nil, person: UUID? = nil) -> Speaker {

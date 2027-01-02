@@ -6,7 +6,7 @@ import TactEngineKit
 
 private func makeRecording(title: String = "t", startedAt: Date = Date()) -> Recording {
     Recording(title: title, meetingID: nil, startedAt: startedAt, mode: .inPerson, language: "ko",
-              folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+              folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
 }
 
 private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingResult {
@@ -59,6 +59,84 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(stored.title == "새 제목" && stored.result == recording.result && stored.summary == recording.summary)
         #expect(library.recording(recording.id)?.result == recording.result)
         #expect(library.recordings.first?.result == nil)
+    }
+
+    /// A view asks for a row while it draws, so that reads nothing: here there is nothing left to read from.
+    @Test func aRowIsFoundWithoutReading() throws {
+        let db = try AppDatabase.inMemory()
+        var recording = makeRecording(title: "주간 회의")
+        recording.result = transcript(["하나"])
+        try Library(db: db).save(recording)
+
+        let library = Library(db: db)
+        try db.close()
+        #expect(library.row(recording.id)?.title == "주간 회의")
+        #expect(library.row(recording.id) == library.recordings.first)
+        #expect(library.row(UUID()) == nil)
+    }
+
+    /// Whatever moves the rows, each is found as it is now.
+    @Test func everyRowIsFoundAfterEveryChange() throws {
+        let library = try Library(db: AppDatabase.inMemory())
+        let all = [30.0, 10, 40, 20].map { makeRecording(title: "\($0)", startedAt: Date(timeIntervalSince1970: $0)) }
+        func follows(_ seconds: [Double]) -> Bool {
+            library.recordings.map(\.startedAt.timeIntervalSince1970) == seconds
+                && library.recordings.allSatisfy { library.row($0.id) == $0 }
+        }
+        for recording in all {
+            try library.save(recording)
+        }
+        #expect(follows([40, 30, 20, 10]))
+        try library.update(all[3].id) { $0.title = "새 제목" }
+        #expect(follows([40, 30, 20, 10]) && library.row(all[3].id)?.title == "새 제목")
+        let deleted = try library.delete(all[0])
+        #expect(follows([40, 20, 10]) && library.row(all[0].id) == nil)
+        try library.restore(deleted)
+        #expect(follows([40, 30, 20, 10]))
+        try library.delete(all[1])
+        #expect(follows([40, 30, 20]) && library.row(all[1].id) == nil)
+    }
+
+    /// The numbers beside favorites and folders follow each change, and are what counting them anew gives.
+    @Test func countsFollowEveryChange() throws {
+        let db = try AppDatabase.inMemory()
+        let library = Library(db: db)
+        let jisoo = Person(name: "지수", colorIndex: 0), folder = Folder(name: "회의록", path: "/tmp/notes", position: 0)
+        let favorite = Favorite(name: "지수", colorIndex: 0, filter: TranscriptFilter(personIDs: [jisoo.id]), position: 0)
+        try library.save(jisoo)
+        try library.save(folder)
+        try library.save(favorite)
+        func counts(_ shown: Int?, _ files: Int) -> Bool {
+            let anew = Library(db: db)
+            return library.favoriteCounts[favorite.id] == shown && library.fileCounts[folder.id] == files
+                && anew.favoriteCounts == library.favoriteCounts && anew.fileCounts == library.fileCounts
+        }
+        let first = makeRecording(), second = makeRecording()
+        try library.save(first)
+        #expect(counts(0, 0))
+        try library.update(first.id) {
+            $0.attendeeIDs = [jisoo.id]
+            $0.exportPath = "/tmp/notes/a.md"
+            $0.summaryPath = "/tmp/notes/a summary.md"
+        }
+        #expect(counts(1, 2))
+        try library.save(second)
+        try library.update(second.id) { $0.result = transcript(["네"], people: [jisoo.id]) }
+        #expect(counts(2, 2))
+        try library.update(first.id) { $0.exportPath = "/tmp/elsewhere/a.md" }
+        #expect(counts(2, 1))
+        let deleted = try library.delete(first)
+        #expect(counts(1, 0))
+        try library.restore(deleted)
+        #expect(counts(2, 1))
+        var moved = folder
+        moved.path = "/tmp/elsewhere"
+        try library.update(moved)
+        try library.update(second.id) { $0.exportPath = "/tmp/elsewhere/b.md" }
+        #expect(counts(2, 2))
+        // A favorite that filters by nobody any more goes, with its number.
+        try library.delete(jisoo)
+        #expect(counts(nil, 2))
     }
 
     /// A changed transcript is searched as it is now; a deleted one isn't searched at all.
@@ -165,8 +243,8 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try db.read { try $0.tableExists("oldRecordingText") } == false)
         // Found before it is indexed, and after.
         #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 1)
-        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) })
-        #expect(try db.write { try SearchIndex.indexSome(5, in: $0) } == false)
+        #expect(try db.write { try SearchIndex.indexNext(in: $0) })
+        #expect(try db.write { try SearchIndex.indexNext(in: $0) } == false)
         #expect(try db.read { try SearchIndex.candidates(for: "없는 말", in: $0).count } == 0)
         #expect(try db.read { try SearchIndex.candidates(for: "견적", in: $0).count } == 1)
     }
@@ -200,7 +278,7 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
         #expect(try await library.transcripts(saying: "").isEmpty)
     }
 
-    /// More than are read at a time, and a query longer than the pairs asked for.
+    /// A word that is in every text, and a query longer than the pairs asked for.
     @Test func findsManyAndLongTexts() async throws {
         let library = try Library(db: AppDatabase.inMemory())
         let long = (0..<200).map { "문장 \($0)번은 서로 달라요" }.joined(separator: " ")
@@ -267,8 +345,9 @@ private func transcript(_ lines: [String], people: [UUID?] = [nil]) -> MeetingRe
 struct LibraryBenchmark {
     @Test func hundredsOfTranscripts() async throws {
         let count = Int(ProcessInfo.processInfo.environment["TACT_BENCH_COUNT"] ?? "") ?? 500
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tact-bench-\(UUID()).sqlite")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tact-bench-\(UUID())")
+        let url = folder.appendingPathComponent("Library.sqlite")
+        defer { try? FileManager.default.removeItem(at: folder) }
         let db = try AppDatabase.open(at: url)
         let words = ["견적서", "일정", "디자인", "개발", "회의", "다음", "주까지", "확인", "부탁", "드릴게요", "그러면", "좋아요"]
         try await db.write { db in
@@ -293,6 +372,8 @@ struct LibraryBenchmark {
                 try recording.saveBody(in: db)
             }
         }
+        // The newest changes are in a file beside it until then.
+        _ = try await db.writeWithoutTransaction { try $0.checkpoint(.truncate) }
         let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0) / 1_000_000
         let clock = ContinuousClock()
 

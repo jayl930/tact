@@ -66,7 +66,7 @@ private struct NoEngine: Engine {
         try library.save(design)
 
         var recording = Recording(title: title, meetingID: weekly.id, startedAt: Date(timeIntervalSince1970: 0), mode: .inPerson,
-                                  language: "ko", folderID: first.id, attendeeIDs: [minho.id, jisoo.id], audioDirectory: "/tmp",
+                                  language: "ko", folderID: first.id, attendeeIDs: [minho.id, jisoo.id], audioDirectory: "/nowhere",
                                   hasSystemTrack: false)
         recording.duration = 60
         recording.status = .done

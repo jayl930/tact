@@ -132,7 +132,7 @@ struct SavedRow: View {
             // Over the row, not in its label: a button inside another's label gets no clicks of its own.
             .overlay(alignment: .trailing) {
                 if waitsForClick {
-                    Button { queue.transcribeNow(recording.id) } label: { pill }
+                    Button { SaveTrouble.telling { try queue.transcribeNow(recording.id) } } label: { pill }
                         .buttonStyle(.pressable)
                         .padding(.trailing, Self.inset + Self.chevronWidth + Self.spacing)
                 }

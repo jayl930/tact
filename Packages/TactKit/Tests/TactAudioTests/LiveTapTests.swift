@@ -118,24 +118,43 @@ import Testing
     @Test func aReceiverThatHangsCostsAudioAndNothingElse() {
         let receiver = Receiver()
         let tap = tap(receiver, answers: false)
-        feed(tap, seconds: 0...30)
+        // As much as there is room for, all of it on its way to the receiver before more comes.
+        feed(tap, seconds: 0...Int(LiveTap.limit))
         tap.take(.paused, from: .microphone)
         receiver.paused.wait()
-        let held = receiver.batches.withLock { $0.reduce(0) { $0 + $1.samples.count } }
-        // What waits, and at most the half second being put together.
-        #expect(Double(held) / 16_000 <= LiveTap.limit + 0.5)
-        #expect(held > 0)
+        feed(tap, seconds: Int(LiveTap.limit)...(Int(LiveTap.limit) + 10))
+        tap.take(.paused, from: .microphone)
+        receiver.paused.wait()
+        let held: Int = receiver.batches.withLock { batches in batches.reduce(0) { $0 + $1.samples.count } }
+        #expect(held == Int(LiveTap.limit) * 16_000)
+        // The other track has its own room.
+        feed(tap, seconds: 0...6, from: .systemAudio)
+        tap.take(.paused, from: .systemAudio)
+        receiver.paused.wait()
+        let other = receiver.batches.withLock { $0.filter { $0.source == .systemAudio } }
+        #expect(other.reduce(0) { $0 + $1.samples.count } == 6 * 16_000)
         // It goes on once the receiver does.
         for done in receiver.open.withLock({ $0 }) {
             done()
         }
         let before = receiver.batches.withLock { $0.count }
-        feed(tap, seconds: 40...41)
+        feed(tap, seconds: 80...81)
         tap.take(.paused, from: .microphone)
         receiver.paused.wait()
         let after = receiver.batches.withLock { $0.dropFirst(before) }
-        #expect(after.first?.start == 40)
+        #expect(after.first?.start == 80)
         #expect(after.count == 2)
+    }
+
+    /// The helper loads, or another takes its place: it has all of it once it is there.
+    @Test func aReceiverThatIsSlowToStartMissesNothing() {
+        let receiver = Receiver()
+        let tap = tap(receiver, answers: false)
+        feed(tap, seconds: 0...12)
+        tap.take(.paused, from: .microphone)
+        receiver.paused.wait()
+        let held = receiver.batches.withLock { $0 }
+        #expect(held.map(\.start) == (0..<24).map { Double($0) / 2 })
     }
 
     @Test func aClosedTapIsDeaf() {

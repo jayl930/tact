@@ -12,9 +12,24 @@ public enum LongSummary {
         return last.end > pieceSeconds
     }
 
-    /// A high guess at the tokens of a text: UTF-8 bytes / 3, rounded up.
+    /// A high guess at the tokens of a text. A digit or a punctuation mark is one of its own, which is most of
+    /// "[00:12:34]"; of the rest, three UTF-8 bytes are one, in Korean as in English.
     public static func tokens(_ text: String) -> Int {
-        (text.utf8.count + 2) / 3
+        (thirds(text) + 2) / 3
+    }
+
+    /// The same guess in thirds of a token, before it is rounded up. Of two texts together it is the sum of both.
+    static func thirds(_ text: some StringProtocol) -> Int {
+        text.utf8.reduce(0) { $0 + (isMark($1) ? 3 : 1) }
+    }
+
+    /// A digit, or a mark of ASCII. The marks outside it, such as "…", have three bytes, so they count as one token
+    /// anyway.
+    private static func isMark(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "!")...UInt8(ascii: "@"), UInt8(ascii: "[")...UInt8(ascii: "`"), UInt8(ascii: "{")...UInt8(ascii: "~"): true
+        default: false
+        }
     }
 
     /// Every prompt it asks, answer included, fits in `context` tokens.
@@ -95,27 +110,56 @@ extension LongSummary {
         return answer
     }
 
+    /// The headings of every piece, in order. A piece with more to note than an answer holds, or that is too long
+    /// after all, would end the same way each time it is asked: its halves are asked for instead.
     private static func takeNotes(_ pieces: [String], _ prompts: LongSummaryPrompts, _ progress: @Sendable (SummaryStep?) -> Void,
                                   _ ask: ModelAsk) async throws(PluginFailure) -> [Heading] {
         var headings: [Heading] = []
-        for (index, piece) in pieces.enumerated() {
-            let number = index + 1
-            let step = SummaryStep.notes(number, total: pieces.count)
-            let earlier = headings.map(\.title)
-            var answer = try await reply(to: prompts.notes(piece, number: number, of: pieces.count, earlier: earlier, again: false),
-                                         step, progress, ask, orNothing: true)
-            var found = notes(in: answer, piece: number)
-            if found == nil {
-                answer = try await reply(to: prompts.notes(piece, number: number, of: pieces.count, earlier: earlier, again: true),
-                                         step, progress, ask)
-                found = notes(in: answer, piece: number)
+        var left = pieces
+        var done = 0
+        while let piece = left.first {
+            left.removeFirst()
+            let place = PiecePlace(number: done + 1, count: done + 1 + left.count, earlier: headings.map(\.title))
+            do throws(PluginFailure) {
+                let found = try await notes(of: piece, place, prompts, progress, ask)
+                headings += found
+                done += 1
+            } catch {
+                guard error == .model(.cutOff) || error == .model(.tooLong), let two = halves(of: piece) else {
+                    throw error
+                }
+                left.insert(contentsOf: two, at: 0)
             }
-            guard let new = found else {
-                throw noSummary(answer)
-            }
-            headings += new
         }
         return headings
+    }
+
+    /// Where a piece is in the meeting, and the headings there were before it.
+    private struct PiecePlace {
+        var number: Int
+        var count: Int
+        var earlier: [String]
+    }
+
+    /// The notes of one piece. Asked for once more when the answer can't be read.
+    private static func notes(of piece: String, _ place: PiecePlace, _ prompts: LongSummaryPrompts,
+                              _ progress: @Sendable (SummaryStep?) -> Void, _ ask: ModelAsk) async throws(PluginFailure) -> [Heading] {
+        var unreadable = PluginFailure.noSummary("")
+        for again in [false, true] {
+            let prompt = prompts.notes(piece, number: place.number, of: place.count, earlier: place.earlier, again: again)
+            switch await result(of: prompt, .notes(place.number, total: place.count), progress, ask) {
+            case .success(let answer):
+                if let found = notes(in: answer, piece: place.number) {
+                    return found
+                }
+                unreadable = noSummary(answer)
+            case .failure(.noSummary(let answer)):
+                unreadable = .noSummary(answer)
+            case .failure(let failure):
+                throw failure
+            }
+        }
+        throw unreadable
     }
 
     /// The sections of the minutes, with their notes. A topic with many notes gets groups inside it.
@@ -183,6 +227,8 @@ extension LongSummary {
     static let pieceSeconds = 20 * 60
     /// A last piece shorter than this has too little in it for notes of its own.
     static let shortSeconds = 5 * 60
+    /// The tokens of a piece that isn't cut in two any more: a minute or two of talk.
+    static let smallestPiece = 500
 
     /// What one person says from `start` on, as it is in the transcript, time and name included.
     struct Line: Equatable, Sendable {
@@ -216,18 +262,18 @@ extension LongSummary {
     static func pieces(of lines: [Line], room: Int) -> [String] {
         let most = room * 3
         func size(_ piece: [Line]) -> Int {
-            piece.reduce(-1) { $0 + $1.text.utf8.count + 1 }
+            piece.reduce(-1) { $0 + thirds($1.text) + 1 }
         }
         var pieces: [[Line]] = []
         var last = 0
         for line in lines.flatMap({ cut($0, to: most) }) {
-            let longer = last + 1 + line.text.utf8.count
+            let longer = last + 1 + thirds(line.text)
             if let first = pieces.last?.first, line.start - first.start < pieceSeconds, longer <= most {
                 pieces[pieces.count - 1].append(line)
                 last = longer
             } else {
                 pieces.append([line])
-                last = line.text.utf8.count
+                last = thirds(line.text)
             }
         }
         if pieces.count > 1, let tail = pieces.last, let first = tail.first, let end = tail.last?.end, end - first.start < shortSeconds,
@@ -238,17 +284,41 @@ extension LongSummary {
         return pieces.map { $0.map(\.text).joined(separator: "\n") }
     }
 
-    /// A line of more than `most` bytes in parts, each with the time and name of the whole.
+    /// A piece in two, at the line nearest its middle. Nil for one so small that more to note than an answer holds
+    /// is the model's doing, which writes on without end.
+    static func halves(of piece: String) -> [String]? {
+        let size = thirds(piece)
+        guard size > smallestPiece * 3 else {
+            return nil
+        }
+        // Of someone who talks for most of it, the line is cut first.
+        let parts = lines(in: piece).flatMap { cut($0, to: size / 2) }.map(\.text)
+        guard parts.count > 1 else {
+            return nil
+        }
+        var middle = 1
+        var (before, nearest) = (0, Int.max)
+        for index in 1..<parts.count {
+            before += thirds(parts[index - 1]) + 1
+            if abs(before * 2 - size) < nearest {
+                nearest = abs(before * 2 - size)
+                middle = index
+            }
+        }
+        return [parts[..<middle], parts[middle...]].map { $0.joined(separator: "\n") }
+    }
+
+    /// A line of more than `most` thirds of a token in parts, each with the time and name of the whole.
     static func cut(_ line: Line, to most: Int) -> [Line] {
-        guard line.text.utf8.count > most else {
+        guard thirds(line.text) > most else {
             return [line]
         }
         var head = ""
-        if let match = line.text.prefixMatch(of: /\[\d+:\d\d:\d\d\] [^:\n]{1,80}:\s/), match.output.utf8.count * 2 < most {
+        if let match = line.text.prefixMatch(of: /\[\d+:\d\d:\d\d\] [^:\n]{1,80}:\s/), thirds(match.output) * 2 < most {
             head = String(match.output)
         }
         var start = line.start
-        return cut(String(line.text.dropFirst(head.count)), to: most - head.utf8.count).map { text in
+        return cut(String(line.text.dropFirst(head.count)), to: most - thirds(head)).map { text in
             let part = Line(start: start, text: head + text)
             // Only a guess, to count the 20 minutes by. The time the model reads stays the real one.
             start = part.end
@@ -256,19 +326,19 @@ extension LongSummary {
         }
     }
 
-    /// A text in parts of at most `most` bytes: after a sentence if one ends in the second half, else
+    /// A text in parts of at most `most` thirds of a token: after a sentence if one ends in the second half, else
     /// at a space, else anywhere.
     static func cut(_ text: String, to most: Int) -> [String] {
         var parts: [String] = []
         var rest = Substring(text)
-        while rest.utf8.count > most {
+        while thirds(rest) > most {
             var size = 0
             var end = rest.startIndex
             var space: String.Index?
             var sentence: String.Index?
             var before: Character = " "
             for character in rest {
-                size += character.utf8.count
+                size += thirds(String(character))
                 guard size <= most else {
                     break
                 }

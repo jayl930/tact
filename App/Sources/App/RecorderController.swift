@@ -84,6 +84,8 @@ final class RecorderController {
     @ObservationIgnored private var session: RecordingSession?
     /// The devices being started. Stop cancels it and waits for it, so it is always over before the next Record.
     @ObservationIgnored private var starting: Task<Void, Never>?
+    /// Puts the recording away that was stopped last. Quitting waits for it.
+    @ObservationIgnored private var stopping: Task<Void, Never>?
     /// The card said that the mic is silent. Once per recording: someone may mute it all the time.
     @ObservationIgnored private var toldMicSilent = false
     /// Looks at the disk while it records.
@@ -168,7 +170,7 @@ final class RecorderController {
 
     /// What the recording under way was renamed to in the window, since the popover last said what it is.
     var nameFromWindow: String? {
-        guard let id = recordingID, let filed, let title = library.recording(id)?.title, title != filed.title else {
+        guard let id = recordingID, let filed, let title = library.row(id)?.title, title != filed.title else {
             return nil
         }
         return title
@@ -197,10 +199,6 @@ final class RecorderController {
 
     func togglePause() {
         send(state == .paused ? .resumeRequested : .pauseRequested)
-    }
-
-    func stop() {
-        send(.stopRequested)
     }
 
     private func send(_ event: RecordingFlow.Event) {
@@ -235,12 +233,13 @@ final class RecorderController {
                 pausedTotal += HostClock.now - since
             }
             pausedSince = nil
+            savePauses()
         case .stopCapture:
             onStopping?()
             // Here and not a turn later: a start that hasn't begun must not begin listening after the end.
             starting?.cancel()
             live.end()
-            Task { await stopCapture() }
+            stopping = Task { await stopCapture() }
         case .notify(let message):
             lastError = message
             Notifier.post(title: "Tact", body: ErrorText.show(message))
@@ -386,52 +385,52 @@ final class RecorderController {
         }
         self.session = nil
         let summary = await session.stop()
-        let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
-        var (keepsSystemTrack, expectsSystemAudio) = (true, true)
-        var asks = false
         active = latestDraft?() ?? active
-        let (latest, last) = (active, filed)
-        // Someone who started in Online and picked Automatic later keeps both tracks, as after Stop.
-        let allSound = startedInAutomatic ? summary.systemSound?.all : nil
-        do {
-            try library.update(id) {
-                if let latest, let last, latest != last {
-                    $0.refile(as: latest.answer, lastTitle: last.title)
-                }
-                $0.settleMode(long: summary.systemSound?.long, all: allSound)
-                (keepsSystemTrack, expectsSystemAudio) = ($0.hasSystemTrack, $0.mode.capturesSystemAudio)
-                $0.duration = summary.duration
-                $0.endedAt = Date()
-                $0.pauses = summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) }
-                $0.status = status
-                $0.waitReason = reason
+        var end = RecordingEnd(
+            duration: summary.duration,
+            pauses: summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) },
+            longSound: summary.systemSound?.long,
+            // Someone who started in Online and picked Automatic later keeps both tracks, as after Stop.
+            allSound: startedInAutomatic ? summary.systemSound?.all : nil,
+            timing: settings.timing
+        )
+        if let active, let filed, active != filed {
+            end.refile(as: active.answer, lastTitle: filed.title)
+        }
+        // What it is from now on, whether the library can take that at once or not.
+        let ended = library.row(id).map { end.applied(to: $0, in: library) }
+        let asks = ended.map { asksAbout?($0) == true } ?? false
+        let ask: () -> Void = { [weak self] in
+            // Saved later than at Stop, the next one may be under way: that isn't talked over.
+            guard asks, let self, state == .idle else {
+                return
             }
-            settings.lastRecording.saved(id)
-            if let recording = library.recordings.first(where: { $0.id == id }), asksAbout?(recording) == true {
-                asks = true
-                queue.hold(id)
-            }
+            queue.hold(id)
+            onAsk?(id)
+        }
+        // Under Record from here on, saved or not: it isn't a Stop before the mic gave any sound.
+        settings.lastRecording.saved(id)
+        let systemTrack = RecordingSession.systemURL(in: directory(id))
+        let isSaved = queue.end(id, as: end) { [weak queue] in
             // Automatic turned out to be in person, and the Mac played next to nothing.
-            if !keepsSystemTrack {
-                try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))
+            if ended?.hasSystemTrack == false {
+                try? FileManager.default.removeItem(at: systemTrack)
             }
-        } catch {
-            logger.error("Could not save recording: \(error.localizedDescription, privacy: .public)")
-            Notifier.post(
-                title: tr("Tact couldn't save the recording", "녹음을 저장하지 못했어요"),
-                body: tr("Your audio is safe. Free up some space, then reopen Tact.",
-                         "오디오는 안전하게 남아 있어요. 저장 공간을 확보한 뒤 Tact를 다시 실행해 주세요.")
-            )
+            // Two can be saved in one go. The older one's question stays, and this one is transcribed when Settings say.
+            if queue?.held == nil {
+                ask()
+            }
         }
         warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
-        if expectsSystemAudio, let seconds = summary.systemSeconds {
+        if ended?.mode.capturesSystemAudio != false, let seconds = summary.systemSeconds {
             warnIfMissing(.systemAudio, seconds: seconds, of: summary.duration)
         }
         send(.stopped)
-        queue.kick()
-        if asks {
-            onAsk?(id)
+        // Not before: the question opens where the recorder was.
+        if isSaved {
+            ask()
         }
+        queue.kick()
     }
 
     /// Devices take a moment to start, so a short recording always misses a little.
@@ -519,9 +518,37 @@ final class RecorderController {
         case .sourceBack(.systemAudio):
             systemAudioIsBack()
         case .slept:
+            savePauses()
             onNotice?(.slept)
         case .quiet(let isQuiet):
             onQuiet?(isQuiet)
+        }
+    }
+}
+
+// MARK: Stopping and saving
+
+extension RecorderController {
+    func stop() {
+        send(.stopRequested)
+    }
+
+    /// Stops, and waits until the recording is saved. At once when none is on.
+    func stopAndSave() async {
+        stop()
+        await stopping?.value
+    }
+
+    /// Saves the pauses so far, as they come and not only at Stop: after a crash nothing else tells where they were.
+    private func savePauses() {
+        guard let id = recordingID, let session else {
+            return
+        }
+        do {
+            try library.update(id) { $0.pauses = session.pauses.map { RecordingPause(at: $0.at, length: $0.length) } }
+        } catch {
+            // Saved with the next one, and at Stop.
+            logger.error("Could not save the pauses: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -194,7 +194,7 @@ private actor Listener: Engine {
     private func twice(_ language: String, engine: Listener) async throws -> [Recording] {
         let library = Library(db: try AppDatabase.inMemory())
         var recording = Recording(title: "T", meetingID: nil, startedAt: Date(), mode: .inPerson, language: language, folderID: nil,
-                                  attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+                                  attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
         recording.status = .queued
         try library.save(recording)
         let queue = ProcessingQueue(library: library, engine: engine) {
@@ -202,7 +202,7 @@ private actor Listener: Engine {
         }
         var after: [Recording] = []
         for _ in 0..<2 {
-            queue.transcribeNow(recording.id)
+            try queue.transcribeNow(recording.id)
             queue.kick()
             for _ in 0..<500 where queue.worker != nil {
                 try await Task.sleep(for: .milliseconds(10))

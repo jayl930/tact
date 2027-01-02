@@ -119,21 +119,4 @@ extension Library {
         }
         return listed + [me]
     }
-
-    /// Whoever was in a meeting most recently first, then by name. The user is last.
-    public var peopleByRecentMeeting: [Person] {
-        var last: [UUID: Date] = [:]
-        for recording in recordings {
-            for id in recording.attendeeIDs + recording.namedSpeakers {
-                last[id] = max(last[id] ?? .distantPast, recording.startedAt)
-            }
-        }
-        return people.sorted { a, b in
-            guard a.isMe == b.isMe else {
-                return b.isMe
-            }
-            let (x, y) = (last[a.id] ?? .distantPast, last[b.id] ?? .distantPast)
-            return x == y ? a.name < b.name : x > y
-        }
-    }
 }

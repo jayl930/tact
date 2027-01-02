@@ -27,6 +27,7 @@ enum SavePlace: Equatable {
 /// The rows of a menu that picks a place: Tact, each folder, and a new one, which is picked at once.
 struct PlaceRows: View {
     @Environment(Library.self) private var library
+    @Environment(FolderPresence.self) private var presence
     @Environment(ProcessingQueue.self) private var queue
     /// Nil ticks none: the file is somewhere else.
     let current: SavePlace?
@@ -37,7 +38,7 @@ struct PlaceRows: View {
         ForEach(library.folders) { folder in
             row(folder.name, .folder(folder.id))
                 // On a drive that is away, say.
-                .disabled(!FileManager.default.fileExists(atPath: folder.path))
+                .disabled(presence.isMissing(folder))
         }
         MenuDivider()
         MenuRow(title: tr("Add folder", "폴더 추가"), muted: true) {
@@ -88,6 +89,9 @@ struct PlaceChip: View {
     @State private var hovering = false
     /// The file was edited outside Tact, as found when the menu was opened.
     @State private var edited = false
+    /// The file couldn't be found when the menu was opened. The open menu goes by that: its rows would change under
+    /// the pointer when a drive comes back.
+    @State private var wasMissing = false
 
     private var path: String? { kind == .transcript ? recording.exportPath : recording.summaryPath }
     private var hash: String? { kind == .transcript ? recording.exportHash : recording.summaryHash }
@@ -131,7 +135,7 @@ struct PlaceChip: View {
         .tactMenu(isPresented: $open, width: 200) { height in
             ScrollingMenu(height: height) {
                 if let path {
-                    if !missing {
+                    if !wasMissing {
                         MenuRow(tr("Show in Finder", "Finder에서 보기")) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                         }
@@ -174,6 +178,7 @@ struct PlaceChip: View {
         }
         Task {
             edited = await isEdited()
+            wasMissing = missing
             open = true
         }
     }
@@ -208,8 +213,8 @@ struct PlaceChip: View {
         let lost = path
         Task {
             // It may have turned up since, or been saved elsewhere: then there is nothing to save again.
-            await library.findFiles(of: recording.id, fresh: true)
-            let now = library.recordings.first { $0.id == recording.id }
+            await library.findFiles(of: recording.id)
+            let now = library.row(recording.id)
             guard let lost, (kind == .transcript ? now?.exportPath : now?.summaryPath) == lost,
                   library.missingFiles.contains(lost), !FileManager.default.fileExists(atPath: lost) else {
                 return
@@ -255,12 +260,9 @@ struct MeetingPlaces: View {
                 // Right under its row, where the user is looking: further down could be out of view.
                 if let earlierTranscripts {
                     let (count, folder) = (earlierTranscripts.ids.count, earlierTranscripts.folder.name)
-                    question(earlierTranscripts,
-                             tr("Save \(count == 1 ? "1 existing transcript" : "\(count) existing transcripts") to \(folder) as well?",
+                    question(tr("Save \(count == 1 ? "1 existing transcript" : "\(count) existing transcripts") to \(folder) as well?",
                                 "기존 대화 \(count)개도 \(folder) 폴더에 저장할까요?"),
-                             close: { self.earlierTranscripts = nil }, save: { [queue] in
-                                 queue.save($0, in: $1, languageName: Languages.name($2))
-                             })
+                             close: { self.earlierTranscripts = nil }, save: { save(earlierTranscripts, .transcript) })
                 }
                 if hasSummaries {
                     SettingRow(title: tr("Summary", "요약")) {
@@ -278,12 +280,9 @@ struct MeetingPlaces: View {
                 }
                 if let earlierSummaries {
                     let (count, folder) = (earlierSummaries.ids.count, earlierSummaries.folder.name)
-                    question(earlierSummaries,
-                             tr("Save \(count == 1 ? "1 existing summary" : "\(count) existing summaries") to \(folder) as well?",
+                    question(tr("Save \(count == 1 ? "1 existing summary" : "\(count) existing summaries") to \(folder) as well?",
                                 "기존 요약 \(count)개도 \(folder) 폴더에 저장할까요?"),
-                             close: { self.earlierSummaries = nil }, save: { [summarizer] in
-                                 summarizer.save($0, in: $1, languageName: Languages.name($2))
-                             })
+                             close: { self.earlierSummaries = nil }, save: { save(earlierSummaries, .summary) })
                 }
                 if transcripts != nil || summaries != nil {
                     fileName(ofSummary: transcripts == nil)
@@ -310,27 +309,44 @@ struct MeetingPlaces: View {
         return Earlier(folder: folder, ids: ids)
     }
 
-    private func question(_ earlier: Earlier, _ text: String, close: @escaping () -> Void,
-                          save: @escaping @MainActor (Recording.ID, Folder.ID, String) -> Void) -> some View {
+    /// False when it couldn't be saved that they go there: the question stays then. All of them belong to the folder
+    /// before the first file is written, so quitting Tact meanwhile leaves none of them out.
+    private func save(_ earlier: Earlier, _ kind: FileKind) -> Bool {
+        guard SaveTrouble.telling({ try library.keep(earlier.ids, in: earlier.folder.id, kind: kind) }) != nil else {
+            return false
+        }
+        // One by one, so the app stays smooth.
+        Task { [library, queue, summarizer] in
+            for id in earlier.ids {
+                // `saveMissingFiles` may have come by meanwhile: nothing is written twice.
+                if let note = library.row(id), (kind == .transcript ? note.exportPath : note.summaryPath) == nil {
+                    let languageName = Languages.name(note.language)
+                    switch kind {
+                    case .transcript: queue.export(id, languageName: languageName)
+                    case .summary: summarizer.export(id, languageName: languageName)
+                    }
+                }
+                await Task.yield()
+            }
+        }
+        return true
+    }
+
+    private func question(_ text: String, close: @escaping () -> Void, save: @escaping () -> Bool) -> some View {
         InlineConfirm(question: text, confirmTitle: tr("Save", "저장"), cancelTitle: tr("Skip", "건너뛰기"), confirmKind: .secondary,
                       cancelKey: nil, cancel: close) {
-            close()
-            // One by one, so the app stays smooth.
-            Task { [library] in
-                for id in earlier.ids {
-                    if let recording = library.recordings.first(where: { $0.id == id }) {
-                        save(id, earlier.folder.id, recording.language)
-                    }
-                    await Task.yield()
-                }
+            if save() {
+                close()
             }
         }
         .padding(.vertical, 6)
         .id(text)
-        // The section is the page's last: the question may open below what shows.
-        .task {
-            try? await Task.sleep(for: .milliseconds(50))
-            show(text)
+        // The section is the page's last: the question may open below what shows. Once it has its place, since there is
+        // nowhere to scroll to before.
+        .onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { isThere in
+            if isThere {
+                show(text)
+            }
         }
         .transition(Motion.reveal)
     }

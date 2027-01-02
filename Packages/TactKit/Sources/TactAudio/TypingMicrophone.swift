@@ -1,43 +1,122 @@
 import AVFoundation
 
+/// Where voice typing's sound comes from: `MicCapture`. Tests give one of their own.
+protocol TypingSource: AnyObject, Sendable {
+    var onChunk: (@Sendable (AudioChunk) -> Void)? { get set }
+    /// It gives no more sound and can't be started again.
+    var onLost: (@Sendable (any Error) -> Void)? { get set }
+    /// - Parameter microphoneID: as in `TypingMicrophone.start`.
+    func listen(to microphoneID: String?) throws
+    func stop()
+}
+
+extension MicCapture: TypingSource {
+    func listen(to microphoneID: String?) throws {
+        let isConnected = microphoneID.map { Microphone.deviceID(for: $0) != nil } ?? false
+        try start(voiceProcessing: false, microphoneID: isConnected ? microphoneID : Microphone.insteadOfBluetooth())
+    }
+}
+
 /// The microphone for voice typing: what is said goes on as it comes, and nothing of it is written anywhere.
 /// It has an engine of its own, so a recording that runs at the same time doesn't notice.
 ///
 /// Starting waits for the device, which takes a tenth of a second or three, and stopping waits for a start
 /// that is under way: neither is for the main thread.
 public final class TypingMicrophone: @unchecked Sendable {
+    /// What is heard, each on a queue of the microphone's own.
+    public struct Listener: Sendable {
+        /// 16 kHz mono in order, with the seconds since the first sample.
+        public var onAudio: @Sendable ([Float], Double) -> Void
+        /// 0...1, one for every 20 ms of sound.
+        public var onLevels: @Sendable ([Float]) -> Void
+        /// The microphone went away, and nothing more is heard. All that was heard before has been handed over.
+        public var onLost: @Sendable (any Error) -> Void
+
+        public init(
+            onAudio: @escaping @Sendable ([Float], Double) -> Void,
+            onLevels: @escaping @Sendable ([Float]) -> Void,
+            onLost: @escaping @Sendable (any Error) -> Void
+        ) {
+            self.onAudio = onAudio
+            self.onLevels = onLevels
+            self.onLost = onLost
+        }
+    }
+
+    /// Seconds to wait for sound that should be there already. A device that stopped giving any doesn't say so.
+    static let patience = 0.5
+
     /// One start and one stop at a time.
     private let control = DispatchQueue(label: "Kryptic.Tact.typing.control", qos: .userInitiated)
     /// Where what is heard is worked on and handed over, in order.
     private let hearing = DispatchQueue(label: "Kryptic.Tact.typing.hearing", qos: .userInitiated)
+    private let patience: Double
+    private let makeSource: @Sendable () -> any TypingSource
     /// Only touched on `control`.
-    private var running: (mic: MicCapture, ear: TypingEar)?
+    private var running: (mic: any TypingSource, ear: TypingEar)?
 
-    public init() {}
+    public convenience init() {
+        self.init(source: { MicCapture() })
+    }
 
-    /// `onAudio` gets 16 kHz mono in order, with the seconds since the first sample. `onLevels` gets 0...1, one
-    /// for every 20 ms of sound. Both are called on a queue of the microphone's own.
+    /// `patience`: tests give one that is over at once, or never.
+    init(patience: Double = TypingMicrophone.patience, source: @escaping @Sendable () -> any TypingSource) {
+        self.patience = patience
+        makeSource = source
+    }
+
     /// - Parameter microphoneID: `Microphone.id`; nil, or one that isn't connected, is up to Tact.
-    public func start(
-        microphoneID: String?,
-        onAudio: @escaping @Sendable ([Float], Double) -> Void,
-        onLevels: @escaping @Sendable ([Float]) -> Void
-    ) throws {
+    public func start(microphoneID: String?, for listener: Listener) throws {
         try control.sync {
             end()
             // A new one each time: nothing that is late from the last one can get in here.
-            let mic = MicCapture()
-            let ear = TypingEar(onAudio: onAudio, onLevels: onLevels)
+            let mic = makeSource()
+            let ear = TypingEar(onAudio: listener.onAudio, onLevels: listener.onLevels)
             mic.onChunk = { [hearing] chunk in
-                hearing.async { ear.hear(chunk.buffer) }
+                hearing.async { ear.hear(chunk) }
+            }
+            mic.onLost = { [hearing] error in
+                hearing.async {
+                    // Stopped before that, nobody misses it.
+                    if ear.close() {
+                        listener.onLost(error)
+                    }
+                }
             }
             running = (mic, ear)
             do {
-                try mic.start(voiceProcessing: false, microphoneID: Self.input(chosen: microphoneID))
+                try mic.listen(to: microphoneID)
             } catch {
                 end()
                 throw error
             }
+        }
+    }
+
+    /// Goes on until all that was said up to `time`, on `HostClock`, has arrived: sound takes a moment to get here.
+    /// Then it stops. `done` is called once all of it has been handed over, and nothing comes after it. A `start` or
+    /// `stop` in the meantime ends it at once, with what there is. `done` gets true when the microphone had given sound
+    /// and stopped that before `time`: what was said since is missing.
+    public func finish(at time: Double, done: @escaping @Sendable (_ isCutShort: Bool) -> Void) {
+        control.async { [self] in
+            guard let ear = running?.ear else {
+                done(false)
+                return
+            }
+            hearing.async { [self] in
+                ear.finish(at: time) { [self] isCutShort in
+                    done(isCutShort)
+                    // Not here: ending it waits for this queue.
+                    control.async { [self] in
+                        if running?.ear === ear {
+                            end()
+                        }
+                    }
+                }
+            }
+            // It may have begun only now.
+            let wait = max(0, time - HostClock.now) + patience
+            hearing.asyncAfter(deadline: .now() + wait) { ear.giveUp() }
         }
     }
 
@@ -52,22 +131,19 @@ public final class TypingMicrophone: @unchecked Sendable {
         }
         running = nil
         mic.stop()
-        hearing.sync { ear.close() }
-    }
-
-    private static func input(chosen: String?) -> String? {
-        if let chosen, Microphone.deviceID(for: chosen) != nil {
-            return chosen
-        }
-        return Microphone.insteadOfBluetooth()
+        hearing.sync { _ = ear.close() }
     }
 }
 
 /// What one dictation hears. Only touched on the microphone's `hearing` queue.
-private final class TypingEar: @unchecked Sendable {
+final class TypingEar: @unchecked Sendable {
     private var sound = TypingSound()
     private var meter = TypingMeter()
     private var isClosed = false
+    /// Everything up to here was heard, on `HostClock`.
+    private var heardUntil = -Double.infinity
+    /// When it may close, and who waits for that.
+    private var finishing: (time: Double, done: @Sendable (_ isCutShort: Bool) -> Void)?
     private let onAudio: @Sendable ([Float], Double) -> Void
     private let onLevels: @Sendable ([Float]) -> Void
 
@@ -76,21 +152,53 @@ private final class TypingEar: @unchecked Sendable {
         self.onLevels = onLevels
     }
 
-    func hear(_ buffer: AVAudioPCMBuffer) {
+    func hear(_ chunk: AudioChunk) {
         // A buffer that was on its way while the engine stopped.
         guard !isClosed else {
             return
         }
-        tell(sound.add(buffer))
+        tell(sound.add(chunk.buffer))
+        heardUntil = chunk.hostSeconds + Double(chunk.buffer.frameLength) / chunk.buffer.format.sampleRate
+        closeWhenDone()
     }
 
-    /// Hands over the last few milliseconds, which wait in the converter.
-    func close() {
+    /// Closes once it has heard everything up to `time`, or is closed, and calls `done` then. That gets true after
+    /// `giveUp`, if there was sound before.
+    func finish(at time: Double, done: @escaping @Sendable (_ isCutShort: Bool) -> Void) {
         guard !isClosed else {
+            done(false)
             return
+        }
+        finishing = (time, done)
+        closeWhenDone()
+    }
+
+    private func closeWhenDone() {
+        if let finishing, heardUntil >= finishing.time {
+            _ = close()
+        }
+    }
+
+    /// Hands over the last few milliseconds, which wait in the converter. False when it was closed already.
+    func close() -> Bool {
+        end(isCutShort: false)
+    }
+
+    /// The sound that should be there by now never came.
+    func giveUp() {
+        // Without any sound at all there is nothing that is cut short.
+        _ = end(isCutShort: heardUntil > -Double.infinity)
+    }
+
+    private func end(isCutShort: Bool) -> Bool {
+        guard !isClosed else {
+            return false
         }
         isClosed = true
         tell(sound.finish())
+        finishing?.done(isCutShort)
+        finishing = nil
+        return true
     }
 
     private func tell(_ piece: TypingSound.Piece?) {

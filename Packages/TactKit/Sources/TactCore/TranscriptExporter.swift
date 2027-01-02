@@ -30,13 +30,20 @@ public struct TranscriptExporter: Sendable {
 
     /// Tests, which have no iCloud, say it themselves.
     private let isOnlyInCloud: @Sendable (String) -> Bool
+    /// Whether the folder at this path is there: it isn't while its drive is away. Tests, which have no drives, say
+    /// that themselves too.
+    let isThere: @Sendable (String) -> Bool
 
     public init() {
         self.init(isOnlyInCloud: FileFinder.isOnlyInCloud)
     }
 
-    init(isOnlyInCloud: @escaping @Sendable (String) -> Bool) {
+    init(
+        isOnlyInCloud: @escaping @Sendable (String) -> Bool = FileFinder.isOnlyInCloud,
+        isThere: @escaping @Sendable (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) {
         self.isOnlyInCloud = isOnlyInCloud
+        self.isThere = isThere
     }
 
     /// `taken`: files that belong to other transcripts, even ones moved away in Finder. Asked for only
@@ -88,7 +95,7 @@ public struct TranscriptExporter: Sendable {
                 return .inTact
             }
             // Renamed or moved in Finder, or on a drive that is away. Making a new one would hide that.
-            guard fileManager.fileExists(atPath: folder.path) else {
+            guard isThere(folder.path) else {
                 throw Failure.missingFolder(folder.lastPathComponent)
             }
             let taken = taken()

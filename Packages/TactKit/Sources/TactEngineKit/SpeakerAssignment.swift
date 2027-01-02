@@ -132,49 +132,18 @@ public enum VoiceMatching {
 /// Removes mic lines that are the remote side leaking through the speakers.
 /// Only used when a meeting has both a mic and a system track.
 public enum EchoFilter {
-    public static func dropEchoes(mic: [Utterance], system: [Utterance], slack: Double = 1.5) -> [Utterance] {
-        mic.compactMap { dropEchoedWords($0, system: system) }.filter { line in
-            // Dropping a long line for the echo at its start would lose what the room said after it.
-            let heard = system.reduce(0) { sum, remote in
-                sum + max(0, min(line.end, remote.end + slack) - max(line.start, remote.start - slack))
-            }
-            return line.end - line.start - heard > 3 || !system.contains { isEcho(line, of: $0, slack: slack) }
-        }
-    }
+    /// Lines further apart than this, in seconds, are never the same sound.
+    public static let reach = EchoMeasure.late
 
-    /// A line can start with the other side's last words and go on with what the room said once they
-    /// stopped. The words said while the other side spoke, and that match it, go; the rest stays.
-    /// Without word times the line is kept whole.
-    static func dropEchoedWords(_ line: Utterance, system: [Utterance]) -> Utterance? {
-        let words = line.text.split(separator: " ").map(String.init)
-        guard let starts = line.wordStarts, starts.count == words.count else {
-            return line
+    /// A line can hold an echo and what the room said before, after or over it: only the words of the echo go.
+    /// What is left, and a line without word times, goes when it is an echo as a whole.
+    public static func dropEchoes(mic: [Utterance], system: [Utterance]) -> [Utterance] {
+        let played = EchoAlignment(system)
+        return mic.compactMap { played.whatIsLeft(of: $0) }.filter { line in
+            let together = system.filter { $0.start < line.end && line.start < $0.end }
+            let heard = together.reduce(0) { $0 + min(line.end, $1.end) - max(line.start, $1.start) }
+            return line.end - line.start - heard > EchoMeasure.goesOn || !together.contains { isEcho(line, of: $0) }
         }
-        var dropped = Array(repeating: false, count: words.count)
-        for remote in system {
-            let during = words.indices.filter { starts[$0] >= remote.start - 0.3 && starts[$0] < remote.end + 0.3 }
-            let heard = during.map { words[$0] }.joined()
-            // Fewer than five letters can't tell an echo from someone in the room saying the same "네".
-            guard letters(heard).count >= 5, share(of: heard, in: remote.text) >= 0.6 else {
-                continue
-            }
-            for i in during {
-                dropped[i] = true
-            }
-        }
-        let kept = words.indices.filter { !dropped[$0] }
-        guard let first = kept.first, let last = kept.last else {
-            return nil
-        }
-        guard kept.count < words.count else {
-            return line
-        }
-        return Utterance(
-            start: starts[first],
-            end: last == words.count - 1 ? line.end : starts[last + 1],
-            text: kept.map { words[$0] }.joined(separator: " "),
-            wordStarts: kept.map { starts[$0] }
-        )
     }
 
     /// An echo can come out as other words, so what it sounds like counts too. A line where someone in the
@@ -191,19 +160,17 @@ public enum EchoFilter {
         }
     }
 
-    private static func isEcho(_ line: Utterance, of remote: Utterance, slack: Double) -> Bool {
+    /// For two lines that overlap. Someone who says the other side's words back to them waits for the end of them.
+    private static func isEcho(_ line: Utterance, of remote: Utterance) -> Bool {
         // "네" after the other side's "네" is an answer. Something that short is only an echo when
         // both were said at the same moment.
-        guard letters(line.text).count >= 8 else {
+        guard letters(line.text).count >= EchoMeasure.shortLine else {
             let overlap = min(line.end, remote.end) - max(line.start, remote.start)
-            return overlap >= (line.end - line.start) / 2 && similarity(line.text, remote.text) >= 0.6
-        }
-        guard line.start <= remote.end + slack, remote.start <= line.end + slack else {
-            return false
+            return overlap >= (line.end - line.start) / 2 && similarity(line.text, remote.text) >= EchoMeasure.alike
         }
         // The mic may hear one long remote line in pieces.
-        return similarity(line.text, remote.text) >= 0.6
-            || share(of: line.text, in: remote.text) >= 0.8
+        return similarity(line.text, remote.text) >= EchoMeasure.alike
+            || share(of: line.text, in: remote.text) >= EchoMeasure.contained
     }
 
     /// Dice coefficient over character bigrams, ignoring spaces and punctuation.
@@ -241,7 +208,7 @@ public enum EchoFilter {
         return shared
     }
 
-    private static func letters(_ text: String) -> [Character] {
+    static func letters(_ text: String) -> [Character] {
         Array(text.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 

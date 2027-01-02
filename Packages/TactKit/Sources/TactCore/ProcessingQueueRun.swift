@@ -1,75 +1,63 @@
 import Foundation
-import GRDB
 import os
 import TactEngineKit
 
 /// One transcription, from the queue to the library.
 extension ProcessingQueue {
-    /// False when the library couldn't be written (a full disk, say): the same recording is still next
-    /// then, or `recoverLeftovers` has to see to it, so the queue has to wait a little.
-    func process(_ id: Recording.ID, context: Context) async -> Bool {
-        unsavedStops.remove(id)
-        guard let recording = library.recording(id) else {
-            return true
-        }
-        do {
+    /// How the work on a recording ended.
+    enum Ending {
+        /// Its new transcript is in the library, and not in its file yet.
+        case transcribed
+        /// It was stopped or deleted, or it failed.
+        case over
+    }
+
+    /// Marks a recording as the one being transcribed. Nothing has begun unless the library takes that.
+    func begin(_ id: Recording.ID) -> Writing {
+        attempt {
             try library.update(id) {
                 $0.status = .processing
                 $0.attempts += 1
                 $0.lastError = nil
             }
-        } catch {
-            logger.error("Could not mark processing: \(error.localizedDescription, privacy: .public)")
-            return false
         }
-        current = Current(recordingID: id, progress: EngineProgress(stage: .loading, fraction: 0))
+    }
+
+    /// Transcribes a recording that has begun, and saves what came of it.
+    func process(_ id: Recording.ID, context: Context) async -> Ending {
         defer { current = nil }
+        guard let recording = library.recording(id) else {
+            return .over
+        }
 
         let named = namedVoices(in: recording)
         let expected = library.expectedPeople(in: recording)
         do {
-            var meeting = try await transcribe(job(for: recording, expected: expected, named: named, context: context))
+            var meeting = try await transcribe(job(for: recording, expected: expected, named: named, context: context), of: id)
+            // Stopped just as the engine was done: still a stop.
+            try Task.checkCancellation()
             for index in meeting.speakers.indices where named.contains(where: { $0.personID == meeting.speakers[index].personID }) {
                 meeting.speakers[index].named = true
             }
-            // Its file may have been moved while it wasn't open.
-            await library.findFiles(of: id)
             if let old = library.recording(id)?.result,
                let reason = QueuePolicy.reasonToKeep(old, over: meeting, people: Set(library.names.keys)) {
-                return failed(id, with: reason, final: true)
+                failed(id, with: reason, final: true)
+                return .over
             }
-            try await save(meeting, of: recording, expected: expected, named: named, context: context)
-            return true
+            if let reason = try await save(meeting, of: recording, expected: expected, named: named, context: context) {
+                failed(id, with: EngineError.failed(reason), final: true)
+                return .over
+            }
+            return .transcribed
         } catch is CancellationError, EngineError.cancelled {
-            return stopped(id)
+            stopped(id)
         } catch where Task.isCancelled {
             // Stopped while the engine was failing anyway: still a stop, so it doesn't start again.
-            return stopped(id)
+            stopped(id)
         } catch {
-            return failed(id, with: error)
+            failed(id, with: error)
         }
-    }
-
-    /// Sees to recordings that are marked as being transcribed while nobody works on them: how their transcription
-    /// ended couldn't be saved. One the person stopped stays stopped, any other goes back to the queue, as after a
-    /// launch. False while the library still can't be written. Only for when there is no worker.
-    func recoverLeftovers() -> Bool {
-        for recording in library.recordings where recording.status == .processing {
-            do {
-                try library.update(recording.id) {
-                    if unsavedStops.contains(recording.id) {
-                        Self.markStopped(&$0, uncount: true)
-                    } else if let recovered = QueuePolicy.recoverAfterLaunch($0) {
-                        $0 = recovered
-                    }
-                }
-                unsavedStops.remove(recording.id)
-            } catch {
-                logger.error("Could not recover a recording: \(error.localizedDescription, privacy: .public)")
-                return false
-            }
-        }
-        return true
+        return .over
     }
 
     private func job(for recording: Recording, expected: [UUID], named: [Voiceprint], context: Context) -> EngineJob {
@@ -82,24 +70,30 @@ extension ProcessingQueue {
             encoderDirectory: context.encoderDirectory,
             voiceprints: library.voiceprints + named,
             expectedPeople: expected.isEmpty ? [] : expected + named.map(\.personID),
-            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : [],
-            sharesEngine: context.isLiveOn
+            hotwords: context.usesHotwords ? hotwords(attendees: recording.attendeeIDs, words: context.words) : []
         ))
     }
 
     /// Keeps the Mac awake for as long as the engine works.
-    private func transcribe(_ job: EngineJob) async throws -> MeetingResult {
+    private func transcribe(_ job: EngineJob, of id: Recording.ID) async throws -> MeetingResult {
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         let result = try await engine.run(job) { [weak self] progress in
             Task { @MainActor in
-                self?.current?.progress = progress
+                self?.show(progress, of: id)
             }
         }
         guard case .meeting(let meeting) = result else {
-            throw EngineError.failed("Unexpected engine result.")
+            throw EngineError.permanent("Unexpected engine result.")
         }
         return meeting
+    }
+
+    /// How far the work on a recording is. Told late, another one can be under way, or none.
+    func show(_ progress: EngineProgress, of id: Recording.ID) {
+        if current?.recordingID == id {
+            current?.progress = progress
+        }
     }
 
     /// The voices the user named in the transcript being replaced, so transcribing again keeps the names.
@@ -115,37 +109,42 @@ extension ProcessingQueue {
         }
     }
 
-    /// Saves a new transcript. Making it took long, so while the library can't be written it is kept and
-    /// tried again. Any other error would come again, and ends it.
+    /// Saves a new transcript. Making it took long, so while the library can't be written it is kept and tried again.
+    /// Returns why the library doesn't take it, when another try would end the same way.
     private func save(_ meeting: MeetingResult, of recording: Recording, expected: [UUID], named: [Voiceprint],
-                      context: Context) async throws {
+                      context: Context) async throws -> String? {
         let id = recording.id
+        // Once: the words are the same at every try, and only the voices are settled anew.
+        let spelled = context.terms.apply(to: meeting)
         var told = false
         while true {
             // Each time anew: its meeting or the people can be others by then.
-            let moved = matchMoved(meeting, in: id, expected: expected, named: named)
+            let moved = matchMoved(spelled, in: id, expected: expected, named: named)
             let settled = settleVoices(moved, of: id, replacing: recording.result)
-            do {
-                return try finish(id, with: context.terms.apply(to: settled), languageName: context.languageName)
-            } catch let error as DatabaseError {
-                logger.error("Could not save a transcript: \(error.localizedDescription, privacy: .public)")
+            switch attempt({ try finish(id, with: settled) }) {
+            case .done:
+                return nil
+            case .refused(let reason):
+                return reason
+            case .waits:
+                break
             }
             if !told {
                 told = true
                 onUnsaved?(id)
             }
             try await Task.sleep(for: .seconds(saveWait))
+            // Stopped just as the wait was over.
+            try Task.checkCancellation()
         }
     }
 
-    /// Saves the transcript, with the language and the mode it turned out to be in, then its file. Throws only
-    /// while nothing is saved yet: what goes wrong with the file is noted on the recording.
-    private func finish(_ id: Recording.ID, with result: MeetingResult, languageName name: (String) -> String) throws {
+    /// Saves the transcript, with the language and the mode it turned out to be in.
+    private func finish(_ id: Recording.ID, with result: MeetingResult) throws {
         guard let before = library.recording(id) else {
             return
         }
         let language = SpokenLanguage.settled(before.languageToHear, in: result, fallback: appLanguage)
-        let languageName = name(language)
         try library.update(id) {
             $0.result = result
             $0.language = language
@@ -157,7 +156,18 @@ extension ProcessingQueue {
             $0.nextAttemptAt = nil
             $0.lastError = nil
         }
-        defer { onChange?(id, before.result == nil) }
+        onChange?(id, before.result == nil)
+    }
+
+    /// Writes the file of a transcript that was just saved. What goes wrong with it is noted on the recording. The file
+    /// it had may have been moved while it wasn't open, and looking for that takes long in large folders, so neither
+    /// the transcript nor the queue waits for it.
+    func writeFile(of id: Recording.ID, languageName name: (String) -> String) async {
+        await library.findFiles(of: id)
+        guard let recording = library.row(id) else {
+            return
+        }
+        let languageName = name(recording.language)
         if !export(id, languageName: languageName) {
             // Transcribed again over a file that was edited outside Tact: keep theirs, give the new one its own file.
             do {
@@ -168,50 +178,38 @@ extension ProcessingQueue {
         }
     }
 
-    /// False while the library can't be written: `recoverLeftovers` does it once it can.
-    private func stopped(_ id: Recording.ID) -> Bool {
-        do {
-            try library.update(id) {
-                // Deleted and restored meanwhile, it is in the queue again.
-                if $0.status == .processing {
-                    Self.markStopped(&$0, uncount: true)
-                }
+    private func stopped(_ id: Recording.ID) {
+        write(id) {
+            // Deleted and restored meanwhile, it is in the queue again.
+            if $0.status == .processing {
+                $0.markStopped(uncount: true)
             }
-            return true
-        } catch {
-            logger.error("Could not save a stop: \(error.localizedDescription, privacy: .public)")
-            unsavedStops.insert(id)
-            return false
         }
     }
 
-    /// `final`: another try would end the same way. False while the library can't be written: then it is
-    /// transcribed once more when it can.
-    private func failed(_ id: Recording.ID, with error: any Error, final: Bool = false) -> Bool {
+    /// `final`: another try would end the same way.
+    private func failed(_ id: Recording.ID, with error: any Error, final: Bool = false) {
         logger.error("Job failed: \(error.localizedDescription, privacy: .public)")
         let now = now()
         let isLiveTextsDoing = (error as? EngineError) == .crashed && liveExplainsCrash()
-        let final = final || (error as? EngineError) == .unreadableAudio
+        let final = final || (error as? EngineError)?.isFinal == true
         var gaveUp = false
-        do {
-            try library.update(id) {
-                if isLiveTextsDoing {
-                    // Not this transcription's fault, so it costs no attempt. It lets live text begin again first.
-                    $0.status = .queued
-                    $0.attempts = max(0, $0.attempts - 1)
-                    $0.nextAttemptAt = now.addingTimeInterval(10)
-                } else {
-                    $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
-                    gaveUp = $0.status != .queued
-                }
+        write(id) {
+            if isLiveTextsDoing {
+                // Not this transcription's fault, so it costs no attempt. It lets live text begin again first.
+                $0.status = .queued
+                $0.attempts = max(0, $0.attempts - 1)
+                $0.nextAttemptAt = now.addingTimeInterval(10)
+            } else {
+                $0 = QueuePolicy.afterFailure($0, error: error.localizedDescription, final: final, now: now)
+                gaveUp = $0.status != .queued
             }
-        } catch {
-            logger.error("Could not save a failure: \(error.localizedDescription, privacy: .public)")
-            return false
+        } saved: { [weak self] in
+            if gaveUp {
+                self?.onFailure?(id, error.localizedDescription)
+            }
+        } refused: { [weak self] reason in
+            self?.onFailure?(id, reason)
         }
-        if gaveUp {
-            onFailure?(id, error.localizedDescription)
-        }
-        return true
     }
 }

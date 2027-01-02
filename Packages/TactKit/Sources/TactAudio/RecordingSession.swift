@@ -63,51 +63,56 @@ public final class RecordingSession: @unchecked Sendable {
     public var onEvent: (@Sendable (Event) -> Void)?
 
     private let options: Options
-    private let mic = MicCapture()
-    private let system: SystemAudioCapture?
-    private let micWriter: TrackWriter
-    private let systemWriter: TrackWriter?
-    private let logger = Logger(subsystem: "Kryptic.Tact", category: "Session")
-    private let watchdogQueue = DispatchQueue(label: "Kryptic.Tact.watchdog")
-    private var watchdog: DispatchSourceTimer?
-    private var startHost: Double = 0
-    private let pausing = OSAllocatedUnfairLock(initialState: Pause())
-    /// How each source is doing. Only touched on `watchdogQueue`.
-    private var health: [Source: SourceHealth] = [:]
-    private var warnedSilent: Set<Source> = []
-    /// When a source was reported lost or silent, until it is back.
-    private var lostAt: [Source: Double] = [:]
-    private var silentAt: [Source: Double] = [:]
-    private var room = RoomSound()
-    private var micOff = false
-    private var warnedDefaultMicrophone = false
+    let waits: Waits
+    let mic: any MicSource
+    /// Nil when only the mic records.
+    let system: (any SystemSource)?
+    let micWriter: TrackWriter
+    let systemWriter: TrackWriter?
+    let logger = Logger(subsystem: "Kryptic.Tact", category: "Session")
+    /// Ends with the mic's first sound.
+    private let firstSound = AsyncStream<Void>.makeStream()
+    let watchdogQueue = DispatchQueue(label: "Kryptic.Tact.watchdog")
+    /// Only touched on `watchdogQueue`, too.
+    var watchdog: DispatchSourceTimer?
+    private(set) var startHost: Double = 0
+    let pausing = OSAllocatedUnfairLock(initialState: Pause())
+    /// How each source is doing, and whether it can be heard. Only touched on `watchdogQueue`, like the rest of
+    /// what the watchdog keeps.
+    var health: [Source: SourceHealth] = [:]
+    var sound: [Source: SoundHealth] = [:]
+    /// When a source was reported lost, until it is back.
+    var lostAt: [Source: Double] = [:]
+    var room = RoomSound()
+    var warnedDefaultMicrophone = false
     /// The user stopped system audio from macOS's own screen recording menu: their choice for the rest
     /// of the meeting, so it isn't restarted.
-    private var systemStoppedByUser = false
+    var systemStoppedByUser = false
     /// System audio failed to start and was optional, or Stop came first: only the mic records, also if it
     /// starts after all.
     private let systemMissing = OSAllocatedUnfairLock(initialState: false)
     /// The start of system audio that is on its way.
     private let systemTurn = OSAllocatedUnfairLock(initialState: Patience.Turn())
     /// Set by `stop()`, so a late system-audio restart can't reopen the stream.
-    private let stopped = OSAllocatedUnfairLock(initialState: false)
+    let stopped = OSAllocatedUnfairLock(initialState: false)
 
     /// AAC in ADTS (.aac) rather than .m4a: an .m4a is unreadable until it is closed, so a crash or
     /// power loss would lose the whole meeting. ADTS stays readable up to the last frame written.
     public static func micURL(in directory: URL) -> URL { directory.appendingPathComponent("mic.aac") }
     public static func systemURL(in directory: URL) -> URL { directory.appendingPathComponent("system.aac") }
 
-    public init(options: Options) throws {
+    public convenience init(options: Options) throws {
+        try self.init(options: options, mic: MicCapture(), system: options.capturesSystemAudio ? SystemAudioCapture() : nil)
+    }
+
+    init(options: Options, mic: any MicSource, system: (any SystemSource)?, waits: Waits = Waits()) throws {
         self.options = options
+        self.waits = waits
+        self.mic = mic
+        self.system = system
         try FileManager.default.createDirectory(at: options.directory, withIntermediateDirectories: true)
         micWriter = try TrackWriter(url: Self.micURL(in: options.directory), name: "mic")
-        if options.capturesSystemAudio {
-            systemWriter = try TrackWriter(url: Self.systemURL(in: options.directory), name: "system")
-            system = SystemAudioCapture()
-        } else {
-            systemWriter = nil
-            system = nil
-        }
+        systemWriter = try system == nil ? nil : TrackWriter(url: Self.systemURL(in: options.directory), name: "system")
     }
 
     /// The pauses of a recording, and the sleep of its Mac. The host clock stands still in sleep, so the audio
@@ -181,6 +186,9 @@ public final class RecordingSession: @unchecked Sendable {
     /// Whether there is a system track, if only with silence so far. Known once the recording has started.
     public var recordsSystemAudio: Bool { system != nil && !systemMissing.withLock { $0 } }
 
+    /// The pauses that are over so far, as `Summary.pauses`.
+    public var pauses: [(at: Double, length: Double)] { pausing.withLock { $0.done } }
+
     /// Whether the mic gave more than digital silence so far.
     public var hasHeardSomething: Bool { micWriter.currentStats.lastSoundHostSeconds != nil }
 
@@ -196,10 +204,20 @@ public final class RecordingSession: @unchecked Sendable {
         systemWriter?.listen { onAudio($0, .systemAudio) }
     }
 
+    /// How long a recording waits for what may never come, in seconds. Tests give their own.
+    struct Waits: Sendable {
+        /// Record, for the mic's first sound: a muted one gives none, and nothing tells that it is muted.
+        var firstSound = 2.0
+        /// Record, for system audio to start: macOS's capture service can be stuck, and then never answers.
+        var systemAudio = 5.0
+        /// The watchdog, before its first look: nothing is overdue sooner.
+        var firstLook = SourceHealth.stall
+    }
+
     /// Starts the devices, and waits a few seconds for the mic's first sound and for system audio. Cancelled, it
     /// stops waiting and goes on with what runs by then, so that what the mic has given isn't lost.
     public func start() async throws {
-        guard await MicCapture.requestAccess() else {
+        guard await mic.isAllowed() else {
             throw CaptureError.microphoneDenied
         }
         let start = HostClock.now
@@ -213,38 +231,13 @@ public final class RecordingSession: @unchecked Sendable {
             writer?.onFailure = { [weak self] in self?.onEvent?(.writeFailed($0)) }
         }
         let micWriter = micWriter
+        micWriter.onFirstSound = { [firstSound] in firstSound.continuation.finish() }
         mic.onChunk = { micWriter.append($0) }
         try mic.start(voiceProcessing: options.voiceProcessing, microphoneID: options.microphoneID)
-        await untilMicHearsSomething()
-
-        if let system, let systemWriter {
-            system.onChunk = { [systemMissing] chunk in
-                if !systemMissing.withLock({ $0 }) {
-                    systemWriter.append(chunk)
-                }
-            }
-            system.onStop = { [weak self] byUser in
-                self?.systemAudioStopped(byUser: byUser)
-            }
-            do {
-                // macOS's capture service can be stuck, and then never answers.
-                try await Patience.wait(Watch.systemWait) { [self] in
-                    try await startSystemAudio()
-                } late: { [self] in
-                    await dropUnwantedSystemAudio()
-                }
-            } catch is Patience.Lost {
-                // No failure: it may still start, and the watchdog tries again and says when it is lost.
-                logger.error("System audio takes too long to start; recording the mic meanwhile")
-            } catch {
-                guard options.systemAudioIsOptional || Task.isCancelled else {
-                    mic.stop()
-                    throw error
-                }
-                logger.error("Recording without system audio: \(error.localizedDescription, privacy: .public)")
-                systemMissing.withLock { $0 = true }
-            }
-        }
+        // At the same time: waiting for the mic first would lose what the others say meanwhile.
+        async let heard: Void = untilMicHearsSomething()
+        try await beginSystemAudio()
+        await heard
         startWatchdog()
     }
 
@@ -252,10 +245,13 @@ public final class RecordingSession: @unchecked Sendable {
     /// only once it hears something keeps the first words someone says after pressing Record. A mic
     /// that stays silent is reported by the watchdog.
     private func untilMicHearsSomething() async {
-        let deadline = HostClock.now + Watch.firstSoundWait
-        while !hasHeardSomething, !Task.isCancelled, HostClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
+        let limit = Task { [firstSound, waits] in
+            try await Task.sleep(for: .seconds(waits.firstSound))
+            firstSound.continuation.finish()
         }
+        // Ends when this is cancelled, too.
+        for await _ in firstSound.stream {}
+        limit.cancel()
     }
 
     /// How loud the recording is right now, 0...1 on a scale that follows the ear (-50 dB to 0 dB):
@@ -270,14 +266,8 @@ public final class RecordingSession: @unchecked Sendable {
     }
 
     /// The loudest sample of the last moment, of the mic and the system audio. 0 when nothing has come in.
-    private func loudest(at now: Double) -> Float {
-        let peaks = [micWriter.currentStats, systemWriter?.currentStats].compactMap { stats -> Float? in
-            guard let stats, let last = stats.lastChunkHostSeconds, now - last < 0.3 else {
-                return nil
-            }
-            return stats.lastPeak
-        }
-        return peaks.max() ?? 0
+    func loudest(at now: Double) -> Float {
+        max(micWriter.currentStats.peak(at: now), systemWriter?.currentStats.peak(at: now) ?? 0)
     }
 
     public func pause() {
@@ -296,14 +286,10 @@ public final class RecordingSession: @unchecked Sendable {
         systemWriter?.resume(atHostSeconds: now)
     }
 
+    /// The recording ends at the moment this is called, however long the devices take to let go. Async, so that
+    /// this never happens on the main actor.
     public func stop() async -> Summary {
         stopped.withLock { $0 = true }
-        watchdog?.cancel()
-        watchdog = nil
-        // Cancelling doesn't wait for a check that is already running; let it finish first.
-        watchdogQueue.sync {}
-        mic.stop()
-        await stopSystemAudio()
         let end = HostClock.now
         let asleep = HostClock.asleep
         // A pause that is still on ends here.
@@ -313,6 +299,16 @@ public final class RecordingSession: @unchecked Sendable {
         }
         let micStats = micWriter.finish(atHostSeconds: end)
         let systemStats = recordsSystemAudio ? systemWriter?.finish(atHostSeconds: end) : nil
+        // After a check that is already running.
+        watchdogQueue.sync {
+            watchdog?.cancel()
+            watchdog = nil
+        }
+        mic.stop()
+        if let system {
+            // Nobody waits for it: the files are closed, and macOS's capture service never answers while it is stuck.
+            Task { await system.stop() }
+        }
         let summary = Summary(
             duration: micStats.secondsWritten,
             micSeconds: micStats.secondsWritten - micStats.silencePadded,
@@ -325,159 +321,43 @@ public final class RecordingSession: @unchecked Sendable {
         logger.info("Stopped: \(duration, format: .fixed(precision: 1)) s, mic audio \(micSeconds, format: .fixed(precision: 1)) s")
         return summary
     }
-
-    // MARK: Watchdog
-
-    /// Watchdog timings, in seconds.
-    private enum Watch {
-        /// How long Record waits for the mic's first sound.
-        static let firstSoundWait = 2.0
-        /// How long Record waits for system audio to start, and Stop for it to end.
-        static let systemWait = 5.0
-        /// Digital silence for this long: a closed lid or a muted input.
-        static let micOff = 5.0
-        /// Nothing loud for this long is worth a warning. A remote side can be quiet before a meeting starts.
-        static let quietMicrophone = 30.0
-        static let quietSystemAudio = 120.0
-    }
-
-    private func startWatchdog() {
-        let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
-        // Nothing is overdue before.
-        timer.schedule(deadline: .now() + SourceHealth.stall, repeating: 1)
-        timer.setEventHandler { [weak self] in
-            self?.check()
-        }
-        timer.resume()
-        watchdog = timer
-    }
-
-    /// A running engine can stop calling back after Bluetooth churn without reporting an error. During a pause
-    /// the audio is only thrown away, so a source that stops then is started again too, for both sides to be
-    /// there when it goes on. Nothing is told until then.
-    private func check() {
-        let now = HostClock.now
-        let asleep = HostClock.asleep
-        let (slept, pause) = pausing.withLock { ($0.settleSleep(at: now, asleep: asleep), $0) }
-        guard !stopped.withLock({ $0 }) else {
-            return
-        }
-        if slept {
-            onEvent?(.slept)
-        }
-        if !pause.isPaused {
-            checkRoom(at: now)
-        }
-        check(.microphone, micWriter.currentStats, pause, now: now) { [mic, logger] in
-            do {
-                try mic.restart()
-            } catch {
-                logger.error("Mic restart failed: \(error.localizedDescription, privacy: .public)")
-            }
-        }
-        if let systemWriter, recordsSystemAudio, !systemStoppedByUser {
-            check(.systemAudio, systemWriter.currentStats, pause, now: now) { [weak self] in
-                self?.restartSystemAudio()
-            }
-        }
-        if !pause.isPaused, mic.isUsingDefaultInstead(), !warnedDefaultMicrophone {
-            warnedDefaultMicrophone = true
-            onEvent?(.usingDefaultMicrophone)
-        }
-    }
-
-    private func checkRoom(at now: Double) {
-        let wasQuiet = room.isQuiet
-        room.add(loudest(at: now))
-        if room.isQuiet != wasQuiet {
-            onEvent?(.quiet(room.isQuiet))
-        }
-    }
-
-    private func check(_ source: Source, _ stats: TrackWriter.Stats, _ pause: Pause, now: Double, restart: () -> Void) {
-        let since = max(startHost, pause.resumedAt)
-        if !pause.isPaused {
-            checkSound(of: source, stats, since: since, now: now)
-        }
-        let lastAudio = max(stats.lastChunkHostSeconds ?? 0, since)
-        switch health[source, default: SourceHealth()].step(lastAudio: lastAudio, isPaused: pause.isPaused, at: now) {
-        case .fine:
-            if !pause.isPaused {
-                reportIfBack(source, stats)
-            }
-        case .wait:
-            break
-        case .restart(let isLost):
-            if isLost {
-                report(lost: source)
-            }
-            let restarts = health[source]?.restarts ?? 0
-            logger.warning("No audio from \(source == .microphone ? "microphone" : "system", privacy: .public); restart \(restarts)")
-            restart()
-            health[source]?.restarted(at: HostClock.now)
-        }
-    }
-
-    private func checkSound(of source: Source, _ stats: TrackWriter.Stats, since: Double, now: Double) {
-        let quiet = source == .microphone ? Watch.quietMicrophone : Watch.quietSystemAudio
-        if now - max(stats.lastLoudHostSeconds ?? 0, since) > quiet, warnedSilent.insert(source).inserted {
-            silentAt[source] = now
-            onEvent?(.sourceSilent(source))
-        }
-        // Never a quiet room, so it is reported sooner, and again if it comes back and goes.
-        if source == .microphone {
-            let off = now - max(stats.lastSoundHostSeconds ?? 0, since) > Watch.micOff
-            if off != micOff {
-                micOff = off
-                onEvent?(.micOff(off))
-            }
-        }
-    }
-
-    /// After a pause nothing is overdue yet, so it takes audio that came after the report.
-    private func reportIfBack(_ source: Source, _ stats: TrackWriter.Stats) {
-        let isBack = if let lost = lostAt[source] {
-            (stats.lastChunkHostSeconds ?? 0) > lost
-        } else if let silent = silentAt[source] {
-            (stats.lastLoudHostSeconds ?? 0) > silent
-        } else {
-            false
-        }
-        guard isBack else {
-            return
-        }
-        lostAt[source] = nil
-        silentAt[source] = nil
-        onEvent?(.sourceBack(source))
-    }
-
-    private func report(lost source: Source) {
-        lostAt[source] = HostClock.now
-        let nothingLeft = switch source {
-        case .microphone: !recordsSystemAudio || systemStoppedByUser || health[.systemAudio]?.isLost == true
-        case .systemAudio: health[.microphone]?.isLost == true
-        }
-        onEvent?(.sourceLost(source, nothingLeft: nothingLeft))
-    }
-
-    /// After any other reason the watchdog restarts it, once nothing has come for a few seconds.
-    private func systemAudioStopped(byUser: Bool) {
-        guard byUser else {
-            return
-        }
-        watchdogQueue.async { [weak self] in
-            guard let self, recordsSystemAudio, !stopped.withLock({ $0 }) else {
-                return
-            }
-            systemStoppedByUser = true
-            report(lost: .systemAudio)
-        }
-    }
 }
 
 // MARK: System audio
 
 extension RecordingSession {
+    /// Starts it with the recording. Throws only when the recording can't do without it.
+    private func beginSystemAudio() async throws {
+        guard let system, let systemWriter else {
+            return
+        }
+        system.onChunk = { [systemMissing] chunk in
+            if !systemMissing.withLock({ $0 }) {
+                systemWriter.append(chunk)
+            }
+        }
+        system.onStop = { [weak self] byUser in
+            self?.systemAudioStopped(byUser: byUser)
+        }
+        do {
+            try await Patience.wait(waits.systemAudio) { [self] in
+                try await startSystemAudio()
+            } late: { [self] in
+                await dropUnwantedSystemAudio()
+            }
+        } catch is Patience.Lost {
+            // No failure: it may still start, and the watchdog tries again and says when it is lost.
+            logger.error("System audio takes too long to start; recording the mic meanwhile")
+        } catch {
+            guard options.systemAudioIsOptional || Task.isCancelled else {
+                mic.stop()
+                throw error
+            }
+            logger.error("Recording without system audio: \(error.localizedDescription, privacy: .public)")
+            systemMissing.withLock { $0 = true }
+        }
+    }
+
     /// Starts it, or starts it again. One start at a time, counting the first: while macOS's capture service is
     /// stuck, every call of it hangs, also the one that ends the stream.
     private func startSystemAudio() async throws {
@@ -495,7 +375,7 @@ extension RecordingSession {
         logger.info("System audio started")
     }
 
-    private func restartSystemAudio() {
+    func restartSystemAudio() {
         Task { [weak self] in
             guard let self, !stopped.withLock({ $0 }) else {
                 return
@@ -513,20 +393,6 @@ extension RecordingSession {
     private func dropUnwantedSystemAudio() async {
         if stopped.withLock({ $0 }) || !recordsSystemAudio {
             await system?.stop()
-        }
-    }
-
-    /// For Stop, which waits for it only a moment. In a task of its own: the one Stop comes in may be cancelled,
-    /// and then the stream wouldn't even be asked to end.
-    private func stopSystemAudio() async {
-        guard let system else {
-            return
-        }
-        let stopping = Task {
-            try await Patience.wait(Watch.systemWait) { await system.stop() } late: {}
-        }
-        if case .failure = await stopping.result {
-            logger.error("System audio takes too long to stop; leaving it behind")
         }
     }
 }

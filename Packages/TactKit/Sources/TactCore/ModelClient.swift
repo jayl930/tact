@@ -4,9 +4,11 @@ import Foundation
 /// its own format (Messages); every other service takes OpenAI's (Chat Completions). It talks to the
 /// one service the user chose and no other, with the rules of `PluginClient`.
 public enum ModelClient {
-    /// How long a summary of a real meeting may take: a model that thinks first needs minutes for a long one.
+    /// How long a model may take to get to the first of a real meeting's summary, or from one thought to the next where the
+    /// service sends them: one that thinks first needs minutes for a long meeting. It bounds a service whose model hangs.
+    /// Once the summary comes that is `AnswerStream.longestPause`, and one that keeps coming has no limit.
     public static let summaryTimeout: TimeInterval = 600
-    /// For a test, and for the list of models.
+    /// The same for a test. The whole list of models has this long.
     public static let testTimeout: TimeInterval = 60
 
     /// A server of the user's own may have to load the model first, as Ollama does.
@@ -30,22 +32,45 @@ public enum ModelClient {
         }
     }
 
+    /// Sends a request and hands back its answer, read while it is written if it `streams`.
+    typealias Send = @Sendable (_ request: URLRequest, _ streams: Bool) async -> Result<(status: Int, data: Data), PluginFailure>
+
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: ModelConnection, key: String, values: [PluginValue: String],
-                                 timeout: TimeInterval, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
-        switch request(connection, key: key, values: values, timeout: timeout) {
-        case .success(let request):
-            return await exchange(request, waitsForNetwork: waitsForNetwork).flatMap {
-                summary(connection.service, status: $0.status, answer: $0.data)
-            }.mapError { $0.hiding([key]) }
-        case .failure(let failure):
-            return .failure(failure)
+                                 timeout: TimeInterval) async -> Result<String, PluginFailure> {
+        let service = connection.service
+        return await summarize(connection, key: key, values: values, timeout: timeout) { request, streams in
+            guard streams else {
+                return await exchange(request)
+            }
+            return await PluginClient.stream(request) { ModelAnswer.line($0, from: service) }.mapError { timed($0, after: request.timeoutInterval) }
         }
     }
 
-    private static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async
-        -> Result<(status: Int, data: Data), PluginFailure> {
-        await PluginClient.exchange(request, waitsForNetwork: waitsForNetwork).mapError { timed($0, after: request.timeoutInterval) }
+    static func summarize(_ connection: ModelConnection, key: String, values: [PluginValue: String], timeout: TimeInterval,
+                          send: Send) async -> Result<String, PluginFailure> {
+        func ask(streams: Bool) async -> Result<(status: Int, data: Data), PluginFailure> {
+            switch request(connection, key: key, values: values, timeout: timeout, streams: streams) {
+            case .success(let request): await send(request, streams)
+            case .failure(let failure): .failure(failure)
+            }
+        }
+        var answer = await ask(streams: true)
+        if case .success(let said) = answer, refusesToStream(status: said.status, answer: said.data) {
+            answer = await ask(streams: false)
+        }
+        return answer.flatMap { summary(connection.service, status: $0.status, answer: $0.data) }.mapError { $0.hiding([key]) }
+    }
+
+    /// Whether a request was turned down only because the answer was to come while it is written. OpenAI does that for
+    /// its newer models until an account has proved who it is, and gives the same account the same answer whole.
+    static func refusesToStream(status: Int, answer: Data) -> Bool {
+        status == 400 && ServiceError(answer: answer).param == "stream"
+    }
+
+    /// For an answer that comes whole.
+    private static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
+        await PluginClient.exchange(request).mapError { timed($0, after: request.timeoutInterval) }
     }
 
     /// A model's timeout says how long Tact waited.
@@ -55,9 +80,9 @@ public enum ModelClient {
 
     // MARK: - Requests
 
-    /// The request for one meeting, or why it can't be made.
-    static func request(_ connection: ModelConnection, key: String, values: [PluginValue: String],
-                        timeout: TimeInterval) -> Result<URLRequest, PluginFailure> {
+    /// The request for one meeting, or why it can't be made. With `streams` the answer comes while it is written.
+    static func request(_ connection: ModelConnection, key: String, values: [PluginValue: String], timeout: TimeInterval,
+                        streams: Bool = true) -> Result<URLRequest, PluginFailure> {
         // The address first: without a good one there is no list to choose a model from.
         let base: URL
         switch connection.base() {
@@ -68,7 +93,7 @@ public enum ModelClient {
             return .failure(.model(.noModel))
         }
         let text = PluginTemplate.fill(connection.text, with: values)
-        var body: [String: Any] = ["model": connection.modelID, "messages": [["role": "user", "content": text]]]
+        var body: [String: Any] = ["model": connection.modelID, "messages": [["role": "user", "content": text]], "stream": streams]
         let url: URL
         // No temperature or the like: Claude refuses them, and so do models that think. For the others
         // no length limit either, which some models refuse and some spend on thinking.
@@ -77,7 +102,6 @@ public enum ModelClient {
             body["max_tokens"] = claudeMaxTokens
         } else {
             url = base.appendingPathComponent("chat").appendingPathComponent("completions")
-            body["stream"] = false
             if connection.service == .openai {
                 // OpenAI keeps no copy of the meeting to show in the account.
                 body["store"] = false
@@ -134,65 +158,41 @@ public enum ModelClient {
 
     // MARK: - Reading answers
 
-    /// What an answer means: the summary, or why there is none.
+    /// What an answer means, whole or in pieces: the summary, or why there is none.
     static func summary(_ service: ModelService, status: Int, answer: Data) -> Result<String, PluginFailure> {
         guard (200..<300).contains(status) else {
             return .failure(failure(status: status, error: ServiceError(answer: answer)))
         }
-        guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any] else {
-            return .failure(.noSummary(start(of: answer)))
+        guard let said = ModelAnswer(answer, from: service) else {
+            return .failure(.noSummary(PluginClient.start(of: answer)))
         }
-        let choice = (json["choices"] as? [[String: Any]])?.first
-        // OpenRouter can say 200 and then that the model's own service failed, sometimes after part of the text.
-        if let error = json["error"] as? [String: Any] ?? choice?["error"] as? [String: Any], !error.isEmpty {
-            let error = ServiceError(error, otherwise: start(of: answer))
+        // It can start well and then say that something went wrong, sometimes after part of the text.
+        if let error = said.error {
             return .failure(failure(status: error.code ?? status, error: error))
         }
+        let text = (service == .claude ? said.text : withoutThinking(said.text)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !said.ending.isEmpty else {
+            return .failure(.noSummary(PluginClient.start(of: answer)))
+        }
         // How it ended comes first: a text that was cut off must not pass for a summary.
-        let ended = service == .claude ? claudeEnding(json) : chatEnding(choice)
-        if let ended {
-            return .failure(.model(ended))
+        if let failure = failure(ending: said.ending) {
+            return .failure(failure)
         }
-        let found = service == .claude ? claudeText(json) : chatText(choice)
-        guard let text = found?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            return .failure(.noSummary(start(of: answer)))
-        }
-        return .success(text)
+        return text.isEmpty ? .failure(.noSummary(PluginClient.start(of: answer))) : .success(text)
     }
 
-    private static func claudeEnding(_ json: [String: Any]) -> ModelFailure? {
-        switch json["stop_reason"] as? String ?? "" {
-        case "max_tokens": return .cutOff
-        case "refusal": return .declined
-        case "model_context_window_exceeded": return .tooLong
-        default: return nil
+    /// Why an answer that ended with this word is no summary; nil when the model came to its own end. Only the words for
+    /// that count as one: services have more and more of them for an answer that broke off.
+    private static func failure(ending: String) -> PluginFailure? {
+        switch ending {
+        case "stop", "end_turn", "stop_sequence": nil
+        case "length", "max_tokens": .model(.cutOff)
+        case "content_filter", "refusal": .model(.declined)
+        case "model_context_window_exceeded": .model(.tooLong)
+        // DeepSeek had no room to write on.
+        case "insufficient_system_resource": .said(.model(.busy), ending)
+        default: .interrupted(ending)
         }
-    }
-
-    /// Every text block. Thinking comes in blocks of its own, before the text.
-    private static func claudeText(_ json: [String: Any]) -> String? {
-        (json["content"] as? [[String: Any]])?
-            .filter { $0["type"] as? String == "text" }
-            .compactMap { $0["text"] as? String }
-            .joined()
-    }
-
-    private static func chatEnding(_ choice: [String: Any]?) -> ModelFailure? {
-        switch choice?["finish_reason"] as? String ?? "" {
-        case "length": return .cutOff
-        case "content_filter": return .declined
-        default: return nil
-        }
-    }
-
-    /// The message's content: a string, or parts with a text each.
-    private static func chatText(_ choice: [String: Any]?) -> String? {
-        let content = (choice?["message"] as? [String: Any])?["content"]
-        if let text = content as? String {
-            return withoutThinking(text)
-        }
-        let parts = (content as? [[String: Any]])?.compactMap { $0["text"] as? String }
-        return parts.map { withoutThinking($0.joined()) }
     }
 
     /// The text without the `<think>` block that some models on the user's own server start with. One that
@@ -214,14 +214,14 @@ public enum ModelClient {
             return .failure(failure(status: status, error: ServiceError(answer: answer), listing: true))
         }
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any] else {
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(.noSummary(PluginClient.start(of: answer)))
         }
         if let error = json["error"] as? [String: Any], !error.isEmpty {
-            let error = ServiceError(error, otherwise: start(of: answer))
+            let error = ServiceError(error, otherwise: PluginClient.start(of: answer))
             return .failure(failure(status: error.code ?? status, error: error, listing: true))
         }
         guard var list = json["data"] as? [[String: Any]] else {
-            return .failure(.noSummary(start(of: answer)))
+            return .failure(.noSummary(PluginClient.start(of: answer)))
         }
         if service == .openai {
             // OpenAI's list has no order of its own: the newest first.
@@ -279,64 +279,6 @@ public enum ModelClient {
         // 200 is an error that came without a number of its own.
         case 200..<300, 400, 413: return error.meaning.map(error.about) ?? .status(status, error.message)
         default: return .status(status, error.message)
-        }
-    }
-
-    private static func start(of answer: Data) -> String {
-        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
-    }
-
-    /// What a service said went wrong: {"error": {"message": …, "type": …, "code": …}}. Gemini puts that
-    /// in a list, and some servers give only a string.
-    private struct ServiceError {
-        /// The status OpenRouter puts in the error. Other services have a word there, or nothing.
-        let code: Int?
-        /// The start of the message, to show.
-        let message: String
-        /// Everything it said, in small letters, to look for what it means.
-        private let words: String
-
-        init(_ error: [String: Any], otherwise: String) {
-            let word = error["code"] as? String
-            code = error["code"] as? Int ?? word.flatMap { Int($0) }
-            let said = error["message"] as? String ?? otherwise
-            message = String(said.prefix(2000))
-            // OpenRouter passes on what the model's own service said as "raw".
-            let raw = (error["metadata"] as? [String: Any])?["raw"] as? String
-            words = [word, error["type"] as? String, said, raw].compactMap { $0 }.joined(separator: "\n").lowercased()
-        }
-
-        init(answer: Data) {
-            let json = try? JSONSerialization.jsonObject(with: answer)
-            let said = json as? [String: Any] ?? (json as? [[String: Any]])?.first ?? [:]
-            let error = said["error"] as? [String: Any] ?? (said["error"] as? String).map { ["message": $0] as [String: Any] } ?? said
-            self.init(error, otherwise: ModelClient.start(of: answer))
-        }
-
-        func says(_ phrases: String...) -> Bool {
-            phrases.contains { words.contains($0) }
-        }
-
-        /// The failure with the message, to show. What is said of a wrong key can have a part of it, so that is left out.
-        func about(_ failure: PluginFailure) -> PluginFailure {
-            message.isEmpty || failure == .refused ? failure : .said(failure, message)
-        }
-
-        /// What a refused request was about, for the services that say it only in words.
-        var meaning: PluginFailure? {
-            if says("api key not valid") {
-                return .refused
-            }
-            if says("credit balance is too low", "insufficient_quota") {
-                return .model(.noCredit)
-            }
-            if says("context_length_exceeded", "prompt is too long", "context length", "context window", "context size", "input token count") {
-                return .model(.tooLong)
-            }
-            if says("model_not_found") || says("model") && says("not exist", "not found", "not a valid model", "invalid model") {
-                return .model(.modelMissing)
-            }
-            return nil
         }
     }
 }

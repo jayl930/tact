@@ -14,7 +14,7 @@ private func day(_ month: Int, _ day: Int, _ hour: Int = 10, year: Int = 2026) -
 
 private func recording(_ date: Date) -> Recording {
     Recording(title: "t", meetingID: nil, startedAt: date, mode: .inPerson, language: "ko",
-              folderID: nil, attendeeIDs: [], audioDirectory: "/tmp", hasSystemTrack: false)
+              folderID: nil, attendeeIDs: [], audioDirectory: "/nowhere", hasSystemTrack: false)
 }
 
 @Suite struct FindTests {

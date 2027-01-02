@@ -1,10 +1,9 @@
 import Foundation
+import os
 
 /// Asks Codex's app server for the catalog: a short exchange of JSON lines on its standard input and
 /// output, which ends when Tact closes the input.
 public enum CodexCatalogReader {
-    static let pageLimit = 5
-
     public static func read(_ install: CLIInstall, timeout: TimeInterval = PluginClient.testTimeout) async -> Result<CLICatalog, PluginFailure> {
         let process: ChildProcess
         do {
@@ -13,9 +12,11 @@ public enum CodexCatalogReader {
         } catch {
             return .failure(.cli(.codex, .missing))
         }
+        let timedOut = OSAllocatedUnfairLock(initialState: false)
         let timer = Task {
             try? await Task.sleep(for: .seconds(timeout))
             if !Task.isCancelled {
+                timedOut.withLock { $0 = true }
                 process.stop(grace: 1)
             }
         }
@@ -32,7 +33,8 @@ public enum CodexCatalogReader {
         send(process, ["method": "model/list", "id": 3, "params": [String: Any]()])
         var catalog = CLICatalog(signedIn: false)
         var waiting: Set<Int> = [2, 3]
-        var pages = 1
+        // One that comes back would lead around in a circle.
+        var cursors = Set<String>()
         for await line in process.lines {
             guard let answer = Answer(line: line), waiting.contains(answer.id) else {
                 continue
@@ -46,9 +48,8 @@ public enum CodexCatalogReader {
             } else {
                 let (models, next) = Self.models(in: answer.result)
                 catalog.models += models
-                if let next, pages < pageLimit {
-                    pages += 1
-                    let id = 2 + pages
+                if let next, cursors.insert(next).inserted {
+                    let id = 3 + cursors.count
                     waiting.insert(id)
                     send(process, ["method": "model/list", "id": id, "params": ["cursor": next]])
                 }
@@ -57,9 +58,14 @@ public enum CodexCatalogReader {
                 return .success(catalog)
             }
         }
-        // It ended or was stopped before it answered.
-        let said = process.errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .failure(said.isEmpty ? .timedOut : CodexClient.failure(said))
+        // It ended or was stopped before it answered. One that only closed its output is done too.
+        process.stop(grace: 1)
+        let exit = await process.exit()
+        guard !timedOut.withLock({ $0 }) else {
+            return .failure(.timedOut)
+        }
+        let said = await process.errorText().trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failure(CodexClient.failure(said.isEmpty ? .message("\(exit)") : .errorText(said)))
     }
 
     private static func send(_ process: ChildProcess, _ message: [String: Any]) {

@@ -11,11 +11,10 @@ import transcribe2
 struct T2Transcriber: Transcriber {
     let modelID: String
     let modelPath: String
-    /// Runs the encoder on the Neural Engine; the engine goes back to the GPU by itself if that fails.
+    /// Runs the encoder on the Neural Engine. If that keeps failing, the engine goes back to the GPU by itself
+    /// with a model file that has the encoder too.
     let encoderPath: String?
     let vadPath: String?
-    /// Lets live text in between, see `MeetingJob.sharesEngine`.
-    var sharesEngine = false
 
     func transcribe(
         _ audio: AudioSamples,
@@ -35,8 +34,7 @@ struct T2Transcriber: Transcriber {
                     hotwords: hotwords,
                     modelPath: modelPath,
                     encoderPath: encoderPath,
-                    vadPath: vadPath,
-                    sharesEngine: sharesEngine
+                    vadPath: vadPath
                 ),
                 cancel: flag,
                 progress: progress
@@ -93,7 +91,6 @@ final class T2Runtime: @unchecked Sendable {
         var modelPath: String
         var encoderPath: String?
         var vadPath: String?
-        var sharesEngine = false
     }
 
     func transcribe(_ request: Request, cancel: CancelFlag, progress: @Sendable (Double) -> Void) throws -> Transcription {
@@ -113,7 +110,7 @@ final class T2Runtime: @unchecked Sendable {
         let heard = try LanguagePasses.transcribe(chunks, in: request.language) { pass in
             var output = ChunkOutput()
             var done = 0
-            for part in EngineTurns.parts(of: pass.chunks, shared: request.sharesEngine) {
+            for part in EngineTurns.parts(of: pass.chunks) {
                 let share = Double(part.count) / Double(max(pass.chunks.count, 1))
                 let base = Double(done) / Double(max(pass.chunks.count, 1))
                 let made = try turns.take(.job) {
@@ -133,17 +130,27 @@ final class T2Runtime: @unchecked Sendable {
         return Transcription(utterances: utterances, language: heard.language, guess: heard.guess)
     }
 
-    /// Loads the model for live text, so the first words don't wait for it.
-    func prepareLive(_ request: Request) throws {
-        try turns.take(.live) {
+    /// A piece of live text is queued: no part of a transcript begins before it. See `EngineTurns.expectPiece`.
+    func expectPiece(_ kind: EngineTurns.Kind) {
+        turns.expectPiece(kind)
+    }
+
+    /// Once for each `expectPiece`, however it went.
+    func pieceIsOver(_ kind: EngineTurns.Kind) {
+        turns.pieceIsOver(kind)
+    }
+
+    /// Loads the model for captions or a dictation, so the first words don't wait for it.
+    func prepareLive(_ request: Request, as kind: EngineTurns.Kind) throws {
+        try turns.take(kind) {
             let request = liveRequest(request)
             _ = try loadModel(request.modelPath, encoder: request.encoderPath)
         }
     }
 
     /// One piece of live text: all of it is speech. Nil when no words came out.
-    func transcribeLive(_ request: Request, cancel: CancelFlag) throws -> Utterance? {
-        let output = try turns.take(.live) {
+    func transcribeLive(_ request: Request, as kind: EngineTurns.Kind, cancel: CancelFlag) throws -> Utterance? {
+        let output = try turns.take(kind) {
             try run(
                 liveRequest(request),
                 chunks: [0...request.audio.duration],
@@ -184,10 +191,8 @@ final class T2Runtime: @unchecked Sendable {
         ["ja", "zh"].contains(code(language)) ? "" : " "
     }
 
-    /// Runs the model over some chunks, inside a turn. The engine gives up on the Neural Engine for good after
-    /// two failures or slow runs, and a model file without an encoder can't go on without it, so a context
-    /// that failed is freed and the work is tried once more with a fresh one. Without that, one slow moment
-    /// failed the meeting and every one after it, until the helper quit.
+    /// Runs the model over some chunks, inside a turn. Nobody knows what state a context that failed is in, so
+    /// it is freed, and whoever comes next gets a fresh one.
     private func run(
         _ request: Request,
         chunks: [ClosedRange<Double>],
@@ -195,32 +200,28 @@ final class T2Runtime: @unchecked Sendable {
         cancel: CancelFlag,
         progress: (Double) -> Void
     ) throws -> ChunkOutput {
-        var triesLeft = 2
-        while true {
-            let ctx = try loadModel(request.modelPath, encoder: request.encoderPath)
-            if cancel.isSet {
-                throw CancellationError()
-            }
-            let status = withoutActuallyEscaping(progress) { progress in
-                let callbacks = CallbackBox(progress: progress, cancel: cancel)
-                // The C side holds the box unretained until t2_full returns.
-                return withExtendedLifetime(callbacks) {
-                    decode(ctx, request, language: Self.code(language), chunks: chunks, callbacks: callbacks)
-                }
-            }
-            if status == T2_ERR_ABORTED || cancel.isSet {
-                throw CancellationError()
-            }
-            if status == 0 {
-                return output(ctx)
-            }
-            freeModel()
-            triesLeft -= 1
-            guard triesLeft > 0 else {
-                throw EngineError.failed("Transcription failed (\(status)).")
-            }
-            logger.warning("Transcription failed (\(status)); loading the model again")
+        let ctx = try loadModel(request.modelPath, encoder: request.encoderPath)
+        if cancel.isSet {
+            throw CancellationError()
         }
+        let status = withoutActuallyEscaping(progress) { progress in
+            let callbacks = CallbackBox(progress: progress, cancel: cancel)
+            // The C side holds the box unretained until t2_full returns.
+            return withExtendedLifetime(callbacks) {
+                decode(ctx, request, language: Self.code(language), chunks: chunks, callbacks: callbacks)
+            }
+        }
+        let wasStopped = status == T2_ERR_ABORTED
+        if status != 0, !wasStopped {
+            freeModel()
+        }
+        if wasStopped || cancel.isSet {
+            throw CancellationError()
+        }
+        guard status == 0 else {
+            throw EngineError.failed("Transcription failed (\(status)).")
+        }
+        return output(ctx)
     }
 
     /// Speech chunks from Silero, cut where the speaker changes; nil when there is no speech at all.

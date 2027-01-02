@@ -88,10 +88,47 @@ private func values(_ transcript: String, language: String = "한국어") -> [Pl
         #expect(LongSummary.isLong(values(talk)))
     }
 
-    @Test func tokensAreAThirdOfTheBytesRoundedUp() {
+    @Test func aTokenIsThreeBytesOrOneDigitOrMark() {
         #expect(LongSummary.tokens("") == 0)
         #expect(LongSummary.tokens("abcd") == 2)
         #expect(LongSummary.tokens("회의") == 2)
+        #expect(LongSummary.tokens("[00:12:34]") == 10)
+        #expect(LongSummary.tokens("…") == 1)
+    }
+
+    /// Three minutes of a meeting, and what it came to in the tokenizers of Qwen 3, Gemma 3 and Llama 3.1.
+    struct Counted: Sendable {
+        var minute: [String]
+        var real: [Int]
+
+        var text: String {
+            (0..<3).flatMap { number in minute.map { "[00:0\(number):\($0)" } }.joined(separator: "\n")
+        }
+    }
+
+    /// A few words at a time are mostly time stamps and marks, which cost far more than their bytes tell.
+    @Test(arguments: [
+        Counted(minute: ["03] Mina: Yeah, okay.", "07] Jun: Right.", "12] Mina: Mm-hm.", "18] Alex: I think so, yeah.",
+                         "24] Jun: Okay, next one.", "41] Mina: Sure, go ahead."],
+                real: [311, 252, 306]),
+        Counted(minute: [
+            "03] Mina: The release is planned for the second week of March, and we still need the security review before we can send "
+                + "anything to customers.",
+            "24] Jun: I talked with the infrastructure team yesterday and they said the migration takes about four hours if nothing "
+                + "goes wrong.",
+        ], real: [218, 198, 216]),
+        Counted(minute: ["03] 민아: 네, 맞아요.", "07] 준: 네.", "12] 민아: 음, 그렇죠.", "18] 준: 그건 다음에 하죠."],
+                real: [212, 171, 225]),
+        Counted(minute: [
+            "03] 민아: 이번 릴리스는 삼월 둘째 주로 예정되어 있고 고객에게 보내기 전에 보안 검토를 먼저 끝내야 합니다.",
+            "24] 준: 어제 인프라 팀과 이야기했는데 문제가 없으면 이전 작업은 네 시간 정도 걸린다고 했습니다.",
+        ], real: [233, 225, 279]),
+    ])
+    func theGuessIsNeverBelowWhatModelsCount(_ sample: Counted) throws {
+        let most = try #require(sample.real.max())
+        #expect(LongSummary.tokens(sample.text) >= most)
+        // And no waste of the room either.
+        #expect(LongSummary.tokens(sample.text) < most * 8 / 5)
     }
 
     @Test func aLineWithoutATimeBelongsToTheOneBefore() {
@@ -112,8 +149,8 @@ private func values(_ transcript: String, language: String = "한국어") -> [Pl
     @Test func aShortLastPieceJoinsTheOneBeforeWhenItFits() {
         let lines = [0, 600, 1200, 1400].map { LongSummary.Line(start: $0, text: "[\(stamp($0))] 민지: 네") }
         #expect(LongSummary.pieces(of: lines, room: 1000).count == 1)
-        // A line is 22 bytes: two and their line break fit in 75 bytes, all four don't.
-        #expect(LongSummary.pieces(of: lines, room: 25).count == 2)
+        // A line is 15 tokens, most of them its time: two fit in 30, all four don't.
+        #expect(LongSummary.pieces(of: lines, room: 30).count == 2)
         let later = lines + [LongSummary.Line(start: 1500, text: "[00:25:00] 민지: 네")]
         #expect(LongSummary.pieces(of: later, room: 1000).count == 2)
     }
@@ -133,6 +170,22 @@ private func values(_ transcript: String, language: String = "한국어") -> [Pl
         #expect(parts.count > 3)
         #expect(parts.allSatisfy { $0.text.hasPrefix("[00:01:00] Mina: It costs") && $0.text.hasSuffix("total.") })
         #expect(parts.allSatisfy { $0.text.utf8.count <= 300 })
+    }
+
+    @Test func aPieceIsHalvedAtTheLineNearestItsMiddle() throws {
+        let lines = (0..<41).map { "[\(stamp($0 * 30))] 민지: 일정은 다음 주에 다시 이야기해요." }
+        let halves = try #require(LongSummary.halves(of: lines.joined(separator: "\n")))
+        #expect(halves.map { $0.split(separator: "\n").count }.sorted() == [20, 21])
+        #expect(halves.joined(separator: "\n") == lines.joined(separator: "\n"))
+        #expect(LongSummary.halves(of: lines.prefix(10).joined(separator: "\n")) == nil)
+    }
+
+    @Test func aPieceOfOneSpeakerIsHalvedAfterASentence() throws {
+        let piece = "[00:01:00] Mina: " + String(repeating: "It costs 3.5 million in total. ", count: 60)
+        let halves = try #require(LongSummary.halves(of: piece))
+        #expect(halves.count == 2)
+        #expect(halves.allSatisfy { $0.hasPrefix("[00:01:00] Mina: It costs") && $0.hasSuffix("total.") })
+        #expect(halves.allSatisfy { LongSummary.tokens($0) < LongSummary.tokens(piece) * 3 / 4 })
     }
 
     @Test func aTextWithoutSentencesIsCutAtASpaceOrAnywhere() {

@@ -8,6 +8,7 @@ import TactCore
 /// its latest files.
 struct FoldersPage: View {
     @Environment(Library.self) private var library
+    @Environment(FolderPresence.self) private var presence
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
 
@@ -48,7 +49,7 @@ struct FoldersPage: View {
                     Highlight(selected?.id) { lit in
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(library.folders) { folder in
-                                PickRow(title: folder.name, subtitle: subtitle(folder), warning: Self.missing(folder),
+                                PickRow(title: folder.name, subtitle: subtitle(folder), warning: presence.isMissing(folder),
                                         selected: folder.id == lit) {
                                     navigation.folder = folder.id
                                 } icon: {
@@ -84,23 +85,20 @@ struct FoldersPage: View {
     }
 
     private func subtitle(_ folder: Folder) -> String {
-        if Self.missing(folder) {
+        if presence.isMissing(folder) {
             return tr("Can’t find this folder", "폴더를 찾을 수 없어요")
         }
         let parent = folder.url.deletingLastPathComponent().lastPathComponent
-        let count = library.recordings.reduce(0) { $0 + $1.files(in: folder).count }
+        let count = library.fileCounts[folder.id] ?? 0
         let files = tr(count == 1 ? "1 file" : "\(count) files", "파일 \(count)개")
         return tr("In \(parent)", "\(parent) 안") + " · " + (count == 0 ? tr("Empty", "비어 있음") : files)
-    }
-
-    static func missing(_ folder: Folder) -> Bool {
-        !FileManager.default.fileExists(atPath: folder.path)
     }
 }
 
 /// One folder: where it is, the meetings that save to it, and its latest files, each a click away.
 private struct FolderDetail: View {
     @Environment(Library.self) private var library
+    @Environment(FolderPresence.self) private var presence
     @Environment(Deletions.self) private var deletions
     @Environment(Navigation.self) private var navigation
     @Environment(ProcessingQueue.self) private var queue
@@ -111,7 +109,7 @@ private struct FolderDetail: View {
     /// What was picked with Locate… is another folder on the list.
     @State private var isListed = false
 
-    private var missing: Bool { FoldersPage.missing(folder) }
+    private var missing: Bool { presence.isMissing(folder) }
     /// What Tact saved here, the latest meeting first.
     private var files: [SavedFile] {
         library.recordings.flatMap { recording in
@@ -305,23 +303,32 @@ private struct FolderDetail: View {
         }
         isListed = library.folders.contains { $0.id != folder.id && $0.path == url.path }
         guard !isListed else {
+            NotificationCenter.default.post(name: FolderChooser.picked, object: nil)
             return
         }
         var moved = folder
         moved.path = url.path
         moved.name = url.lastPathComponent
-        SaveTrouble.telling {
-            try library.update(moved)
-            try library.filesMoved(from: folder.path, to: moved.path)
+        Task { [moved] in
+            do {
+                try await library.filesMoved(with: moved, from: folder.path)
+            } catch {
+                SaveTrouble.tell(error)
+            }
+            // Once the list has its new path, which may be the one it had.
+            NotificationCenter.default.post(name: FolderChooser.picked, object: nil)
+            queue.saveMissingFiles { Languages.name($0) }
+            summarizer.saveMissingFiles()
         }
-        queue.saveMissingFiles { Languages.name($0) }
-        summarizer.saveMissingFiles()
     }
 }
 
 /// Picks a folder in Finder and adds it as a Save to choice.
 @MainActor
 enum FolderChooser {
+    /// A folder on the list was picked in Finder's panel, so it is there now: `FolderWatch` looks again.
+    static let picked = Notification.Name("TactFolderPicked")
+
     /// The folder that was added, or the one on the list already. Nil when none was picked or it couldn't be saved.
     static func choose(for queue: ProcessingQueue) -> Folder? {
         let library = queue.library
@@ -335,6 +342,7 @@ enum FolderChooser {
             return nil
         }
         if let known = library.folders.first(where: { $0.path == url.path }) {
+            NotificationCenter.default.post(name: picked, object: nil)
             return known
         }
         let last = library.folders.map(\.position).max() ?? -1
@@ -350,20 +358,5 @@ extension FileKind {
         case .transcript: tr("Transcript", "대화")
         case .summary: tr("Summary", "요약")
         }
-    }
-}
-
-extension Recording {
-    /// Its files that are in a folder, or were when Tact last saw them.
-    func files(in folder: Folder) -> [FileKind] {
-        let inside = folder.path + "/"
-        var kinds: [FileKind] = []
-        if summaryPath?.hasPrefix(inside) == true {
-            kinds.append(.summary)
-        }
-        if exportPath?.hasPrefix(inside) == true {
-            kinds.append(.transcript)
-        }
-        return kinds
     }
 }

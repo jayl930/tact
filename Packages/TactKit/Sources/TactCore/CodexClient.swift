@@ -76,42 +76,44 @@ public enum CodexClient {
     }
 
     /// What Codex's reason for a failure means for the user.
-    public static func failure(_ said: String) -> PluginFailure {
-        let message = readable(said)
-        let lower = message.lowercased()
+    static func failure(_ said: CLISaid) -> PluginFailure {
+        let said = serverMessage(in: said.text).map(CLISaid.message) ?? said
+        return .cli(.codex, said.failure { judge($0, shown: said.shown) })
+    }
+
+    /// The failure these words stand for; nil for words Tact doesn't know.
+    private static func judge(_ lower: String, shown message: String) -> CLIFailure? {
         func has(_ words: String...) -> Bool { words.contains { lower.contains($0) } }
         if has("usage limit", "rate limit", "quota", "usagelimitexceeded") {
-            return .cli(.codex, .limit)
+            return .limit
         }
         if has("context window", "context_length", "contextwindowexceeded", "maximum context", "too many tokens") {
-            return .cli(.codex, .tooLong)
+            return .tooLong
         }
         if has("reasoning.effort", "reasoning effort", "model_reasoning_effort")
             || (lower.contains("model") && has("not supported", "not found", "does not exist", "unknown model")) {
-            return .cli(.codex, .settings(message))
+            return .settings(message)
         }
         if has("unexpected argument", "unknown configuration field", "unrecognized", "unknown variant") {
-            return .cli(.codex, .outdated(message))
+            return .outdated(message)
         }
         if has("env: node", "no such file or directory", "bad cpu type", "exec format error") {
-            return .cli(.codex, .missing)
+            return .missing
         }
         if has("unauthorized", "not logged in", "codex login", "sign in", "log in", "401") {
-            return .cli(.codex, .signedOut)
+            return .signedOut
         }
-        return .cli(.codex, .failed(message))
+        return nil
     }
 
     /// Codex sometimes passes on the server's whole JSON answer as its message: its own message is in it.
-    static func readable(_ said: String) -> String {
-        let trimmed = said.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let object = (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8))) as? [String: Any] {
-            let inner = (object["error"] as? [String: Any])?["message"] as? String ?? object["message"] as? String
-            if let inner, !inner.isEmpty {
-                return String(inner.prefix(2000))
-            }
+    /// Nil for anything else.
+    private static func serverMessage(in said: String) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(said.utf8))) as? [String: Any] else {
+            return nil
         }
-        return String(trimmed.prefix(2000))
+        let inner = (object["error"] as? [String: Any])?["message"] as? String ?? object["message"] as? String
+        return inner.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Runs Codex once on `text`. A cancelled task stops it; what it got can't be taken back.
@@ -126,13 +128,15 @@ public enum CodexClient {
         let ran: CLIRun
         do {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Its whole time is bounded, not its silence: between "turn.started" and the whole answer it says nothing, so
+            // one that works and one that hangs look the same.
             ran = try await CLIRun.run(install, arguments: arguments(connection, folder: folder, answer: answer), folder: folder,
-                                       text: text, timeout: timeout)
+                                       text: text, limit: CLILimit(total: timeout))
         } catch {
             return .failure(.cli(.codex, .missing))
         }
-        if ran.timedOut {
-            return .failure(.cli(.codex, .timedOut(Int((timeout / 60).rounded(.up)))))
+        if let minutes = ran.timedOut {
+            return .failure(.cli(.codex, .timedOut(minutes)))
         }
         let written = (try? String(contentsOf: answer, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
         return outcome(events: ran.lines.map(CodexEvent.init(line:)), written: written, exit: ran.exit, errorText: ran.errorText)
@@ -162,10 +166,10 @@ public enum CodexClient {
             return .failure(.noSummary(""))
         }
         // A setting Codex doesn't know stops it before any JSON: then only standard error says why.
-        let reason = failed ?? error ?? errorText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !reason.isEmpty else {
-            return .failure(.cli(.codex, .failed("\(exit)")))
+        if let reason = (failed ?? error)?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+            return .failure(failure(.message(reason)))
         }
-        return .failure(failure(reason))
+        let said = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failure(said.isEmpty ? .cli(.codex, .failed("\(exit)")) : failure(.errorText(said)))
     }
 }

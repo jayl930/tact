@@ -18,6 +18,8 @@ final class PluginRunner {
     /// When the test that runs now started, and how long the last one that ended took.
     private(set) var testStarted: [UUID: Date] = [:]
     private(set) var testTook: [UUID: TimeInterval] = [:]
+    /// Plugins whose typed keys the Keychain didn't take. They are kept until it does, or Tact quits.
+    private(set) var keysRefused: Set<UUID> = []
     /// Told how a plugin was before it was changed, tested or deleted: summaries may be asked of it or wait for it.
     @ObservationIgnored var onChange: ((Plugin) -> Void)?
     /// The user's own Codex and Claude Code, for the plugins that run them.
@@ -25,6 +27,7 @@ final class PluginRunner {
     @ObservationIgnored private let claude = CLIInfo(.claude)
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let secrets: any PluginSecrets
+    @ObservationIgnored private var typedKeys = TypedKeys()
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
 
     init(library: Library, secrets: any PluginSecrets) {
@@ -39,26 +42,42 @@ final class PluginRunner {
         }
     }
 
-    /// The header values, by header name.
-    func keys(of plugin: Plugin) -> [String: String] {
-        secrets.values(of: plugin.id)
+    /// The header values, by header name, with what was typed and isn't saved yet; nil when the Keychain can't be read.
+    /// That can ask the user and take a while, so a view keeps them and never reads them while it is drawn.
+    func keys(of plugin: Plugin) -> [String: String]? {
+        (try? secrets.keys(of: plugin)).map { typedKeys.over($0, of: plugin.id) }
     }
 
-    /// Saves the header values in the Keychain. A changed key has to pass the test again. False when
-    /// the Keychain refused.
+    /// Notes header values while they are typed. `saveKeys` saves them once the typing ends.
+    func type(_ keys: [String: String], of plugin: Plugin) {
+        typedKeys.type(keys, of: plugin.id)
+    }
+
+    /// Saves the header values that were typed in the Keychain and leaves the others as they are. A changed key has to
+    /// pass the test again. False when nothing was saved: nothing was typed, or the Keychain refused.
     @discardableResult
-    func setKeys(_ keys: [String: String], of plugin: Plugin) -> Bool {
-        let keys = keys.filter { !$0.value.isEmpty }
-        guard keys != secrets.values(of: plugin.id) else {
+    func saveKeys(of id: Plugin.ID) -> Bool {
+        guard var current = library.plugins.first(where: { $0.id == id }) else {
+            // A field writes once more as it goes away with its plugin.
+            typedKeys.forget(id)
+            return false
+        }
+        switch typedKeys.save(of: id, in: secrets) {
+        case nil:
+            return false
+        case .refused:
+            keysRefused.insert(id)
+            return false
+        case .unchanged:
+            keysRefused.remove(id)
+            return true
+        case .saved:
+            keysRefused.remove(id)
+            current.testedAt = nil
+            forgetTest(of: id)
+            update(current)
             return true
         }
-        let saved = secrets.set(keys, of: plugin.id)
-        if var current = library.plugins.first(where: { $0.id == plugin.id }) {
-            current.testedAt = nil
-            forgetTest(of: plugin.id)
-            update(current)
-        }
-        return saved
     }
 
     /// Saves a change to a plugin as it is now: an answer, or a field's last write, can come after a view
@@ -101,16 +120,26 @@ final class PluginRunner {
         onChange?(old)
     }
 
-    /// Sends the made-up meeting, never a real one, and reads what comes back.
+    /// Sends the made-up meeting, never a real one, and reads what comes back. A key whose field still has the
+    /// keyboard is saved first. One the Keychain doesn't take would test the old one: the settings say so instead.
     func test(_ plugin: Plugin) {
+        saveKeys(of: plugin.id)
+        guard !keysRefused.contains(plugin.id) else {
+            return
+        }
         running[plugin.id]?.cancel()
         tests[plugin.id] = .running
         let id = plugin.id
-        let keys = secrets.values(of: id)
         let values = PluginSample.values(.current)
         testStarted[id] = Date()
         running[id] = Task {
-            let result = await plugin.summarize(secrets: keys, values: values, run: .test)
+            let result: Result<String, PluginFailure>
+            do throws(PluginFailure) {
+                let keys = try secrets.keys(of: plugin)
+                result = await plugin.summarize(secrets: keys, values: values, run: .test)
+            } catch {
+                result = .failure(error)
+            }
             if !Task.isCancelled {
                 finish(id, tested: plugin, result)
             }
@@ -161,6 +190,8 @@ final class PluginRunner {
         guard SaveTrouble.telling({ try library.delete(plugin) }) != nil else {
             return
         }
+        typedKeys.forget(plugin.id)
+        keysRefused.remove(plugin.id)
         secrets.set([:], of: plugin.id)
         onChange?(plugin)
     }
@@ -180,23 +211,26 @@ extension PluginFailure {
         case .status(let code, _): tr("Server returned an error (\(code))", "서버 오류가 발생했어요 (\(code))")
         case .redirected: tr("Blocked redirect to another server", "다른 서버로 리디렉션되어 중단했어요")
         case .timedOut: tr("Timed out after 30 seconds", "30초 동안 응답이 없어요")
-        case .network: tr("Couldn't connect", "연결하지 못했어요")
+        case .network, .offline: tr("Couldn't connect", "연결하지 못했어요")
+        case .interrupted: ModelFailure.cutOff.title
         case .noSummary: tr("Response received, but no summary found", "응답에서 요약 내용을 찾지 못했어요")
         case .invalidAppID: tr("Check the app ID", "앱 ID를 확인해 주세요")
         case .invalidAgentEmail: tr("Enter the account email", "계정 이메일을 입력해 주세요")
         case .invalidInputs: tr("App doesn't accept these variable names", "앱에서 지원하지 않는 변수 이름이에요")
         case .cli(let tool, let failure): failure.title(tool)
         case .model(let failure): failure.title
+        case .keysUnreadable: tr("Couldn't read the key from Keychain.", "키체인에서 키를 읽지 못했어요.")
         case .notSaved: tr("Couldn’t save the summary. Check your free space.", "요약을 저장하지 못했어요. 저장 공간을 확인해 주세요.")
         case .said(let failure, _): failure.title
         }
     }
 
-    /// More to show under the line: the system's own words, or the start of the answer.
+    /// More to show under the line: the system's own words, the start of the answer, or the service's word for how it ended.
     @MainActor var detail: String? {
         switch self {
-        case .network(let message): message
-        case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer), .said(_, let answer): answer.isEmpty ? nil : answer
+        case .network(let message), .offline(let message): message
+        case .noSummary(let answer), .status(_, let answer), .invalidInputs(let answer), .said(_, let answer), .interrupted(let answer):
+            answer.isEmpty ? nil : answer
         case .cli(let tool, let failure): failure.detail(tool)
         default: nil
         }
@@ -228,6 +262,7 @@ extension CLIFailure {
         let name = tool.name
         return switch self {
         case .missing: tr("Can't find \(name)", "\(name)를 찾지 못했어요")
+        case .shellSilent: tr("Couldn't check for \(name)", "\(name)를 확인하지 못했어요")
         case .signedOut: tr("\(name) isn't signed in", "\(name)에 로그인되어 있지 않아요")
         case .limit: tr("\(name) usage limit reached", "\(name) 사용량 한도에 도달했어요")
         case .tooLong: tr("Transcript exceeds this model's context limit", "이 모델이 한 번에 처리하기엔 대화 내용이 너무 길어요")
@@ -243,6 +278,8 @@ extension CLIFailure {
         case .settings(let said), .outdated(let said), .failed(let said): said.isEmpty ? nil : said
         case .signedOut: tr("Run \(tool.signIn) in Terminal once, then try again.", "터미널에서 \(tool.signIn)으로 로그인한 뒤 다시 시도해 주세요.")
         case .missing: tr("Install \(tool.name), or choose its executable path.", "\(tool.name)를 설치하거나 실행 파일 위치를 선택해 주세요.")
+        case .shellSilent: tr("Your login shell didn't respond. Try again, or choose the executable path.",
+                              "로그인 셸이 응답하지 않았어요. 다시 시도하거나 실행 파일 위치를 선택해 주세요.")
         case .limit, .tooLong, .timedOut: nil
         }
     }

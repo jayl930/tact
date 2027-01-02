@@ -90,8 +90,13 @@ public enum PluginFailure: Error, Equatable, Sendable {
     /// It sent Tact on to another server, which Tact doesn't follow.
     case redirected
     case timedOut
-    /// No connection, or it broke. The system's own words.
+    /// The server couldn't be reached, or hung up. The system's own words.
     case network(String)
+    /// This Mac had no way to the server, or lost it on the way. The system's own words.
+    case offline(String)
+    /// The answer stopped before its end, or ended in a way that is no end Tact knows. Holds the service's word for it,
+    /// "" when it gave none. Half a summary reads like a whole one, so it is never kept.
+    case interrupted(String)
     /// It answered, but there is no text where the summary should be. Holds the start of the answer.
     case noSummary(String)
     /// An Alli app's id that can't be one: only letters, digits, "-" and "_".
@@ -106,19 +111,31 @@ public enum PluginFailure: Error, Equatable, Sendable {
     case model(ModelFailure)
     /// The summary came, but the library couldn't be written: the disk is full, say.
     case notSaved
+    /// The Keychain has the plugin's keys, or may have them, and didn't give them out. Nothing was sent.
+    case keysUnreadable
     /// One of the others, with what the server said about it.
     indirect case said(PluginFailure, String)
 
-    /// The network, a limit or the time was in the way. That says nothing against a connection that worked.
+    /// The network, a limit, the time or this Mac was in the way. That says nothing against a connection that worked.
     public var isTemporary: Bool {
         switch self {
-        case .network, .timedOut, .status(429, _), .cli(_, .limit), .cli(_, .timedOut), .model(.busy), .model(.noCredit), .model(.timedOut),
-             .model(.ollamaNotRunning):
+        case .network, .offline, .interrupted, .keysUnreadable, .timedOut, .status(429, _), .cli(_, .limit), .cli(_, .timedOut),
+             .cli(_, .shellSilent), .model(.busy), .model(.noCredit), .model(.timedOut), .model(.ollamaNotRunning):
             true
         case .said(let failure, _):
             failure.isTemporary
         default:
             false
+        }
+    }
+
+    /// This Mac had no way to the server, or lost it: the same request is worth sending once the network is back. A server
+    /// that hangs up halfway looks the same, so whether the Mac is online has to be asked elsewhere.
+    public var isOffline: Bool {
+        switch self {
+        case .offline: true
+        case .said(let failure, _): failure.isOffline
+        default: false
         }
     }
 
@@ -183,7 +200,7 @@ public enum PluginClient {
 
     /// What an answer means: the summary, or why there is none.
     public static func summary(status: Int, answer: Data, resultPath: String) -> Result<String, PluginFailure> {
-        let start = String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
+        let start = start(of: answer)
         switch status {
         case 200..<300:
             guard let path = ResultPath(resultPath) else {
@@ -201,19 +218,24 @@ public enum PluginClient {
         }
     }
 
+    /// The start of an answer, to show.
+    static func start(of answer: Data) -> String {
+        String(String(data: answer, encoding: .utf8)?.prefix(2000) ?? "")
+    }
+
     /// Sends the request and reads the summary out of the answer. Nothing is kept: no cookies, no cache.
-    public static func send(_ request: URLRequest, resultPath: String, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
-        switch await exchange(request, waitsForNetwork: waitsForNetwork) {
+    public static func send(_ request: URLRequest, resultPath: String) async -> Result<String, PluginFailure> {
+        switch await exchange(request) {
         case .success(let answer): return summary(status: answer.status, answer: answer.data, resultPath: resultPath)
         case .failure(let failure): return .failure(failure)
         }
     }
 
-    /// Sends a request and hands back the answer as it came: its status and what it said. A redirect
-    /// to another server is not followed. Nothing is kept: no cookies, no cache. With `waitsForNetwork`, a
-    /// Mac without a connection has until the request's time limit to get one.
-    public static func exchange(_ request: URLRequest, waitsForNetwork: Bool = false) async -> Result<(status: Int, data: Data), PluginFailure> {
-        let session = URLSession(configuration: configuration(for: request, waitsForNetwork: waitsForNetwork))
+    /// Sends a request and hands back the answer as it came: its status and what it said. The whole of it has to come
+    /// within the request's time limit: a server that is only heard from at the end gives no other sign of being stuck.
+    /// A redirect to another server is not followed. Nothing is kept: no cookies, no cache.
+    public static func exchange(_ request: URLRequest) async -> Result<(status: Int, data: Data), PluginFailure> {
+        let session = URLSession(configuration: configuration(for: request))
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: request, delegate: SameServer())
@@ -221,34 +243,86 @@ public enum PluginClient {
                 return .failure(.network("No HTTP answer"))
             }
             return .success((status: status, data: data))
-        } catch let error as URLError where error.code == .timedOut {
-            return .failure(.timedOut)
         } catch {
-            return .failure(.network(error.localizedDescription))
+            return .failure(failure(error, of: request))
         }
     }
 
-    static func configuration(for request: URLRequest, waitsForNetwork: Bool) -> URLSessionConfiguration {
+    /// As `exchange`, for an answer that comes line by line while it is written. It may take as long as it needs, if only
+    /// the model gets on with it: the request's time limit is for the way to its first thought or text, counted from now,
+    /// and `pause` for the time from one bit of the text to the next. `line` tells what a line is. The answer is over at
+    /// its own last event. Tests give a `setup` that has no network.
+    static func stream(_ request: URLRequest, pause: TimeInterval = AnswerStream.longestPause, over setup: URLSessionConfiguration? = nil,
+                       line: @escaping @Sendable (Data) -> AnswerLine) async -> Result<(status: Int, data: Data), PluginFailure> {
+        let silence = Silence(request.timeoutInterval)
+        let session = URLSession(configuration: setup ?? configuration(for: request, streams: true))
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            // Until it begins to answer, the session keeps the request's time limit by itself.
+            let (bytes, response) = try await session.bytes(for: request, delegate: SameServer())
+            let task = bytes.task
+            // Not every server hangs up after the last event.
+            defer { task.cancel() }
+            guard let status = (response as? HTTPURLResponse)?.statusCode else {
+                return .failure(.network("No HTTP answer"))
+            }
+            let answer = try await withTaskCancellationHandler {
+                try await AnswerStream(pause: pause, line: line).read(bytes, silence: silence) { task.cancel() }
+            } onCancel: {
+                // A model on this Mac stops writing once nobody listens.
+                task.cancel()
+            }
+            return .success((status: status, data: answer))
+        } catch let silent as AnswerStream.FellSilent {
+            return .failure(silent.isHalfway ? .model(.timedOut(seconds: Int(pause))) : .timedOut)
+        } catch {
+            return .failure(failure(error, of: request))
+        }
+    }
+
+    static func configuration(for request: URLRequest, streams: Bool = false) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
-        // The whole answer has this long, not only each part of it.
-        configuration.timeoutIntervalForResource = request.timeoutInterval
-        if let host = request.url?.host?.lowercased(), isThisMac(host) {
-            // What is for this Mac never goes through a proxy, which would take it off the Mac. It needs no
-            // network either: a server that doesn't run here would only be waited for.
+        if !streams {
+            // The whole answer has this long, not only each part of it.
+            configuration.timeoutIntervalForResource = request.timeoutInterval
+        }
+        if isForThisMac(request) {
+            // What is for this Mac never goes through a proxy, which would take it off the Mac.
             configuration.connectionProxyDictionary = [:]
-        } else {
-            configuration.waitsForConnectivity = waitsForNetwork
         }
         return configuration
     }
 
+    /// What kept an answer from coming.
+    static func failure(_ error: any Error, of request: URLRequest) -> PluginFailure {
+        let said = error.localizedDescription
+        guard let error = error as? URLError else {
+            return .network(said)
+        }
+        switch error.code {
+        case .timedOut:
+            return .timedOut
+        // No network, one that Tact may not use, or one that went away halfway, as when the Mac falls asleep. Nor is the
+        // network there when the server's name can't be looked up: a plugin is only asked for summaries once a test has
+        // reached its server. A server that is found and refuses the connection is another matter: it is down.
+        case .notConnectedToInternet, .dataNotAllowed, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed:
+            // No network is needed to reach this Mac.
+            return isForThisMac(request) ? .network(said) : .offline(said)
+        default:
+            return .network(said)
+        }
+    }
+
+    private static func isForThisMac(_ request: URLRequest) -> Bool {
+        request.url?.host.map { isThisMac($0.lowercased()) } ?? false
+    }
+
     /// Makes the request for one meeting and sends it.
     public static func summarize(_ connection: APIConnection, secrets: [String: String], values: [PluginValue: String],
-                                 timeout: TimeInterval = summaryTimeout, waitsForNetwork: Bool = false) async -> Result<String, PluginFailure> {
+                                 timeout: TimeInterval = summaryTimeout) async -> Result<String, PluginFailure> {
         switch request(connection, secrets: secrets, values: values, timeout: timeout) {
         case .success(let request):
-            return await send(request, resultPath: connection.resultPath, waitsForNetwork: waitsForNetwork)
-                .mapError { $0.hiding(Array(secrets.values)) }
+            return await send(request, resultPath: connection.resultPath).mapError { $0.hiding(Array(secrets.values)) }
         case .failure(let failure): return .failure(failure)
         }
     }
