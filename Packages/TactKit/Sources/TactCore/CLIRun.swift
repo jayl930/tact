@@ -49,7 +49,6 @@ struct CLIRun: Sendable {
         // The tool doesn't work on while the Mac sleeps, so that time doesn't count.
         let clock = SuspendingClock()
         let started = clock.now
-        let lastLine = OSAllocatedUnfairLock<SuspendingClock.Instant?>(initialState: nil)
         let timedOut = OSAllocatedUnfairLock<Int?>(initialState: nil)
         let timer = Task {
             var deadline = limit.deadline(started: started, lastLine: nil)
@@ -59,10 +58,10 @@ struct CLIRun: Sendable {
                 } catch {
                     return
                 }
-                // Later by now if it said something meanwhile.
-                deadline = limit.deadline(started: started, lastLine: lastLine.withLock { $0 })
+                // Later by now if it said something meanwhile, whether that was taken from `lines` yet or not.
+                deadline = limit.deadline(started: started, lastLine: process.lastLine)
             }
-            let minutes = limit.minutes(started: started, lastLine: lastLine.withLock { $0 }, now: clock.now)
+            let minutes = limit.minutes(started: started, lastLine: process.lastLine, now: clock.now)
             timedOut.withLock { $0 = minutes }
             process.stop()
         }
@@ -70,7 +69,6 @@ struct CLIRun: Sendable {
         return await withTaskCancellationHandler {
             var lines: [String] = []
             for await line in process.lines {
-                lastLine.withLock { $0 = clock.now }
                 lines.append(line)
             }
             let exit = await process.exit()

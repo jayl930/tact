@@ -53,6 +53,20 @@ import Testing
         try await untilGone(child)
     }
 
+    /// A busy Tact is not a quiet program: what it wrote counts from when it came, though nobody has taken it yet.
+    @Test(.timeLimit(.minutes(1))) func aLineCountsFromWhenItCameNotFromWhenItIsTaken() async throws {
+        let before = SuspendingClock().now
+        let process = try shell("echo first; sleep 1000")
+        defer { killpg(process.pid, SIGKILL) }
+        // Nobody reads `lines` here.
+        while process.lastLine == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let came = try #require(process.lastLine)
+        #expect(came >= before)
+        #expect(came <= SuspendingClock().now)
+    }
+
     /// It would stay far longer than the test may take. Nothing tells when a program that isn't Tact's own child ends.
     private func untilGone(_ pid: pid_t) async throws {
         while kill(pid, 0) == 0 {

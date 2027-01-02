@@ -54,6 +54,7 @@ public final class ChildProcess: @unchecked Sendable {
 
     private struct State {
         var exit: Exit?
+        var lastLine: SuspendingClock.Instant?
         /// It has ended, but something it started is still there.
         var leftSomething = false
         var waiting: [CheckedContinuation<Exit, Never>] = []
@@ -202,6 +203,10 @@ public final class ChildProcess: @unchecked Sendable {
 
     public var hasExited: Bool { state.withLock { $0.exit != nil } }
 
+    /// When its last line so far came out of the pipe, which can be well before anyone takes it from `lines`: Tact
+    /// being busy is not the program being quiet. Nil before the first. The time the Mac sleeps doesn't count.
+    public var lastLine: SuspendingClock.Instant? { state.withLock { $0.lastLine } }
+
     /// Whether it, or something it started, can still be there. The system gives their group's number to nobody
     /// else while one of them is left; after that it can be another program's.
     private var groupIsLeft: Bool { state.withLock { $0.exit == nil || $0.leftSomething } }
@@ -301,9 +306,15 @@ public final class ChildProcess: @unchecked Sendable {
             var pending = Data()
             Self.readAll(pipeEnd, quiet: 1_000, state: state) { chunk in
                 pending.append(contentsOf: chunk)
+                var hasLine = false
                 while let newline = pending.firstIndex(of: 0x0A) {
                     continuation.yield(Self.text(pending[pending.startIndex..<newline]))
                     pending.removeSubrange(pending.startIndex...newline)
+                    hasLine = true
+                }
+                if hasLine {
+                    let now = SuspendingClock().now
+                    state.withLock { $0.lastLine = now }
                 }
             }
             if !pending.isEmpty {

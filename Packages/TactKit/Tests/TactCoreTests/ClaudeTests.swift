@@ -192,7 +192,7 @@ import Testing
         case "$FAKE_MODE" in
           slow) sleep 1000 ;;
           writes)
-            for part in 1 2 3 4 5; do
+            for part in 1 2 3 4 5 6 7 8 9 10; do
               printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a"}}}'
               sleep 0.5
             done
@@ -287,9 +287,10 @@ import Testing
         #expect(await summarize(install, installs) == .success("sonnet"))
     }
 
-    /// Past its time, but it says something all along.
-    @Test func goesOnWhileItStillWrites() async throws {
-        let result = await ClaudeClient.run(try install(mode: "writes"), connection: CLIConnection(), text: "글", timeout: 1)
+    /// Past its time, but it says something all along: for five seconds, and its time is over after three. Its first
+    /// word has to come within those, which a busy machine manages.
+    @Test(.timeLimit(.minutes(1))) func goesOnWhileItStillWrites() async throws {
+        let result = await ClaudeClient.run(try install(mode: "writes"), connection: CLIConnection(), text: "글", timeout: 3)
         #expect(result == .success("요약: 글"))
     }
 
