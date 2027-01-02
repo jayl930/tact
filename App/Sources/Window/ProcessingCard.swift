@@ -23,6 +23,8 @@ struct ProcessingCard: View {
                 ProgressView(value: current.progress.fraction)
                     .progressViewStyle(.linear)
                     .tint(Palette.on)
+                    // The next recording follows without a gap: its bar is there at once, and doesn't run back from the end.
+                    .id(current.recordingID)
                 Text(stageText(current.progress.stage))
                     .textRole(.small)
                     .foregroundStyle(Palette.secondary)
