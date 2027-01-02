@@ -59,13 +59,16 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         return (library, folder)
     }
 
+    /// A transcript made again is in the library before its file is written: the one being made now ends with that.
     func waitUntilIdle(_ queue: ProcessingQueue, library: Library) async {
+        let worker = queue.worker
         let busy = { (recording: Recording) in
             recording.status == .processing || (recording.status == .queued && recording.nextAttemptAt == nil)
         }
         for _ in 0..<200 where library.recordings.contains(where: busy) {
             try? await Task.sleep(for: .milliseconds(10))
         }
+        await worker?.value
     }
 
     @Test func transcribesAndExportsMarkdown() async throws {
@@ -224,14 +227,14 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         queue.kick()
         await waitUntilIdle(queue, library: library)
         try queue.relabel(recording.id, speaker: 0, as: jisoo.id, languageName: "English")
-        queue.transcribeNow(recording.id)
+        try queue.transcribeNow(recording.id)
         await waitUntilIdle(queue, library: library)
         #expect(engine.jobs.value.last?.voiceprints == [Voiceprint(personID: jisoo.id, embedding: [1, 0], embeddingModelID: "fake")])
 
         let broken = ProcessingQueue(library: library, engine: FakeEngine(unreadable: true)) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        broken.transcribeNow(recording.id)
+        try broken.transcribeNow(recording.id)
         await waitUntilIdle(broken, library: library)
         let kept = try #require(library.recording(recording.id))
         #expect(kept.status == .done)
@@ -269,7 +272,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let queue = ProcessingQueue(library: library, engine: FakeEngine()) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        try queue.start()
+        queue.start()
         await waitUntilIdle(queue, library: library)
         #expect(library.recording(recording.id)?.status == .done)
     }
@@ -320,7 +323,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let again = ProcessingQueue(library: library, engine: engine) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        again.transcribeNow(recording.id)
+        try again.transcribeNow(recording.id)
         await waitUntilIdle(again, library: library)
         let done = try #require(library.recording(recording.id))
         #expect(done.status == .done)
@@ -343,7 +346,7 @@ private final class Box<Value: Sendable>: @unchecked Sendable {
         let again = ProcessingQueue(library: library, engine: FakeEngine(text: "second")) {
             .init(modelID: "fake", modelDirectory: "/m", languageName: { $0 })
         }
-        again.transcribeNow(recording.id)
+        try again.transcribeNow(recording.id)
         await waitUntilIdle(again, library: library)
         let second = try #require(library.recording(recording.id)?.exportPath)
         #expect(second != first)

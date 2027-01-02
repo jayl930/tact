@@ -77,26 +77,25 @@ private struct ListeningEngine: Engine {
 
     // MARK: Holding
 
-    /// A little longer than the question is there, which goes first.
     @Test func waitsThreeMinutesAfterTheLastUse() {
-        #expect(transcribedAt == 190)
+        #expect(transcribedAt == 180)
         clock.value = Self.start + 100
         queue.keepHolding(id)
-        #expect(transcribedAt == 290)
+        #expect(transcribedAt == 280)
     }
 
     /// Every letter is a use, and is no change to the library.
     @Test func aUseRightAfterAnotherChangesNothing() {
         clock.value = Self.start + 4
         queue.keepHolding(id)
-        #expect(transcribedAt == 190)
+        #expect(transcribedAt == 180)
     }
 
     @Test func waitsAsLongAsSettingsSay() {
         queue.answerTime = 600
         clock.value = Self.start + 60
         queue.keepHolding(id)
-        #expect(transcribedAt == 670)
+        #expect(transcribedAt == 660)
     }
 
     @Test func isLetGoWithWhatWasTypedLastWhenNobodyUsesIt() async throws {
@@ -109,6 +108,43 @@ private struct ListeningEngine: Engine {
         queue.hold(id)
         try await untilLetGo()
         #expect(recording?.title == "예산" && recording?.status == .queued && recording?.nextAttemptAt == nil)
+    }
+
+    /// The Mac slept over the question: its time is long past as it wakes, and the queue looks for work before the
+    /// question has gone.
+    @Test func isNotStartedUntilTheQuestionIsOver() async throws {
+        hasModel.value = true
+        clock.value = Self.start + 10_000
+        queue.userIsBack()
+        #expect(queue.held == id && queue.worker == nil)
+        let asked = try ask()
+        queue.onNoAnswer = { [queue] in
+            #expect(queue.worker == nil)
+            _ = try? queue.keepPicks(card("예산", people: [minho.id]), of: asked)
+        }
+        queue.answerTime = 0.05
+        queue.keepHolding(id)
+        try await untilLetGo()
+        await queue.worker?.value
+        #expect(recording?.status == .done && recording?.title == "예산")
+        #expect(engine.jobs.value.map(\.hotwords) == [["민호"]])
+    }
+
+    /// On return, and the user is back with the question still there: it is queued, and waits for the answer.
+    @Test func theReturnDoesNotEndTheQuestion() async throws {
+        hasModel.value = true
+        try library.update(id) {
+            $0.status = .waiting
+            $0.waitReason = .onReturn
+            $0.nextAttemptAt = nil
+        }
+        queue.userIsBack()
+        let queued = try #require(recording)
+        #expect(queued.status == .queued && queue.held == id && queue.worker == nil)
+        #expect(queue.canAnswer(queued))
+        queue.letGo(id)
+        await queue.worker?.value
+        #expect(recording?.status == .done)
     }
 
     /// On return and Manual: the question goes, and the recording waits as it would have.
@@ -127,8 +163,8 @@ private struct ListeningEngine: Engine {
         #expect(queue.canAnswer(waiting))
     }
 
-    @Test func isOverOnceItIsAskedForElsewhere() {
-        queue.transcribeNow(id)
+    @Test func isOverOnceItIsAskedForElsewhere() throws {
+        try queue.transcribeNow(id)
         #expect(queue.held == nil && recording?.nextAttemptAt == nil)
     }
 

@@ -97,6 +97,41 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         #expect(try text(at: new + "/" + name).contains("바뀐 말"))
     }
 
+    // MARK: A file that has to be looked for
+
+    /// That takes minutes in a large folder. The transcript is saved by then, and the next one is made.
+    @Test func aNewTranscriptDoesNotWaitForItsFile() async throws {
+        let place = try folder("회의록")
+        let (id, next) = try (note("주간", in: place), note("예산", in: place))
+        // Moved as git does it: another file with the same text.
+        let (path, moved) = try (path(of: id), place.url.appendingPathComponent("옮긴 주간.md"))
+        let before = try text(at: path)
+        try before.write(to: moved, atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(atPath: path)
+        let (looking, found) = AsyncStream.makeStream(of: Void.self)
+        library.fileScan = FileScan(folders: Set(library.folders.map(\.url.standardizedFileURL.path)), date: Date(), files: Task {
+            for await _ in looking {}
+            return [FileKind.transcript.mark(id): [moved]]
+        })
+        try queue.transcribeNow(id)
+        let worker = queue.worker
+        try queue.transcribeNow(next)
+        let isNew = { [library] (id: Recording.ID) in library.recording(id)?.result?.segments.map(\.text) == ["새로 들은 말"] }
+        for _ in 0..<300 where !isNew(id) || !isNew(next) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(isNew(id) && isNew(next))
+        #expect(library.recording(id)?.exportPath == path)
+
+        // Found, it is left to whoever moved it, and the new transcript gets a file of its own.
+        found.finish()
+        await worker?.value
+        let new = try self.path(of: id)
+        #expect(new != moved.path)
+        #expect(try text(at: new).contains("새로 들은 말"))
+        #expect(try String(contentsOf: moved, encoding: .utf8) == before)
+    }
+
     // MARK: Only in iCloud
 
     @Test func aFileOnlyInCloudIsWrittenOnceItIsHere() async throws {
@@ -105,7 +140,7 @@ private func transcript(_ lines: [String]) -> MeetingResult {
         let (path, hash) = try (path(of: id), library.recording(id)?.exportHash)
         let before = try text(at: path)
         inCloud.withLock { $0 = true }
-        queue.transcribeNow(id)
+        try queue.transcribeNow(id)
         await queue.worker?.value
         let waiting = try #require(library.recording(id))
         #expect(waiting.status == .done && waiting.result?.segments.map(\.text) == ["새로 들은 말"])

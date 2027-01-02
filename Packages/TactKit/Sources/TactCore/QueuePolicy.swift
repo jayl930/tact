@@ -29,10 +29,10 @@ public enum QueuePolicy {
         }
     }
 
-    /// The oldest queued recording that is due.
-    public static func next(in recordings: [Recording], now: Date) -> Recording? {
+    /// The oldest queued recording that is due, and isn't one of those left out.
+    public static func next(in recordings: [Recording], now: Date, except leftOut: Set<Recording.ID> = []) -> Recording? {
         recordings
-            .filter { $0.status == .queued && ($0.nextAttemptAt ?? .distantPast) <= now }
+            .filter { $0.status == .queued && ($0.nextAttemptAt ?? .distantPast) <= now && !leftOut.contains($0.id) }
             .min { $0.startedAt < $1.startedAt }
     }
 

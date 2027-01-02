@@ -254,6 +254,15 @@ final class AppModel {
                           body: tr("\(title): Free up some space, and Tact will save it.", "\(title): 저장 공간을 확보하면 바로 저장해요."),
                           note: id)
         }
+        queue.onUnsavedEnd = { written in
+            let safe = tr("Your audio is safe.", "오디오는 안전하게 남아 있어요.")
+            let rest: String = if case .refused(let reason) = written {
+                ErrorText.show(reason)
+            } else {
+                tr("Free up some space, and Tact will save it.", "저장 공간을 확보하면 바로 저장해요.")
+            }
+            Notifier.post(title: tr("Tact couldn't save the recording", "녹음을 저장하지 못했어요"), body: "\(safe) \(rest)")
+        }
     }
 
     /// Summaries that are asked for without the button: by a meeting's rule, or the one in Settings for
@@ -301,7 +310,7 @@ final class AppModel {
         if let cutShort = library.recordings.first(where: { $0.status == .recording }) {
             settings.lastRecording.saved(cutShort.id)
         }
-        try? queue.start()
+        queue.start()
         settleRecovered(automatic)
         neuralEngine.prepare()
         models.finishNeuralEngine(modelID: settings.modelID)

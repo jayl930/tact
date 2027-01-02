@@ -386,52 +386,49 @@ final class RecorderController {
         }
         self.session = nil
         let summary = await session.stop()
-        let (status, reason) = QueuePolicy.statusAfterRecording(timing: settings.timing)
-        var (keepsSystemTrack, expectsSystemAudio) = (true, true)
-        var asks = false
         active = latestDraft?() ?? active
-        let (latest, last) = (active, filed)
-        // Someone who started in Online and picked Automatic later keeps both tracks, as after Stop.
-        let allSound = startedInAutomatic ? summary.systemSound?.all : nil
-        do {
-            try library.update(id) {
-                if let latest, let last, latest != last {
-                    $0.refile(as: latest.answer, lastTitle: last.title)
-                }
-                $0.settleMode(long: summary.systemSound?.long, all: allSound)
-                (keepsSystemTrack, expectsSystemAudio) = ($0.hasSystemTrack, $0.mode.capturesSystemAudio)
-                $0.duration = summary.duration
-                $0.endedAt = Date()
-                $0.pauses = summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) }
-                $0.status = status
-                $0.waitReason = reason
+        var end = RecordingEnd(
+            duration: summary.duration,
+            pauses: summary.pauses.map { RecordingPause(at: $0.at, length: $0.length) },
+            longSound: summary.systemSound?.long,
+            // Someone who started in Online and picked Automatic later keeps both tracks, as after Stop.
+            allSound: startedInAutomatic ? summary.systemSound?.all : nil,
+            timing: settings.timing
+        )
+        if let active, let filed, active != filed {
+            end.refile(as: active.answer, lastTitle: filed.title)
+        }
+        // What it is from now on, whether the library can take that at once or not.
+        let ended = library.recordings.first { $0.id == id }.map(end.applied)
+        let asks = ended.map { asksAbout?($0) == true } ?? false
+        let ask: () -> Void = { [weak self] in
+            // Saved later than at Stop, the next one may be under way: that isn't talked over.
+            guard asks, let self, state == .idle else {
+                return
             }
-            settings.lastRecording.saved(id)
-            if let recording = library.recordings.first(where: { $0.id == id }), asksAbout?(recording) == true {
-                asks = true
-                queue.hold(id)
-            }
+            queue.hold(id)
+            onAsk?(id)
+        }
+        // Under Record from here on, saved or not: it isn't a Stop before the mic gave any sound.
+        settings.lastRecording.saved(id)
+        let systemTrack = RecordingSession.systemURL(in: directory(id))
+        let isSaved = queue.end(id, as: end) {
             // Automatic turned out to be in person, and the Mac played next to nothing.
-            if !keepsSystemTrack {
-                try? FileManager.default.removeItem(at: RecordingSession.systemURL(in: directory(id)))
+            if ended?.hasSystemTrack == false {
+                try? FileManager.default.removeItem(at: systemTrack)
             }
-        } catch {
-            logger.error("Could not save recording: \(error.localizedDescription, privacy: .public)")
-            Notifier.post(
-                title: tr("Tact couldn't save the recording", "녹음을 저장하지 못했어요"),
-                body: tr("Your audio is safe. Free up some space, then reopen Tact.",
-                         "오디오는 안전하게 남아 있어요. 저장 공간을 확보한 뒤 Tact를 다시 실행해 주세요.")
-            )
+            ask()
         }
         warnIfMissing(.microphone, seconds: summary.micSeconds, of: summary.duration)
-        if expectsSystemAudio, let seconds = summary.systemSeconds {
+        if ended?.mode.capturesSystemAudio != false, let seconds = summary.systemSeconds {
             warnIfMissing(.systemAudio, seconds: seconds, of: summary.duration)
         }
         send(.stopped)
-        queue.kick()
-        if asks {
-            onAsk?(id)
+        // Not before: the question opens where the recorder was.
+        if isSaved {
+            ask()
         }
+        queue.kick()
     }
 
     /// Devices take a moment to start, so a short recording always misses a little.

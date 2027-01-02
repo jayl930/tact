@@ -28,6 +28,8 @@ private func makeRecording(status: Recording.Status = .queued, startedAt: Date =
         later.title = "later"
         let next = QueuePolicy.next(in: [later, older, notDue], now: Date(timeIntervalSince1970: 500))
         #expect(next?.id == older.id)
+        let other = QueuePolicy.next(in: [later, older, notDue], now: Date(timeIntervalSince1970: 500), except: [older.id])
+        #expect(other?.id == later.id)
     }
 
     /// The choice is saved by its raw value, so the words for it can change.

@@ -202,7 +202,7 @@ private actor Listener: Engine {
         }
         var after: [Recording] = []
         for _ in 0..<2 {
-            queue.transcribeNow(recording.id)
+            try queue.transcribeNow(recording.id)
             queue.kick()
             for _ in 0..<500 where queue.worker != nil {
                 try await Task.sleep(for: .milliseconds(10))
